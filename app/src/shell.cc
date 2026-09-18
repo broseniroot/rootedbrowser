@@ -1227,7 +1227,7 @@ void RootedShell::BeginSessionMotion(bool show){
     ::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),show?SW_SHOWNOACTIVATE:SW_HIDE);return;
   }
   PositionSessionWindow();
-  if(show){RootedClipPopupWindow(session_browser_->GetHost()->GetWindowHandle());::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_SHOWNOACTIVATE);}
+  if(show){::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_SHOWNOACTIVATE);}
   SetTimer(main_window_,0x524F,8,nullptr);
   PushEventTo(session_browser_,show?"{\"type\":\"panelMotion\",\"show\":true}":"{\"type\":\"panelMotion\",\"show\":false}");
 }
@@ -1439,7 +1439,7 @@ void RootedShell::Layout() {
     auto r=CenteredRect(460,240);auto hwnd=overlay_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
   }
   if(session_browser_&&(session_visible_||session_motion_active_)){
-    auto r=SessionRect();auto hwnd=session_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,SessionMotionY(r),r.width,r.height,SWP_NOACTIVATE|SWP_NOSENDCHANGING);RootedClipPopupWindow(hwnd);::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
+    auto r=SessionRect();auto hwnd=session_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,SessionMotionY(r),r.width,r.height,SWP_NOACTIVATE|SWP_NOSENDCHANGING);::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
 }
 
