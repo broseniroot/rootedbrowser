@@ -10,3 +10,4 @@
 *.zip binary
 *.png binary
 *.ico binary
+*.md text eol=lf

@@ -1,0 +1,24 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - banner [ref=e3]:
+      - generic [ref=e4]:
+        - generic [ref=e5]: R
+        - generic [ref=e6]: Rooted
+      - button "Закрыть меню" [ref=e7] [cursor=pointer]
+    - navigation "Меню браузера" [ref=e11]:
+      - button "Новая вкладка Ctrl T" [ref=e12] [cursor=pointer]:
+        - generic [ref=e16]: Новая вкладка
+        - generic [ref=e17]: Ctrl T
+      - button "Новое окно Ctrl N" [ref=e18] [cursor=pointer]:
+        - generic [ref=e22]: Новое окно
+        - generic [ref=e23]: Ctrl N
+      - button "История" [ref=e25] [cursor=pointer]
+      - button "Закладки" [ref=e30] [cursor=pointer]
+      - button "Загрузки" [ref=e35] [cursor=pointer]
+      - button "Automation API" [ref=e40] [cursor=pointer]
+      - button "Модули" [ref=e45] [cursor=pointer]
+      - button "Дизайн" [ref=e50] [cursor=pointer]
+      - button "Настройки" [ref=e59] [cursor=pointer]
+    - contentinfo [ref=e65]:
+      - button "Очистить историю" [ref=e66] [cursor=pointer]
+  - status: Это действие доступно в браузере ROOTED.
