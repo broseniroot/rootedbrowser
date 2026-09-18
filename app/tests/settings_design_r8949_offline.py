@@ -104,7 +104,16 @@ def r8949_durations(css: str) -> list[float]:
     """All durations from rules that belong to the r8949 animation set."""
     out: list[float] = []
     for line in css.splitlines():
-        if "r8949" not in line and ".settings-subnav-link" not in line and ".notify-tabs" not in line:
+        if not any(
+            m in line
+            for m in (
+                "r8949",
+                ".settings-subnav-link",
+                ".notify-tabs",
+                "#settingsSearch",
+                "filter-restore",
+            )
+        ):
             continue
         for value, unit in re.findall(
             r"(?<![\d.])(\d+(?:\.\d+)?|\.\d+)(m?s)\b", line
@@ -195,6 +204,59 @@ check(
     "sticky: subnav is static below 900px (no sticking on mobile)",
     ".settings-subnav{position:static" in common_css.replace(" ", ""),
     "mobile static override missing",
+)
+
+# --------------------------------- BUGS-r8951: search vs reset section (§1)
+# Фильтр обязан видеть интерактив секции сброса, иначе группа ложно прячется.
+check(
+    "r8951 §1: danger rows are part of the filter",
+    "#s-danger .danger-row" in pages_js and "#s-danger .about" in pages_js,
+    "rows selector misses #s-danger units",
+)
+check(
+    "r8951 §1: danger panel participates in panel visibility",
+    ".danger-row" in pages_js,
+    ".danger-row missing from panel items",
+)
+check(
+    "r8951 §1: clearing the query restores everything + soft return",
+    "filter-restore" in pages_js and "filter-restore" in common_css,
+    "restore path missing",
+)
+
+# ------------------------------------------------- BUGS-r8951: rename (§2)
+check(
+    "r8951 §2: section is called Сброс (kicker)",
+    '<p class="settings-group-kicker">Сброс</p>' in built,
+    "kicker not renamed",
+)
+check(
+    "r8951 §2: subnav link is called Сброс",
+    'data-snav="s-danger">' in built and ">Сброс<" in built,
+    "subnav link not renamed",
+)
+check(
+    "r8951 §2: no Опасная зона text left (anchor #s-danger stays)",
+    "Опасная" not in built and "опасная" not in built,
+    "old name still present",
+)
+check(
+    "r8951 §2: anchor #s-danger kept",
+    'id="s-danger"' in built,
+    "anchor changed, deep links would break",
+)
+
+# --------------------------------------- BUGS-r8951: clear-button motion (§3)
+check(
+    "r8951 §3: search clear button has hover/active reaction",
+    "#settingsSearch::-webkit-search-cancel-button" in common_css
+    and "scale(.85)" in common_css,
+    "cancel-button reaction missing",
+)
+check(
+    "r8951 §3: restore animation is opacity-only and short",
+    ".settings-content.filter-restore .settings-group" in common_css,
+    "filter-restore animation missing",
 )
 
 print(f"{len(PASSES)}/{len(PASSES) + len(FAILURES)} checks passed")

@@ -408,11 +408,14 @@
           addEventListener("resize", spySchedule);
           spySchedule();
         }
-        // Поиск-фильтр по строкам настроек.
+        // Поиск-фильтр по строкам настроек. В селектор входят ВСЕ интерактивные
+        // единицы, включая секцию сброса (.danger-row, .about): иначе у группы
+        // ноль известных строк и она ложно прячется целиком (BUGS-r8951 §1).
         const input = $("settingsSearch"), empty = $("settingsEmpty");
+        const content = document.querySelector(".settings-content");
         const rows = () => [
           ...document.querySelectorAll(
-            ".settings-content .setting-row, .settings-content .p6-settings-link, #notificationSettings .notify-toggle-row, #notificationSettings .notification-field, #settingsModuleSections .settings-module-card",
+            ".settings-content .setting-row, .settings-content .p6-settings-link, #notificationSettings .notify-toggle-row, #notificationSettings .notification-field, #settingsModuleSections .settings-module-card, #s-danger .danger-row, #s-danger .about",
           ),
         ];
         const norm = (s) =>
@@ -433,7 +436,7 @@
                 }
                 // Панели без видимых строк скрываем целиком.
                 for (const p of g.querySelectorAll(".panel")) {
-                  const items = [...p.querySelectorAll(".setting-row, .notify-toggle-row, .notification-field, .p6-settings-link")];
+                  const items = [...p.querySelectorAll(".setting-row, .notify-toggle-row, .notification-field, .p6-settings-link, .danger-row")];
                   if (items.length) p.hidden = items.every((x) => x.hidden);
                 }
                 const any = shown > 0;
@@ -443,7 +446,19 @@
                 if (link) link.classList.toggle("is-dim", !any);
               }
               if (empty) empty.hidden = visibleGroups > 0;
-              if (!q) mark(groups[0]?.id || "");
+              if (!q) {
+                mark(groups[0]?.id || "");
+                // Мягкий возврат строк после очистки (BUGS-r8951 §3): пакетно
+                // сняли hidden выше — проигрываем короткий opacity-fade групп.
+                try {
+                  if (content && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                    content.classList.remove("filter-restore");
+                    void content.offsetWidth;
+                    content.classList.add("filter-restore");
+                    setTimeout(() => content.classList.remove("filter-restore"), 240);
+                  }
+                } catch (_) {}
+              }
             }, 160);
           });
         }
