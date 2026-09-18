@@ -1,0 +1,12 @@
+{
+  "id": "example.page-title-badge",
+  "name": "Page title badge",
+  "version": "1.0.0",
+  "entry": "main.js",
+  "minApi": 1,
+  "description": "Shows the active title length in a module badge.",
+  "permissions": ["events", "ui", "storage"],
+  "settings": [
+    {"key": "max", "type": "number", "label": "Maximum badge value", "default": 99}
+  ]
+}

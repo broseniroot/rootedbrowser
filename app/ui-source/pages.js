@@ -1,0 +1,607 @@
+(() => {
+  "use strict";
+  const R = window.RootedUI,
+    $ = (id) => document.getElementById(id),
+    page = document.body.dataset.page;
+  function action(icon, title, fn, extra = "") {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "icon-button " + extra;
+    b.title = title;
+    b.setAttribute("aria-label", title);
+    b.innerHTML = R.icon(icon);
+    b.onclick = async () => {
+      if (b.disabled) return;
+      b.disabled = true;
+      try {
+        await fn();
+      } catch (e) {
+        R.toast(e.message);
+      } finally {
+        if (b.isConnected) b.disabled = false;
+      }
+    };
+    return b;
+  }
+  if (page === "data") {
+    const section =
+      window.__ROOTED_PREVIEW_TAB__ ||
+      new URLSearchParams(location.search).get("tab") ||
+      (location.hostname === "bookmarks" ? "bookmarks" : "history");
+    if (section === "settings") {
+      R.go("settings");
+      return;
+    }
+    const history = section !== "bookmarks",
+      title = history ? "История" : "Закладки";
+    R.sectionActive(history ? "history" : "bookmarks");
+    document.title = title + " — Rooted";
+    $("pageTitle").textContent = title;
+    $("pageSubtitle").textContent = history
+      ? "Вернуться к тому, что было важным."
+      : "Ваше важное — в одном месте.";
+    $("q").placeholder = history ? "Поиск по истории" : "Поиск по закладкам";
+    $("q").setAttribute("aria-label", $("q").placeholder);
+    $("clearbtn").hidden = !history;
+    let sequence = 0,
+      timer,
+      clearing = false,
+      pageSize = 200;
+    async function refresh() {
+      const request = ++sequence,
+        term = $("q").value;
+      const list = $("list");
+      list.setAttribute("aria-busy", "true");
+      try {
+        const [data, marked] = await Promise.all([
+          R.json({ cmd: history ? "historyList" : "bookmarksList", q: term }),
+          history ? R.json({ cmd: "bookmarksList", q: "" }) : Promise.resolve(null),
+        ]);
+        if (request !== sequence) return;
+        let items = data[history ? "v" : "b"];
+        if (!Array.isArray(items)) throw new Error("Браузер вернул некорректный список.");
+        items = items.filter((x) => x && typeof x.u === "string");
+        if (history) items.sort((a, b) => Number(b.at || 0) - Number(a.at || 0));
+        const stars = new Set((marked?.b || []).map((x) => x.u));
+        list.className = history ? "history-list" : "bookmark-grid";
+        list.replaceChildren();
+        const totalItems = items.length;
+        const renderItems = items.slice(0, pageSize);
+        $("listCount").textContent = "Показано: " + renderItems.length + (totalItems > renderItems.length ? " из " + totalItems : "");
+        if (!items.length) {
+          list.className = "";
+          R.empty(
+            list,
+            term ? "Ничего не найдено" : history ? "История пока пуста" : "Закладок пока нет",
+            term
+              ? "Попробуйте другой запрос."
+              : history
+                ? "Посещённые сайты появятся здесь."
+                : "Сохраните страницу с помощью звезды в адресной строке.",
+            history ? "history" : "bookmark",
+          );
+          return;
+        }
+        let previousDay = "";
+        for (const it of renderItems) {
+          if (history) {
+            const day = R.day(it.at);
+            if (day !== previousDay) {
+              const h = document.createElement("div");
+              h.className = "day";
+              h.textContent = day;
+              list.appendChild(h);
+              previousDay = day;
+            }
+          }
+          const row = document.createElement("div");
+          row.className = history ? "history-item" : "bookmark-card";
+          if (history) {
+            const time = document.createElement("time");
+            time.className = "history-time";
+            time.textContent = R.time(it.at);
+            row.appendChild(time);
+          }
+          const link = document.createElement("a");
+          link.className = "row-link";
+          link.href = /^(https?:\/\/|rooted:\/\/|file:\/\/|about:)/i.test(it.u) ? it.u : "#";
+          link.title = (it.t || it.u) + "\n" + it.u + (history ? "\n" + R.stamp(it.at) : "");
+          link.onclick = (e) => {
+            e.preventDefault();
+            R.open(it.u);
+          };
+          const copy = document.createElement("span");
+          copy.className = "row-copy";
+          const name = document.createElement("span"),
+            sub = document.createElement("span"),
+            host = document.createElement("span");
+          name.className = "row-title";
+          name.textContent = it.t || it.u;
+          sub.className = "row-subtitle";
+          host.className = "host-label";
+          host.textContent = R.hostOf(it.u);
+          sub.appendChild(host);
+          if (history) {
+            const time = document.createElement("span");
+            time.className = "mobile-time";
+            time.textContent = R.time(it.at);
+            sub.appendChild(time);
+          }
+          copy.append(name, sub);
+          link.append(R.favicon(it.f, R.hostOf(it.u)), copy);
+          const actions = document.createElement("div");
+          actions.className = "row-actions";
+          if (history) {
+            const star = action(
+              "star",
+              stars.has(it.u) ? "Убрать из закладок" : "Добавить в закладки",
+              async () => {
+                await R.query({ cmd: "bookmarkToggle", url: it.u, title: it.t || "" });
+                await refresh();
+              },
+              stars.has(it.u) ? "on" : "",
+            );
+            star.setAttribute("aria-pressed", String(stars.has(it.u)));
+            actions.appendChild(star);
+          }
+          actions.appendChild(
+            action(
+              "trash",
+              history ? "Удалить из истории" : "Удалить закладку",
+              async () => {
+                if (
+                  history &&
+                  !(await R.confirm({
+                    title: "Удалить из истории?",
+                    text:
+                      "Записи об этой странице будут удалены из истории. " +
+                      (it.t || R.hostOf(it.u)),
+                    accept: "Удалить",
+                  }))
+                )
+                  return;
+                await R.query(
+                  history
+                    ? { cmd: "historyRemove", url: it.u }
+                    : { cmd: "bookmarkToggle", url: it.u, title: it.t || "" },
+                );
+                await refresh();
+              },
+              "danger",
+            ),
+          );
+          row.append(link, actions);
+          list.appendChild(row);
+        }
+        if (totalItems > renderItems.length) {
+          const more=document.createElement("button");more.type="button";more.className="button history-more";more.textContent="Показать ещё";more.onclick=()=>{pageSize+=200;refresh();};list.appendChild(more);
+        }
+      } catch (e) {
+        if (request !== sequence) return;
+        list.className = "";
+        $("listCount").textContent = "";
+        R.empty(list, "Не удалось загрузить данные", e.message, "warning", refresh);
+      } finally {
+        if (request === sequence) list.setAttribute("aria-busy", "false");
+      }
+    }
+    $("q").addEventListener("input", () => {
+      clearTimeout(timer);
+      pageSize=200;timer = setTimeout(refresh, 220);
+    });
+    $("clearbtn").onclick = async () => {
+      if (clearing) return;
+      clearing = true;
+      try {
+        if (
+          !(await R.confirm({
+            title: "Очистить историю?",
+            text: "Все записи о посещённых сайтах будут удалены. Это действие нельзя отменить.",
+            accept: "Очистить",
+          }))
+        )
+          return;
+        await R.query({ cmd: "historyClear" });
+        await refresh();
+        R.toast("История очищена.");
+      } catch (e) {
+        R.toast(e.message);
+      } finally {
+        clearing = false;
+      }
+    };
+    refresh();
+  }
+  if (page === "settings") {
+    R.sectionActive("settings");
+    const search = $("search"), errorPages=$("errorPages"),
+      bar = $("showBar");
+    let model = { search: "ddg", showBar: "1" };
+    const suggestions=$("searchSuggestions");
+    suggestions.onchange=async()=>{suggestions.disabled=true;try{await R.query({cmd:'setSetting',k:'searchSuggestions',v:suggestions.value});}catch(e){R.toast(e.message);await load();}finally{suggestions.disabled=false;}};
+    search.disabled = bar.disabled = true;
+    function renderAppearance() {
+      const pref = R.getAppearance(), design = window.RootedDesign?.get?.(), custom = !!design && Object.keys(design.tokens || {}).length > 0;
+      $("theme").value = custom ? "custom" : pref.theme; $("theme").disabled = custom; $("customAppearanceNote").hidden = !custom;
+      let customAccent=$("customAccentIndicator");if(custom&&!customAccent){customAccent=document.createElement("button");customAccent.id="customAccentIndicator";customAccent.type="button";customAccent.className="accent-option";customAccent.disabled=true;customAccent.innerHTML='<span class="accent-dot">'+R.icon("check")+'</span>';document.querySelector(".accent-options").append(customAccent)}
+      document.querySelectorAll("[data-accent-choice]").forEach((b) => {b.hidden=custom;b.disabled=custom;b.setAttribute("aria-pressed", String(!custom && b.dataset.accentChoice === pref.accent));});
+      if(customAccent){customAccent.hidden=!custom;customAccent.setAttribute("aria-pressed",String(custom));customAccent.title=`Кастомный акцент: ${design.tokens.accent||"наследуется"}`;customAccent.querySelector(".accent-dot").style.setProperty("--swatch",design.tokens.accent||"var(--accent)")}
+    }
+    renderAppearance();
+    addEventListener("rooted-appearance", renderAppearance); window.RootedDesign?.subscribe?.(renderAppearance);
+    $("theme").onchange = () => R.setAppearance({ theme: $("theme").value });
+    document
+      .querySelectorAll("[data-accent-choice]")
+      .forEach((b) => (b.onclick = () => R.setAppearance({ accent: b.dataset.accentChoice })));
+    $("resetAppearance").onclick = () => {
+      R.setAppearance({ theme: "dark", accent: "mint" });
+      R.toast("Оформление сброшено.");
+    };
+    async function load() {
+      try {
+        const s = await R.json({ cmd: "settingsData" });
+        model = {
+          search: ["ddg", "google", "bing", "brave"].includes(s.search) ? s.search : "ddg",
+          showBar: [false, 0, "0"].includes(s.showBar) ? "0" : "1",
+        };
+        $("displayName").value=s.displayName||"";$("motion").value=s.motion||"macos";errorPages.value=s.errorPages||"custom";
+        search.value = model.search;
+        // Live completions are the default; only an explicit "0" means local-only.
+        suggestions.value=s.searchSuggestions==='0'?'0':'1';
+        bar.setAttribute("aria-checked", String(model.showBar === "1"));
+        search.disabled = bar.disabled = false;
+        R.status($("settingsStatus"), "");
+      } catch (e) {
+        search.disabled = bar.disabled = true;
+        R.status($("settingsStatus"), e.message, load);
+      }
+    }
+    errorPages.onchange=()=>R.query({cmd:"setSetting",k:"errorPages",v:errorPages.value}).catch(e=>R.toast(e.message));
+    for(const key of ['displayName','motion']) $(key).onchange=async()=>{try{await R.query({cmd:'setSetting',k:key,v:$(key).value.trim()});await R.refreshPreferences();$('personalStatus').textContent='Сохранено';}catch(e){$('personalStatus').textContent=e.message;}};
+    search.onchange = async () => {
+      const next = search.value,
+        old = model.search;
+      search.disabled = true;
+      try {
+        await R.query({ cmd: "setSetting", k: "search", v: next });
+        model.search = next;
+      } catch (e) {
+        search.value = old;
+        R.toast(e.message);
+      } finally {
+        search.disabled = false;
+      }
+    };
+    bar.onclick = async () => {
+      if (bar.disabled) return;
+      bar.disabled = true;
+      const next = model.showBar === "1" ? "0" : "1";
+      try {
+        await R.query({ cmd: "setSetting", k: "showBar", v: next });
+        model.showBar = next;
+        bar.setAttribute("aria-checked", String(next === "1"));
+      } catch (e) {
+        R.toast(e.message);
+      } finally {
+        bar.disabled = false;
+      }
+    };
+    for (const id of ["clearHistory", "clearBookmarks"]) {
+      let busy = false;
+      $(id).onclick = async () => {
+        if (busy) return;
+        busy = true;
+        const marks = id === "clearBookmarks";
+        let partial = false;
+        try {
+          if (
+            !(await R.confirm({
+              title: marks ? "Удалить все закладки?" : "Очистить историю?",
+              text: marks
+                ? "Все сохранённые закладки будут удалены. Это действие нельзя отменить."
+                : "Все записи о посещённых сайтах будут удалены. Это действие нельзя отменить.",
+              accept: marks ? "Удалить всё" : "Очистить",
+            }))
+          )
+            return;
+          $(id).disabled = true;
+          if (marks) {
+            const data = await R.json({ cmd: "bookmarksList", q: "" });
+            if (!Array.isArray(data.b)) throw new Error("Не удалось получить закладки.");
+            const seen = new Set();
+            for (const b of data.b) {
+              if (!b || typeof b.u !== "string" || seen.has(b.u)) continue;
+              seen.add(b.u);
+              await R.query({ cmd: "bookmarkToggle", url: b.u, title: b.t || "" });
+              partial = true;
+            }
+          } else await R.query({ cmd: "historyClear" });
+          R.toast(marks ? "Закладки удалены." : "История очищена.");
+        } catch (e) {
+          R.toast(
+            partial
+              ? "Очистка завершилась с ошибкой. Некоторые закладки могли остаться."
+              : e.message,
+          );
+        } finally {
+          busy = false;
+          $(id).disabled = false;
+        }
+      };
+    }
+    $("ver").textContent = R.preview
+      ? "Автономный предпросмотр"
+      : R.native
+        ? "Chromium " + (navigator.userAgent.match(/(?:Chrome|Chromium)\/([\d.]+)/)?.[1] || "")
+        : "Для браузера ROOTED";
+    load();
+  }
+  if (page === "menu") {
+    let busy = false;
+    addEventListener("rooted-native",e=>{if(e.detail?.type==="panelMotion"&&e.detail.show){busy=false;document.body.classList.remove("closing");}});
+    const commands = {
+      newtab: { cmd: "newTab", url: "" },
+      newwindow: { cmd: "newWindow" },
+      history: { cmd: "navigate", url: "rooted://history" },
+      bookmarks: { cmd: "navigate", url: "rooted://bookmarks" },
+      downloads: { cmd: "navigate", url: "rooted://downloads" },
+      automation: { cmd: "navigate", url: "rooted://automation" },
+      modules: { cmd: "navigate", url: "rooted://modules" },
+      design: { cmd: "navigate", url: "rooted://design" },
+      settings: { cmd: "navigate", url: "rooted://settings" },
+      passwords: { cmd: "navigate", url: "rooted://passwords" },
+    };
+    async function run(action) {
+      if (busy) return;
+      busy = true;
+      if (action === "clearhistory") {
+        const ok = await R.confirm({
+          title: "Очистить историю?",
+          text: "Все записи о посещённых сайтах будут удалены. Это действие нельзя отменить.",
+          accept: "Очистить",
+        });
+        if (!ok) {
+          busy = false;
+          return;
+        }
+      }
+      if(R.preview)await R.panelMotion(false);
+      if (action === "clearhistory") R.send({ cmd: "historyClear" });
+      else if (commands[action]) R.send(commands[action]);
+      R.send({ cmd: "menuClose" });
+    }
+    document.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => run(b.dataset.act)));
+    $("menuClose").onclick = () => run("close");
+    queueMicrotask(()=>R.send({cmd:"popupReady",page:"menu"}));
+    document.addEventListener("keydown", (e) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        run("close");
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const b = [...document.querySelectorAll("[data-act]")],
+          i = b.indexOf(document.activeElement),
+          step = e.key === "ArrowDown" ? 1 : -1;
+        b[i < 0 ? (step === 1 ? 0 : b.length - 1) : (i + step + b.length) % b.length].focus();
+      }
+    });
+  }
+  if (page === "session" || page === "confirm") {
+    const restoring = page === "session";
+    let sent = false;
+    function count(v) {
+      const n = Number(v);
+      $("count").textContent =
+        v !== null && v !== undefined && Number.isFinite(n) && n >= 0 ? String(Math.floor(n)) : "?";
+    }
+    count(window.__ROOTED_PREVIEW_COUNT__ ?? new URLSearchParams(location.search).get("count"));
+    function unlock() {
+      sent = false;
+      $("yes").disabled = $("no").disabled = false;
+    }
+    async function choose(yes) {
+      if (sent) return;
+      sent = true;
+      $("yes").disabled = $("no").disabled = true;
+      if(restoring&&R.preview)await R.panelMotion(false);
+      const delivered = R.send({
+        cmd: restoring ? (yes ? "restoreSession" : "discardSession") : yes ? "closeYes" : "closeNo",
+      });
+      if (!delivered) unlock();
+    }
+    $("yes").onclick = () => choose(true);
+    $("no").onclick = () => choose(false);
+    document.addEventListener("keydown", (e) => {
+      if (e.repeat) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        choose(false);
+      }
+      if (e.key === "Enter" && !e.target.closest("button")) {
+        e.preventDefault();
+        choose(restoring);
+      }
+    });
+    window.__rootedEvent = (json) => {
+      try {
+        const e = typeof json === "string" ? JSON.parse(json) : json;
+        if (e?.type === "confirmClose") { count(e.count); unlock(); }
+      } catch (_) {}
+    };
+    requestAnimationFrame(() => $(restoring ? "yes" : "no").focus());
+    if(restoring)queueMicrotask(()=>R.send({cmd:"popupReady",page:"session"}));
+  }
+})();
+
+;(()=>{"use strict";const R=window.RootedUI,$=id=>document.getElementById(id),page=document.body.dataset.page;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+if(page==="import"){
+  R.sectionActive("import");
+  let busy=false, operation="", generation=0;
+  const box=$("importBrowsers"), result=$("importResult"), progress=$("importProgress");
+  const disabledTypes=new WeakMap([...document.querySelectorAll("[data-import-type]")].map(input=>[input,input.disabled]));
+  const cancel=document.createElement("button"), status=document.createElement("button");
+  cancel.id="importCancel"; cancel.type="button"; cancel.textContent="Отменить импорт"; cancel.hidden=true;
+  status.id="importStatus"; status.type="button"; status.textContent="Проверить статус импорта"; status.hidden=true;
+  $("importStart").parentNode.append(cancel,status);
+  const known=n=>typeof n==="number"&&Number.isFinite(n)&&n>=0;
+  const count=n=>known(n)?n.toLocaleString("ru-RU"):"Недоступно";
+  const reasons={source_missing:"Файл ещё не создан — записей нет",source_access_failed:"Нет доступа к файлу профиля",sqlite_unavailable:"Системный компонент SQLite недоступен",database_open_failed:"База не открывается: закройте исходный браузер и повторите",wal_snapshot_init_failed:"Не удалось прочитать снимок базы",wal_snapshot_failed_close_source_browser:"База занята или WAL недоступен: закройте исходный браузер",database_prepare_failed:"Таблица отсутствует или формат базы не поддерживается",database_step_failed:"Ошибка чтения базы",bookmarks_read_failed:"Не удалось прочитать файл закладок",firefox_nss_unsupported:"Прямой импорт паролей Firefox не поддерживается — используйте CSV",
+    unsupported_transfer_format:"Файл переноса создан другой версией расширения или повреждён",invalid_transfer_file:"Это не файл переноса ROOTED: структура не распознана",invalid_transfer_encoding:"Не удалось декодировать поля файла переноса",transfer_read_failed:"Файл переноса не читается",transfer_file_too_large:"Файл переноса слишком большой",wrong_transfer_password_or_damaged_file:"Неверный пароль файла переноса или файл повреждён",invalid_transfer_payload:"Содержимое файла переноса повреждено",explicit_transfer_consent_required:"Не подтверждено согласие на перенос",transfer_path_unavailable:"Путь к выбранному файлу недоступен",file_dialog_unavailable:"Системный выбор файла недоступен",worker_unavailable:"Фоновый поток импорта недоступен",import_already_running:"Дождитесь завершения текущего импорта",password_csv_read_failed:"CSV не читается",expected_browser_password_csv:"Это не CSV-экспорт паролей браузера: нет нужных колонок",empty_password_csv:"CSV пустой",truncated_password_csv:"CSV оборван в середине записи",password_csv_too_large:"CSV слишком большой",invalid_csv_encoding:"CSV содержит недопустимые символы",v20_key_unavailable:"App-Bound v20: ключ браузера недоступен — используйте перенос через расширение",v20_elevator_failed:"App-Bound v20: сервис браузера отказал в ключе — используйте перенос через расширение"};
+  const reason=code=>reasons[code]||(code?"Ошибка: "+code:"");
+  const errorText=e=>e?.message||String(e);
+  function message(text){result.hidden=false;result.textContent=text}
+  function setBusy(value,kind=""){
+    busy=value; operation=kind;
+    for(const id of ["importStart","importRefresh","importHtml","importCookieTransfer","importPasswordsCsv"]){const button=$(id);if(button)button.disabled=value;}
+    for(const input of document.querySelectorAll(".import-profile,[data-import-type]"))input.disabled=value||disabledTypes.get(input)===true;
+    box.setAttribute("aria-busy",String(value));
+    cancel.hidden=status.hidden=!(value&&kind==="run");
+    cancel.disabled=false; status.disabled=false;
+    if(!value)progress.hidden=true;
+  }
+  function showReport(d){
+    if(!d||d.completed!==true)throw new Error("Нативное завершение не подтверждено. Проверьте статус импорта; не запускайте новый.");
+    const heading=d.cancelled?(d.phase==="selecting"?"Импорт отменён: файл не выбран. Принятые ранее изменения не откатываются.":"Импорт отменён. Принятые ранее изменения не откатываются."):d.ok&&!d.partial?"Импорт завершён":"Импорт завершён с пропусками или ошибками";
+    const lines=[heading,
+      `Принято закладок: ${count(d.bookmarks)}; истории: ${count(d.history)}; cookies: ${count(d.cookies)}; паролей: ${count(d.passwords)} (включая уже сохранённые точные совпадения).`,
+      `Пропущено из-за App-Bound v20 (прямой импорт не поддерживается): cookies ${count(d.unsupportedCookies)}, паролей ${count(d.unsupportedPasswords)}. Используйте перенос cookies через расширение исходного браузера / CSV для паролей. Другие ошибки расшифровки: cookies ${count(d.decryptErrorsCookies)}, паролей ${count(d.decryptErrorsPasswords)}; ошибки проверки домена: ${count(d.hostDigestErrors)}.`,
+      `Пропущено изолированных cookies: ${count(d.skippedIsolationCookies)}; с истёкшим сроком: ${count(d.expiredCookies)}; некорректных: ${count(d.invalidCookies)}; отклонено CEF: ${count(d.rejectedCookies)}.`,
+      `Ошибки базы: ${count(d.dbErrors)}; ошибки чтения: ${count(d.readErrors)}; сбои хранилища паролей: ${count(d.passwordStoreErrors)}; отклонено хранилищем паролей: ${count(d.rejectedPasswords)}; неподдерживаемые источники: ${count(d.unsupportedSources)}.`];
+    if(d.flushFailed)lines.push("Сохранение cookies не подтверждено: сброс хранилища не запланирован. Счётчик принятых cookies не гарантирует запись на диск.");
+    else if(d.cookiesFlushed)lines.push("Хранилище cookies сохранено. Session-cookies остаются только на текущую сессию.");
+    else if(d.cookiesQueued>0)lines.push("Сохранение cookies на диск ещё не подтверждено.");
+    for(const issue of Array.isArray(d.errors)?d.errors:[])lines.push(`${issue.type==="cookies"||issue.type==="passwords"||issue.type==="bookmarks"||issue.type==="history"?"Импорт":"Перенос"}: ${reason(issue.code)||"Неизвестная ошибка"}`);
+    message(lines.join("\n"));
+  }
+  function unknown(e){
+    message(`Неизвестное состояние завершения: ${errorText(e)}. Часть данных могла уже быть принята. Управление заблокировано: проверьте статус или отмените импорт. Таймаут не означает «ноль импортировано» и не означает отмену.`);
+    progress.querySelector("span").textContent="Ожидание подтверждённого нативного результата";
+  }
+  let scanOk=false;
+  async function load(){
+    if(busy)return;
+    setBusy(true,"scan");
+    try{
+      const scan=await R.json("importScan",{}, {timeout:120000});
+      if(scan.cancelled||scan.readErrors||scan.error)throw new Error(scan.error||"Сканирование профилей не завершилось. Обновите список.");
+      const browsers=Array.isArray(scan.browsers)?scan.browsers:[];
+      $("importNotice").hidden=!scan.cookieNotice; $("importNotice").textContent=scan.cookieNotice||"";
+      $("importSummary").textContent=`Найдено профилей: ${browsers.length}${scan.dbErrors?"; часть данных недоступна — причины указаны в карточках":""}`;
+      box.innerHTML=browsers.map((x,i)=>{
+        const fields=[["Закладки","bookmarks"],["История","history"],["Cookies","cookies"],["Пароли","passwords"]];
+        const total=fields.every(([,key])=>known(x[key]))?fields.reduce((sum,[,key])=>sum+x[key],0):null;
+        const short=n=>known(n)?n.toLocaleString("ru-RU"):"—";
+        const notes=[];
+        const cells=fields.map(([label,key])=>{const why=reason(x[key+"Error"]||x[key+"Status"]);if(why)notes.push(`<span><strong>${label}:</strong> ${esc(why)}</span>`);return `<div class="import-count${why?" has-issue":""}"${why?` title="${esc(why)}"`:""}><strong>${short(x[key])}</strong><small>${label}</small>${why?'<i class="import-count-dot" aria-hidden="true"></i>':""}</div>`}).join("");
+        const mark=x.icon?`<img class="import-browser-icon" alt="" width="38" height="38" data-icon="${esc(x.icon)}">`:`<span class="import-browser-mark">${esc((x.name||"?").slice(0,1))}</span>`;
+        return `<article class="import-card"><header><label class="import-profile-head"><input class="import-profile" type="checkbox" data-id="${esc(x.id)}" ${i===0?"checked":""} disabled>${mark}<span><strong>${esc(x.name)}</strong><small>${esc((x.kind==="firefox"?"Профиль Firefox":"Профиль Chromium")+(x.version?" · "+x.version:""))}</small></span></label><span class="p6-chip">${known(total)?count(total)+" записей":"Часть данных недоступна"}</span></header><div class="import-counts">${cells}</div>${notes.length?`<div class="import-count-notes">${notes.join("")}</div>`:""}<footer title="${esc(x.profile)}"><span>${esc(x.profile)}</span><em>Только чтение файлов профиля</em></footer></article>`;
+      }).join("")||'<div class="import-result">Поддерживаемые профили не найдены. Можно импортировать закладки из HTML.</div>';
+      // The brand icon is a runtime data URI from the native scan, not a static
+      // rooted:// file reference; assign it after render so the URL whitelist
+      // scanner only ever sees real file references.
+      for(const img of box.querySelectorAll("img[data-icon]")){img.src=img.dataset.icon;img.removeAttribute("data-icon");}
+      scanOk=true;
+    }catch(e){box.textContent=errorText(e)}finally{setBusy(false)}
+  }
+  $("importRefresh").onclick=load;
+  $("importHtml").onclick=async()=>{
+    if(busy)return;
+    const current=++generation;
+    setBusy(true,"run"); result.hidden=true; progress.hidden=false;
+    progress.querySelector("progress").removeAttribute("value");
+    progress.querySelector("span").textContent="Выберите файл HTML-закладок; чтение и импорт можно отменить";
+    try{
+      const d=await R.json("importBookmarksHtml",{}, {timeout:600000});
+      if(current!==generation)return;
+      showReport(d); setBusy(false);
+    }catch(e){if(current===generation)unknown(e)}
+  };
+  function transferDialog(cookies){
+    if(busy)return;
+    const dialog=document.createElement("dialog"); dialog.className="rooted-transfer-dialog";
+    const form=document.createElement("form"), title=document.createElement("h2"), note=document.createElement("p");
+    title.textContent=cookies?"Импорт зашифрованных cookies":"Импорт паролей из CSV";
+    note.textContent=cookies?"Cookies могут открыть доступ к аккаунтам. Выберите только свой файл, созданный расширением ROOTED. Существующие cookies с тем же именем, доменом и путём могут быть заменены.":"CSV содержит открытые пароли. Импортируйте только свой штатный экспорт браузера; затем удалите CSV. Существующие пароли не перезаписываются.";
+    const label=document.createElement("label"), consent=document.createElement("input");consent.type="checkbox";consent.required=true;
+    label.append(consent,document.createTextNode(" Разрешаю перенос этих данных в мой локальный профиль ROOTED."));
+    const pass=document.createElement("input"); pass.type="password";pass.autocomplete="off";pass.maxLength=1024;pass.required=cookies;pass.hidden=!cookies;
+    pass.placeholder="Пароль файла переноса (не пароль Windows)";pass.setAttribute("aria-label","Пароль зашифрованного файла переноса");
+    const actions=document.createElement("div"), yes=document.createElement("button"), no=document.createElement("button");actions.className="p7-toolbar";
+    yes.type="submit";yes.className="button primary";yes.textContent="Выбрать файл и импортировать";
+    no.type="button";no.className="button";no.textContent="Отмена";no.onclick=()=>dialog.close();actions.append(no,yes);
+    form.append(title,note,label,pass,actions);dialog.append(form);document.body.append(dialog);
+    dialog.addEventListener("close",()=>{pass.value="";dialog.remove()});
+    form.addEventListener("submit",async event=>{
+      event.preventDefault();if(!event.isTrusted || !form.reportValidity() || busy)return;
+      if(typeof window.cefQuery!=="function"){pass.value="";dialog.close();message("Импорт доступен только внутри ROOTED.");return;}
+      const fields={cmd:cookies?"importCookieTransfer":"importPasswordsCsv",consent:true,passphrase:cookies?pass.value:""};
+      pass.value="";dialog.close(); const current=++generation;
+      setBusy(true,"run");result.hidden=true;progress.hidden=false;progress.querySelector("progress").removeAttribute("value");
+      progress.querySelector("span").textContent="Выберите файл. Дождитесь чтения, импорта и сохранения cookies.";
+      try{
+        // Private native request: do not route a transfer password through preview,
+        // modules, logging wrappers or any generic automation interface.
+        const pending=new Promise((resolve,reject)=>window.cefQuery({request:JSON.stringify(fields),persistent:false,
+          onSuccess:value=>{try{resolve(JSON.parse(value||"{}"))}catch(_){reject(new Error("Invalid import response"))}},
+          onFailure:(_,message)=>reject(new Error(message||"Import failed"))}));
+        fields.passphrase="";
+        const response=await pending;if(current!==generation)return;showReport(response);setBusy(false);
+      }catch(error){if(current===generation)unknown(error)}finally{fields.passphrase=""}
+    });
+    dialog.showModal();consent.focus();
+  }
+  $("importCookieTransfer")?.addEventListener("click",event=>{if(event.isTrusted)transferDialog(true)});
+  $("importPasswordsCsv")?.addEventListener("click",event=>{if(event.isTrusted)transferDialog(false)});
+  $("importStart").onclick=async()=>{
+    if(busy)return;
+    const profiles=Object.freeze([...document.querySelectorAll(".import-profile:checked")].map(x=>x.dataset.id));
+    const types=Object.freeze([...document.querySelectorAll("[data-import-type]:checked")].map(x=>x.dataset.importType));
+    if(!types.length)return R.toast("Select at least one data type.");
+    if(!profiles.length)return R.toast("Select at least one profile.");
+    const current=++generation;
+    setBusy(true,"run"); result.hidden=true; progress.hidden=false;
+    progress.querySelector("progress").removeAttribute("value");
+    progress.querySelector("span").textContent="Reading sources, applying records, and waiting for cookie flush";
+    try{
+      const d=await R.json("importRun",{profiles,types}, {timeout:600000});
+      if(current!==generation)return;
+      showReport(d); setBusy(false);
+    }catch(e){if(current===generation)unknown(e)}
+  };
+  cancel.onclick=async()=>{
+    if(!busy||operation!=="run"||cancel.disabled)return;
+    const current=generation; cancel.disabled=true;
+    try{
+      const d=await R.json("importCancel",{}, {timeout:10000});
+      if(d.cancelRequested!==true)throw new Error(d.error||"Native cancellation was not acknowledged");
+      if(current===generation&&busy)message("Отмена запрошена. Ожидание сохранений cookies и финального сброса; принятые изменения не откатываются.");
+    }catch(e){if(current===generation&&busy){unknown(e);cancel.disabled=false}}
+  };
+  status.onclick=async()=>{
+    if(!busy||operation!=="run"||status.disabled)return;
+    const current=generation; status.disabled=true;
+    try{
+      const d=await R.json("importStatus",{}, {timeout:10000});
+      if(current!==generation||!busy)return;
+      if(d.error||(!d.completed&&!d.phase))throw new Error(d.error||"Native status is unavailable");
+      if(d.completed){showReport(d);++generation;setBusy(false)}
+      else message(`Импорт ещё в состоянии «${d.phase||"выполняется"}». Пока принято cookies: ${count(d.cookies)}. Это не итоговый результат.`);
+    }catch(e){if(current===generation&&busy)unknown(e)}
+    finally{if(current===generation)status.disabled=false}
+  };
+  load();
+  // A restored import tab scans while another tab is still active; the native
+  // guard rejects that. In windowed CEF switching tabs does not reliably fire
+  // visibilitychange, so retry on focus and on becoming visible too.
+  const retryScan=()=>{if(!document.hidden&&!busy&&!scanOk)load();};
+  document.addEventListener("visibilitychange",retryScan);
+  window.addEventListener("focus",retryScan);
+}
+if(page==="hotkeys"){R.sectionActive("hotkeys");let bindings=[];const table=$("hotkeyTable"),conflict=$("hotkeyConflict"),addCapture=$("hotkeyAddCapture"),addAction=$("hotkeyAddAction");function combo(e){const p=[];if(e.ctrlKey)p.push("Ctrl");if(e.shiftKey)p.push("Shift");if(e.altKey)p.push("Alt");let k=e.key;if(["Control","Shift","Alt","Meta"].includes(k))return"";const map={" ":"Space",ArrowLeft:"Left",ArrowRight:"Right","+":"Plus","=":"Plus","-":"Minus",Add:"NumpadPlus",Subtract:"NumpadMinus"};k=map[k]||k;if(k.length===1)k=k.toUpperCase();p.push(k);return p.join("+")}function showError(e){conflict.hidden=false;conflict.textContent=e.message||String(e)}function populateActions(){const seen=new Set(),current=addAction.value;addAction.replaceChildren();for(const b of bindings){if(seen.has(b.action)||b.custom)continue;seen.add(b.action);const o=document.createElement("option");o.value=b.action;o.textContent=b.label.replace(/ · .*/,"");addAction.append(o)}if([...addAction.options].some(o=>o.value===current))addAction.value=current}function render(){populateActions();const q=$("hotkeySearch").value.toLocaleLowerCase("ru-RU");table.replaceChildren();for(const b of bindings.filter(x=>(x.label+" "+x.keys).toLocaleLowerCase("ru-RU").includes(q))){const row=document.createElement("div");row.className="hotkey-row";const label=document.createElement("div");label.innerHTML=`<strong>${esc(b.label)}</strong><br><small>${b.custom?"Пользовательское сочетание":esc(b.action)}</small>`;const key=document.createElement("button");key.className="hotkey-capture";key.textContent=b.keys;key.onclick=()=>{key.classList.add("recording");key.textContent="Нажмите сочетание…";key.focus()};key.onkeydown=async e=>{if(!key.classList.contains("recording"))return;e.preventDefault();const keys=combo(e);if(!keys)return;try{const d=await R.json({cmd:"hotkeysRebind",action:b.id||b.action,keys});bindings=d.bindings||[];conflict.hidden=true;render()}catch(err){showError(err);key.textContent=b.keys;key.classList.remove("recording")}};const reset=document.createElement("button");reset.className="quiet-button";reset.textContent="Сбросить";reset.hidden=!!b.custom;reset.onclick=async()=>{try{const d=await R.json({cmd:"hotkeysReset",action:b.id||b.action});bindings=d.bindings||[];render()}catch(e){showError(e)}};const remove=document.createElement("button");remove.className="quiet-button danger";remove.textContent=b.enabled?"Удалить":"Вернуть";remove.onclick=async()=>{try{const d=await R.json(b.enabled?{cmd:"hotkeysRemove",action:b.id||b.action}:{cmd:"hotkeysReset",action:b.id||b.action});bindings=d.bindings||[];render()}catch(e){showError(e)}};key.disabled=!b.enabled;row.classList.toggle("is-disabled",!b.enabled);row.append(label,key,reset,remove);table.append(row)}}async function load(){const d=await R.json({cmd:"hotkeysList"});bindings=d.bindings||[];render()}addCapture.onclick=()=>{addCapture.classList.add("recording");addCapture.textContent="Нажмите сочетание…";addCapture.focus()};addCapture.onkeydown=async e=>{if(!addCapture.classList.contains("recording"))return;e.preventDefault();const keys=combo(e);if(!keys)return;try{const d=await R.json({cmd:"hotkeysAdd",action:addAction.value,keys});bindings=d.bindings||[];conflict.hidden=true;render()}catch(err){showError(err)}finally{addCapture.classList.remove("recording");addCapture.textContent="Нажать комбинацию"}};$("hotkeySearch").oninput=render;$("hotkeyResetAll").onclick=async()=>{const d=await R.json({cmd:"hotkeysReset",action:""});bindings=d.bindings||[];render();R.toast("Горячие клавиши сброшены.")};load()}
+if(page==="settings"){const collision=$("downloadCollision"),ask=$("downloadAsk"),mode=$("logoMode"),fg=$("logoForeground"),bg=$("logoBackground"),colorRow=$("logoColorRow");const set=(k,v)=>R.query({cmd:"setSetting",k,v});const visibility=()=>{if(colorRow)colorRow.hidden=mode.value!=="custom"};R.json({cmd:"settingsData"}).then(x=>{collision.value=x.downloadCollision||"rename";ask.setAttribute("aria-checked",String(x.downloadAsk==="1"));mode.value=x.logoMode||"theme";fg.value=x.logoForeground||"#b6e9c7";bg.value=x.logoBackground||"#131916";visibility()});collision.onchange=()=>set("downloadCollision",collision.value);mode.onchange=async()=>{await set("logoMode",mode.value);visibility()};ask.onclick=async()=>{const n=ask.getAttribute("aria-checked")!=="true";await set("downloadAsk",n?"1":"0");ask.setAttribute("aria-checked",String(n))};fg.oninput=()=>set("logoForeground",fg.value);bg.oninput=()=>set("logoBackground",bg.value)}
+
+async function logo(){let mode="static";try{mode=(await R.json({cmd:"settingsData"})).logoMode||"static"}catch{}document.documentElement.classList.remove("logo-dawn","logo-day","logo-sunset","logo-night");if(mode==="timeOfDay"){const h=new Date().getHours();document.documentElement.classList.add(h<7?"logo-night":h<11?"logo-dawn":h<18?"logo-day":h<22?"logo-sunset":"logo-night")}}logo();addEventListener("rooted-native",e=>{if(e.detail?.type==="download")document.documentElement.classList.toggle("logo-loading",["start","progress"].includes(e.detail.state))});
+})();

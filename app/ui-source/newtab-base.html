@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="ru" data-theme="dark" data-accent="mint">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="referrer" content="no-referrer">
+  <title>Новая вкладка — Rooted</title>
+  <style>
+    /* Rooted · New tab. Один файл, без шрифтов, библиотек и внешних favicon-сервисов. */
+    :root {
+      color-scheme: dark;
+      --bg: #131916; --surface: #1d2521; --raised: #29332d; --dialog: #1c241f;
+      --text: #edf1ec; --muted: #a2ada5; --subtle: #99a59c;
+      --line: #38433c; --control-line: #697b6e;
+      --accent: #b6e9c7; --accent-ink: #172d1f; --accent-soft: #b6e9c712;
+      --glow: #7baf8715; --danger: #f4ab9c;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+    }
+    :root[data-accent="ice"] { --accent: #b3d3ff; --accent-ink: #182b44; --accent-soft: #b3d3ff12; --glow: #76a4d315; }
+    :root[data-accent="sand"] { --accent: #edc8a0; --accent-ink: #352819; --accent-soft: #edc8a012; --glow: #ba916315; }
+    :root[data-accent="lilac"] { --accent: #d2c3f5; --accent-ink: #302442; --accent-soft: #d2c3f512; --glow: #9c83c115; }
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f3f5ef; --surface: #fcfdf9; --raised: #e5ebdf; --dialog: #fcfdf9;
+      --text: #213127; --muted: #55655a; --subtle: #596a5e;
+      --line: #cdd5c8; --control-line: #7b8c7b;
+      --accent: #2c6841; --accent-ink: #ffffff; --accent-soft: #2c684110;
+      --glow: #a8c3a51a; --danger: #ab362b;
+    }
+    :root[data-theme="light"][data-accent="ice"] { --accent: #2c5e9d; --accent-soft: #2c5e9d10; --glow: #97b3d522; }
+    :root[data-theme="light"][data-accent="sand"] { --accent: #825625; --accent-soft: #82562510; --glow: #c8af7e22; }
+    :root[data-theme="light"][data-accent="lilac"] { --accent: #72539a; --accent-soft: #72539a10; --glow: #b5a0d022; }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font: 16px/1.5 var(--sans); color: var(--text); background: var(--bg);
+      background-image: radial-gradient(ellipse at 48% 14%, var(--glow), transparent 65%);
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; }
+    button, a, input { -webkit-tap-highlight-color: transparent; }
+    button { cursor: pointer; }
+    a { color: inherit; text-decoration: none; }
+    button { color: inherit; }
+    button, h1, h2, h3, p { margin: 0; }
+    button { border: 0; background: none; }
+    input { min-width: 0; }
+    [hidden] { display: none !important; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    ::selection { background: var(--accent); color: var(--accent-ink); }
+    .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+    .icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+    .symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+    .shell { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 28px 40px; }
+    .brand { display: flex; align-items: center; gap: 12px; user-select: none; }
+    .brand-mark { width: 32px; height: 32px; color: var(--accent); }
+    .wordmark { font-size: 14px; font-weight: 650; letter-spacing: 2.3px; }
+    .wordmark span { color: var(--accent); letter-spacing: .4px; margin-left: 2px; }
+    .top-actions { display: flex; align-items: center; gap: 24px; }
+    .preview-badge { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+    .preview-badge::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
+    .quiet-button { min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; font-size: 14px; color: var(--muted); transition: background .18s, color .18s; }
+    .quiet-button:hover { background: var(--raised); color: var(--text); }
+    .quiet-button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+    .quiet-button .icon { width: 18px; height: 18px; }
+    main { width: 100%; flex: 1; display: flex; align-items: center; padding: 36px 24px 52px; }
+    .launchpad { width: 100%; max-width: 744px; margin: 0 auto; animation: arrive .48s ease both; }
+    .hero { margin-bottom: 32px; }
+    .dayline { display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--muted); font-size: 14px; margin-bottom: 12px; }
+    .date::first-letter { text-transform: uppercase; }
+    .clock { font-variant-numeric: tabular-nums; letter-spacing: .6px; }
+    h1 { font-size: clamp(34px, 4.6vw, 52px); line-height: 1.15; font-weight: 500; letter-spacing: -1.9px; }
+    .accent-dot { color: var(--accent); }
+    .search { display: flex; align-items: center; gap: 16px; min-height: 76px; padding: 12px 14px 12px 24px; border: 1px solid var(--control-line); border-radius: 12px; background: var(--surface); transition: border-color .18s, box-shadow .18s, background .18s; }
+    .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .search > .icon { color: var(--muted); width: 22px; height: 22px; }
+    .search input { width: 100%; flex: 1; height: 44px; padding: 0; background: transparent; border: 0; outline: none; box-shadow: none; color: var(--text); font-size: 17px; }
+    .search input::placeholder { color: var(--muted); opacity: 1; }
+    .search input::-webkit-search-cancel-button { display: none; }
+    kbd { font-family: var(--mono); font-size: 14px; font-weight: 400; }
+    .search-key { border: 1px solid var(--line); border-radius: 5px; width: 26px; height: 28px; display: grid; place-items: center; color: var(--muted); }
+    .submit { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 8px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); transition: filter .15s, transform .15s; }
+    .submit:hover { filter: brightness(1.08); }
+    .submit:active { transform: scale(.95); }
+    .submit .icon { width: 22px; height: 22px; }
+    .favorites { margin-top: 32px; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 -8px 12px 0; }
+    .section-head h2 { font-size: 16px; font-weight: 500; }
+    .site-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+    .tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px 10px 16px; min-width: 0; min-height: 116px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); transition: transform .18s ease, background .18s, border-color .18s; }
+    .tile:hover { transform: translateY(-3px); background: var(--raised); border-color: var(--control-line); }
+    .tile:focus-visible { border-color: var(--accent); }
+    .site-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; flex: 0 0 auto; color: var(--text); font-weight: 600; font-size: 22px; line-height: 1; }
+    .site-icon svg { width: 28px; height: 28px; }
+    .site-icon img { display: block; width: 28px; height: 28px; object-fit: contain; border-radius: 5px; }
+    .site-icon.fallback { background: var(--accent-soft); color: var(--accent); }
+    .site-title { font-size: 14px; color: var(--text); max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .tile-arrow { position: absolute; top: 9px; right: 9px; width: 14px; height: 14px; color: var(--muted); opacity: 0; transform: translate(-2px, 2px); transition: opacity .18s, transform .18s; }
+    .tile:hover .tile-arrow, .tile:focus-visible .tile-arrow { opacity: 1; transform: none; }
+    .empty-state { grid-column: 1 / -1; min-height: 116px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 4px; text-align: center; padding: 20px; border: 1px dashed var(--control-line); border-radius: 12px; color: var(--muted); font-size: 14px; }
+    .empty-state strong { font-size: 16px; color: var(--text); font-weight: 500; }
+    .mini { display: flex; justify-content: center; align-items: center; margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--line); gap: 24px; }
+    .stat { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); min-width: 0; }
+    .stat .icon { width: 16px; height: 16px; color: var(--subtle); }
+    .stat strong { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); max-width: 13ch; overflow: hidden; text-overflow: ellipsis; }
+    .stat + .stat { border-left: 1px solid var(--line); padding-left: 24px; }
+    .data-note { margin-top: 16px; text-align: center; font-size: 14px; color: var(--muted); }
+    .data-note:empty { display: none; }
+    .foot { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 20px 40px 24px; }
+    .foot nav { display: flex; align-items: center; gap: 12px; margin-left: -12px; }
+    .shortcut { position: absolute; left: 50%; transform: translateX(-50%); color: var(--subtle); font-size: 14px; display: flex; gap: 8px; align-items: center; justify-content: center; white-space: nowrap; text-align: center; }
+    .shortcut kbd { color: var(--muted); min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+    .foot .customize { margin-right: -12px; }
+    .focus-mode .favorites, .focus-mode .mini, .focus-mode .data-note { display: none !important; }
+    .focus-mode .launchpad { max-width: 744px; }
+    .noscript { margin: 24px; color: var(--muted); text-align: center; }
+    /* Локальные настройки. Системные rooted://settings остаются отдельной ссылкой. */
+    dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 48px); max-height: calc(100svh - 48px); padding: 28px; color: var(--text); background: var(--dialog); border: 1px solid var(--control-line); border-radius: 12px; box-shadow: 0 16px 60px #00000030; overflow: auto; }
+    dialog::backdrop { background: #080e0bd9; }
+    dialog[open] { contain: layout paint; }
+    .dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
+    .dialog-head h2 { font-size: 24px; font-weight: 550; line-height: 1.25; letter-spacing: -.5px; }
+    .dialog-head p { font-size: 14px; color: var(--muted); margin-top: 8px; }
+    .icon-button { width: 44px; height: 44px; flex: 0 0 44px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); }
+    .icon-button:hover { color: var(--text); background: var(--raised); }
+    .dialog-head .icon-button { margin: -10px -12px 0 0; }
+    .control-group { padding: 0; margin: 0 0 24px; border: 0; min-width: 0; }
+    .control-group legend { font-size: 14px; color: var(--muted); padding: 0; margin-bottom: 12px; }
+    .theme-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .theme-option { min-height: 92px; padding: 12px 6px; border: 1px solid var(--control-line); border-radius: 8px; color: var(--muted); font-size: 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .theme-option[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .theme-picture { width: 42px; height: 28px; border-radius: 4px; border: 1px solid #728074; background: #19231c; position: relative; overflow: hidden; }
+    .theme-picture::before { content: ""; width: 28px; height: 6px; border-radius: 2px; position: absolute; top: 7px; left: 6px; background: #9caea1; }
+    .theme-picture::after { content: ""; width: 6px; height: 5px; border-radius: 1px; position: absolute; top: 17px; left: 6px; background: #6e8474; box-shadow: 10px 0 #6e8474, 20px 0 #6e8474; }
+    .theme-picture.light { background: #edf3e9; }
+    .theme-picture.system { background: linear-gradient(90deg, #19231c 50%, #edf3e9 50%); }
+    .accent-options { display: flex; gap: 12px; }
+    .accent-option { width: 52px; height: 48px; border: 1px solid var(--control-line); border-radius: 8px; display: grid; place-items: center; }
+    .accent-option[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .swatch { width: 26px; height: 26px; border-radius: 50%; background: var(--swatch); display: grid; place-items: center; color: #18231c; }
+    .swatch .icon { width: 16px; height: 16px; opacity: 0; stroke-width: 2; }
+    .accent-option[aria-pressed="true"] .swatch .icon { opacity: 1; }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; font-size: 14px; cursor: pointer; }
+    .switch-row input { width: 44px; height: 44px; position: absolute; opacity: 0; margin: 0; cursor: pointer; }
+    .switch-target { display: flex; align-items: center; position: relative; width: 44px; height: 44px; flex: 0 0 44px; }
+    .switch-rail { width: 44px; height: 24px; border-radius: 12px; border: 1px solid var(--control-line); background: var(--raised); pointer-events: none; }
+    .switch-rail::after { content: ""; display: block; width: 16px; height: 16px; margin: 3px; border-radius: 50%; background: var(--muted); transition: transform .18s; }
+    .switch-row input:checked + .switch-rail { background: var(--accent); border-color: var(--accent); }
+    .switch-row input:checked + .switch-rail::after { transform: translateX(20px); background: var(--accent-ink); }
+    .switch-row input:focus-visible + .switch-rail { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .dialog-foot { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+    .reset { padding-left: 0; }
+    .field { display: block; margin-bottom: 16px; }
+    .field span { display: block; font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+    .field input { display: block; width: 100%; height: 48px; padding: 0 12px; background: var(--surface); border: 1px solid var(--control-line); border-radius: 8px; color: var(--text); font-size: 16px; }
+    .field input::placeholder { color: var(--muted); }
+    .field input[aria-invalid="true"] { border-color: var(--danger); }
+    .primary-button { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 20px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 14px; font-weight: 600; }
+    .add-submit { width: 100%; margin-top: 20px; }
+    .design-editor-link { width: 100%; gap: 9px; margin-top: 4px; }
+    .design-editor-link .icon { width: 18px; height: 18px; }
+    .error { color: var(--danger); font-size: 14px; margin-top: 8px; }
+    .saved-links { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 20px; }
+    .saved-links h3 { font-size: 14px; font-weight: 500; color: var(--muted); margin-bottom: 12px; }
+    .saved-link { display: flex; align-items: center; gap: 12px; min-height: 52px; }
+    .saved-link-text { flex: 1; min-width: 0; }
+    .saved-link-text span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+    .saved-link-text .host { color: var(--muted); }
+    .storage-notice { margin-top: 12px; font-size: 14px; color: var(--danger); }
+    .toast { position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%); z-index: 10; width: max-content; max-width: min(560px, calc(100vw - 32px)); padding: 12px 20px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--dialog); color: var(--text); font-size: 14px; box-shadow: 0 4px 20px #00000020; text-align: center; pointer-events: none; }
+    @keyframes arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    @media (max-width: 800px) { .topbar { padding: 20px 24px; } .foot { padding: 16px 24px 20px; } .shortcut { display: none; } }
+    @media (max-width: 640px) {
+      .topbar { padding: 16px 20px; gap: 12px; } .top-actions { gap: 8px; } .preview-badge { display: none; }
+      main { padding: 28px 20px 36px; } .hero { margin-bottom: 24px; } h1 { letter-spacing: -1.2px; }
+      .search { padding: 10px 10px 10px 16px; gap: 12px; min-height: 68px; } .search-key { display: none; } .search input { font-size: 16px; }
+      .site-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } .tile { min-height: 108px; padding: 16px 8px 12px; gap: 10px; }
+      .favorites { margin-top: 24px; } .section-head { margin-bottom: 8px; }
+      .mini { gap: 12px; margin-top: 24px; padding-top: 20px; justify-content: space-between; }
+      .stat { flex: 1; flex-wrap: wrap; justify-content: center; gap: 4px 6px; } .stat .icon { display: none; } .stat span { flex-basis: 100%; text-align: center; }
+      .stat + .stat { padding-left: 12px; }
+      .foot { gap: 8px; flex-wrap: wrap; padding: 12px 20px 16px; } .foot nav { gap: 0; flex: 1; } .foot .quiet-button { padding: 0 8px; }
+      .foot nav .icon { display: none; } .foot nav { margin-left: -8px; } .foot .customize { margin-right: -8px; }
+      .customize .button-label { display: none; } .customize { min-width: 44px; }
+      dialog { padding: 24px; } .toast { bottom: 80px; }
+    }
+    @media (max-height: 760px) and (min-width: 641px) {
+      .topbar { padding-top: 16px; padding-bottom: 16px; } main { padding-top: 16px; padding-bottom: 16px; }
+      h1 { font-size: 44px; } .hero { margin-bottom: 24px; } .favorites { margin-top: 20px; }
+      .tile { min-height: 104px; padding-top: 16px; padding-bottom: 12px; gap: 8px; }
+      .mini { margin-top: 20px; padding-top: 16px; } .foot { padding-top: 12px; padding-bottom: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+.site-pager{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:8px;color:var(--muted);font-size:12px}.site-pager button{width:32px;height:32px;border:1px solid var(--line);border-radius:6px}.site-pager button:disabled{opacity:.35}
+@media(max-height:760px){.topbar{padding:12px 24px}main{padding:12px 24px 20px}.hero{margin-bottom:20px}h1{font-size:38px}.search{min-height:60px;padding-top:6px;padding-bottom:6px}.favorites{margin-top:20px}.tile{min-height:94px;padding:12px 8px;gap:8px}.mini{margin-top:16px;padding-top:16px}.foot{padding:8px 24px 12px}.site-icon{width:32px;height:32px}.site-title{font-size:13px}}
+@media(max-width:640px) and (max-height:650px){.topbar{padding:8px 20px}main{padding:8px 20px 12px}.hero{margin-bottom:16px}.dayline{font-size:12px;margin-bottom:8px}h1{font-size:34px}.favorites{margin-top:12px}.mini{padding-top:12px;margin-top:12px}.foot{padding:4px 20px 8px}.tile{min-height:84px}.site-pager{margin-top:4px}}
+@media(max-height:650px){main{padding-top:8px;padding-bottom:10px}.topbar{padding-top:8px;padding-bottom:8px}}
+.favorites{position:relative}.site-pager{position:absolute;top:6px;right:108px;margin-top:0;gap:8px}.site-pager button{width:28px;height:28px}@media(max-width:640px){.section-head h2{font-size:14px}.section-head .quiet-button{font-size:12px}.site-pager{right:100px;top:8px;gap:6px}}
+
+    .tile-remove{position:absolute;top:6px;left:6px;width:30px;height:30px;display:grid;place-items:center;border-radius:7px;color:var(--muted);opacity:0;background:color-mix(in srgb,var(--surface) 88%,transparent);border:1px solid transparent;z-index:2}
+    .tile-remove .icon{width:15px;height:15px}.tile:hover .tile-remove,.tile:focus-within .tile-remove,.tile-remove:focus-visible{opacity:1}.tile-remove:hover{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 55%,var(--line));background:var(--surface)}
+    .search:hover{border-color:color-mix(in srgb,var(--accent) 58%,var(--line))}.search-key{border-color:color-mix(in srgb,var(--accent) 42%,var(--line))}
+    html,body{height:100%;overflow:hidden}.shell{height:100dvh;min-height:0;overflow:hidden}.topbar,.foot{flex:none}main{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+    @media(max-height:560px){.topbar{padding-block:6px}.foot{padding-block:4px}.hero{margin-bottom:10px}.dayline{display:none}h1{font-size:30px}.search{min-height:52px}.favorites{margin-top:10px}.mini{display:none}.tile{min-height:78px}.site-icon{width:28px;height:28px}.site-icon img,.site-icon svg{width:24px;height:24px}}
+
+    html,body{overflow-x:hidden}.shell,.main,.launchpad,.favorites,.tile{min-width:0}.favorites{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
+    @media(max-height:620px){h1{font-size:30px}.search{min-height:52px}.favorites,.mini{margin-top:12px}.tile{min-height:80px}.foot{padding-top:10px;padding-bottom:10px}}
+    @media(max-height:540px){h1{font-size:26px}.search{min-height:44px}.hero{margin-bottom:12px}.foot{padding:6px 20px 8px}.mini{gap:6px}.tile{min-height:72px}}
+    @media(max-height:480px){.hero-copy{display:none}.hero{margin-bottom:8px}.favorites{margin-top:8px}.mini{margin-top:8px}.data-note{display:none}.foot{padding:4px 16px 6px}}
+  </style>
+<script src="greeting.js"></script></head>
+<body>
+  <!-- Векторные символы встроены: при открытии вкладки сеть не нужна. -->
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="6.7"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-up-right" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5c0 5 7.5 10 7.5 10s7.5-5 7.5-10V6L12 3Z"/><path d="m9 11.5 2 2 4-4"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4V4Z"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 5v5h5M3.6 9A9 9 0 1 1 4 17"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="m9.5 3-.7 2.2-2 .9-2.1-.4-2.4 4.1 1.4 1.8v2.3l-1.4 1.8 2.4 4.1 2.2-.4 2 .9.6 2.1h5l.7-2.1 2-.9 2.1.4 2.4-4.1-1.4-1.8v-2.3l1.4-1.8-2.4-4.1-2.1.4-2-.9L14.5 3h-5Z"/><circle cx="12" cy="12.7" r="3"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h6m4 0h6M4 17h10m4 0h2"/><circle cx="12" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></symbol>
+    <symbol id="logo-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.55.1.76-.24.76-.54v-2.07c-3.08.67-3.73-1.3-3.73-1.3-.5-1.28-1.24-1.62-1.24-1.62-1.01-.7.08-.68.08-.68 1.12.08 1.7 1.15 1.7 1.15 1 1.71 2.6 1.22 3.24.93.1-.72.39-1.22.7-1.5-2.46-.28-5.05-1.23-5.05-5.48 0-1.21.43-2.2 1.14-2.97-.11-.28-.5-1.41.11-2.94 0 0 .93-.3 3.05 1.14a10.6 10.6 0 0 1 5.55 0c2.12-1.44 3.05-1.14 3.05-1.14.6 1.53.22 2.66.1 2.94.72.77 1.15 1.76 1.15 2.97 0 4.26-2.59 5.2-5.06 5.47.4.35.75 1.02.75 2.06v3.04c0 .3.2.65.76.54A11.1 11.1 0 0 0 12 .9Z"/></symbol>
+    <symbol id="logo-youtube" viewBox="0 0 28 28"><rect x="1" y="5" width="26" height="18" rx="6" fill="#ff655f"/><path d="m11.5 10 7 4-7 4Z" fill="#30100f"/></symbol>
+    <symbol id="logo-notion" viewBox="0 0 28 28"><rect x="3" y="2" width="22" height="24" rx="3" fill="currentColor"/><path d="M8 21V8h3l7 11V8m-11 0h5m3 0h6m-14 13h5" fill="none" stroke="var(--surface)" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="logo-figma" viewBox="0 0 24 30"><path d="M7 30a5 5 0 0 0 5-5v-5H7a5 5 0 0 0 0 10Z" fill="#5dcca6"/><path d="M2 15a5 5 0 0 1 5-5h5v10H7a5 5 0 0 1-5-5Z" fill="#ac91f0"/><path d="M2 5a5 5 0 0 1 5-5h5v10H7a5 5 0 0 1-5-5Z" fill="#f27b67"/><path d="M12 0h5a5 5 0 0 1 0 10h-5Z" fill="#f4a6a1"/><circle cx="17" cy="15" r="5" fill="#77c6e9"/></symbol>
+    <symbol id="logo-wikipedia" viewBox="0 0 28 28"><text x="14" y="23" text-anchor="middle" fill="currentColor" font-family="Georgia, serif" font-size="27">W</text></symbol>
+    <symbol id="logo-reddit" viewBox="0 0 28 28"><circle cx="14" cy="14" r="13" fill="#f18b63"/><path d="m15 9 1-5 5 1" fill="none" stroke="#382015" stroke-width="1.2"/><circle cx="22" cy="5.5" r="1.8" fill="#382015"/><circle cx="5.5" cy="13" r="2.5" fill="#382015"/><circle cx="22.5" cy="13" r="2.5" fill="#382015"/><ellipse cx="14" cy="15" rx="10" ry="7" fill="#fff5ec"/><circle cx="10" cy="14" r="1.5" fill="#a74823"/><circle cx="18" cy="14" r="1.5" fill="#a74823"/><path d="M10 18q4 3 8 0" fill="none" stroke="#a74823" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  </defs></svg>
+
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand" aria-label="Rooted">
+        <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x=".75" y=".75" width="30.5" height="30.5" rx="9" stroke="currentColor" stroke-opacity=".45"/><path d="M11 23V10h6a4 4 0 0 1 0 8h-6m6 0 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="wordmark">Rooted</div>
+      </div>
+      <div class="top-actions">
+        <span class="preview-badge" id="previewBadge" hidden title="Демо: примеры сайтов. Реальные данные появятся при первом запуске.">Предпросмотр</span>
+        <button class="quiet-button" id="focusToggle" type="button" aria-pressed="false" title="Оставить только поиск"><svg class="icon" aria-hidden="true"><use href="#i-focus"/></svg><span>Фокус</span></button>
+      </div>
+    </header>
+
+    <main>
+      <div class="launchpad">
+        <section class="hero" aria-labelledby="greetingTitle">
+          <div class="dayline"><span class="date" id="date">Ваше пространство</span><time class="clock" id="clock" aria-label="Текущее время"></time></div>
+          <h1 id="greetingTitle"><span id="greeting">Хорошего дня</span><span class="accent-dot">.</span></h1>
+        </section>
+        <form class="search" id="searchForm" role="search" autocomplete="off" action="https://duckduckgo.com/" method="get" target="_blank">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <label class="sr-only" for="q">Поиск или адрес сайта</label>
+          <input id="q" name="q" type="search" placeholder="Поиск или адрес сайта" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+          <kbd class="search-key" aria-hidden="true" title="Нажмите / для поиска">/</kbd>
+          <button class="submit" type="submit" aria-label="Открыть адрес или найти" title="Открыть · Enter"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+        </form>
+
+        <section class="favorites" aria-labelledby="favoritesTitle">
+          <div class="section-head"><h2 id="favoritesTitle">Быстрый доступ</h2><button class="quiet-button" id="addSite" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Добавить</button></div>
+          <div class="site-grid" id="tops" aria-busy="true"></div><div id="sitePager" class="site-pager" hidden><button id="sitesPrev" aria-label="Предыдущие сайты">←</button><span id="sitesPage"></span><button id="sitesNext" aria-label="Следующие сайты">→</button></div>
+        </section>
+
+        <section class="mini" id="mini" aria-label="Статистика браузера">
+          <div class="stat"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><strong id="stat-trackers">—</strong><span id="label-trackers">трекеров</span></div>
+          <div class="stat"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><strong id="stat-sites">—</strong><span id="label-sites">сайтов</span></div>
+          <div class="stat"><svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg><strong id="stat-bookmarks">—</strong><span id="label-bookmarks">закладок</span></div>
+        </section>
+        <p class="data-note" id="dataNote" role="status" aria-live="polite"></p>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <nav aria-label="Разделы браузера">
+        <a class="quiet-button native-link" href="rooted://history"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg>История</a>
+        <a class="quiet-button native-link" href="rooted://bookmarks"><svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg>Закладки</a>
+        <a class="quiet-button native-link" href="rooted://settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>Настройки</a>
+      </nav>
+      <div class="shortcut"><kbd>Ctrl + L</kbd><span>адрес</span><span aria-hidden="true">·</span><kbd>Ctrl + T</kbd><span>вкладка</span></div>
+      <button class="quiet-button customize" id="customize" type="button" aria-label="Оформление новой вкладки" title="Оформление новой вкладки"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg><span class="button-label">Оформление</span></button>
+    </footer>
+  </div>
+
+  <dialog id="appearanceDialog" aria-labelledby="appearanceTitle">
+    <div class="dialog-head"><div><h2 id="appearanceTitle">Оформление новой вкладки</h2><p>Тема, цвет акцента и статистика на этой странице.</p></div><button class="icon-button" type="button" data-close="appearanceDialog" aria-label="Закрыть оформление"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <fieldset class="control-group"><legend>Тема</legend><div class="theme-options">
+      <button class="theme-option" type="button" data-theme-choice="dark" aria-pressed="true"><span class="theme-picture" aria-hidden="true"></span>Тёмная</button>
+      <button class="theme-option" type="button" data-theme-choice="light" aria-pressed="false"><span class="theme-picture light" aria-hidden="true"></span>Светлая</button>
+      <button class="theme-option" type="button" data-theme-choice="system" aria-pressed="false"><span class="theme-picture system" aria-hidden="true"></span>Системная</button>
+    </div></fieldset>
+    <fieldset class="control-group"><legend>Цвет акцента</legend><div class="accent-options">
+      <button class="accent-option" type="button" data-accent-choice="mint" aria-pressed="true" aria-label="Мята" title="Мята"><span class="swatch" style="--swatch:#b6e9c7"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></button>
+      <button class="accent-option" type="button" data-accent-choice="ice" aria-pressed="false" aria-label="Лёд" title="Лёд"><span class="swatch" style="--swatch:#b3d3ff"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></button>
+      <button class="accent-option" type="button" data-accent-choice="sand" aria-pressed="false" aria-label="Песок" title="Песок"><span class="swatch" style="--swatch:#edc8a0"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></button>
+      <button class="accent-option" type="button" data-accent-choice="lilac" aria-pressed="false" aria-label="Сирень" title="Сирень"><span class="swatch" style="--swatch:#d2c3f5"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></button>
+    </div></fieldset>
+    <label class="switch-row" for="showStats">Показывать статистику<span class="switch-target"><input id="showStats" type="checkbox" role="switch" checked><span class="switch-rail" aria-hidden="true"></span></span></label>
+    <a class="primary-button native-link design-editor-link" href="rooted://design"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>Больше настроек оформления</a>
+    <div class="dialog-foot"><button class="quiet-button reset" id="resetAppearance" type="button">Сбросить оформление</button><p>Настройки сохраняются на этом устройстве.</p><p class="storage-notice" data-storage-notice hidden>Сохранение недоступно. Изменения действуют до перезагрузки.</p></div>
+  </dialog>
+
+  <dialog id="siteDialog" aria-labelledby="siteDialogTitle">
+    <div class="dialog-head"><div><h2 id="siteDialogTitle">Добавить сайт в быстрый доступ</h2></div><button class="icon-button" type="button" data-close="siteDialog" aria-label="Закрыть добавление сайта"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <form id="siteForm" novalidate>
+      <label class="field" for="siteName"><span>Название</span><input id="siteName" name="name" maxlength="80" placeholder="Например, Почта" autocomplete="off"></label>
+      <label class="field" for="siteUrl"><span>Адрес сайта</span><input id="siteUrl" name="url" maxlength="2048" placeholder="example.com" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" required aria-describedby="siteError"></label>
+      <p class="error" id="siteError" role="alert" hidden></p>
+      <button class="primary-button add-submit" type="submit">Добавить сайт</button>
+    </form>
+    <section class="saved-links" id="savedLinksSection" hidden><h3>Ваши ярлыки</h3><div id="savedLinks"></div></section>
+    <div class="dialog-foot">Ярлыки хранятся на этой странице, отдельно от закладок браузера.<p class="storage-notice" data-storage-notice hidden>Сохранение недоступно. Изменения действуют до перезагрузки.</p></div>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <noscript><p class="noscript">Для сайтов, статистики и оформления нужен JavaScript. Обычный поиск доступен и без него.</p></noscript>
+
+  <script>
+    (() => {
+      'use strict';
+      // CEF-контракт исходной страницы сохранён:
+      // newtabData -> { top: [{ u, t, f }], stats: { trackers, sites, bookmarks } }
+      // navigate   <- { cmd: 'navigate', url: <исходный пользовательский ввод> }
+      // rooted://history, rooted://bookmarks, rooted://settings открываются напрямую.
+      const $ = (id) => document.getElementById(id);
+      const native = typeof window.cefQuery === 'function';
+      const STORAGE_KEY = 'rooted.newtab.v2';
+      const THEMES = ['dark', 'light', 'system'];
+      const ACCENTS = ['mint', 'ice', 'sand', 'lilac'];
+      const DEFAULTS = { theme: 'dark', accent: 'mint', showStats: true, focus: false, links: [], hiddenSites: [] };
+      const DEMO = [
+        { t: 'GitHub', u: 'https://github.com/' }, { t: 'YouTube', u: 'https://youtube.com/' },
+        { t: 'Notion', u: 'https://www.notion.so/' }, { t: 'Figma', u: 'https://www.figma.com/' },
+        { t: 'Wikipedia', u: 'https://wikipedia.org/' }, { t: 'Reddit', u: 'https://www.reddit.com/' }
+      ];
+      const ICONS = { 'github.com': 'github', 'youtube.com': 'youtube', 'notion.so': 'notion', 'notion.com': 'notion', 'figma.com': 'figma', 'wikipedia.org': 'wikipedia', 'reddit.com': 'reddit' };
+      const media = window.matchMedia('(prefers-color-scheme: dark)');
+      const numberFormat = new Intl.NumberFormat('ru-RU');
+      let prefs = readPrefs();
+      let sourceSites = [];
+      let dataState = native ? 'loading' : 'preview';
+      let toastTimer;
+      let navigatedAt = 0;
+
+      function safeSiteUrl(value) {
+        if (typeof value !== 'string' || !value.trim() || value.length > 2048 || /\s/.test(value.trim())) return null;
+        const raw = value.trim();
+        // Разрешены только web-сайты: данные браузера не могут внедрить javascript: URL.
+        const hostWithPort = /^(?:localhost|[^/:]+\.[^/:]+):\d+(?:[/?#]|$)/i.test(raw);
+        const hasScheme = /^[a-z][a-z\d+.-]*:/i.test(raw) && !hostWithPort;
+        try {
+          const url = new URL(hasScheme ? raw : 'https://' + raw);
+          if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) return null;
+          if (url.hostname !== 'localhost' && !url.hostname.includes('.') && !url.hostname.startsWith('[')) return null;
+          return url.href;
+        } catch (_) { return null; }
+      }
+      function hostOf(value) { try { return new URL(value).hostname.replace(/^www\./, ''); } catch (_) { return ''; } }
+      function cleanSite(value) {
+        if (!value || typeof value !== 'object') return null;
+        const u = safeSiteUrl(value.u);
+        if (!u) return null;
+        return { u, t: typeof value.t === 'string' && value.t.trim() ? value.t.trim().slice(0, 120) : hostOf(u), f: typeof value.f === 'string' ? value.f : '' };
+      }
+      function readPrefs() {
+        let stored;
+        try { stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (_) { stored = {}; }
+        if (!stored || typeof stored !== 'object') stored = {};
+        const appearance = window.RootedUI?.getAppearance() || (native ? document.documentElement.dataset : stored);
+        return {
+          theme: THEMES.includes(appearance.theme) ? appearance.theme : DEFAULTS.theme,
+          accent: ACCENTS.includes(appearance.accent) ? appearance.accent : DEFAULTS.accent,
+          showStats: typeof stored.showStats === 'boolean' ? stored.showStats : true,
+          focus: typeof stored.focus === 'boolean' ? stored.focus : false,
+          links: Array.isArray(stored.links) ? stored.links.map(cleanSite).filter(Boolean).slice(0, 10) : [],
+          hiddenSites: Array.isArray(stored.hiddenSites) ? stored.hiddenSites.filter((u) => typeof u === 'string').slice(0, 100) : []
+        };
+      }
+      function persist() {
+        let ok = true;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs)); } catch (_) { ok = false; }
+        document.querySelectorAll('[data-storage-notice]').forEach((el) => { el.hidden = ok; });
+        return ok;
+      }
+      function applyAppearance() {
+        if (!window.RootedDesign) {
+          document.documentElement.dataset.theme = prefs.theme === 'system' ? (media.matches ? 'dark' : 'light') : prefs.theme;
+          document.documentElement.dataset.accent = prefs.accent;
+        }
+        document.body.classList.toggle('focus-mode', prefs.focus);
+        $('focusToggle').setAttribute('aria-pressed', String(prefs.focus));
+        $('focusToggle').title = prefs.focus ? 'Показать сайты и статистику' : 'Оставить только поиск';
+        $('showStats').checked = prefs.showStats;
+        $('mini').hidden = !prefs.showStats;
+        document.querySelectorAll('[data-theme-choice]').forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.themeChoice === prefs.theme)));
+        document.querySelectorAll('[data-accent-choice]').forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.accentChoice === prefs.accent)));
+      }
+      function toast(message) {
+        clearTimeout(toastTimer);
+        $('toast').textContent = message;
+        $('toast').hidden = false;
+        toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4200);
+      }
+      function updateClock() {
+        const now = new Date();
+        const hour = now.getHours();
+        $('date').textContent = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' }).format(now);
+        $('clock').textContent = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(now);
+        $('clock').dateTime = now.toISOString();
+        $('clock').setAttribute('aria-label', 'Текущее время: ' + $('clock').textContent);
+        $('greeting').textContent = rootedGreeting(now);
+      }
+      function svgIcon(symbol, className = 'icon') {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', className);
+        svg.setAttribute('aria-hidden', 'true');
+        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        use.setAttribute('href', '#' + symbol);
+        svg.append(use);
+        return svg;
+      }
+      function siteIcon(site) {
+        const el = document.createElement('span');
+        el.className = 'site-icon';
+        el.setAttribute('aria-hidden', 'true');
+        const host = hostOf(site.u);
+        const known = Object.keys(ICONS).find((domain) => host === domain || host.endsWith('.' + domain));
+        const fallback = () => {
+          el.replaceChildren();
+          if (known) el.append(svgIcon('logo-' + ICONS[known], 'brand-icon'));
+          else { el.classList.add('fallback'); el.textContent = (site.t || host || 'R').slice(0, 1).toUpperCase(); }
+        };
+        fallback();
+        // Не запрашиваем favicon у стороннего сервиса. Только переданный f или встроенная иконка.
+        const f = site.f || '';
+        if (/^https?:\/\//i.test(f) || (native && /^rooted:\/\//i.test(f)) || /^data:image\/(?:png|jpeg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,/i.test(f)) {
+          const img = document.createElement('img');
+          img.alt = ''; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+          img.onload = () => { el.classList.remove('fallback'); el.replaceChildren(img); };
+          img.onerror = fallback;
+          img.src = f;
+        }
+        return el;
+      }
+      let sitePage=0;
+      function renderSites() {
+        const grid = $('tops');
+        grid.replaceChildren();
+        grid.setAttribute('aria-busy', String(dataState === 'loading'));
+        const seen = new Set();
+        const hidden = new Set(prefs.hiddenSites || []);
+        const sites = [...prefs.links, ...sourceSites].filter((site) => {
+          const key = site.u.replace(/\/$/, '');
+          if (hidden.has(key) || seen.has(key)) return false;
+          seen.add(key); return true;
+        }).slice(0, 10);
+        if (!sites.length) {
+          const empty = document.createElement('div'); empty.className = 'empty-state';
+          const title = document.createElement('strong');
+          title.textContent = dataState === 'loading' ? 'Собираем ваши сайты…' : 'Место для ваших сайтов';
+          const text = document.createElement('span');
+          text.textContent = dataState === 'loading' ? 'Получаем данные из браузера' : 'Нажмите «Добавить», чтобы сохранить первый ярлык.';
+          empty.append(title, text); grid.append(empty); return;
+        }
+        const cols=innerWidth<=640?3:6;const pageSize=cols*(innerHeight<760?1:2);const pageCount=Math.ceil(sites.length/pageSize);sitePage=Math.max(0,Math.min(sitePage,pageCount-1));
+        $('sitePager').hidden=pageCount<=1;$('sitesPage').textContent=(sitePage+1)+' / '+pageCount;
+        $('sitesPrev').disabled=sitePage===0;$('sitesNext').disabled=sitePage>=pageCount-1;
+        sites.slice(sitePage*pageSize,(sitePage+1)*pageSize).forEach((site) => {
+          const a = document.createElement('a');
+          a.className = 'tile'; a.href = site.u; a.title = site.t + ' · ' + hostOf(site.u);
+          a.setAttribute('aria-label', site.t + ' — ' + hostOf(site.u));
+          if (!native) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+          const title = document.createElement('span'); title.className = 'site-title'; title.textContent = site.t;
+          const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'tile-remove';
+          remove.title = 'Убрать из быстрого доступа'; remove.setAttribute('aria-label', 'Убрать «' + site.t + '»'); remove.append(svgIcon('i-close'));
+          remove.onclick = (event) => {
+            event.preventDefault(); event.stopPropagation();
+            const key = site.u.replace(/\/$/, '');
+            const custom = prefs.links.findIndex((item) => item.u.replace(/\/$/, '') === key);
+            if (custom >= 0) prefs.links.splice(custom, 1);
+            else { prefs.hiddenSites ||= []; if (!prefs.hiddenSites.includes(key)) prefs.hiddenSites.push(key); prefs.hiddenSites = prefs.hiddenSites.slice(-100); }
+            persist(); renderSites(); toast('Сайт убран из быстрого доступа.');
+          };
+          a.append(siteIcon(site), title, svgIcon('i-up-right', 'icon tile-arrow'), remove);
+          a.addEventListener('click', (event) => {
+            if (native && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
+              event.preventDefault(); navigate(site.u);
+            }
+          });
+          grid.append(a);
+        });
+      }
+      function plural(n, forms) { return forms[n % 10 === 1 && n % 100 !== 11 ? 0 : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : 2]; }
+      function renderStats(stats = {}) {
+        const labels = { trackers: ['трекер', 'трекера', 'трекеров'], sites: ['сайт', 'сайта', 'сайтов'], bookmarks: ['закладка', 'закладки', 'закладок'] };
+        Object.keys(labels).forEach((key) => {
+          const raw = stats[key];
+          const n = typeof raw === 'number' || (typeof raw === 'string' && /^\d+$/.test(raw)) ? Number(raw) : NaN;
+          const valid = Number.isSafeInteger(n) && n >= 0;
+          $('stat-' + key).textContent = valid ? numberFormat.format(n) : '—';
+          $('stat-' + key).title = valid ? numberFormat.format(n) : 'Нет данных';
+          $('label-' + key).textContent = valid ? plural(n, labels[key]) : labels[key][2];
+        });
+      }
+      function queryNative(payload, timeout = 6000) {
+        return new Promise((resolve, reject) => {
+          let settled = false;
+          const settle = (fn, value) => { if (settled) return; settled = true; clearTimeout(timer); fn(value); };
+          const timer = setTimeout(() => settle(reject, new Error('Тайм-аут ответа браузера')), timeout);
+          try {
+            window.cefQuery({ request: JSON.stringify(payload), onSuccess: (text) => settle(resolve, text), onFailure: () => settle(reject, new Error('Не удалось получить данные браузера')) });
+          } catch (error) { settle(reject, error); }
+        });
+      }
+      async function loadData() {
+        if (!native) {
+          sourceSites = DEMO.map(cleanSite); dataState = 'preview';
+          $('previewBadge').hidden = false;
+          $('dataNote').textContent = 'Показаны примеры — статистика появится с реальными данными';
+          renderSites(); renderStats(); return;
+        }
+        renderSites();
+        try {
+          const response = await queryNative({ cmd: 'newtabData' });
+          const data = typeof response === 'string' ? JSON.parse(response) : response;
+          if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Неверный формат данных');
+          sourceSites = Array.isArray(data.top) ? data.top.map(cleanSite).filter(Boolean).slice(0, 10) : [];
+          dataState = 'ready';
+          renderStats(data.stats && typeof data.stats === 'object' ? data.stats : {});
+          $('dataNote').textContent = '';
+        } catch (_) {
+          sourceSites = []; dataState = 'error'; renderStats();
+          $('dataNote').textContent = 'Данные браузера недоступны. Поиск и ваши ярлыки работают.';
+        }
+        renderSites();
+      }
+      function navigate(raw) {
+        const value = raw.trim();
+        if (!value) { $('q').focus(); return; }
+        if (/^(?:javascript|data|vbscript|file):/i.test(value)) { toast('Этот тип адреса нельзя открыть с новой вкладки.'); return; }
+        if (native) {
+          try {
+            // Передаём исходный ввод: поиск и выбор движка остаются на стороне ROOTED.
+            window.cefQuery({ request: JSON.stringify({ cmd: 'navigate', url: value }), onSuccess: () => {}, onFailure: () => toast('Не удалось открыть адрес. Попробуйте ещё раз.') });
+          } catch (_) { toast('Навигация браузера недоступна. Попробуйте ещё раз.'); }
+        } else {
+          const url = safeSiteUrl(value) || 'https://duckduckgo.com/?q=' + encodeURIComponent(value);
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+      }
+      function showDialog(id) { if (!$(id).open) $(id).showModal(); }
+      function renderSavedLinks() {
+        const container = $('savedLinks'); container.replaceChildren();
+        $('savedLinksSection').hidden = prefs.links.length === 0;
+        prefs.links.forEach((site, index) => {
+          const row = document.createElement('div'); row.className = 'saved-link';
+          const text = document.createElement('div'); text.className = 'saved-link-text';
+          const title = document.createElement('span'); title.textContent = site.t;
+          const host = document.createElement('span'); host.className = 'host'; host.textContent = hostOf(site.u);
+          text.append(title, host);
+          const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'icon-button';
+          remove.setAttribute('aria-label', 'Удалить ярлык «' + site.t + '»'); remove.title = 'Удалить ярлык';
+          remove.append(svgIcon('i-trash'));
+          remove.addEventListener('click', () => {
+            prefs.links.splice(index, 1); persist(); renderSavedLinks(); renderSites();
+            const buttons = container.querySelectorAll('button');
+            if (buttons.length) buttons[Math.min(index, buttons.length - 1)].focus(); else $('siteUrl').focus();
+          });
+          row.append(text, remove); container.append(row);
+        });
+      }
+      function siteError(message) { $('siteError').textContent = message; $('siteError').hidden = false; $('siteUrl').setAttribute('aria-invalid', 'true'); $('siteUrl').focus(); }
+
+      $('searchForm').addEventListener('submit', (event) => {
+        event.preventDefault();
+        // Защита от случайного двойного Enter; не ограничивает следующий новый запрос.
+        const now = Date.now(); if (now - navigatedAt < 350) return; navigatedAt = now;
+        navigate($('q').value);
+      });
+      document.querySelectorAll('.native-link').forEach((link) => link.addEventListener('click', (event) => {
+        if (!native) { event.preventDefault(); toast('Этот раздел откроется внутри браузера ROOTED.'); }
+      }));
+      $('focusToggle').addEventListener('click', () => { prefs.focus = !prefs.focus; applyAppearance(); persist(); });
+      $('customize').addEventListener('click', () => showDialog('appearanceDialog'));
+      $('addSite').addEventListener('click', () => {
+        $('siteForm').reset(); $('siteError').hidden = true; $('siteUrl').removeAttribute('aria-invalid');
+        renderSavedLinks(); showDialog('siteDialog'); $('siteName').focus();
+      });
+      document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => $(button.dataset.close).close()));
+      document.querySelectorAll('dialog').forEach((dialog) => {
+        let outsideDown = false;
+        const outside = (event) => { const r = dialog.getBoundingClientRect(); return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom; };
+        dialog.addEventListener('pointerdown', (event) => { outsideDown = event.target === dialog && outside(event); });
+        dialog.addEventListener('click', (event) => { if (outsideDown && event.target === dialog && outside(event)) dialog.close(); outsideDown = false; });
+      });
+      document.querySelectorAll('[data-theme-choice]').forEach((button) => button.addEventListener('click', () => { prefs.theme = button.dataset.themeChoice; applyAppearance(); persist(); }));
+      document.querySelectorAll('[data-accent-choice]').forEach((button) => button.addEventListener('click', () => { prefs.accent = button.dataset.accentChoice; applyAppearance(); persist(); }));
+      $('showStats').addEventListener('change', () => { prefs.showStats = $('showStats').checked; applyAppearance(); persist(); });
+      $('resetAppearance').addEventListener('click', () => { prefs = { ...DEFAULTS, links: prefs.links, hiddenSites: prefs.hiddenSites }; applyAppearance(); persist(); });
+      if (media.addEventListener) media.addEventListener('change', () => { if (prefs.theme === 'system') applyAppearance(); });
+      else if (media.addListener) media.addListener(() => { if (prefs.theme === 'system') applyAppearance(); });
+      $('siteUrl').addEventListener('input', () => { $('siteUrl').removeAttribute('aria-invalid'); $('siteError').hidden = true; });
+      $('siteForm').addEventListener('submit', (event) => {
+        event.preventDefault();
+        const u = safeSiteUrl($('siteUrl').value);
+        if (!u) { siteError('Введите адрес сайта, например example.com или https://example.com.'); return; }
+        if (prefs.links.some((site) => site.u.replace(/\/$/, '') === u.replace(/\/$/, ''))) { siteError('Этот сайт уже есть в ваших ярлыках.'); return; }
+        if (prefs.links.length >= 10) { siteError('Можно сохранить до 10 ярлыков. Удалите один из списка ниже.'); return; }
+        prefs.links.unshift({ u, t: $('siteName').value.trim() || hostOf(u), f: '' });
+        const saved = persist(); renderSites(); $('siteDialog').close();
+        toast(saved ? 'Сайт добавлен в быстрый доступ.' : 'Ярлык добавлен на эту сессию: сохранение недоступно.');
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.isComposing || document.querySelector('dialog[open]')) return;
+        const target = event.target;
+        const editing = target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable);
+        if (((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') || (event.key === '/' && !editing && !event.ctrlKey && !event.metaKey && !event.altKey)) {
+          event.preventDefault(); $('q').focus(); $('q').select();
+        } else if (event.key === 'Escape' && document.activeElement === $('q')) {
+          if ($('q').value) $('q').value = ''; else $('q').blur();
+        }
+      });
+      // Ctrl+L и Ctrl+T не перехватываются: эти сочетания принадлежат самому браузеру.
+      $('sitesPrev').onclick=()=>{sitePage--;renderSites();};$('sitesNext').onclick=()=>{sitePage++;renderSites();};
+      addEventListener('resize',renderSites);
+      applyAppearance(); updateClock(); loadData();
+      let clockTimer;function refreshClock(){clearTimeout(clockTimer);updateClock();clockTimer=setTimeout(refreshClock,60000-Date.now()%60000+20);}
+      refreshClock();addEventListener('focus',refreshClock);addEventListener('pageshow',refreshClock);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshClock(); });
+    })();
+  </script>
+</body>
+</html>

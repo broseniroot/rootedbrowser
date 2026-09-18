@@ -1,0 +1,11 @@
+{
+  "api": "rooted.design/v1",
+  "meta": { "name": "Deep Forest", "author": "ROOTED example", "description": "Тёмная лесная палитра и мягкий градиент" },
+  "appearance": { "theme": "dark", "accent": "sand" },
+  "tokens": { "bg": "#08120e", "surface": "#10231a", "raised": "#19362a", "dialog": "#0d1d16", "text": "#eff7f1", "muted": "#a5bdad", "line": "#2e5141", "accent": "#d8b56a", "accentInk": "#2b210c", "glow": "#d8b56a18" },
+  "background": { "type": "gradient", "color": "#08120e", "gradient": "radial-gradient(circle at 72% 8%,#244c38 0,transparent 45%),linear-gradient(150deg,#07110d,#14291f)", "image": "", "fit": "cover", "position": "center", "repeat": "no-repeat", "blur": 0, "brightness": 100, "overlay": 0 },
+  "shape": { "radius": 14, "controlRadius": 9, "tabRadius": 12, "borderWidth": 1, "shadow": "soft" },
+  "layout": { "tabsPosition": "top", "toolbarOrder": ["navigation", "omnibox", "shields", "downloads", "ai"], "tabOrder": ["favicon", "title", "audio", "close"], "compactLabels": false },
+  "elements": { "chrome.tab.active": { "style": { "box-shadow": "inset 0 -2px var(--accent)" } } },
+  "customCSS": "@rooted internal.panel { backdrop-filter: blur(12px); }"
+}

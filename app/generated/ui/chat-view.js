@@ -1,0 +1,642 @@
+/* Persistent DOM, safe rich text and a display buffer independent of provider transport. */
+(function (root) {
+  "use strict";
+  const md = markdownit({
+    html: true,
+    linkify: true,
+    breaks: true,
+    typographer: false,
+  });
+  const allowed = new Set(
+    "P BR STRONG B EM I U S DEL CODE PRE BLOCKQUOTE UL OL LI H1 H2 H3 H4 H5 H6 TABLE THEAD TBODY TR TH TD HR A DETAILS SUMMARY".split(
+      " ",
+    ),
+  );
+  const discard = new Set(
+    "SCRIPT STYLE IFRAME OBJECT EMBED SVG MATH FORM INPUT BUTTON TEXTAREA SELECT LINK META BASE".split(
+      " ",
+    ),
+  );
+  const safeURL = (v) => {
+    try {
+      const u = new URL(v);
+      return ["https:", "http:", "mailto:"].includes(u.protocol)
+        ? u.href
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  // Never insert provider-generated HTML into the live document directly.
+  function clean(node) {
+    const f = document.createDocumentFragment();
+    for (const n of node.childNodes) {
+      if (n.nodeType === 3) {
+        f.append(document.createTextNode(n.data));
+        continue;
+      }
+      if (n.nodeType !== 1 || discard.has(n.tagName)) continue;
+      if (n.tagName === "IMG") {
+        const url = safeURL(n.getAttribute("src"));
+        if (url) {
+          const a = document.createElement("a");
+          a.href = url;
+          a.textContent = n.getAttribute("alt") || "Изображение";
+          a.rel = "noopener noreferrer";
+          a.target = "_blank";
+          f.append(a);
+        }
+        continue;
+      }
+      if (!allowed.has(n.tagName)) {
+        f.append(clean(n));
+        continue;
+      }
+      const el = document.createElement(n.tagName.toLowerCase());
+      if (n.tagName === "A") {
+        const href = safeURL(n.getAttribute("href"));
+        if (href) {
+          el.href = href;
+          el.target = "_blank";
+          el.rel = "noopener noreferrer";
+        }
+      }
+      if (n.tagName === "OL" && /^\d+$/.test(n.getAttribute("start") || ""))
+        el.start = Number(n.getAttribute("start"));
+      el.append(clean(n));
+      f.append(el);
+    }
+    return f;
+  }
+  function decorate(block) {
+    for (const table of block.querySelectorAll("table")) {
+      const wrap=document.createElement("div");wrap.className="table-scroll";
+      table.replaceWith(wrap);wrap.append(table);
+    }
+    for (const pre of block.querySelectorAll("pre")) {
+      const wrap=document.createElement("div");wrap.className="code-block";pre.replaceWith(wrap);
+      const bar=document.createElement("div");bar.className="code-bar";
+      const name=document.createElement("span");name.textContent="Code";
+      const copy=document.createElement("button");copy.type="button";copy.textContent="Копировать";
+      copy.onclick=async()=>{try{await navigator.clipboard.writeText(pre.textContent);copy.textContent="Скопировано";}catch{copy.textContent="Выделите код вручную";}};
+      bar.append(name,copy);wrap.append(bar,pre);
+    }
+  }
+  function applyHTML(el,html) {
+    const template=document.createElement("template");template.innerHTML=html;
+    const raw=[...template.content.childNodes];
+    let cursor=el.firstChild;
+    const signatures=[];
+    for(let i=0;i<raw.length;i++){
+      const n=raw[i],signature=n.nodeType===3?"text:"+n.data:n.outerHTML||"";
+      // Sanitization is required only for changed blocks. Unchanged blocks
+      // are already sanitized; never compare against provider HTML in live DOM.
+      const old=el._blocks?.[i];
+      if(old?.signature===signature&&old.nodes.every(x=>x.parentNode===el)){
+        for(const child of old.nodes){if(child!==cursor)el.insertBefore(child,cursor);cursor=child.nextSibling;}
+        signatures.push(old);continue;
+      }
+      // Keep raw nodes in the inert template. Moving an unsanitized IMG to
+      // a normal DocumentFragment can start loads and fire its event handler.
+      const safe=clean({childNodes:[n]});decorate(safe);
+      const nodes=[...safe.childNodes];
+      for(const child of nodes)el.insertBefore(child,cursor);
+      // Remove the old block at this index, preserving later unchanged blocks.
+      if(old)for(const child of old.nodes)if(child.parentNode===el){if(child===cursor)cursor=child.nextSibling;child.remove();}
+      signatures.push({signature,nodes});
+    }
+    while(cursor){const next=cursor.nextSibling;cursor.remove();cursor=next;}
+    el._blocks=signatures;
+  }
+  const jobs=new Map();let worker=null,workerFailed=false,serial=0;
+  function fallback(el,text,done){
+    const run=()=>{if(el._proseWanted!==text)return;applyHTML(el,md.render(text));done?.();};
+    if(root.requestIdleCallback)requestIdleCallback(run,{timeout:120});else setTimeout(run,0);
+  }
+  function ensureWorker(){
+    if(worker||workerFailed)return worker;
+    try{
+      worker=new Worker(new URL("markdown-worker.js",document.baseURI));
+      worker.onmessage=({data})=>{
+        const job=jobs.get(data.id);if(!job)return;jobs.delete(data.id);
+        const {el,text,done}=job;el._proseBusy=false;
+        if(data.error){fallback(el,el._proseWanted,el._proseDone);worker.onerror();return;}
+        // Apply current work even when more text has arrived, then coalesce
+        // the next parse. Skipping every stale result would starve long streams.
+        if(el.isConnected&&(el._proseEpoch||0)===job.epoch){applyHTML(el,data.html);done?.();}
+        if(el.isConnected&&el._proseWanted!==text)proseAsync(el,el._proseWanted,el._proseDone);
+      };
+      worker.onerror=()=>{
+        worker?.terminate();worker=null;workerFailed=true;
+        for(const {el} of jobs.values()){el._proseBusy=false;fallback(el,el._proseWanted,el._proseDone);}jobs.clear();
+      };
+    }catch{workerFailed=true;worker=null;}
+    return worker;
+  }
+  function proseAsync(el,text,done){
+    text=String(text||"");el._proseWanted=text;el._proseDone=done;
+    if(el._proseBusy)return;
+    const w=ensureWorker();if(!w){fallback(el,text,done);return;}
+    el._proseBusy=true;const id=++serial;
+    jobs.set(id,{el,text,done,epoch:el._proseEpoch||0});
+    try{w.postMessage({id,text});}catch{worker.onerror();}
+  }
+  function prose(el,text){
+    text=String(text||"");el._proseEpoch=(el._proseEpoch||0)+1;
+    el._proseWanted=text;applyHTML(el,md.render(text));
+  }
+  function arrive(node){
+    if(matchMedia("(prefers-reduced-motion: reduce)").matches||document.documentElement.dataset.motion==="none")return;
+    requestAnimationFrame(()=>{if(node.isConnected)node.animate([{opacity:.35,transform:"translateY(4px)"},{opacity:1,transform:"none"}],{duration:180,easing:"ease-out"});});
+  }
+  const names = {
+    askUser:"Уточнение у пользователя",openTab:"Открываю вкладку",memoryList:"Файлы памяти",memoryRead:"Читаю память",memoryWrite:"Сохраняю память",
+    browserHelp:"Справка ROOTED",selection:"Читаю выделение",
+    snapshot: "Читаю страницу",
+    source: "Читаю HTML",
+    query: "Ищу элементы",
+    inspect: "Читаю элемент",
+    findText: "Ищу текст на странице",
+    waitFor: "Ожидаю состояние страницы",
+    extract: "Читаю текст",
+    scroll: "Прокрутка",
+    click: "Нажатие",
+    fill: "Ввод текста",
+    select: "Выбор значения",
+    setHTML: "Изменение HTML",
+    setStyles: "Изменение стилей",
+    injectCSS: "Применение CSS",
+    removeElement: "Удаление элемента",
+    removeAds: "Удаление рекламы",
+    evaluate: "JavaScript",
+    cdp: "DevTools",
+    networkStart: "Наблюдение за сетью",
+    networkLog: "Сетевые запросы",
+    responseBody: "Ответ сервера",
+    cookies: "Cookies страницы",
+    setCookie: "Изменение cookie",
+    deleteCookie: "Удаление cookie",
+    consoleLog: "Консоль",
+    sourceResources: "Скрипты страницы",
+    scriptSource: "Исходный код JS",
+    screenshot: "Снимок страницы",
+    plan: "План задачи",
+    navigate: "Переход на страницу",
+    back: "Назад",
+    reload: "Перезагрузка",
+    devtools: "Открытие DevTools",
+  };
+  // Present a bounded, plain-language view first. Raw JSON is opt-in diagnostics.
+  const toolGlyphs={memory:'M4 4h16v16H4zM8 4v16M11 8h5M11 12h5',read:'M3 5h18v14H3zM7 9h10M7 13h6',act:'m9 3 9 10-5 1-2 5z',ask:'M5 4h14v12H9l-4 4zM9 8h6M9 12h3'};
+  function glyph(name){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');p.setAttribute('d',toolGlyphs[name.startsWith('memory')?'memory':name==='askUser'?'ask':['click','fill','select','navigate','openTab','removeElement','setStyles'].includes(name)?'act':'read']);svg.append(p);return svg;}
+  function toolHeading(row,name,records){
+    const last=records.at(-1),pending=records.some(m=>m.pending),failed=records.some(m=>m.error),sum=row.querySelector('summary');
+    row.classList.toggle('failed',failed);sum.replaceChildren();
+    const icon=document.createElement('span'),title=document.createElement('span'),meta=document.createElement('span'),state=document.createElement('span');
+    icon.className='tool-icon';icon.append(glyph(name));title.className='tool-title';title.textContent=names[name]||name;
+    const arg=argumentsLabel(name,last?.args);sum.title=(names[name]||name)+(arg?' · '+arg:'');
+    meta.className='tool-meta';meta.textContent=pending?'В работе':failed?'Ошибка':duration(last?.durationMs||0);state.className='tool-state';state.setAttribute('aria-label',pending?'Выполняется':failed?'Ошибка':'Завершено');
+    // v6.6 drill-down: quote this single call into the composer without expanding it.
+    const ask=document.createElement('button');ask.type='button';ask.className='tool-ask';ask.textContent='Спросить';ask.title='Спросить про этот вызов';ask.setAttribute('aria-label','Спросить про вызов: '+(names[name]||name));
+    ask.onclick=e=>{e.preventDefault();e.stopPropagation();row.dispatchEvent(new CustomEvent('rooted-ask-tool',{bubbles:true,detail:{name,title:names[name]||name,records:row.records?.length?row.records:records}}));};
+    sum.append(icon,title,meta,state,ask);
+  }
+  function friendlyTool(m){
+    const box=document.createElement('div');box.className='tool-friendly';const a=m.args||{},d=m.data||{};
+    const cut=(v,n=700)=>String(v??'').slice(0,n)+(String(v??'').length>n?'…':'');
+    const line=(text,cls)=>{const p=document.createElement('p');p.textContent=text;if(cls)p.className=cls;box.append(p);};
+    if(m.pending){line(m.name==='askUser'?'Агент ждёт ваш ответ. Действия приостановлены.':'Инструмент выполняется. Результат появится здесь.');return box;}
+    if(m.error){line(cut(d.error?.message||d.error||d.message||'Не удалось завершить действие.'));}
+    else {
+      const confirmations={memoryWrite:'Заметка сохранена в памяти диалога.',memoryRead:'Получено содержимое заметки.',memoryList:'Доступные файлы памяти.',askUser:'Ответ получен. Задача может продолжаться.',click:'Инструмент нажатия завершён.',fill:'Инструмент ввода завершён.',navigate:'Переход запрошен.',openTab:'Новая вкладка открыта; загрузка может продолжаться.',screenshot:'Получен снимок страницы.',scroll:'Прокрутка выполнена.',plan:'План задачи обновлён.'};
+      line(confirmations[m.name]||(typeof d==='string'?'Получен ответ инструмента.':'Результат получен.'));
+    }
+    const dl=document.createElement('dl'),field=(label,value)=>{if(value===undefined||value===null||value==='')return;const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=cut(value,300);dl.append(dt,dd);};
+    if(a.name)field('Файл',a.name);if(a.url||d.url)field('Адрес',a.url||d.url);if(a.selector)field('Элемент',a.selector);else if(a.id!==undefined)field('Элемент','№ '+a.id);
+    if(a.question)field('Вопрос',a.question);if(m.name==='askUser')field('Ответ',d.answer||d.text);if(d.title)field('Страница',d.title);
+    if(m.name==='fill'&&a.text)field('Введено',String(a.text).length+' символов');
+    if(d.truncated)field('Объём','Показана часть данных. Полный результат может быть больше.');
+    const keys=[['elements','Элементов'],['links','Ссылок'],['requests','Запросов'],['cookies','Cookie'],['files','Файлов'],['tabs','Вкладок']];
+    for(const [key,label]of keys)if(Array.isArray(d[key]))field(label,d[key].length);
+    for(const [key,label]of [['count','Количество'],['total','Всего'],['status','Статус'],['statusCode','Код ответа']])if(typeof d[key]==='number'||typeof d[key]==='string')field(label,d[key]);
+    if(dl.childNodes.length)box.append(dl);
+    const plan=a.steps||a.items||d.plan;
+    if(m.name==='plan'&&Array.isArray(plan)){const list=document.createElement('ul');list.className='timeline-checklist';for(const item of plan.slice(0,40)){const li=document.createElement('li');li.textContent=(["done","completed"].includes(item.status)?'✓ ':'○ ')+cut(item.text||item.title||item.step||item,180);list.append(li);}box.append(list);}
+    else if(Array.isArray(d.files)){const list=document.createElement('ul');for(const f of d.files.slice(0,8)){const li=document.createElement('li');li.textContent=cut(typeof f==='string'?f:f.name||f.filename||'Файл',120)+(Number.isFinite(f.bytes)?' · '+f.bytes.toLocaleString('ru-RU')+' байт':'');list.append(li);}box.append(list);}
+    let text=typeof d==='string'?d:d.text||d.content||d.answer||d.note;
+    if(typeof text==='string'&&text&&!m.error&&m.name!=='askUser')line(cut(text,900),'result-text');
+    if(!m.error&&!text&&!dl.childNodes.length&&m.name!=='plan')line('Технические данные доступны ниже.','result-text');
+    if(m.image&&/^image\/(png|jpeg|webp)$/.test(m.mime||'')){const img=document.createElement('img');img.className='shot';img.alt='Результат: снимок страницы';img.src='data:'+m.mime+';base64,'+m.image;img.tabIndex=0;img.title='Открыть в полном размере';box.append(img);}
+    return box;
+  }
+  function toolDiagnostics(m){
+    const d=document.createElement('details');d.className='tool-diagnostic';const heading=document.createElement('summary');heading.textContent='Технические данные · JSON';d.append(heading);
+    d.addEventListener('toggle',()=>{if(!d.open||d.querySelector('pre'))return;const pre=document.createElement('pre');
+      const val=JSON.stringify({arguments:m.args,result:m.pending?'Выполняется…':m.data,durationMs:m.durationMs},(key,v)=>/^(image|dataUrl)$/i.test(key)?'[изображение]':/^(password|token|authorization|api[_-]?key|secret)$/i.test(key)?'[скрыто]':v,2)||'';
+      pre.textContent=val.length>20000?val.slice(0,20000)+'\n… Только отображение сокращено.':val;d.append(pre);
+    });return d;
+  }
+
+  function details(label, data) {
+    const d = document.createElement("details");
+    d.className = "context-details";
+    const title = document.createElement("summary");
+    title.textContent = label;
+    d.append(title);
+    d.addEventListener("toggle", () => {
+      if (d.open && !d.querySelector("pre")) {
+        const pre = document.createElement("pre");
+        const str =
+          typeof data === "string" ? data : JSON.stringify(data, null, 2);
+        pre.textContent =
+          str.length > 60000
+            ? str.slice(0, 60000) + "\n… Только отображение сокращено."
+            : str;
+        d.append(pre);
+      }
+    });
+    return d;
+  }
+  function plural(n,one,few,many){return n%100>=11&&n%100<=14?many:n%10===1?one:n%10>=2&&n%10<=4?few:many;}
+  function duration(ms) {
+    if (ms < 1000) return Math.round(ms) + " мс";
+    const sec = Math.round(ms / 1000);
+    return sec < 60
+      ? sec + " с"
+      : Math.floor(sec / 60) + " мин " + (sec % 60) + " с";
+  }
+  function contextDetails(data) {
+    const d = document.createElement("details");
+    d.className = "context-details context-overview";
+    const sum = document.createElement("summary");
+    sum.textContent = data.unavailable
+      ? "Контекст страницы недоступен"
+      : "Контекст страницы" +
+        (data.attachments?.length
+          ? " · +" + data.attachments.length + " фрагм."
+          : "");
+    const card = document.createElement("div");
+    card.className = "context-card";
+    const title = document.createElement("strong");
+    title.textContent = data.title || "Страница";
+    const url = document.createElement("p");
+    url.textContent = data.url || "";
+    url.className = "context-url";
+    const stats = document.createElement("p");
+    stats.textContent = data.unavailable
+      ? String(data.unavailable).slice(0, 250)
+      : [
+          data.text?.length
+            ? data.text.length.toLocaleString("ru-RU") + " символов текста"
+            : "",
+          data.html?.length
+            ? data.html.length.toLocaleString("ru-RU") + " символов HTML"
+            : "",
+          data.elements?.length ? data.elements.length + " элементов" : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+    card.append(
+      title,
+      url,
+      stats,
+      details("Диагностика · исходные данные", data),
+    );
+    d.append(sum, card);
+    return d;
+  }
+  function argumentsLabel(name, a = {}) {
+    let value =
+      a.selector ||
+      a.id ||
+      a.url ||
+      a.direction ||
+      a.method ||
+      a.requestId ||
+      "";
+    if (name === "scroll")
+      value = [a.direction, a.x, a.y, a.deltaY]
+        .filter((x) => x !== undefined)
+        .join(" ");
+    if (name === "evaluate") value = String(a.expression || "").split("\n")[0];
+    return String(value).slice(0, 75);
+  }
+  class View {
+    constructor(container, welcome) {
+      this.el = container;
+      this.welcome = welcome;
+      this.nodes = new Map();
+      this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      this.timer = null;
+      this.dirty = new Set();
+      this.pinned = true;
+      this.el.addEventListener("scroll",()=>{this.pinned=this.el.scrollHeight-this.el.scrollTop-this.el.clientHeight<90;},{passive:true});
+      this.follow = () => {if(this.pinned)this.el.scrollTop=this.el.scrollHeight;};
+    }
+    updateStreaming(m,{display="smooth"}={}) {
+      const node=this.nodes.get(m.uiId);if(!node)return;
+      this.display=display;node.target=m.text||"";node.incomplete=!!m.incomplete;
+      node.classList.toggle("is-thinking",!!m.thinking&&!!m.incomplete);
+      const box=node.thinkingBox;
+      if(box){
+        const label=m.thinking?"Thinking · модель размышляет":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
+        if(box.firstChild.textContent!==label)box.firstChild.textContent=label;
+        box._text=m.reasoningText||"Провайдер пока не передал открытый текст thinking.";
+        const fill=()=>{if(box.open&&box.lastChild.textContent!==box._text)box.lastChild.textContent=box._text;};
+        box.ontoggle=fill;fill();
+      }
+      if(node.painted!==node.target)this.dirty.add(node);
+      this.animate();
+    }
+    render(messages, { display = "smooth", active = false } = {}) {
+      this.display = display;
+      const bottom =
+        this.el.scrollHeight - this.el.scrollTop - this.el.clientHeight < 90;
+      this.pinned=bottom;
+      this.welcome.hidden = !!messages.length;
+      const desired = [];
+      const turnInfo = new Map(),
+        interim = new Set();
+      let current;
+      for (const m of messages) {
+        m.uiId ||= crypto.randomUUID();
+        if (m.role === "user") {
+          current = { user: m, tools: [], assistants: [] };
+          turnInfo.set(m.uiId, current);
+        }
+        if (!current) continue;
+        if (m.role === "tool") current.tools.push(m);
+        if (m.role === "assistant") current.assistants.push(m);
+      }
+      for (const info of turnInfo.values())
+        for (const m of info.assistants)
+          if (m !== info.assistants.at(-1) || m.calls?.length)
+            interim.add(m.uiId);
+      let toolSegment = null;
+      let turn = "start",
+        turnTitle = "Действия в браузере";
+      for (const m of messages) {
+        m.uiId ||= crypto.randomUUID();
+        if (m.role === "user") {
+          turn = m.uiId;
+          turnTitle = m.text.slice(0, 80);
+        }
+        if (m.role === "tool") {
+          const stage = m.args?.task || m.task || turnTitle;
+          if (!toolSegment || toolSegment.turn !== turn || toolSegment.stage !== stage)
+            toolSegment = {turn, stage, key: "tools:" + m.uiId};
+          const key = toolSegment.key;
+          let group = this.nodes.get(key);
+          if (!group) {
+            group = document.createElement("details");
+            group.className = "task-group";
+            group.open = true;
+            group.activity = true;
+            group.turnKey = turn;
+            group.uiKey = key;
+            const sum = document.createElement("summary");
+            const heading = document.createElement("span");
+            heading.className = "task-heading";
+            heading.textContent = stage;
+            const count = document.createElement("span");
+            count.className = "task-count";
+            sum.append(heading, count);
+            group.append(sum);
+            group.rows = new Map();
+            this.nodes.set(key, group);
+          }
+          if (!desired.includes(group)) desired.push(group);
+          let row = group.rows.get(m.callId||m.uiId);
+          if (!row) {
+            row = document.createElement("details");
+            row.className = "tool-row";
+            arrive(row);
+            row.append(document.createElement("summary"));
+            row.records = [];
+            group.rows.set(m.callId||m.uiId, row);
+            group.append(row);
+          }
+          row.nextRecords ||= [];
+          row.nextRecords.push(m);
+          continue;
+        }
+        toolSegment = null;
+        if (m.role === "assistant" && !m.text && !m.reasoningText && !m.incomplete) continue;
+        if (m.role === "assistant" && !m.text && !m.reasoningText && m.calls?.length) continue;
+        let node = this.nodes.get(m.uiId);
+        if (!node) {
+          node = document.createElement("article");
+          node.className = "message " + m.role;
+          arrive(node);
+          node.append(document.createElement("header"));
+          node.body = document.createElement("div");
+          node.body.className = "reply";
+          node.append(node.body);
+          node.painted = "";
+          node.target = "";
+          node.uiKey=m.uiId;
+          this.nodes.set(m.uiId, node);
+        }
+        node.turnKey = turn;
+        node.dataset.status=m.status||"";
+        node.classList.toggle("is-thinking",!!m.thinking&&!!m.incomplete);
+        if(m.role==="assistant"){
+          if(!node.thinkingBox){
+            const box=document.createElement("details");box.className="model-thinking";
+            const sum=document.createElement("summary"),body=document.createElement("div");body.className="thinking-content";box.append(sum,body);node.insertBefore(box,node.body);node.thinkingBox=box;
+          }
+          const box=node.thinkingBox;box.hidden=!m.reasoningText&&!m.incomplete;
+          box.firstChild.textContent=m.thinking?"Thinking · модель размышляет":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
+          // Only provider-supplied visible text. Encrypted/redacted reasoning never enters the UI.
+          box._text=m.reasoningText||"Провайдер пока не передал открытый текст thinking.";
+          box.ontoggle=()=>{if(box.open)box.lastChild.textContent=box._text;};
+          if(box.open)box.lastChild.textContent=box._text;
+        }
+        node.activity = interim.has(m.uiId);
+        node.querySelector("header").textContent =
+          m.role === "event"
+            ? ({summary:"Context",model_changed:"Model",model_selected:"Model",waiting:"Needs input",clarified:"Resumed"}[m.event]||"Agent")
+            : m.role === "user"
+            ? "Вы"
+            : m.role === "error"
+              ? "Задача приостановлена"
+              : (m.modelLabel || m.model || "ROOTED AI") +
+                (m.incomplete ? " · отвечает" : "");
+        node.target = m.text || "";
+        node.incomplete = !!m.incomplete;
+        if(node.painted!==node.target)this.dirty.add(node);
+        if (m.role !== "assistant" || display === "instant" || this.reduced) {
+          if (node.painted !== node.target) {
+            prose(node.body, node.target);
+            node.painted = node.target;
+          }
+        } else if (display === "buffered" && m.incomplete) {
+          node.body.textContent = "Получаю полный ответ…";
+          node.painted = "";
+        }
+        if (m.context && node.context !== m.context) {
+          node.querySelector(".context-details")?.remove();
+          node.append(contextDetails(m.context));
+          node.context = m.context;
+        }
+        if(m.images?.length && node.images!==m.images){
+          node.querySelector(".message-images")?.remove();const box=document.createElement("div");box.className="message-images";
+          for(const x of m.images){if(!root.RootedAIRuntime.validImage(x))continue;const img=document.createElement("img");img.src=x.dataUrl;img.alt=x.name||"Прикреплённое изображение";img.loading="lazy";img.tabIndex=0;img.title="Открыть в полном размере";box.append(img);}node.append(box);node.images=m.images;
+        }
+        desired.push(node);
+      }
+      for (const group of desired.filter((n) => n.rows)) {
+        let total = 0,
+          fail = 0,
+          running = 0;
+        for (const [key, row] of group.rows) {
+          if(!row.nextRecords?.length){row.remove();group.rows.delete(key);continue;}
+          const name=(row.nextRecords||[])[0]?.name||row.records?.[0]?.name||key;
+          const records = row.nextRecords || [];
+          delete row.nextRecords;
+          total += records.length;
+          fail += records.filter((m) => m.error).length;
+          running += records.filter((m) => m.pending).length;
+          const signature = records
+            .map((m) => m.uiId + ":" + !!m.pending + ":" + !!m.error)
+            .join("|");
+          if (signature !== row.signature) {
+            row.classList.toggle("running",records.some(m=>m.pending));
+            if(row.signature && !records.some(m=>m.pending))arrive(row);
+            row.signature = signature;
+            row.records = records;
+            toolHeading(row,name,records);
+            row.querySelectorAll(".tool-result").forEach((n) => n.remove());
+            const fill = () => {
+              if (!row.open || row.querySelector(".tool-result")) return;
+              for (const m of row.records) {
+                const block = document.createElement("div");
+                block.className = "tool-result";
+                block.append(friendlyTool(m),toolDiagnostics(m));
+                row.append(block);
+              }
+            };
+            row.ontoggle = fill;
+            fill();
+          }
+        }
+        group.querySelector(".task-count").textContent = running
+          ? "В работе"
+          : fail
+            ? `${total} · ошибок ${fail}`
+            : `${total} ${plural(total,"действие","действия","действий")}`;
+        group.classList.toggle("failed", !!fail);
+      }
+      const top = [],
+        wrappers = new Map();
+      let segment = null;
+      for (const node of desired) {
+        if (!node.activity) {
+          segment = null;
+          top.push(node);
+          continue;
+        }
+        if (!segment || segment.turn !== node.turnKey)
+          segment = {turn: node.turnKey, key: "activity:" + node.uiKey};
+        const key = segment.key;
+        let wrap = wrappers.get(key);
+        if (!wrap) {
+          wrap = this.nodes.get(key);
+          if (!wrap) {
+            wrap = document.createElement("details");
+            wrap.className = "activity-turn";
+            wrap.append(document.createElement("summary"));
+            wrap.content = document.createElement("div");
+            wrap.content.className = "activity-content";
+            wrap.append(wrap.content);
+            wrap.firstChild.onclick = () => {
+              wrap.userTouched = true;
+            };
+            this.nodes.set(key, wrap);
+            wrap.open = active;
+          }
+          wrap.turnKey = node.turnKey;
+          wrap.next = [];
+          wrappers.set(key, wrap);
+          top.push(wrap);
+        }
+        wrap.next.push(node);
+      }
+      for (const [key, wrap] of wrappers) {
+        const info = turnInfo.get(wrap.turnKey);
+        const tools = wrap.next.flatMap(n => n.rows ? [...n.rows.values()].flatMap(r => r.records || []) : []);
+        const elapsed = info?.user.startedAt
+          ? Math.max(
+              0,
+              (info.user.completedAt || Date.now()) - info.user.startedAt,
+            )
+          : tools.reduce((v, m) => v + (m.durationMs || 0), 0);
+        const done = !!info?.user.completedAt;
+        const failures = tools.filter((m) => m.error).length;
+        wrap.firstChild.textContent =
+          (info?.user.startedAt
+            ? done
+              ? (["error","stopped"].includes(info?.user.outcome)?"Приостановлено · ":"Завершено за ")
+              : active ? (tools.some(m=>m.name==="askUser"&&m.pending)?"Ожидаю ответ · ":"Работаю · ") : "Прервано · "
+            : "Действия · ") +
+          duration(elapsed) +
+          " · " +
+          tools.length +
+          " "+plural(tools.length,"вызов","вызова","вызовов") +
+          (failures ? " · ошибок " + failures : "");
+        if (done && !wrap.userTouched) wrap.open = false;
+        let previous = null;
+        for (const n of wrap.next) {
+          if (previous) {
+            if (previous.nextElementSibling !== n) previous.after(n);
+          } else if (wrap.content.firstElementChild !== n)
+            wrap.content.prepend(n);
+          previous = n;
+        }
+      }
+      const keep = new Set([...desired, ...wrappers.values()]);
+      for (const [k, node] of this.nodes)
+        if (!keep.has(node)) {
+          node.remove();
+          this.nodes.delete(k);this.dirty.delete(node);
+        }
+      let prev = this.welcome;
+      for (const node of top) {
+        if (prev.nextElementSibling !== node) prev.after(node);
+        prev = node;
+      }
+      if (bottom) this.el.scrollTop = this.el.scrollHeight;
+      this.animate();
+    }
+    animate() {
+      if (this.timer) return;
+      const tick = () => {
+        this.timer = null;
+        let more = false;
+        for (const node of this.dirty) {
+          if (
+            !node.body ||
+            node.painted === node.target ||
+            (this.display === "buffered" && node.incomplete)
+          ) {this.dirty.delete(node);continue;}
+          let n = node.painted.length;
+          if (!node.target.startsWith(node.painted)) {
+            n = 0;node.body._proseEpoch=(node.body._proseEpoch||0)+1;
+          }
+          const remain = node.target.length - n;
+          const count =
+            this.reduced || this.display === "instant"
+              ? remain
+              : Math.max(24, Math.ceil(remain / 4));
+          node.painted = node.target.slice(0, n + count);
+          proseAsync(node.body, node.painted, this.follow);
+          if (node.painted !== node.target) more = true;
+          else this.dirty.delete(node);
+        }
+        if (more) this.timer = setTimeout(tick, 70);
+      };
+      this.timer = setTimeout(tick, 35);
+    }
+  }
+  root.RootedChatView = { View, prose, safeURL };
+})(globalThis);

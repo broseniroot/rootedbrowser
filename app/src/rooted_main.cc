@@ -1,0 +1,394 @@
+#include "process_lifecycle.h"
+#include "desktop_services.h"
+#include "app_bound.h"
+#include "automation.h"
+#include "modules.h"
+#include "storage.h"
+#include "design.h"
+#include <windows.h>
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
+
+#include <shlobj.h>
+#include <shellapi.h>
+#include <shobjidl.h>
+#pragma comment(lib, "ole32.lib")
+
+#include <filesystem>
+#include <algorithm>
+#include <string>
+#include <fstream>
+#include <cwctype>
+
+
+HINSTANCE g_hInstance = nullptr;
+COLORREF RootedParseColor(const std::string& value,COLORREF fallback){if(value.size()!=7||value[0]!='#')return fallback;char*end=nullptr;long rgb=strtol(value.c_str()+1,&end,16);if(!end||*end)return fallback;return RGB((rgb>>16)&255,(rgb>>8)&255,rgb&255);}
+std::wstring RootedWriteDynamicIconFile(const DWORD* pixels, COLORREF foreground, COLORREF background) {
+  PWSTR local=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,KF_FLAG_CREATE,nullptr,&local)))return L"";
+  std::filesystem::path folder=std::filesystem::path(local)/L"Rooted"/L"dynamic-icons";CoTaskMemFree(local);std::error_code ec;std::filesystem::create_directories(folder,ec);if(ec)return L"";
+  wchar_t name[96]{};swprintf_s(name,L"rooted-%06lx-%06lx.ico",static_cast<unsigned long>(foreground)&0xffffffUL,static_cast<unsigned long>(background)&0xffffffUL);auto path=folder/name;
+  std::ofstream out(path,std::ios::binary|std::ios::trunc);if(!out)return L"";auto w16=[&](WORD v){out.write(reinterpret_cast<const char*>(&v),sizeof(v));};auto w32=[&](DWORD v){out.write(reinterpret_cast<const char*>(&v),sizeof(v));};
+  w16(0);w16(1);w16(1);out.put(32);out.put(32);out.put(0);out.put(0);w16(1);w16(32);const DWORD imageBytes=sizeof(BITMAPINFOHEADER)+32*32*4+32*4;w32(imageBytes);w32(6+16);
+  BITMAPINFOHEADER header{};header.biSize=sizeof(header);header.biWidth=32;header.biHeight=64;header.biPlanes=1;header.biBitCount=32;header.biCompression=BI_RGB;header.biSizeImage=32*32*4;out.write(reinterpret_cast<const char*>(&header),sizeof(header));
+  for(int y=31;y>=0;--y)out.write(reinterpret_cast<const char*>(pixels+y*32),32*4);DWORD clearMask[32]{};out.write(reinterpret_cast<const char*>(clearMask),sizeof(clearMask));out.close();return out?path.wstring():L"";
+}
+void RootedUpdatePinnedTaskbarIcon(const std::wstring& iconPath) {
+  if(iconPath.empty())return;static std::wstring last;if(last==iconPath)return;last=iconPath;PWSTR roaming=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData,KF_FLAG_DEFAULT,nullptr,&roaming)))return;
+  std::filesystem::path folder=std::filesystem::path(roaming)/L"Microsoft"/L"Internet Explorer"/L"Quick Launch"/L"User Pinned"/L"TaskBar";CoTaskMemFree(roaming);wchar_t executable[MAX_PATH]{};GetModuleFileNameW(nullptr,executable,MAX_PATH);std::error_code ec;
+  for(std::filesystem::directory_iterator it(folder,ec),end;!ec&&it!=end;it.increment(ec)){if(it->path().extension()!=L".lnk")continue;IShellLinkW* link=nullptr;if(FAILED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link))))continue;IPersistFile* persist=nullptr;bool changed=false;
+    if(SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&persist)))&&SUCCEEDED(persist->Load(it->path().c_str(),STGM_READWRITE))){wchar_t target[MAX_PATH]{};link->GetPath(target,MAX_PATH,nullptr,SLGP_RAWPATH);std::wstring stem=it->path().stem().wstring();std::transform(stem.begin(),stem.end(),stem.begin(),[](wchar_t c){return static_cast<wchar_t>(std::towlower(c));});if(_wcsicmp(target,executable)==0||stem.find(L"rooted")!=std::wstring::npos){link->SetIconLocation(iconPath.c_str(),0);changed=SUCCEEDED(persist->Save(nullptr,TRUE));}}
+    if(persist)persist->Release();link->Release();if(changed)SHChangeNotify(SHCNE_UPDATEITEM,SHCNF_PATHW|SHCNF_FLUSH,it->path().c_str(),nullptr);
+  }
+}
+
+void RootedRefreshTaskbarIcon(HWND hwnd) {
+  if(!hwnd)return;std::string mode=RootedStorage::Setting("logoMode"),themeForeground,themeBackground;RootedDesignIconPalette(&themeForeground,&themeBackground);COLORREF foreground=RootedParseColor(RootedStorage::Setting("logoForeground"),RGB(182,233,199));COLORREF background=RootedParseColor(RootedStorage::Setting("logoBackground"),RGB(19,25,22));
+  if(mode.empty()||mode=="theme"){foreground=RootedParseColor(themeForeground,RGB(182,233,199));background=RootedParseColor(themeBackground,RGB(19,25,22));}
+  if(mode=="timeOfDay"){SYSTEMTIME st{};GetLocalTime(&st);if(st.wHour<7||st.wHour>=22){foreground=RGB(105,137,218);background=RGB(10,14,28);}else if(st.wHour<11){foreground=RGB(241,179,141);background=RGB(39,25,20);}else if(st.wHour>=16){foreground=RGB(239,143,174);background=RGB(40,18,29);}}
+  if(mode=="state"){LONG_PTR busy=GetWindowLongPtrW(hwnd,GWLP_USERDATA)?GetPropW(hwnd,L"RootedDownloadBusy")!=nullptr:0;if(busy)foreground=RGB(106,198,255);}
+  HICON base=(HICON)LoadImageW(g_hInstance,MAKEINTRESOURCEW(1),IMAGE_ICON,32,32,LR_DEFAULTSIZE);if(!base)return;BITMAPV5HEADER bi{};bi.bV5Size=sizeof(bi);bi.bV5Width=32;bi.bV5Height=-32;bi.bV5Planes=1;bi.bV5BitCount=32;bi.bV5Compression=BI_BITFIELDS;bi.bV5RedMask=0x00FF0000;bi.bV5GreenMask=0x0000FF00;bi.bV5BlueMask=0x000000FF;bi.bV5AlphaMask=0xFF000000;void*bits=nullptr;HDC screen=GetDC(nullptr);HBITMAP color=CreateDIBSection(screen,(BITMAPINFO*)&bi,DIB_RGB_COLORS,&bits,nullptr,0);HDC mem=CreateCompatibleDC(screen);auto old=SelectObject(mem,color);DrawIconEx(mem,0,0,base,32,32,0,nullptr,DI_NORMAL);auto*p=(DWORD*)bits;for(int y=0;y<32;y++)for(int x=0;x<32;x++){int i=y*32+x;BYTE alpha=BYTE(p[i]>>24);int rx=x<9?9-x:(x>22?x-22:0),ry=y<9?9-y:(y>22?y-22:0);bool rounded=(x>=2&&x<=29&&y>=2&&y<=29)&&(rx*rx+ry*ry<=49);if(!rounded){p[i]=0;continue;}if(alpha){BYTE lum=BYTE((((p[i]>>16)&255)*54+((p[i]>>8)&255)*183+(p[i]&255)*19)>>8);BYTE rr=BYTE(GetRValue(foreground)*.78+lum*.22),gg=BYTE(GetGValue(foreground)*.78+lum*.22),bb=BYTE(GetBValue(foreground)*.78+lum*.22);p[i]=(DWORD(alpha)<<24)|(DWORD(rr)<<16)|(DWORD(gg)<<8)|bb;}else if(rounded)p[i]=0xFF000000|(DWORD(GetRValue(background))<<16)|(DWORD(GetGValue(background))<<8)|GetBValue(background);}
+  std::wstring pinnedIcon=RootedWriteDynamicIconFile(p,foreground,background);SelectObject(mem,old);DeleteDC(mem);ReleaseDC(nullptr,screen);HBITMAP mask=CreateBitmap(32,32,1,1,nullptr);ICONINFO ii{TRUE,0,0,mask,color};HICON icon=CreateIconIndirect(&ii);DeleteObject(mask);DeleteObject(color);DestroyIcon(base);if(!icon)return;auto previous=(HICON)GetPropW(hwnd,L"RootedDynamicIcon");SendMessageW(hwnd,WM_SETICON,ICON_BIG,(LPARAM)icon);SendMessageW(hwnd,WM_SETICON,ICON_SMALL,(LPARAM)icon);static HICON classIcon=nullptr;HICON classCopy=CopyIcon(icon);if(classCopy){SetClassLongPtrW(hwnd,GCLP_HICON,(LONG_PTR)classCopy);SetClassLongPtrW(hwnd,GCLP_HICONSM,(LONG_PTR)classCopy);if(classIcon)DestroyIcon(classIcon);classIcon=classCopy;}ITaskbarList3*taskbar=nullptr;if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&taskbar)))){if(SUCCEEDED(taskbar->HrInit()))taskbar->SetOverlayIcon(hwnd,nullptr,L"");taskbar->Release();}RootedUpdatePinnedTaskbarIcon(pinnedIcon);SetPropW(hwnd,L"RootedDynamicIcon",icon);if(previous&&previous!=icon)DestroyIcon(previous);SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST|SHCNF_FLUSHNOWAIT,nullptr,nullptr);
+}
+
+
+// windowsx.h's coordinate macros, defined locally to avoid its GetNextSibling
+// macro colliding with cef_dom.h.
+#undef GET_X_LPARAM
+#define GET_X_LPARAM(lp) ((int)(short)LOWORD(lp))
+#undef GET_Y_LPARAM
+#define GET_Y_LPARAM(lp) ((int)(short)HIWORD(lp))
+
+#include "include/cef_app.h"
+#include "include/cef_command_line.h"
+
+#include "rooted_app.h"
+#include "shell.h"
+#include "omnibox.h"
+#include "ai.h"
+#include "devtools.h"
+#include "shields.h"
+#include "tab_drag.h"
+
+namespace {
+
+LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
+                               LPARAM lparam);
+
+constexpr ULONG_PTR kRootedCopyDataMagic = 0x524F4F54;  // 'ROOT'
+
+int g_cascade = 0;
+
+std::string WideToUtf8(const std::wstring& w) {
+  if (w.empty()) {
+    return "";
+  }
+  int n = ::WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()),
+                                nullptr, 0, nullptr, nullptr);
+  std::string s(n, '\0');
+  ::WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()),
+                        s.data(), n, nullptr, nullptr);
+  return s;
+}
+
+std::wstring GetRootedDataDir() {
+  std::wstring dir;
+  PWSTR local_app_data = nullptr;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr,
+                                     &local_app_data))) {
+    dir = std::wstring(local_app_data) + L"\\Rooted";
+    CoTaskMemFree(local_app_data);
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  return dir;
+}
+
+void EnsureWindowClass(HINSTANCE hInstance) {
+  static bool registered = false;
+  if (registered) {
+    return;
+  }
+  WNDCLASSEXW wc = {sizeof(wc)};
+  wc.style = CS_HREDRAW | CS_VREDRAW;
+  wc.lpfnWndProc = &RootedWndProc;
+  wc.hInstance = hInstance;
+  wc.hCursor = ::LoadCursorW(nullptr, IDC_ARROW);
+  wc.hIcon = (HICON)::LoadImageW(hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                32, 32, LR_DEFAULTSIZE);
+  wc.hIconSm = (HICON)::LoadImageW(hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                   16, 16, LR_DEFAULTSIZE);
+  wc.hbrBackground = ::CreateSolidBrush(RGB(20, 27, 23));  // --bg
+  wc.lpszClassName = L"RootedMainWindow";
+  ::RegisterClassExW(&wc);
+  registered = true;
+}
+
+// One browser window = one custom-chrome Win32 window + one RootedShell
+// (chrome UI browser + its tabs). Called for the first window at startup and
+// for every second-launch handoff.
+HWND CreateRootedWindow(const std::wstring& url, int show_cmd, bool empty = false, const POINT* point = nullptr) {
+  EnsureWindowClass(g_hInstance);
+
+  RECT workarea;
+  ::SystemParametersInfoW(SPI_GETWORKAREA, 0, &workarea, 0);
+  if(point){MONITORINFO mi{sizeof(mi)};if(GetMonitorInfoW(MonitorFromPoint(*point,MONITOR_DEFAULTTONEAREST),&mi))workarea=mi.rcWork;}
+  const int wa_w = workarea.right - workarea.left;
+  const int wa_h = workarea.bottom - workarea.top;
+  // Start at ~85% of the workarea so that maximize visibly grows the window.
+  const bool small_screen = wa_w < 1100 || wa_h < 620;
+  const int width = small_screen ? wa_w : wa_w * 85 / 100;
+  const int height = small_screen ? wa_h : wa_h * 85 / 100;
+  const int x = point?(std::clamp)(int(point->x)-80,int(workarea.left),int(workarea.right)-width):workarea.left+(wa_w-width)/2;
+  const int y = point?(std::clamp)(int(point->y)-16,int(workarea.top),int(workarea.bottom)-height):workarea.top+(wa_h-height)/2;
+  const int offset = point?0:(g_cascade++ % 4) * 36;
+
+  HWND hwnd = ::CreateWindowExW(
+      0, L"RootedMainWindow", L"Rooted",
+      WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x + offset, y + offset, width,
+      height, nullptr, nullptr, g_hInstance, nullptr);
+
+  if(!hwnd)return nullptr;
+  // Force the (customized) WM_NCCALCSIZE to run once, then apply the final
+  // geometry. Without this the frame lingers until the first real resize.
+  ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED |
+                     SWP_NOACTIVATE);
+  ::SetWindowPos(hwnd, nullptr, x + offset, y + offset, width, height,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+
+  RootedShell* shell = new RootedShell();
+  shell->Init(hwnd);
+  if (!url.empty()) {
+    shell->NewTab(WideToUtf8(url));
+  } else if (!empty) {
+    const auto saved = RootedShell::LoadSavedSession();
+    shell->NewTab("");  // always show a usable new-tab page immediately
+    if (!saved.empty()) shell->PromptRestoreSession(saved);
+  }
+  ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(shell));
+  ::SetTimer(hwnd,0x524C,60000,nullptr);
+
+  ::ShowWindow(hwnd, show_cmd);
+  ::UpdateWindow(hwnd);
+  // Explorer creates the taskbar button when the window becomes visible. Set
+  // the generated icon afterwards so the live button does not keep the class
+  // resource that was present during CreateWindowEx.
+  RootedRefreshTaskbarIcon(hwnd);
+  ::RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE | RDW_NOERASE);
+  ::SetForegroundWindow(hwnd);
+  return hwnd;
+}
+
+LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
+                               LPARAM lparam) {
+  auto* shell = reinterpret_cast<RootedShell*>(
+      ::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+
+  switch (msg) {
+    case WM_ERASEBKGND: {
+      RECT r; ::GetClientRect(hwnd,&r);
+      HBRUSH b=::CreateSolidBrush(RGB(20,27,23));
+      ::FillRect(reinterpret_cast<HDC>(wparam),&r,b); ::DeleteObject(b);
+      return 1;
+    }
+    case WM_DPICHANGED: {
+      auto r=reinterpret_cast<RECT*>(lparam);
+      ::SetWindowPos(hwnd,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);
+      if(shell){if(shell->IsFullscreen())shell->ApplyFullscreen();else shell->Layout();}
+      return 0;
+    }
+    case WM_KEYDOWN:
+      if(shell && wparam==VK_F11){if(!(lparam&(1L<<30)))shell->ToggleFullscreen();return 0;}
+      break;
+    case WM_DISPLAYCHANGE:
+      if(shell&&shell->IsFullscreen())shell->ApplyFullscreen();break;
+    case WM_NCCALCSIZE: {
+      if(shell&&shell->IsFullscreen())return 0;
+      // Custom chrome with NATIVE resize borders: the client rect is inset by
+      // the frame padding on left/right/bottom (DefWindowProc then provides
+      // resize zones + cursors there), while the top stays flush with the
+      // window so our tab strip sits at the very top. When maximized the
+      // window inflates past the monitor on all sides, so inset all four.
+      if (wparam) {
+        auto* rc = reinterpret_cast<LPRECT>(lparam);
+        const int pad = ::GetSystemMetrics(SM_CXFRAME) +
+                        ::GetSystemMetrics(SM_CXPADDEDBORDER);
+        rc->left += pad;
+        rc->right -= pad;
+        rc->bottom -= pad;
+        if (::IsZoomed(hwnd)) {
+          rc->top += pad;
+        }
+        return 0;
+      }
+      break;
+    }
+    case WM_COPYDATA: {
+      // Handoff from a second rooted.exe launch: open a new window with our
+      // own shell (like Brave does), never a chrome-style window.
+      auto* cds = reinterpret_cast<COPYDATASTRUCT*>(lparam);
+      if (shell && cds && cds->lpData && cds->cbData >= sizeof(wchar_t) && cds->cbData <= 65536 && cds->cbData % sizeof(wchar_t) == 0 && cds->dwData == kRootedCopyDataMagic) {
+        const std::wstring payload(static_cast<const wchar_t*>(cds->lpData),
+                                   cds->cbData / sizeof(wchar_t) - 1);
+        std::wstring url;
+        if (payload.rfind(L"url|", 0) == 0) {
+          url = payload.substr(4);
+        }
+        CreateRootedWindow(url, SW_SHOW);
+        ::SetForegroundWindow(hwnd);
+      }
+      return TRUE;
+    }
+    case WM_MOVE:
+    case WM_SIZE:
+      if (shell) {
+        shell->Layout();
+        if (msg == WM_SIZE && wparam != SIZE_MINIMIZED) {
+          shell->PresentAfterResize();
+          // Phase 7: force DWM/ANGLE surfaces to present after rapid resize.
+          ::RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_NOERASE);
+        }
+      }
+      break;
+    case kRootedNotificationMessage:
+      if(shell&&(LOWORD(lparam)==NIN_BALLOONUSERCLICK||LOWORD(lparam)==WM_LBUTTONUP||LOWORD(lparam)==NIN_SELECT))shell->OpenAIResult();return 0;
+    case WM_SETTINGCHANGE:
+      if(shell)shell->SettingsChanged();break;
+    case WM_TIMER:
+      if(wparam==0x524C){RootedRefreshTaskbarIcon(hwnd);return 0;}
+      if(wparam==0x524D&&shell){shell->TickAIMotion();return 0;}
+      if(wparam==0x524E&&shell){shell->TickMenuMotion();return 0;}
+      if(wparam==0x524F&&shell){shell->TickSessionMotion();return 0;}
+      if(wparam==0x5250&&shell){RootedOmniboxTick(shell);return 0;}break;
+    case WM_ACTIVATE:
+      if(shell){if(LOWORD(wparam)==WA_INACTIVE)RootedOmniboxHide(shell);else{shell->ReadAI();RootedRequestDevToolsLayout(shell);}}break;
+    case WM_CLOSE:
+      if (shell) {
+        shell->CloseWindow();
+        return 0;  // quit happens when the last window closes
+      }
+      break;
+    case WM_DESTROY:{KillTimer(hwnd,0x524C);KillTimer(hwnd,0x524D);KillTimer(hwnd,0x524E);KillTimer(hwnd,0x524F);auto icon=(HICON)RemovePropW(hwnd,L"RootedDynamicIcon");if(icon)DestroyIcon(icon);RootedRemoveNotification(hwnd);break;}
+  }
+  return ::DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
+}  // namespace
+
+RootedShell* RootedCreateTransferWindow(POINT p) {
+  HWND hwnd=CreateRootedWindow(L"",SW_SHOW,true,&p);
+  return hwnd?RootedShell::ForWindow(hwnd):nullptr;
+}
+
+int APIENTRY wWinMain(HINSTANCE hInstance,
+                      HINSTANCE,
+                      LPWSTR,
+                      int n_cmd_show) {
+  g_hInstance = hInstance;
+  // App-Bound helper mode: a short-lived process without CEF or browser init.
+  // It runs from the target browser's own directory so that browser's
+  // elevation service accepts the caller path, and prints "OK <hex key>" to
+  // the piped stdout. Everything stays on this machine.
+  if (::wcsstr(::GetCommandLineW(), L"--rnm-appbound")) {
+    const wchar_t* flag = ::wcsstr(::GetCommandLineW(), L"--rnm-appbound") + 14;
+    while (*flag == L' ' || *flag == L'"') ++flag;
+    std::string hex;
+    for (const wchar_t* p = flag; *p && *p != L' ' && *p != L'"' && hex.size() < 8192; ++p)
+      if (*p > 0 && *p < 128) hex.push_back(static_cast<char>(*p));
+    return AppBoundElevatorClientMain(hex);
+  }
+  ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+  CefMainArgs main_args(hInstance);
+  CefRefPtr<RootedApp> app(new RootedApp);
+
+  // Subprocess mode: CEF relaunches rooted.exe with --type=... for
+  // renderer/GPU/network/utility processes.
+  CefRefPtr<CefCommandLine> command_line = CefCommandLine::CreateCommandLine();
+  command_line->InitFromString(::GetCommandLineW());
+  if (command_line->HasSwitch("type")) {
+    RootedEnterChildLifecycle(command_line);
+    return CefExecuteProcess(main_args, app, nullptr);
+  }
+
+  // Single instance: a second launch hands "open a window" to the running
+  // browser and exits, instead of Chromium's profile singleton spawning a
+  // chrome-style window without our client.
+  HANDLE instance_mutex =
+      ::CreateMutexW(nullptr, TRUE, L"Rooted_BrowserSingleInstance");
+  if (instance_mutex && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    HWND target = ::FindWindowW(L"RootedMainWindow", nullptr);
+    if (target) {
+      std::wstring payload = L"openwindow";
+      if (command_line->HasArguments()) {
+        CefCommandLine::ArgumentList args;
+        command_line->GetArguments(args);
+        if (!args.empty() && !args[0].empty()) {
+          payload = L"url|" +
+                    std::wstring(reinterpret_cast<const wchar_t*>(
+                        args[0].c_str()));
+        }
+      }
+      COPYDATASTRUCT cds;
+      cds.dwData = kRootedCopyDataMagic;
+      cds.cbData = static_cast<DWORD>((payload.size() + 1) * sizeof(wchar_t));
+      cds.lpData = (PVOID)payload.c_str();
+      DWORD_PTR result = 0;
+      ::SendMessageTimeoutW(target, WM_COPYDATA, 0, (LPARAM)&cds, SMTO_NORMAL,
+                            2000, &result);
+      ::SetForegroundWindow(target);
+    }
+    return 0;
+  }
+
+  RootedInitializeProcessLifecycle();
+  CefSettings settings;
+  settings.no_sandbox = true;  // cef_sandbox.lib is wired up in Phase 7
+  CefString(&settings.cache_path) = GetRootedDataDir();
+  CefString(&settings.log_file) = GetRootedDataDir() + L"\\debug.log";
+  settings.log_severity = LOGSEVERITY_WARNING;
+
+  if (!CefInitialize(main_args, settings, app.get(), nullptr)) {
+    RootedFinishProcessLifecycle();
+    return 1;
+  }
+  // Main thread is now the CEF browser UI thread.
+
+  ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  RootedShell::SetSessionPath(GetRootedDataDir() + L"\\session.json");
+  RootedStorage::SetDataDir(GetRootedDataDir());
+  // Ф4: filter lists + shield settings live under <profile>\filters\ and must
+  // be ready before the first tab issues a request.
+  RootedShieldsInit();
+  // Phase 6 startup order: browser core -> loopback WS -> isolated host.
+  // The browser owns scanning/trust state; module JavaScript never runs here.
+  if (!RootedAutomationInitialize()) return 1;
+  RootedModulesInitialize(GetRootedDataDir());
+
+  std::wstring startup_url;
+  if (command_line->HasArguments()) {
+    CefCommandLine::ArgumentList args;
+    command_line->GetArguments(args);
+    if (!args.empty()) {
+      startup_url = std::wstring(
+          reinterpret_cast<const wchar_t*>(args[0].c_str()));
+    }
+  }
+
+  CreateRootedWindow(startup_url, n_cmd_show);
+  RootedModulesStartHost();
+
+  CefRunMessageLoop();
+
+  // The host needs the private WS until it has acknowledged shutdown.
+  RootedModulesShutdown();
+  RootedAutomationShutdown();
+  AiShutdown();
+  CefShutdown();
+  RootedFinishProcessLifecycle();
+  if (instance_mutex) {
+    ::ReleaseMutex(instance_mutex);
+    ::CloseHandle(instance_mutex);
+  }
+  return 0;
+}

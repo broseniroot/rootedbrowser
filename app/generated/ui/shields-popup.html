@@ -1,0 +1,162 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Блокировщик</title><link rel="stylesheet" href="app.css"><script src="common.js"></script><style>html,body{height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:var(--dialog);border:1px solid var(--line);border-radius:10px;padding:14px 16px 12px;font-size:14px}header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--line)}header .eyebrow{font-size:10px;letter-spacing:.13em;color:var(--muted);margin:0 0 4px}h1{font-size:17px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}header button{background:transparent;color:var(--muted);width:30px;height:30px;font-size:20px;flex:none;border-radius:7px}header button:hover{background:var(--raised);color:var(--text)}#body{flex:1;overflow:auto;min-height:0;padding-top:12px}.hero{display:flex;align-items:baseline;gap:10px}.hero b{font-size:34px;line-height:1;font-weight:600;color:var(--accent);letter-spacing:-.03em}.hero span{font-size:12px;color:var(--muted);line-height:1.4}.scale{font-size:11px;color:var(--muted);margin:6px 0 0}.chips{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 0}.chip{font-size:11px;padding:3px 8px;border-radius:20px;background:var(--accent-chip);color:var(--accent)}.chip.quiet{background:var(--surface);color:var(--muted)}.master{display:flex;align-items:center;gap:12px;margin:14px 0 0;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}.master-copy{flex:1;min-width:0}.master-copy strong{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.master-copy p{margin:3px 0 0;font-size:12px;color:var(--muted)}details{margin:12px 0 0;border-top:1px solid var(--line);padding-top:8px}summary{cursor:pointer;min-height:34px;display:flex;align-items:center;font-size:13px;color:var(--text);list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:'›';margin-left:auto;color:var(--muted);font-size:17px;transition:transform .18s}details[open] summary:after{transform:rotate(90deg)}.row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}.row-copy{flex:1;min-width:0}.row-copy span{display:block;font-size:13px;overflow-wrap:anywhere}.row-copy small{color:var(--muted);font-size:11px}.switch:disabled{opacity:.45;cursor:default}#status{margin:12px 0 0;font-size:12px;color:var(--accent);line-height:1.5;overflow-wrap:anywhere}#status.error{color:var(--danger)}#reload{margin:10px 0 0;width:100%;min-height:38px;border:1px solid var(--control-line);background:var(--surface);color:var(--text);border-radius:8px;font-size:13px}#reload:hover{border-color:var(--accent)}footer{padding-top:10px;margin-top:10px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px}footer button{flex:1;min-width:0;min-height:34px;background:transparent;color:var(--muted);border-radius:7px;font-size:12px;padding:6px 8px}footer button:hover{background:var(--raised);color:var(--text)}footer #all{flex:0 0 100%;border:1px solid var(--line);background:var(--surface);color:var(--text);min-height:38px;font-size:13px}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}</style></head><body data-page="shieldsPopup"><header><div><p class="eyebrow">БЛОКИРОВЩИК</p><h1 id="host">—</h1></div><button type="button" id="close" aria-label="Закрыть">×</button></header><div id="body"><div class="hero"><b id="count">0</b><span id="countLabel">заблокировано на этом сайте</span></div><p class="scale" id="scale"></p><div class="chips" id="chips"></div><div class="master"><div class="master-copy"><strong id="masterLabel">Защита включена</strong><p id="masterNote">Настройка действует на этот сайт</p></div><button type="button" class="switch" id="master" role="switch" aria-checked="true" aria-labelledby="masterLabel"><span class="switch-track"></span></button></div><details id="adv"><summary>Расширенное управление</summary><div id="advRows"></div></details><p id="status" role="status" hidden></p><button type="button" id="reload" hidden>Обновить страницу</button></div><footer><button type="button" id="resetSite" hidden>Сбросить настройки сайта</button><button type="button" id="resetCounters">Обнулить счётчики</button><button type="button" id="all">Все настройки блокировщика ↗</button></footer><script>
+(() => {
+  "use strict";
+  const R = window.RootedUI, $ = (id) => document.getElementById(id);
+  // Ключи и подписи совпадают со страницей rooted://shields, чтобы меню и
+  // полная страница не расходились в формулировках.
+  const KEYS = [
+    ["ads", "Блокировать рекламу", "Рекламные сети и баннеры"],
+    ["trackers", "Блокировать трекеры", "Аналитика, пиксели, телеметрия"],
+    ["cosmetic", "Убирать пустые места", "Прячет контейнеры от рекламы"],
+    ["https", "Подключаться по HTTPS", "http поднимается до https"],
+    ["params", "Чистить метки в ссылках", "utm_*, fbclid, gclid, yclid"],
+    ["referrer", "Обрезать referrer", "Стороннему сайту уходит только домен"],
+  ];
+  const COUNTS = [
+    ["ads", "реклама"],
+    ["trackers", "трекеры"],
+    ["telemetry", "телеметрия"],
+    ["params", "метки"],
+    ["upgrades", "HTTPS"],
+  ];
+  let state = null, busy = false;
+
+  function plural(n, one, few, many) {
+    const a = Math.abs(n) % 100, b = a % 10;
+    if (a > 10 && a < 20) return many;
+    if (b > 1 && b < 5) return few;
+    if (b === 1) return one;
+    return many;
+  }
+  function status(text, error) {
+    const box = $("status");
+    box.textContent = text || "";
+    box.hidden = !text;
+    box.classList.toggle("error", !!error);
+  }
+  function chip(text, quiet) {
+    const el = document.createElement("span");
+    el.className = quiet ? "chip quiet" : "chip";
+    el.textContent = text;
+    return el;
+  }
+  function row(key, label, note, checked, disabled, count) {
+    const wrap = document.createElement("div");
+    wrap.className = "row";
+    const copy = document.createElement("div");
+    copy.className = "row-copy";
+    const title = document.createElement("span");
+    title.id = "row-" + key;
+    title.textContent = label;
+    const hint = document.createElement("small");
+    hint.textContent = count ? note + " · " + count : note;
+    copy.append(title, hint);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "switch";
+    button.setAttribute("role", "switch");
+    button.setAttribute("aria-checked", String(!!checked));
+    button.setAttribute("aria-labelledby", title.id);
+    button.disabled = !!disabled;
+    const track = document.createElement("span");
+    track.className = "switch-track";
+    button.append(track);
+    button.onclick = () => set(key, !checked);
+    wrap.append(copy, button);
+    return wrap;
+  }
+
+  function render() {
+    if (!state) return;
+    const host = state.host || "";
+    const known = !!host;
+    const on = state.site.shields !== false;
+    $("host").textContent = known ? host : "Сайт не выбран";
+    $("host").title = known ? host : "";
+    const blocked = Number(state.counters.blocked) || 0;
+    $("count").textContent = blocked;
+    $("countLabel").textContent = known
+      ? plural(blocked, "запрос заблокирован здесь", "запроса заблокировано здесь", "запросов заблокировано здесь")
+      : "откройте сайт, чтобы управлять блокировщиком";
+    $("scale").textContent = known
+      ? "За сессию: " + state.session.blocked + " · за всё время: " + state.lifetime.blocked
+      : "";
+    const chips = $("chips");
+    chips.replaceChildren();
+    const parts = COUNTS.filter(([key]) => Number(state.counters[key]) > 0);
+    if (!parts.length) chips.append(chip(known ? "Пока ничего не заблокировано" : "Нет данных", true));
+    for (const [key, label] of parts) chips.append(chip(label + " · " + state.counters[key]));
+    $("masterLabel").textContent = on
+      ? "Защита включена" + (known ? " для " + host : "")
+      : "Защита выключена" + (known ? " для " + host : "");
+    $("masterNote").textContent = !known
+      ? "Настройки сайта недоступны на внутренних страницах"
+      : state.siteOverride
+        ? "Для этого сайта задано исключение"
+        : "Действуют настройки по умолчанию";
+    const master = $("master");
+    master.setAttribute("aria-checked", String(on));
+    master.disabled = !known;
+    master.onclick = () => set("shields", !on);
+    const rows = $("advRows");
+    rows.replaceChildren();
+    for (const [key, label, note] of KEYS) {
+      const counted = COUNTS.some(([c]) => c === key) ? Number(state.counters[key]) || 0 : 0;
+      rows.append(row(key, label, note, state.site[key] !== false, !known || !on, counted));
+    }
+    $("resetSite").hidden = !known || !state.siteOverride;
+  }
+
+  async function call(payload) {
+    if (busy) return null;
+    busy = true;
+    try {
+      state = await R.json(payload);
+      render();
+      return state;
+    } catch (e) {
+      status(e.message, true);
+      return null;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function set(key, value) {
+    const done = await call({ cmd: "shieldsSet", key, value, scope: "site" });
+    if (!done) return;
+    status((value ? "Включено" : "Выключено") + " для этого сайта.");
+    $("reload").hidden = false;
+    R.send({ cmd: "shieldsChanged" });
+  }
+
+  $("close").onclick = () => R.send({ cmd: "shieldsClose" });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") R.send({ cmd: "shieldsClose" }); });
+  $("reload").onclick = () => { R.send({ cmd: "reload" }); R.send({ cmd: "shieldsClose" }); };
+  $("resetSite").onclick = async () => {
+    const done = await call({ cmd: "shieldsResetSite" });
+    if (!done) return;
+    status("Настройки сайта сброшены.");
+    $("reload").hidden = false;
+    R.send({ cmd: "shieldsChanged" });
+  };
+  $("resetCounters").onclick = async () => {
+    const done = await call({ cmd: "shieldsResetCounters" });
+    if (done) { status("Счётчики сессии обнулены."); R.send({ cmd: "shieldsChanged" }); }
+  };
+  $("all").onclick = () => {
+    const site = state && state.host ? "?site=" + encodeURIComponent("https://" + state.host) : "";
+    R.send({ cmd: "newTab", url: "rooted://shields" + site });
+    R.send({ cmd: "shieldsClose" });
+  };
+  // Панель переоткрыли на другой вкладке — состояние перечитывается.
+  window.__rootedEvent = (e) => {
+    if (typeof e === "string") e = JSON.parse(e);
+    if (e && e.type === "shieldsRefresh") { $("reload").hidden = true; status(""); call({ cmd: "shieldsState" }); }
+  };
+  call({ cmd: "shieldsState" }).then((ok) => {
+    if (!ok) status("Откройте меню блокировщика из панели браузера ROOTED.", true);
+  });
+  setInterval(() => { if (!busy && !document.hidden) call({ cmd: "shieldsState" }); }, 4000);
+})();
+</script></body></html>

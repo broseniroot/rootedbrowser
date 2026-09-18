@@ -1,0 +1,1202 @@
+(() => {
+  "use strict";
+  const preview = typeof window.__ROOTED_PREVIEW_RPC__ === "function";
+  const native = !preview && typeof window.cefQuery === "function";
+  const KEY = "rooted.newtab.v2",
+    CHANNEL = "rooted-appearance-v1";
+  const THEMES = ["dark", "light", "system"],
+    ACCENTS = ["mint", "ice", "sand", "lilac"];
+  const media = matchMedia("(prefers-color-scheme: dark)");
+  function readStored() {
+    // Native design.json owns appearance; per-origin web caches may be years old.
+    if (native) return {};
+    try {
+      const legacy = JSON.parse(localStorage.getItem(KEY) || "{}");
+      const design = JSON.parse(localStorage.getItem("rooted.design.cache.v1") || "null");
+      const v = design?.appearance && typeof design.appearance === "object"
+        ? { ...legacy, ...design.appearance }
+        : legacy;
+      return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+    } catch (_) {
+      return {};
+    }
+  }
+  function valid(v) {
+    return {
+      theme: THEMES.includes(v?.theme) ? v.theme : "dark",
+      accent: ACCENTS.includes(v?.accent) ? v.accent : "mint",
+    };
+  }
+  let appearance = valid(native ? document.documentElement.dataset : readStored()),
+    bridge = null,
+    bridgeReady = false;
+  let appearanceVersion = 0;
+  function applyAppearance(value, persist = false) {
+    appearanceVersion++;
+    appearance = valid(value);
+    if (persist && !native) {
+      try {
+        localStorage.setItem(
+          KEY,
+          JSON.stringify({ ...readStored(), ...appearance }),
+        );
+      } catch (_) {}
+    }
+    document.documentElement.dataset.theme =
+      appearance.theme === "system"
+        ? media.matches
+          ? "dark"
+          : "light"
+        : appearance.theme;
+    document.documentElement.dataset.accent = appearance.accent;
+    dispatchEvent(
+      new CustomEvent("rooted-appearance", { detail: { ...appearance } }),
+    );
+    return { ...appearance };
+  }
+  function postBridge(type, value) {
+    if (bridge && bridgeReady) {
+      try {
+        bridge.contentWindow.postMessage(
+          { channel: CHANNEL, type, value },
+          "rooted://app",
+        );
+      } catch (_) {
+        bridgeReady = false;
+      }
+    }
+  }
+  function setAppearance(value) {
+    const next = { ...appearance, ...value };
+    if (!THEMES.includes(next.theme) || !ACCENTS.includes(next.accent))
+      return false;
+    applyAppearance({ theme: next.theme, accent: next.accent }, true);
+    const design = window.RootedDesign;
+    if (preview) send({ cmd: "__appearance", value: { ...appearance } });
+    else if (native && !design) send({ cmd: "appearanceSet", ...appearance });
+    else if (!native && !design) postBridge("set", { ...appearance });
+    // In v1 design.json is canonical; native RootedDesignSave also updates the
+    // legacy theme/accent settings, so this path deliberately avoids two writes.
+    if (design) queueMicrotask(() => design.setAppearance(appearance));
+    return true;
+  }
+  function trusted(origin) {
+    try {
+      const u = new URL(origin);
+      return (
+        u.protocol === "rooted:" &&
+        ["app", "settings", "design", "history", "bookmarks", "downloads", "shields", "import", "hotkeys", "passwords"].includes(
+          u.hostname,
+        )
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+  const bridgeMode =
+    location.protocol === "rooted:" &&
+    location.hostname === "app" &&
+    new URLSearchParams(location.search).get("appearance-bridge") === "1" &&
+    parent !== window;
+  if (bridgeMode) {
+    window.__ROOTED_APPEARANCE_BRIDGE__ = true;
+    document.documentElement.style.display = "none";
+    let parentOrigin = null;
+    const reply = () => {
+      if (parentOrigin) {
+        try {
+          parent.postMessage(
+            {
+              channel: CHANNEL,
+              type: "appearance",
+              value: valid(readStored()),
+            },
+            parentOrigin,
+          );
+        } catch (_) {}
+      }
+    };
+    addEventListener("message", (e) => {
+      if (
+        e.source !== parent ||
+        !trusted(e.origin) ||
+        e.data?.channel !== CHANNEL ||
+        !["get", "set"].includes(e.data.type)
+      )
+        return;
+      parentOrigin = e.origin;
+      if (
+        e.data.type === "set" &&
+        THEMES.includes(e.data.value?.theme) &&
+        ACCENTS.includes(e.data.value?.accent)
+      )
+        applyAppearance(e.data.value, true);
+      reply();
+    });
+    addEventListener("storage", (e) => {
+      if (e.key === KEY) reply();
+    });
+    parent.postMessage({ channel: CHANNEL, type: "ready" }, "*");
+  } else if (
+    !native &&
+    location.protocol === "rooted:" &&
+    location.hostname !== "app" &&
+    trusted(location.origin)
+  ) {
+    addEventListener("DOMContentLoaded", () => {
+      bridge = document.createElement("iframe");
+      bridge.hidden = true;
+      bridge.tabIndex = -1;
+      bridge.setAttribute("aria-hidden", "true");
+      bridge.src = "rooted://app/newtab.html?appearance-bridge=1";
+      bridge.addEventListener("load", () => {
+        bridgeReady = true;
+        postBridge("get");
+      });
+      document.body.appendChild(bridge);
+    });
+    addEventListener("message", (e) => {
+      if (
+        !bridge ||
+        e.source !== bridge.contentWindow ||
+        e.origin !== "rooted://app" ||
+        e.data?.channel !== CHANNEL
+      )
+        return;
+      if (e.data.type === "ready") {
+        bridgeReady = true;
+        postBridge("get");
+      }
+      if (
+        e.data.type === "appearance" &&
+        THEMES.includes(e.data.value?.theme) &&
+        ACCENTS.includes(e.data.value?.accent)
+      )
+        applyAppearance(e.data.value, true);
+    });
+  }
+  addEventListener("storage", (e) => {
+    if (!native && e.key === KEY) applyAppearance(valid(readStored()));
+  });
+  media.addEventListener("change", () => applyAppearance(appearance));
+  applyAppearance(appearance);
+  const paths = {
+    settings:
+      '<path d="m9.6 3-.7 2.2-2 .9-2.1-.5-1.7 3 1.5 1.7-.2 2.2-1.5 1.6 1.7 3 2.2-.5 1.9 1 .8 2.4h3.4l.8-2.4 1.9-1 2.2.5 1.7-3-1.5-1.6-.2-2.2 1.5-1.7-1.7-3-2.1.5-2-.9L13.8 3Z"/><circle cx="11.7" cy="11.8" r="3"/>',
+    palette: '<path d="M12 3a9 9 0 0 0 0 18h1.4a2 2 0 0 0 1.3-3.5c-.6-.5-.2-1.5.6-1.5H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="9.5" cy="7" r="1"/><circle cx="14" cy="6.5" r="1"/><circle cx="17" cy="10" r="1"/>',
+    history: '<path d="M3 5v5h5M3.5 10a8 8 0 1 1 1 7M12 7v5l3 2"/>',
+    bookmark: '<path d="M6 3h12v18l-6-4-6 4Z"/>',
+    star: '<path d="m12 3 2.8 5.7 6.3.9-4.5 4.4 1 6.2-5.6-3-5.6 3 1-6.2L3 9.6l6.2-.9Z"/>',
+    downloads: '<path d="M12 3v12m-4-4 4 4 4-4M4 15v6h16v-6"/>',
+    search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+    trash: '<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    close: '<path d="m6 6 12 12M6 18 18 6"/>',
+    chevron: '<path d="m9 5 7 7-7 7"/>',
+    check: '<path d="m5 12 4 4 10-10"/>',
+    file: '<path d="M5 3h9l5 5v13H5Z M14 3v6h5M8 13h8m-8 4h6"/>',
+    image:
+      '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',
+    code: '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-16-2 20"/>',
+    archive:
+      '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M10 3v9h4v4h-4v-4m2-6h2m-4 3h2"/>',
+    open: '<path d="M14 3h7v7m0-7L10 14M10 5H4v15h15v-6"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    minimize: '<path d="M5 12h14"/>',
+    maximize: '<rect x="5" y="5" width="14" height="14" rx="1"/>',
+    restore:
+      '<path d="M8 8V4h12v12h-4"/><rect x="4" y="8" width="12" height="12" rx="1"/>',
+    back: '<path d="m11 5-7 7 7 7M4 12h17"/>',
+    forward: '<path d="m13 5 7 7-7 7M20 12H3"/>',
+    lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
+    reload: '<path d="M20 4v6h-6M20 10a8 8 0 1 0 .4 6"/>',
+    window:
+      '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
+    warning: '<path d="m12 3 10 18H2Z M12 9v5m0 3v.1"/>',
+    globe:
+      '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+    shield:
+      '<path d="M12 3 4.5 6v6.2c0 4.3 3.1 7.7 7.5 8.8 4.4-1.1 7.5-4.5 7.5-8.8V6Z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
+    automation:
+      '<path d="M4 5h16v11H4Z M8 20h8M12 16v4M7 9l2 2-2 2m4 0h5"/>',
+    modules:
+      '<path d="M4 4h7v7H4Zm9 0h7v7h-7ZM4 13h7v7H4Zm9 0h7v7h-7Z"/>',
+  };
+  function icon(name) {
+    return (
+      '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' +
+      (paths[name] || paths.globe) +
+      "</svg>"
+    );
+  }
+  function buttonIcon(el, name) {
+    el.innerHTML = icon(name);
+    el.dataset.icon = name;
+  }
+  function hydrate(root = document) {
+    root
+      .querySelectorAll("[data-icon]")
+      .forEach((el) => buttonIcon(el, el.dataset.icon));
+  }
+  function query(payload, timeout = 6500) {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const finish = (fn, v) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        fn(v);
+      };
+      const timer = setTimeout(
+        () =>
+          finish(reject, new Error("Браузер не ответил. Попробуйте ещё раз.")),
+        timeout,
+      );
+      try {
+        if (preview) {
+          Promise.resolve(window.__ROOTED_PREVIEW_RPC__(payload)).then(
+            (v) =>
+              finish(
+                resolve,
+                typeof v === "string" ? v : JSON.stringify(v ?? {}),
+              ),
+            () => finish(reject, new Error("Не удалось выполнить действие.")),
+          );
+        } else if (native) {
+          window.cefQuery({
+            request: JSON.stringify(payload),
+            onSuccess: (v) => finish(resolve, v),
+            onFailure: (code,message) =>
+              finish(
+                reject,
+                new Error(message || "Браузер не выполнил команду. Перезапустите ROOTED, если ошибка повторяется. Код: "+code+"."),
+              ),
+          });
+        } else
+          finish(reject, new Error("Откройте эту страницу в браузере ROOTED."));
+      } catch (_) {
+        finish(reject, new Error("Не удалось связаться с браузером."));
+      }
+    });
+  }
+  async function json(payload, params = {}, options = {}) {
+    const request = typeof payload === "string" ? { ...params, cmd: payload } : payload;
+    const timeout = Number(options.timeout);
+    const raw = await query(request, Number.isFinite(timeout) && timeout > 0 ? timeout : 6500);
+    try {
+      // Compatibility with older native navigation acknowledgements only.
+      // Data-bearing APIs must still reject empty/malformed responses.
+      if (raw === "" && ["navigate", "newTab", "activateTab"].includes(request?.cmd)) return {};
+      const result = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (!result || typeof result !== "object" || Array.isArray(result))
+        throw 0;
+      return result;
+    } catch (_) {
+      throw new Error("Браузер вернул некорректные данные.");
+    }
+  }
+  function send(payload) {
+    try {
+      if (preview) {
+        Promise.resolve(window.__ROOTED_PREVIEW_RPC__(payload)).catch(() =>
+          toast("Не удалось выполнить действие."),
+        );
+        return true;
+      }
+      if (native) {
+        window.cefQuery({
+          request: JSON.stringify(payload),
+          onSuccess: () => {},
+          onFailure: () => toast("Не удалось выполнить действие."),
+        });
+        return true;
+      }
+      toast("Это действие доступно в браузере ROOTED.");
+    } catch (_) {
+      toast("Не удалось связаться с браузером.");
+    }
+    return false;
+  }
+  function hostOf(url) {
+    try {
+      return new URL(url).hostname.replace(/^www\./, "") || url;
+    } catch (_) {
+      return String(url || "");
+    }
+  }
+  function safeFavicon(url) {
+    return (
+      typeof url === "string" &&
+      (/^(https?:\/\/|rooted:\/\/)/i.test(url) ||
+        /^data:image\/(png|jpeg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,/i.test(
+          url,
+        ))
+    );
+  }
+  function favicon(url, title = "R") {
+    const box = document.createElement("span");
+    box.className = "favicon";
+    const fallback = () => {
+      box.textContent = String(title || "R")
+        .slice(0, 1)
+        .toUpperCase();
+    };
+    fallback();
+    if (safeFavicon(url)) {
+      const img = new Image();
+      img.alt = "";
+      img.referrerPolicy = "no-referrer";
+      img.onload = () => {
+        box.replaceChildren(img);
+      };
+      img.onerror = fallback;
+      img.src = url;
+    }
+    return box;
+  }
+  function open(url) {
+    if (
+      typeof url !== "string" ||
+      !/^(https?:\/\/|rooted:\/\/|file:\/\/|about:)/i.test(url)
+    ) {
+      toast("Этот адрес нельзя открыть из списка.");
+      return;
+    }
+    if (preview || native) send({ cmd: "navigate", url });
+    else window.open(url, "_blank", "noopener,noreferrer");
+  }
+  function go(section) {
+    const url = ["newtab", "providers"].includes(section)
+      ? "rooted://app/" + section + ".html"
+      : "rooted://" + section;
+    if (preview || native) send({ cmd: "navigate", url });
+    else
+      location.href =
+        section === "newtab"
+          ? "newtab.html"
+          : ["history", "bookmarks"].includes(section)
+            ? "data.html?tab=" + section
+            : section + ".html";
+  }
+  let toastTimer;
+  function toast(text) {
+    if (!document.body) return;
+    let el = document.getElementById("uiToast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "uiToast";
+      el.className = "ui-toast";
+      el.setAttribute("role", "status");
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (el.hidden = true), 3800);
+  }
+  function empty(container, title, text, which = "history", retry) {
+    container.replaceChildren();
+    const box = document.createElement("div");
+    box.className = "empty-state";
+    box.innerHTML = icon(which);
+    const h = document.createElement("h3"),
+      p = document.createElement("p");
+    h.textContent = title;
+    p.textContent = text;
+    box.append(h, p);
+    if (retry) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "button";
+      b.textContent = "Попробовать снова";
+      b.onclick = retry;
+      box.appendChild(b);
+    }
+    container.appendChild(box);
+  }
+  function status(container, text, retry) {
+    container.replaceChildren();
+    container.hidden = !text;
+    if (!text) return;
+    const p = document.createElement("span");
+    p.textContent = text;
+    container.appendChild(p);
+    if (retry) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "button";
+      b.textContent = "Повторить";
+      b.onclick = retry;
+      container.appendChild(b);
+    }
+  }
+  let dialogOpen = false;
+  function confirm({ title, text, accept = "Удалить", danger = true }) {
+    if (dialogOpen) return Promise.resolve(false);
+    dialogOpen = true;
+    return new Promise((resolve) => {
+      const prior = document.activeElement,
+        d = document.createElement("dialog");
+      d.className = "ui-dialog";
+      const heading = document.createElement("h2"),
+        p = document.createElement("p"),
+        actions = document.createElement("div"),
+        no = document.createElement("button"),
+        yes = document.createElement("button");
+      heading.id = "uiDialogTitle";
+      heading.textContent = title;
+      p.id = "uiDialogText";
+      p.textContent = text;
+      d.setAttribute("aria-labelledby", heading.id);
+      d.setAttribute("aria-describedby", p.id);
+      actions.className = "dialog-actions";
+      no.className = "button";
+      yes.className = "button " + (danger ? "danger" : "primary");
+      no.type = yes.type = "button";
+      no.textContent = "Отмена";
+      yes.textContent = accept;
+      no.autofocus = true;
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        dialogOpen = false;
+        d.close();
+        d.remove();
+        if (prior?.isConnected) prior.focus();
+        resolve(value);
+      };
+      no.onclick = () => finish(false);
+      yes.onclick = () => finish(true);
+      d.addEventListener("cancel", (e) => {
+        e.preventDefault();
+        finish(false);
+      });
+      d.addEventListener("click", (e) => {
+        if (e.target !== d) return;
+        const r = d.getBoundingClientRect();
+        if (
+          e.clientX < r.left ||
+          e.clientX > r.right ||
+          e.clientY < r.top ||
+          e.clientY > r.bottom
+        )
+          finish(false);
+      });
+      actions.append(no, yes);
+      d.append(heading, p, actions);
+      document.body.appendChild(d);
+      d.showModal();
+      no.focus();
+    });
+  }
+  function date(ts) {
+    const d = new Date(Number(ts) * 1000);
+    return Number.isFinite(d.getTime()) ? d : null;
+  }
+  function time(ts) {
+    return (
+      date(ts)?.toLocaleTimeString("ru-RU", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }) || "—"
+    );
+  }
+  function day(ts) {
+    const d = date(ts);
+    if (!d) return "Без даты";
+    const now = new Date(),
+      a = new Date(now.getFullYear(), now.getMonth(), now.getDate()),
+      b = new Date(d.getFullYear(), d.getMonth(), d.getDate()),
+      diff = Math.round((a - b) / 86400000);
+    return (
+      (diff === 0 ? "Сегодня · " : diff === 1 ? "Вчера · " : "") +
+      d.toLocaleDateString("ru-RU", {
+        day: "numeric",
+        month: "long",
+        ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+      })
+    );
+  }
+  function stamp(ts) {
+    const d = date(ts);
+    return d
+      ? d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }) +
+          " · " +
+          time(ts)
+      : "—";
+  }
+  function sectionActive(name) {
+    document.querySelectorAll("[data-go]").forEach((a) => {
+      if (a.dataset.go === name) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+  }
+  window.RootedUI = {
+    native,
+    preview,
+    query,
+    json,
+    send,
+    icon,
+    hydrate,
+    buttonIcon,
+    hostOf,
+    safeFavicon,
+    favicon,
+    open,
+    go,
+    toast,
+    empty,
+    status,
+    confirm,
+    time,
+    day,
+    stamp,
+    setAppearance,
+    getAppearance: () => ({ ...appearance }),
+    applyAppearance,
+    sectionActive,
+  };
+  addEventListener("DOMContentLoaded", () => {
+    hydrate();
+    document.querySelectorAll("[data-go]").forEach((a) =>
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        go(a.dataset.go);
+      }),
+    );
+    const logo = document.getElementById("aboutLogo");
+    if (logo)
+      logo.src =
+        window.__ROOTED_PREVIEW_LOGO__ ||
+        (native ? "rooted://app/logo-strip.png" : "logo-strip.png");
+  });
+})();
+
+// V4: native-backed user preferences and restartable panel transitions.
+(() => {
+  const R = window.RootedUI;
+  const key = "rooted.preferences.v4";
+  let prefs = { displayName: "", motion: "macos" };
+  try {
+    Object.assign(prefs, JSON.parse(localStorage.getItem(key) || "{}"));
+  } catch {}
+  let animation;
+  function apply(v) {
+    prefs = {
+      displayName: String(v.displayName || "")
+        .replace(/[\u0000-\u001f]/g, "")
+        .slice(0, 80),
+      motion: ["macos", "fade", "slide", "none"].includes(v.motion)
+        ? v.motion
+        : "macos",
+    };
+    window.RootedPreferences = prefs;
+    try {
+      localStorage.setItem(key, JSON.stringify(prefs));
+    } catch {}
+    document.documentElement.dataset.motion = prefs.motion;
+    dispatchEvent(
+      new CustomEvent("rooted-preferences", { detail: { ...prefs } }),
+    );
+  }
+  async function refresh() {
+    try {
+      const v = await R.json({ cmd: "settingsData" });
+      apply(v);
+      // Do not overwrite scoped Design appearance with a late settings response.
+      if (!window.RootedDesign && ["dark","light","system"].includes(v.theme) && ["mint","ice","sand","lilac"].includes(v.accent))
+        R.applyAppearance({theme:v.theme,accent:v.accent}, true);
+    } catch {}
+    return { ...prefs };
+  }
+  // Page identity wins for sheets and popups: a theme label written before
+  // <body> existed must not turn the session sheet into a page animation.
+  function motionScope() {
+    const page = document.body?.dataset.page || "";
+    if (page === "session" || page === "menu" || page === "confirm") return page;
+    return document.documentElement.dataset.rootedScope || (document.body?.classList.contains("ai-shell") ? "ai" : page);
+  }
+  function panelMotionConfig() {
+    const scope = motionScope();
+    let configured = null;
+    if (!["menu", "ai", "session"].includes(scope)) return { mode: "none", duration: 0, easing: "linear", keyframes: "" };
+    try { configured = window.RootedDesign?.get?.().scopes?.[scope]?.panelMotion || null; } catch {}
+    const mode = configured?.mode && configured.mode !== "inherit" ? configured.mode : prefs.motion;
+    const surfaceDefault = scope === "session" ? 560 : scope === "menu" ? 780 : null;
+    const defaults = { macos: 980, spring: 900, slide: 720, fade: 620, softScale: 820, drift: 900, elastic: 1050, none: 0, custom: 980 };
+    return { mode: mode || "macos", duration: Math.max(0, Math.min(3000, Number(configured?.duration ?? surfaceDefault ?? defaults[mode] ?? 560))), easing: String(configured?.easing || "cubic-bezier(.22,1,.36,1)"), keyframes: String(configured?.keyframes || "") };
+  }
+  function motionAllowed() {
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches||prefs.motion==='none')return false;
+    try { const design=window.RootedDesign?.get?.();const config={...design?.motion,...design?.scopes?.[motionScope()]?.motion};if(config.enabled===false||config.reducedMotion==='reduce')return false; } catch {}
+    return true;
+  }
+  let nativeAiSerial = -1, nativeAiDone = false;
+  function motion(show, state = null) {
+    const target = document.querySelector(".popup-body") || document.body;
+    if (!target) return Promise.resolve();
+    if (motionScope() === "ai" && typeof window.cefQuery === "function") {
+      target.classList.add("panel-native-motion");
+      document.body.classList.remove("closing", "panel-boot-closed");
+      // aiReady resynchronizes a late-loading renderer with the current native state.
+      if (state?.owner !== "native" || !Number.isInteger(state.serial)) return Promise.resolve();
+      if (state.serial < nativeAiSerial || (state.serial === nativeAiSerial && nativeAiDone && state.active)) return Promise.resolve();
+      if (state.serial !== nativeAiSerial) nativeAiDone = false;
+      nativeAiSerial = state.serial; nativeAiDone = !state.active;
+      animation?.cancel?.(); animation = null;
+      target.style.willChange = "";
+      target.classList.toggle("panel-moving", !!state.active);
+      target.classList.toggle("panel-opening", !!state.active && show);
+      target.classList.toggle("panel-closing", !!state.active && !show);
+      return Promise.resolve();
+    }
+    const markDirection = () => { target.classList.add("panel-moving"); target.classList.toggle("panel-opening", show); target.classList.toggle("panel-closing", !show); };
+    const clearDirection = () => { target.classList.remove("panel-moving", "panel-opening", "panel-closing"); };
+    if (animation && animation.playState !== "finished" && animation.playState !== "idle" && animation.__rootedShow !== show) {
+      markDirection(); animation.__rootedShow = show; animation.reverse(); return animation.finished.then(clearDirection).catch(() => {});
+    }
+    animation?.cancel?.();
+    document.body.classList.remove("closing", "panel-boot-closed"); markDirection();
+    const reduced = !motionAllowed();
+    const config = panelMotionConfig(), mode = reduced ? "none" : config.mode;
+    const currentScope=motionScope();
+    let duration = mode === "none" ? 0 : config.duration;
+    if(currentScope==="session"&&!config.keyframes){
+      // The native sheet window owns the slide, so the web layer only fades
+      // its content in. Animating geometry here fought the window motion and
+      // left the opaque child rect on screen after the card had gone.
+      const fade=mode==="none"?0:(show?220:0);
+      target.style.transformOrigin="top center";target.style.willChange=fade?"opacity":"";
+      animation=target.animate(show?[{opacity:0},{opacity:1}]:[{opacity:1},{opacity:1}],{duration:fade,easing:"cubic-bezier(.32,.9,.3,1)",fill:"forwards"});
+      animation.__rootedShow=show;const sheet=animation;
+      sheet.finished.then(()=>{target.style.willChange="";target.style.opacity="";clearDirection();if(animation===sheet)sheet.cancel();}).catch(()=>{});
+      return sheet.finished.catch(()=>{});
+    }
+    target.style.transformOrigin = "100% 0%";
+    target.style.willChange = duration ? "transform,opacity,border-radius,clip-path" : "";
+    if (mode === "custom" && config.keyframes.trim()) {
+      let sheet = document.getElementById("rooted-panel-custom-motion");
+      if (!sheet) { sheet = document.createElement("style"); sheet.id = "rooted-panel-custom-motion"; document.head.append(sheet); }
+      sheet.textContent = `@keyframes rooted-panel-custom-collapse{${config.keyframes}}`;
+      target.style.animation = "none"; void target.offsetWidth;
+      target.style.animation = `rooted-panel-custom-collapse ${duration}ms ${config.easing} both ${show ? "reverse" : "normal"}`;
+      animation = target.getAnimations().at(-1); if (animation) { animation.__rootedShow = show; return animation.finished.then(() => { if (show) target.style.animation = ""; target.style.willChange = ""; clearDirection(); }).catch(() => {}); }
+      return Promise.resolve();
+    }
+    const open = { offset: 0, opacity: 1, transform: "translate3d(0,0,0) scale(1,1) rotate(0deg) skewY(0deg)", borderRadius: "0px" };
+    const aiSurface = document.body?.classList.contains("ai-shell") || document.documentElement.dataset.rootedScope === "ai";
+    let frames;
+    const surfaceScope=motionScope();
+    if(surfaceScope === "menu" && mode !== "none") frames=[open,{offset:.62,opacity:.72,transform:"translate3d(66%,-20px,0) scale(.38,.48)",borderRadius:"18px"},{offset:1,opacity:0,transform:"translate3d(calc(100% - 22px),-30px,0) scale(.07,.05)",borderRadius:"24px"}];
+    else if (mode === "fade") frames = [open, { offset: 1, opacity: 0, transform: "translate3d(0,0,0)", borderRadius: "10px" }];
+    else if (mode === "slide") frames = [open, { offset: 1, opacity: 0, transform: `translate3d(${aiSurface ? "7%" : "100%"},0,0)`, borderRadius: "18px" }];
+    else if (mode === "softScale") frames = [open, { offset: 1, opacity: 0, transform: "translate3d(0,5px,0) scale(.88,.94)", borderRadius: "22px" }];
+    else if (mode === "drift") frames = [open, { offset: .55, opacity: .82, transform: "translate3d(4%,-8px,0) scale(.97)", borderRadius: "14px" }, { offset: 1, opacity: 0, transform: "translate3d(9%,-18px,0) scale(.92)", borderRadius: "24px" }];
+    else if (mode === "elastic") frames = [open, { offset: .42, opacity: .96, transform: "translate3d(-1.5%,0,0) scale(1.015,.995)", borderRadius: "8px" }, { offset: .68, opacity: .76, transform: "translate3d(3%,0,0) scale(.95,.98)", borderRadius: "16px" }, { offset: 1, opacity: 0, transform: "translate3d(8%,0,0) scale(.86,.95)", borderRadius: "26px" }];
+    else if (mode === "spring") frames = aiSurface ? [open, { offset: .58, opacity: .88, transform: "translate3d(2%,-3px,0) scale(.97,.99) skewY(-.45deg)", borderRadius: "12px" }, { offset: 1, opacity: 0, transform: "translate3d(7%,-9px,0) scale(.9,.96) skewY(-1.2deg)", borderRadius: "24px" }] : [open, { offset: .62, opacity: .92, transform: "translate3d(38%,-5px,0) scale(.68,.9) skewY(-1.5deg)", borderRadius: "15px" }, { offset: 1, opacity: 0, transform: "translate3d(98%,-20px,0) scale(.08,.22) skewY(-5deg)", borderRadius: "30px" }];
+    else frames = aiSurface ? [open, { offset: .52, opacity: .96, transform: "translate3d(1.5%,-2px,0) scale(.985,.996) skewY(-.3deg)", borderRadius: "10px" }, { offset: .8, opacity: .72, transform: "translate3d(4%,-6px,0) scale(.95,.98) skewY(-.7deg)", borderRadius: "17px" }, { offset: 1, opacity: 0, transform: "translate3d(8%,-12px,0) scale(.9,.96) skewY(-1.4deg)", borderRadius: "26px" }] : [open, { offset: .5, opacity: .97, transform: "translate3d(22%,-3px,0) scale(.78,.94) skewY(-1deg)", borderRadius: "12px" }, { offset: .78, opacity: .76, transform: "translate3d(60%,-12px,0) scale(.42,.7) skewY(-3deg)", borderRadius: "20px" }, { offset: 1, opacity: 0, transform: "translate3d(98%,-26px,0) scale(.055,.15) skewY(-6deg)", borderRadius: "32px" }];
+    const keyframes = show ? frames.slice().reverse().map((frame) => ({ ...frame, offset: 1 - frame.offset })) : frames;
+    animation = target.animate(keyframes, { duration, easing: config.easing, fill: "forwards" });
+    animation.__rootedShow = show;
+    const instance = animation;
+    instance.finished.then(() => { target.style.willChange = ""; clearDirection(); if (show && animation === instance) instance.cancel(); }).catch(() => {});
+    return instance.finished.catch(() => {});
+  }
+  function sessionShade(show) {
+    let shade=document.getElementById("rooted-session-shade");
+    if(!shade&&show){shade=document.createElement("div");shade.id="rooted-session-shade";shade.setAttribute("aria-hidden","true");Object.assign(shade.style,{position:"fixed",inset:"0",zIndex:"2147483000",pointerEvents:"none",background:"#000",opacity:"0"});document.body?.append(shade);}
+    if(!shade)return;shade.getAnimations().forEach(a=>a.cancel());const a=shade.animate([{opacity:Number(getComputedStyle(shade).opacity)||0},{opacity:show?.22:0}],{duration:motionAllowed()?(show?300:440):0,easing:"cubic-bezier(.2,.8,.2,1)",fill:"forwards"});if(!show)a.finished.then(()=>shade.remove()).catch(()=>{});
+  }
+  R.sessionShade=sessionShade;
+  R.getPreferences = () => ({ ...prefs });
+  R.refreshPreferences = refresh;
+  R.panelMotion = motion;
+  apply(prefs);
+  addEventListener("rooted-native", (e) => {
+    if (e.detail?.type === "settingsChanged") refresh();
+    if (e.detail?.type === "panelMotion") motion(!!e.detail.show, e.detail);
+    if (e.detail?.type === "sessionShade") sessionShade(!!e.detail.show);
+  });
+  addEventListener("storage", (e) => {
+    if (e.key === key) {
+      try {
+        apply(JSON.parse(e.newValue || "{}"));
+      } catch {}
+    }
+  });
+  addEventListener("DOMContentLoaded", async () => {
+    await refresh();
+    if (
+      document.body.classList.contains("ai-shell") ||
+      document.body.classList.contains("menu")
+    )
+      motion(true);
+  });
+})();
+
+// V5 — единый кастомный выпадающий список. Нативный <select> остаётся
+// источником истины (value, change, форма, чтение из кода страницы), а сверху
+// живёт анимированный listbox с теми же клавиатурными сценариями.
+(() => {
+  // common.js подгружают и вне настоящего DOM (офлайн-тесты, хост модулей).
+  // Без HTMLSelectElement обновлять нечего: выходим тихо, иначе исключение
+  // обрывает загрузку всего файла и вместе с ним остальных помощников.
+  if (typeof HTMLSelectElement !== "function" || typeof document === "undefined") return;
+  const registry = new WeakMap();
+  const proto = HTMLSelectElement.prototype;
+  const valueHook = Object.getOwnPropertyDescriptor(proto, "value");
+  const indexHook = Object.getOwnPropertyDescriptor(proto, "selectedIndex");
+  if (!valueHook?.set || !indexHook?.set) return;
+  let current = null;
+
+  function motionOff() {
+    const mode =
+      window.RootedPreferences?.motion ||
+      document.documentElement.dataset.motion ||
+      "macos";
+    if (mode === "none") return true;
+    try {
+      return matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch {
+      return false;
+    }
+  }
+  function span(cls, text) {
+    const node = document.createElement("span");
+    node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  function textOf(option) {
+    return String(option.label || option.textContent || option.value || "").trim();
+  }
+  function eligible(select) {
+    return (
+      select instanceof HTMLSelectElement &&
+      !select.multiple &&
+      select.size <= 1 &&
+      !select.hidden &&
+      select.dataset.rootedSelect !== "off" &&
+      !select.closest("[data-rooted-select='off']")
+    );
+  }
+
+  function upgrade(select) {
+    if (registry.has(select)) return registry.get(select);
+    if (!eligible(select)) return null;
+
+    // Ширину снимаем до замены: если нативный список тянулся на всю строку,
+    // кнопка-триггер должна вести себя так же.
+    let stretched = false;
+    const host = select.parentElement;
+    const before = select.getBoundingClientRect();
+    if (before.width > 0 && host) {
+      const cs = getComputedStyle(host);
+      const inner =
+        host.getBoundingClientRect().width -
+        (parseFloat(cs.paddingLeft) || 0) -
+        (parseFloat(cs.paddingRight) || 0);
+      stretched = inner > 0 && before.width >= inner - 2;
+    }
+
+    const wrap = span("rooted-select");
+    wrap.dataset.open = "false";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = ("rooted-select-trigger " + select.className).trim();
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    const label = span("rooted-select-label");
+    const caret = span("rooted-select-caret");
+    caret.setAttribute("aria-hidden", "true");
+    trigger.append(label, caret);
+
+    const pop = document.createElement("div");
+    pop.className = "rooted-select-pop";
+    pop.hidden = true;
+    const list = document.createElement("div");
+    list.className = "rooted-select-list";
+    list.setAttribute("role", "listbox");
+    pop.append(list);
+
+    const named =
+      select.getAttribute("aria-label") ||
+      (() => {
+        const byFor = select.id
+          ? document.querySelector(
+              'label[for="' +
+                (window.CSS && CSS.escape ? CSS.escape(select.id) : select.id) +
+                '"]',
+            )
+          : null;
+        const owner = byFor || select.closest("label");
+        return owner ? owner.textContent.replace(/\s+/g, " ").trim() : "";
+      })();
+    if (named) trigger.setAttribute("aria-label", named);
+    if (select.title) trigger.title = select.title;
+
+    select.replaceWith(wrap);
+    wrap.append(select, trigger);
+    select.classList.add("rooted-select-native");
+    select.setAttribute("aria-hidden", "true");
+    select.tabIndex = -1;
+
+    let timer = 0,
+      typed = "",
+      typedAt = 0;
+
+    function ms() {
+      const raw = getComputedStyle(pop)
+        .getPropertyValue("--rooted-motion-duration")
+        .trim();
+      const value = raw.endsWith("ms")
+        ? parseFloat(raw)
+        : raw.endsWith("s")
+          ? parseFloat(raw) * 1000
+          : NaN;
+      return Number.isFinite(value) && value > 0 ? Math.min(420, value) : 160;
+    }
+    function items() {
+      return [...list.querySelectorAll(".rooted-select-option:not([disabled])")];
+    }
+    function render() {
+      list.replaceChildren();
+      let group = null;
+      for (const option of select.options) {
+        const owner = option.parentElement;
+        if (owner instanceof HTMLOptGroupElement) {
+          if (owner !== group) {
+            group = owner;
+            list.append(span("rooted-select-group", owner.label || ""));
+          }
+        } else group = null;
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "rooted-select-option";
+        item.setAttribute("role", "option");
+        item.dataset.index = String(option.index);
+        item.disabled =
+          option.disabled ||
+          (owner instanceof HTMLOptGroupElement && owner.disabled);
+        if (option.title) item.title = option.title;
+        item.append(span("rooted-select-check"), span("rooted-select-text", textOf(option)));
+        item.addEventListener("click", (event) => {
+          event.preventDefault();
+          choose(Number(item.dataset.index));
+        });
+        list.append(item);
+      }
+    }
+    function sync() {
+      const option = select.options[select.selectedIndex] || null;
+      label.textContent = option
+        ? textOf(option)
+        : select.dataset.placeholder || "—";
+      wrap.dataset.empty = String(!option);
+      trigger.disabled = !!select.disabled;
+      wrap.dataset.disabled = String(!!select.disabled);
+      for (const item of list.children) {
+        if (item.dataset.index == null) continue;
+        const on = Number(item.dataset.index) === select.selectedIndex;
+        item.setAttribute("aria-selected", String(on));
+        item.classList.toggle("selected", on);
+      }
+    }
+    function measure() {
+      if (!select.options.length) return;
+      const parent = select.closest("dialog") || document.body;
+      pop.dataset.measure = "1";
+      pop.hidden = false;
+      parent.append(pop);
+      let widest = 0;
+      for (const node of list.querySelectorAll(".rooted-select-text"))
+        widest = Math.max(widest, Math.ceil(node.scrollWidth));
+      pop.remove();
+      pop.hidden = true;
+      delete pop.dataset.measure;
+      if (widest > 0) trigger.style.minWidth = Math.min(360, widest + 62) + "px";
+    }
+    function place() {
+      if (!select.isConnected) {
+        close(false);
+        return;
+      }
+      const box = trigger.getBoundingClientRect();
+      const width = Math.max(box.width, 168);
+      pop.dataset.measure = "1";
+      pop.style.left = "0px";
+      pop.style.top = "0px";
+      pop.style.minWidth = width + "px";
+      pop.style.maxHeight = "";
+      // Фиксированное позиционирование считаем от реального начала координат:
+      // внутри transform-анцестора viewport-координаты смещены.
+      const origin = pop.getBoundingClientRect();
+      const below = innerHeight - box.bottom - 12,
+        above = box.top - 12;
+      const wanted = Math.min(pop.scrollHeight + 2, 340);
+      const up = below < wanted && above > below;
+      const room = Math.max(140, Math.min(340, up ? above : below));
+      pop.style.maxHeight = room + "px";
+      const height = Math.min(wanted, room);
+      const top = up
+        ? Math.max(8, box.top - height - 6)
+        : Math.min(box.bottom + 6, Math.max(8, innerHeight - height - 8));
+      const left = Math.min(
+        Math.max(8, box.left),
+        Math.max(8, innerWidth - width - 8),
+      );
+      pop.dataset.dir = up ? "up" : "down";
+      pop.style.left = left - origin.left + "px";
+      pop.style.top = top - origin.top + "px";
+      delete pop.dataset.measure;
+    }
+    function onScroll(event) {
+      if (event.target && pop.contains(event.target)) return;
+      close(false);
+    }
+    function onResize() {
+      close(false);
+    }
+    function onOutside(event) {
+      if (pop.contains(event.target) || wrap.contains(event.target)) return;
+      close(false);
+    }
+    function open() {
+      if (select.disabled || current === instance) return;
+      if (current) current.close(false);
+      render();
+      sync();
+      (select.closest("dialog[open]") || document.body).append(pop);
+      pop.hidden = false;
+      pop.classList.remove("closing");
+      place();
+      current = instance;
+      wrap.dataset.open = "true";
+      trigger.setAttribute("aria-expanded", "true");
+      if (motionOff()) pop.classList.add("open");
+      else
+        requestAnimationFrame(() => {
+          if (current === instance) pop.classList.add("open");
+        });
+      const active =
+        list.querySelector(".rooted-select-option.selected:not([disabled])") ||
+        items()[0];
+      if (active) {
+        active.focus({ preventScroll: true });
+        active.scrollIntoView({ block: "nearest" });
+      }
+      addEventListener("scroll", onScroll, true);
+      addEventListener("resize", onResize);
+      document.addEventListener("pointerdown", onOutside, true);
+    }
+    function finish() {
+      pop.classList.remove("closing");
+      pop.hidden = true;
+      pop.remove();
+    }
+    function close(focus) {
+      if (current !== instance) return;
+      current = null;
+      removeEventListener("scroll", onScroll, true);
+      removeEventListener("resize", onResize);
+      document.removeEventListener("pointerdown", onOutside, true);
+      wrap.dataset.open = "false";
+      trigger.setAttribute("aria-expanded", "false");
+      pop.classList.remove("open");
+      if (focus && trigger.isConnected) trigger.focus({ preventScroll: true });
+      clearTimeout(timer);
+      if (motionOff()) {
+        finish();
+        return;
+      }
+      const wait = ms() + 60;
+      pop.classList.add("closing");
+      timer = setTimeout(finish, wait);
+    }
+    function choose(index) {
+      const option = select.options[index];
+      if (!option || option.disabled) return;
+      if (select.selectedIndex !== index) {
+        indexHook.set.call(select, index);
+        sync();
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      close(true);
+    }
+    function typeahead(key) {
+      const now = Date.now();
+      typed = now - typedAt > 900 ? key : typed + key;
+      typedAt = now;
+      const want = typed.toLowerCase();
+      const hit = items().find((item) =>
+        item.textContent.trim().toLowerCase().startsWith(want),
+      );
+      if (hit) {
+        hit.focus({ preventScroll: true });
+        hit.scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    trigger.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (current === instance) close(true);
+      else open();
+    });
+    trigger.addEventListener("keydown", (event) => {
+      if (["ArrowDown", "ArrowUp", "Enter", " ", "Spacebar"].includes(event.key)) {
+        event.preventDefault();
+        open();
+      } else if (
+        event.key.length === 1 &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+      ) {
+        open();
+        typeahead(event.key);
+      }
+    });
+    list.addEventListener("keydown", (event) => {
+      const all = items(),
+        at = all.indexOf(document.activeElement);
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        (all[at + 1] || all[0])?.focus({ preventScroll: true });
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        (all[at - 1] || all[all.length - 1])?.focus({ preventScroll: true });
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        all[0]?.focus({ preventScroll: true });
+      } else if (event.key === "End") {
+        event.preventDefault();
+        all[all.length - 1]?.focus({ preventScroll: true });
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        close(true);
+        return;
+      } else if (event.key === "Tab") {
+        close(false);
+        return;
+      } else if (
+        event.key.length === 1 &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+      )
+        typeahead(event.key);
+      const focused = document.activeElement;
+      if (focused && list.contains(focused))
+        focused.scrollIntoView({ block: "nearest" });
+    });
+    // Фокус из кода страницы на скрытом select переводим на видимый триггер.
+    select.addEventListener("focus", () => {
+      if (current !== instance) trigger.focus({ preventScroll: true });
+    });
+    select.addEventListener("change", sync);
+    select.form?.addEventListener("reset", () => setTimeout(sync, 0));
+
+    const watcher = new MutationObserver(() => {
+      render();
+      sync();
+      measure();
+      if (current === instance) place();
+    });
+    watcher.observe(select, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["disabled", "value", "label", "title", "selected", "aria-label"],
+    });
+
+    Object.defineProperty(select, "value", {
+      configurable: true,
+      get() {
+        return valueHook.get.call(this);
+      },
+      set(next) {
+        valueHook.set.call(this, next);
+        sync();
+      },
+    });
+    Object.defineProperty(select, "selectedIndex", {
+      configurable: true,
+      get() {
+        return indexHook.get.call(this);
+      },
+      set(next) {
+        indexHook.set.call(this, next);
+        sync();
+      },
+    });
+
+    const instance = {
+      select,
+      wrap,
+      trigger,
+      pop,
+      open,
+      close,
+      refresh() {
+        render();
+        sync();
+        measure();
+      },
+    };
+    registry.set(select, instance);
+    render();
+    sync();
+    measure();
+    if (stretched) {
+      wrap.dataset.stretch = "true";
+      trigger.dataset.stretch = "true";
+    }
+    return instance;
+  }
+
+  function upgradeAll(root) {
+    const scope = root || document;
+    if (scope instanceof HTMLSelectElement) {
+      upgrade(scope);
+      return;
+    }
+    if (!scope.querySelectorAll) return;
+    for (const select of scope.querySelectorAll("select")) upgrade(select);
+  }
+  const pageWatcher = new MutationObserver((records) => {
+    for (const record of records)
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node instanceof HTMLSelectElement) upgrade(node);
+        else upgradeAll(node);
+      }
+  });
+  function start() {
+    upgradeAll(document);
+    pageWatcher.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    });
+  }
+  const api = {
+    upgrade,
+    upgradeAll,
+    refresh(select) {
+      registry.get(select)?.refresh();
+    },
+    closeAll() {
+      if (current) current.close(false);
+    },
+  };
+  if (window.RootedUI) window.RootedUI.select = api;
+  window.RootedSelect = api;
+  if (document.readyState === "loading")
+    addEventListener("DOMContentLoaded", start);
+  else start();
+})();

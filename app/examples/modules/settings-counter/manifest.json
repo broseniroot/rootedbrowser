@@ -1,0 +1,42 @@
+{
+  "id": "example.settings-counter",
+  "name": "Счётчик символов",
+  "version": "1.0.0",
+  "entry": "main.js",
+  "description": "Показывает число символов страницы и демонстрирует все типы настроек.",
+  "permissions": ["tabs", "dom", "events", "storage", "settings", "ui"],
+  "settings": [
+    {
+      "key": "enabled",
+      "type": "bool",
+      "label": "Считать после навигации",
+      "default": true
+    },
+    {
+      "key": "mode",
+      "type": "select",
+      "label": "Что считать",
+      "default": "all",
+      "options": ["all", "nonspace"]
+    },
+    {
+      "key": "minimum",
+      "type": "number",
+      "label": "Минимум для badge",
+      "default": 1
+    },
+    {
+      "key": "accent",
+      "type": "color",
+      "label": "Цвет (для метаданных)",
+      "default": "#B6E9C7"
+    },
+    {
+      "key": "prefix",
+      "type": "string",
+      "label": "Префикс badge",
+      "default": ""
+    }
+  ],
+  "minApi": 1
+}

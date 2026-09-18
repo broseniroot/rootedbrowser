@@ -1,0 +1,12 @@
+{
+  "name": "rooted-local-regression",
+  "private": true,
+  "version": "0.0.0",
+  "engines": {"node": ">=22"},
+  "devDependencies": {"playwright": "1.63.0"},
+  "scripts": {
+    "browser": "python run_revision_checks.py --group browser",
+    "offline": "python run_revision_checks.py --group offline",
+    "syntax": "python run_revision_checks.py --group syntax"
+  }
+}

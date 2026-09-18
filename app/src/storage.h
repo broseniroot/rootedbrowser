@@ -1,0 +1,98 @@
+#pragma once
+
+#include <string>
+
+// Phase 2 storage: browsing history + bookmarks, persisted as JSON files in
+// the profile dir (%LOCALAPPDATA%\Rooted). State lives in memory after the
+// first lazy load; every mutation rewrites its file. All calls must run on
+// the CEF UI thread (OnQuery / client callbacks). The API is intentionally
+// narrow so the JSON backend can later be swapped for SQLite (TODO Ф2) or a
+// DPAPI-protected password store without touching callers.
+class RootedStorage {
+ public:
+  static std::wstring DataDir();
+  static int NextDownloadId();
+  static void SetDataDir(const std::wstring& dir);  // before first use
+
+  // One history entry per URL; re-visits bump visit_count and last_visit.
+  // |fav| is the page icon URL (may be empty, filled later via UpdateFav).
+  // rooted:// and empty URLs are ignored.
+  static void AddVisit(const std::string& url, const std::string& title,
+                       const std::string& fav);
+  static void ClearHistory();
+  static void RemoveVisit(const std::string& url);
+  static void UpdateVisitFav(const std::string& url, const std::string& fav);
+  // Update stored title/fav of an entry without touching count/date.
+  static void UpdateVisitMeta(const std::string& url, const std::string& title,
+                              const std::string& fav);
+  static bool MergeImportedVisit(const std::string& url, const std::string& title,
+                                 int visit_count, long long last_visit);
+
+  static bool IsBookmarked(const std::string& url);
+  static bool RemoveBookmark(const std::string& url);
+  // Returns true when the URL is bookmarked after the call.
+  static bool ToggleBookmark(const std::string& url, const std::string& title,
+                             const std::string& fav);
+  static bool AddImportedBookmark(const std::string& url, const std::string& title);
+  // Preserved importer API: atomic exact-record merge, never replacement.
+  static bool StoreImportedPasswords(const std::string& json);
+
+  struct PasswordMetadata {
+    std::string id, url, origin, username, revision;
+    long long created = 0, updated = 0;
+  };
+  // Canonical exact HTTPS origin, including a non-default port; empty if unsafe.
+  static std::string PasswordOrigin(const std::string& url);
+  // Password methods are browser-process/UI-thread only. Errors fail closed;
+  // unreadable or malformed vaults are never treated as empty or overwritten.
+  static bool PasswordsJson(const std::string& query, const std::string& origin,
+                            std::string* json, std::string* error);
+  static bool PasswordMetadataById(const std::string& id, PasswordMetadata* out,
+                                   std::string* error);
+  // Native manager only: never wire this directly to a generic renderer/AI API.
+  // Caller must confirm the gesture, check revision, and wipe the returned buffer.
+  static bool PasswordSecret(const std::string& id, const std::string& revision,
+                             std::string* secret, std::string* error);
+  // Empty id adds; editing requires the current revision. A null password keeps
+  // the existing secret, so editing metadata never needs to expose the password.
+  static bool SavePassword(const std::string& id, const std::string& revision,
+                           const std::string& url, const std::string& username,
+                           const std::string* password, std::string* saved_id,
+                           std::string* error);
+  static bool RemovePassword(const std::string& id, const std::string& revision,
+                             std::string* error);
+
+  // Ready-to-send JSON payloads for the rooted://app pages:
+  //   {"v":[{"u":..,"t":..,"at":..,"n":..},..]}  /  {"b":[...]}
+  // |query| is a case-insensitive substring match over url+title.
+  static std::string HistoryJson(const std::string& query, size_t limit);
+  static std::string BookmarksJson(const std::string& query);
+  // Bare JSON array for the bookmarks bar: [{"u":..,"t":..,"f":..},..]
+  static std::string BookmarksArrayJson();
+  // Bounded metadata-only snapshot for the omnibox worker: no favicons/secrets.
+  static std::string OmniboxSourcesJson();
+  // {"top":[{"u","t","n","f"},..],"stats":{"sites":N,"bookmarks":M}}
+  // top = most visited (visit_count desc, recency tiebreak), excludes
+  // rooted:// pages; feeds the new-tab tiles.
+  static std::string NewtabJson(size_t top_limit);
+
+  // --- downloads (downloads.json): [{"id":N,"name":..,"path":..,"at":..}] ---
+  static void AddDownload(int id, const std::string& name,
+                          const std::string& path);
+  static void UpsertDownload(int id, const std::string& name,
+                             const std::string& path, const std::string& status,
+                             long long received = 0, long long total = 0);
+  static bool RemoveDownload(int id, bool delete_file);
+  static void ClearDownloads(bool delete_files);
+  // [{"id":..,"name":..,"path":..,"at":..},..] newest first.
+  static std::string DownloadsJson();
+  // Full path for the id, empty when unknown; converts to wide for ShellExecute.
+  static std::wstring DownloadPathW(int id);
+
+  // --- settings (settings.json): {"search":"ddg","showBar":1} ---
+  // value is a string; bools are "0"/"1".
+  static std::string SettingsJson();      // {"search":..,"showBar":..}
+  static void SetSetting(const std::string& key, const std::string& value);
+  static std::string Setting(const std::string& key);
+  static bool SetAppearance(const std::string& theme,const std::string& accent);
+};

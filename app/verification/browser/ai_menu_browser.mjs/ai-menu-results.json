@@ -1,0 +1,30 @@
+[
+  {
+    "name": "Only menu and close remain in header; five named actions fit narrow viewport",
+    "ok": true
+  },
+  {
+    "name": "Keyboard arrows/Home/End/Escape, inert closed menu and rapid reopen",
+    "ok": true
+  },
+  {
+    "name": "All five actions retain original behavior and connections open the right page",
+    "ok": true
+  },
+  {
+    "name": "Context ring is 12px but hit target remains 28px; reduced motion is honored",
+    "ok": true
+  },
+  {
+    "name": "Native close dismisses transient menus with no body shadow or extra animation",
+    "ok": true
+  },
+  {
+    "name": "Composer access label stays visible at 320/420/600px; ring is exactly centered",
+    "ok": true
+  },
+  {
+    "name": "Populated model picker supports hover, keyboard, search and viewport changes",
+    "ok": true
+  }
+]

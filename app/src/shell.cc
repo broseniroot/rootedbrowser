@@ -1,0 +1,2382 @@
+#include "process_lifecycle.h"
+#include "shell.h"
+void RootedRefreshTaskbarIcon(HWND hwnd);
+#include "automation.h"
+#include "desktop_services.h"
+#include "design.h"
+#include "devtools.h"
+#include "modules.h"
+#include "module_api_v2.h"
+#include "shields.h"
+#include "tab_drag.h"
+
+#include <shellapi.h>
+#include <shlobj.h>
+
+#include <filesystem>
+#include <algorithm>
+#include <cmath>
+#include <regex>
+#include "ai.h"
+
+#include <fstream>
+#include <sstream>
+
+#include "storage.h"
+#include "omnibox_policy.h"
+#include "omnibox.h"
+#include "hotkeys.h"
+#include "import_wizard.h"
+#include "external_protocol.h"
+#include "password_manager.h"
+#include "ai_panel_geometry.h"
+
+#include "include/cef_app.h"
+#include "include/base/cef_bind.h"
+#include "include/base/cef_callback.h"
+#include "include/cef_parser.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_closure_task.h"
+
+int64_t RootedShell::next_id_ = 1;
+int RootedShell::g_pendingImports = 0;
+
+namespace {
+
+// A window region can only cut hard pixels, so surfaces that paint their own
+// rounded card must stay rectangular and let the renderer anti-alias corners.
+
+void RootedClipPopupWindow(HWND hwnd) {
+  if(!hwnd||!::IsWindow(hwnd))return;RECT r{};::GetClientRect(hwnd,&r);const int radius=::MulDiv(16,::GetDpiForWindow(hwnd),96);HRGN region=::CreateRoundRectRgn(0,0,r.right+1,r.bottom+1,radius*2,radius*2);if(!::SetWindowRgn(hwnd,region,TRUE))::DeleteObject(region);
+}
+
+// Closing a browser that was created moments ago crashes CEF internals
+// (observers_ CHECK while still initializing). Fresh closes are deferred
+// through the UI task queue via this helper.
+void CloseBrowserDeferred(CefRefPtr<CefBrowser> browser) {
+  if (browser && browser->IsValid()) {
+    browser->GetHost()->CloseBrowser(true);
+  }
+}
+
+std::string EscapeJson(const std::string& s) {
+  std::string out;
+  out.reserve(s.size() + 8);
+  for (const unsigned char c : s) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20) {
+          char buf[8];
+          snprintf(buf, sizeof(buf), "\\u%04x", c);
+          out += buf;
+        } else {
+          out += static_cast<char>(c);
+        }
+    }
+  }
+  return out;
+}
+
+std::string UrlEncode(const std::string& s) {
+  static const char* hex = "0123456789ABCDEF";
+  std::string out;
+  out.reserve(s.size());
+  for (const unsigned char c : s) {
+    const bool safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                      (c >= '0' && c <= '9') || c == '-' || c == '_' ||
+                      c == '.' || c == '~';
+    if (safe) {
+      out += static_cast<char>(c);
+    } else {
+      out += '%';
+      out += hex[c >> 4];
+      out += hex[c & 0xF];
+    }
+  }
+  return out;
+}
+
+// Bare hosts use the existing HTTP policy; phrases with punctuation stay searches.
+// We deliberately do NOT auto-upgrade plain hostnames to https:// — the
+// server is the right place to decide that, and the omnibox exposes a
+// "Not secure" badge the user can click to upgrade explicitly (Brave-style).
+bool OmniboxHostPort(const std::string& text) {
+  static const std::regex host_port(R"(^((localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}([/?#].*)?$)", std::regex::icase);
+  return std::regex_match(text, host_port);
+}
+std::string NormalizeUrl(const std::string& in) {
+  if (OmniboxHostPort(in)) return "http://" + in;
+  static const char* kSchemes[] = {"http://", "https://", "file://",
+                                   "about:", "rooted://", "data:", "chrome://"};
+  for (const char* scheme : kSchemes) {
+    if (in.rfind(scheme, 0) == 0) {
+      return in;
+    }
+  }
+  if (rooted::OmniboxLooksLikeHost(in)) {
+    return "http://" + in;
+  }
+  // Search engine follows the rooted://settings choice.
+  const std::string engine = RootedStorage::Setting("search");
+  std::string tpl = "https://duckduckgo.com/?q=";
+  if (engine == "google") {
+    tpl = "https://www.google.com/search?q=";
+  } else if (engine == "bing") {
+    tpl = "https://www.bing.com/search?q=";
+  } else if (engine == "brave") {
+    tpl = "https://search.brave.com/search?q=";
+  }
+  return tpl + UrlEncode(in);
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// UIClient
+
+void UIClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  shell_->AttachUi(browser);
+}
+
+void UIClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  shell_->OnUiClosed(browser);
+}
+
+void UIClient::OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int) {
+  CEF_REQUIRE_UI_THREAD();
+}
+
+bool UIClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+                                        CefRefPtr<CefFrame> frame,
+                                        CefProcessId source_process,
+                                        CefRefPtr<CefProcessMessage> message) {
+  return shell_->HandleUiMessage(browser, frame, source_process, message);
+}
+
+// ---------------------------------------------------------------------------
+// ContentClient
+
+CefRefPtr<CefDownloadHandler> ContentClient::GetDownloadHandler() {
+  return shell_->DownloadsHandler();
+}
+
+namespace {
+std::function<CefRefPtr<CefBrowser>()> PasswordActiveResolver(HWND owner) {
+  return [owner]() -> CefRefPtr<CefBrowser> {
+    auto shell = RootedShell::ForWindow(owner);
+    return shell ? shell->ActiveBrowser() : nullptr;
+  };
+}
+}
+
+void ContentClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  shell_->AttachBrowser(tab_id_, browser);
+}
+
+bool ContentClient::DoClose(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  // Complete the native CHILD teardown on the next UI tick, not the ROOTED window.
+  CefPostTask(TID_UI, base::BindOnce([](CefRefPtr<CefBrowser> b) {
+    if(b && b->IsValid()) { HWND child=b->GetHost()->GetWindowHandle();
+      if(child && ::IsWindow(child) && (::GetWindowLongPtrW(child,GWL_STYLE)&WS_CHILD)) ::DestroyWindow(child); }
+  }, browser));
+  return true;
+}
+
+void ContentClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  RootedExternalProtocolInvalidate(shell_->NativeWindow());
+  shell_->CancelBrowserImports(browser->GetIdentifier());
+  RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
+  AiTabClosing(browser->GetIdentifier());
+  shell_->OnTabClosed(browser);
+}
+
+void ContentClient::OnTitleChange(CefRefPtr<CefBrowser>,
+                                  const CefString& title) {
+  CEF_REQUIRE_UI_THREAD();
+  shell_->OnTitle(tab_id_, title.ToString());
+}
+
+void ContentClient::OnAddressChange(CefRefPtr<CefBrowser> browser,
+                                    CefRefPtr<CefFrame> frame,
+                                    const CefString& url) {
+  CEF_REQUIRE_UI_THREAD();
+  RootedExternalProtocolInvalidate(shell_->NativeWindow());
+  if (!frame) return;
+  RootedPasswordManagerAddressChanged(browser, frame, url.ToString());
+  RootedPasswordManagerRefreshRegistration(browser, frame);
+  if (frame->IsMain()) {
+    shell_->OnUrl(tab_id_, url.ToString());
+  }
+}
+
+void ContentClient::OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
+                                       const std::vector<CefString>& icon_urls) {
+  CEF_REQUIRE_UI_THREAD();
+  if (icon_urls.empty()) {
+    return;
+  }
+  FetchRootedFavicon(shell_, tab_id_, browser, icon_urls.front().ToString());
+}
+
+void ContentClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
+                                         bool is_loading,
+                                         bool can_go_back,
+                                         bool can_go_forward) {
+  CEF_REQUIRE_UI_THREAD();
+  if (is_loading && tab_id_==shell_->ActiveId()) {
+    shell_->HideMenu();  // navigating away closes the floating menu
+  }
+  shell_->OnLoading(tab_id_, is_loading, can_go_back, can_go_forward);
+  if (!is_loading) RootedPasswordManagerLoadingStopped(browser, PasswordActiveResolver(shell_->NativeWindow()));
+}
+
+namespace {
+void DeliverAudioState(RootedShell* shell, int64_t tab_id, bool audible) {
+  if (shell) shell->OnAudioState(tab_id, audible);
+}
+}
+
+void ContentClient::OnAudioStreamStarted(CefRefPtr<CefBrowser>,
+                                         const CefAudioParameters&,
+                                         int) {
+  // This callback is on CEF's audio thread. Move the state mutation to TID_UI.
+  CefPostTask(TID_UI, base::BindOnce(&DeliverAudioState, shell_, tab_id_, true));
+}
+
+void ContentClient::OnAudioStreamStopped(CefRefPtr<CefBrowser>) {
+  CEF_REQUIRE_UI_THREAD();
+  shell_->OnAudioState(tab_id_, false);
+}
+
+void ContentClient::OnAudioStreamError(CefRefPtr<CefBrowser>,
+                                       const CefString&) {
+  CefPostTask(TID_UI, base::BindOnce(&DeliverAudioState, shell_, tab_id_, false));
+}
+
+bool ContentClient::OnSetFocus(CefRefPtr<CefBrowser>,FocusSource) {
+  CEF_REQUIRE_UI_THREAD();
+  // A background navigation/script must not move keyboard focus to a hidden HWND.
+  return tab_id_!=shell_->ActiveId();
+}
+void ContentClient::OnGotFocus(CefRefPtr<CefBrowser>) {
+  CEF_REQUIRE_UI_THREAD();
+  if(tab_id_!=shell_->ActiveId())return;
+  // Клик или фокус в странице закрывает подсказку той же анимацией, что и blur.
+  RootedOmniboxHide(shell_,false);
+  RootedRequestDevToolsLayout(shell_);
+  shell_->HideDownloads();
+  shell_->HideShields();
+  if (shell_->MenuVisible()) {
+    shell_->HideMenu();  // clicking the page outside the card dismisses it
+  }
+  if (shell_->ConfirmVisible()) {
+    shell_->HideCloseConfirm();  // same as pressing «Отмена»
+  }
+}
+
+bool ContentClient::OnPreKeyEvent(CefRefPtr<CefBrowser>,
+                                  const CefKeyEvent& event,
+                                  CefEventHandle,
+                                  bool*) {
+  CEF_REQUIRE_UI_THREAD();
+  return shell_->HandleGlobalKey(event);
+}
+
+bool ContentClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
+                                  CefRefPtr<CefFrame> frame,
+                                  int,
+                                  const CefString& target_url,
+                                  const CefString&,
+                                  CefLifeSpanHandler::WindowOpenDisposition target_disposition,
+                                  bool user_gesture,
+                                  const CefPopupFeatures&,
+                                  CefWindowInfo& window_info,
+                                  CefRefPtr<CefClient>& client,
+                                  CefBrowserSettings& settings,
+                                  CefRefPtr<CefDictionaryValue>&,
+                                  bool*) {
+  CEF_REQUIRE_UI_THREAD();
+  if (RootedIsExternalProtocol(target_url.ToString())) {
+    RootedRequestExternalProtocol(shell_->NativeWindow(), tab_id_, browser, frame, target_url.ToString(), user_gesture);
+    return true;
+  }
+  const std::string url = target_url.ToString();
+  // Same-tab dispositions are navigations, not popups: keep them in the current
+  // tab so an ordinary link never jumps into a new one.
+  if (target_disposition == CEF_WOD_CURRENT_TAB ||
+      target_disposition == CEF_WOD_SINGLETON_TAB ||
+      target_disposition == CEF_WOD_SWITCH_TO_TAB) {
+    if (browser && browser->GetMainFrame() && !url.empty())
+      browser->GetMainFrame()->LoadURL(url);
+    return true;
+  }
+  if (target_disposition == CEF_WOD_SAVE_TO_DISK ||
+      target_disposition == CEF_WOD_IGNORE_ACTION)
+    return true;
+  // Real popups and new tabs: let CEF create the browser (so window.open()
+  // returns a usable window instead of null) and adopt it as a ROOTED tab.
+  // Background dispositions stay in the background; everything a click or
+  // script opens on purpose comes forward, like in Chrome.
+  const bool foreground = target_disposition != CEF_WOD_NEW_BACKGROUND_TAB && user_gesture;
+  if (shell_->AdoptPopupTab(foreground, url, window_info, client, settings))
+    return false;
+  // Adoption refused (shutting down): fall back to a plain background tab.
+  shell_->NewTab(url, false);
+  return true;
+}
+
+bool ContentClient::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
+                                     CefRefPtr<CefFrame> frame,
+                                     const CefString& target_url,
+                                     CefRequestHandler::WindowOpenDisposition target_disposition,
+                                     bool user_gesture) {
+  CEF_REQUIRE_UI_THREAD();
+  const std::string url = target_url.ToString();
+  if (RootedIsExternalProtocol(url)) {
+    RootedRequestExternalProtocol(shell_->NativeWindow(), tab_id_, browser, frame, url, user_gesture);
+    return true;
+  }
+  if (url.empty()) return false;
+  // Nothing that arrives here can be scripted by the opener, so the disposition
+  // alone decides the surface.
+  switch (target_disposition) {
+    case CEF_WOD_NEW_BACKGROUND_TAB:
+      // Ctrl+click and middle click: the user asked for a background tab.
+      shell_->NewTab(url, false);
+      return true;
+    case CEF_WOD_NEW_WINDOW:
+    case CEF_WOD_NEW_POPUP:
+      // Shift+click and popup-shaped opens: ROOTED has one window, so a
+      // foreground tab is the closest match to Chromium's new window.
+      shell_->NewTab(url, true);
+      return true;
+    case CEF_WOD_NEW_FOREGROUND_TAB:
+      // An ordinary link click (target=_blank with rel=noopener and friends).
+      // Chromium spawns a tab, but no script can reach it, so the click behaves
+      // like any other link and navigates the tab the user is looking at.
+      if (browser && browser->GetMainFrame()) browser->GetMainFrame()->LoadURL(url);
+      return true;
+    default:
+      // CURRENT_TAB, SINGLETON_TAB, SWITCH_TO_TAB, downloads: let CEF proceed.
+      return false;
+  }
+}
+
+bool ContentClient::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
+                                   CefRefPtr<CefFrame> frame,
+                                   CefRefPtr<CefRequest> request,
+                                   bool user_gesture,
+                                   bool is_redirect) {
+  CEF_REQUIRE_UI_THREAD();
+  RootedExternalProtocolInvalidate(shell_->NativeWindow());
+  if (request && RootedIsExternalProtocol(request->GetURL().ToString())) {
+    if (frame && frame->IsMain()) RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
+    RootedRequestExternalProtocol(shell_->NativeWindow(), tab_id_, browser, frame, request->GetURL().ToString(), user_gesture);
+    return true;
+  }
+  shell_->BeforeContentBrowse(browser, frame);
+  RootedPasswordManagerBeforeBrowse(browser, frame, request, is_redirect,
+      shell_->NativeWindow(), shell_->ActiveBrowser());
+  // Chromium-style: snapshot every main-frame navigation hop. The LAST hop
+  // before load end carries the chain verdict (CHAIN_END / redirect flags),
+  // and the visit is recorded once from that snapshot (see OnLoading).
+  if (frame && frame->IsMain()) {
+    RootedModuleV2InjectFrame(frame);
+    shell_->OnNavStarted(tab_id_, request->GetURL().ToString(),
+                         static_cast<uint32_t>(request->GetTransitionType()));
+  }
+  return false;
+}
+
+void ContentClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
+    TerminationStatus, int, const CefString&) {
+  CEF_REQUIRE_UI_THREAD();
+  RootedExternalProtocolInvalidate(shell_->NativeWindow());
+  RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
+  shell_->ContentRendererTerminated(browser);
+}
+
+void RootedShell::BeforeContentBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) {
+  CEF_REQUIRE_UI_THREAD();
+  if (frame && frame->IsMain()) CancelBrowserImports(browser->GetIdentifier());
+  if (ui_router_) ui_router_->OnBeforeBrowse(browser, frame);
+}
+
+void RootedShell::ContentRendererTerminated(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  CancelBrowserImports(browser->GetIdentifier());
+  if (ui_router_) ui_router_->OnRenderProcessTerminated(browser);
+}
+
+CefRefPtr<CefResourceRequestHandler> ContentClient::GetResourceRequestHandler(
+    CefRefPtr<CefBrowser> browser,
+    CefRefPtr<CefFrame> frame,
+    CefRefPtr<CefRequest> request,
+    bool is_navigation,
+    bool is_download,
+    const CefString&,
+    bool&) {
+  // Runs on the IO thread. Shields returns nullptr when it has nothing to do,
+  // which keeps CEF's default network handling untouched.
+  if (auto handler = RootedExternalProtocolHandler(request, is_navigation)) return handler;
+  return RootedShieldsHandler(browser, frame, request, is_navigation,
+                              is_download, shell_, tab_id_);
+}
+
+void ContentClient::OnLoadError(CefRefPtr<CefBrowser> browser,
+                                CefRefPtr<CefFrame> frame,
+                                ErrorCode errorCode,
+                                const CefString& errorText,
+                                const CefString& failedUrl) {
+  CEF_REQUIRE_UI_THREAD();
+  if (frame) RootedPasswordManagerLoadFailed(browser, frame, failedUrl.ToString(), errorCode == ERR_ABORTED);
+  if (frame && frame->IsMain() && errorCode != ERR_ABORTED) {
+    // Ф4: an https-only upgrade that fails falls back to the original http
+    // URL once, so a plain-http site is never left on an error page.
+    if (RootedShieldsHandleLoadError(frame, failedUrl)) return;
+    shell_->OnNavFailed(tab_id_);
+    shell_->OnPageError(tab_id_,static_cast<int>(errorCode),errorText.ToString(),failedUrl.ToString());
+  }
+}
+
+bool ContentClient::OnProcessMessageReceived(
+    CefRefPtr<CefBrowser> browser,
+    CefRefPtr<CefFrame> frame,
+    CefProcessId source_process,
+    CefRefPtr<CefProcessMessage> message) {
+  if (RootedPasswordManagerBrowserMessage(browser, frame, source_process, message,
+      shell_->NativeWindow(), PasswordActiveResolver(shell_->NativeWindow()))) return true;
+  return shell_->HandleUiMessage(browser, frame, source_process, message);
+}
+
+// ---------------------------------------------------------------------------
+// Reusable custom network-error surface.
+bool ErrorOverlayClient::OnPreKeyEvent(CefRefPtr<CefBrowser>,const CefKeyEvent& event,CefEventHandle,bool*){CEF_REQUIRE_UI_THREAD();return shell_->HandleGlobalKey(event);}
+void ErrorOverlayClient::OnAfterCreated(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();shell_->AttachErrorOverlay(browser);}
+void ErrorOverlayClient::OnBeforeClose(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();shell_->OnErrorOverlayClosed(browser);}
+void ErrorOverlayClient::OnLoadEnd(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,int){CEF_REQUIRE_UI_THREAD();if(frame&&frame->IsMain())shell_->ErrorOverlayReady();}
+bool ErrorOverlayClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame> f,CefProcessId p,CefRefPtr<CefProcessMessage> m){return shell_->HandleUiMessage(b,f,p,m);}
+
+// ---------------------------------------------------------------------------
+// ConfirmClient
+
+void ConfirmClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  shell_->AttachOverlay(browser);
+}
+
+void ConfirmClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  shell_->OnOverlayClosed(browser);
+}
+
+bool ConfirmClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+                                             CefRefPtr<CefFrame> frame,
+                                             CefProcessId source_process,
+                                             CefRefPtr<CefProcessMessage> message) {
+  return shell_->HandleUiMessage(browser, frame, source_process, message);
+}
+
+// ---------------------------------------------------------------------------
+// Downloads: everything lands in %USERPROFILE%\Downloads\RootedBrowser.
+// Progress is pushed to the chrome UI as a transient "download" event.
+
+std::wstring DownloadsDir() {
+  PWSTR downloads = nullptr;
+  std::wstring dir;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr,
+                                     &downloads))) {
+    dir = std::wstring(downloads) + L"\\RootedBrowser";
+    CoTaskMemFree(downloads);
+  }
+  if (dir.empty()) {
+    dir = L"C:\\Downloads\\RootedBrowser";  // last resort
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);  // <filesystem> included
+  return dir;
+}
+
+void RootedShell::PushDownloadEvent(const std::string& json) {
+  // Storage is shared across windows; progress and controls must be shared too.
+  auto value=CefParseJSON(json,JSON_PARSER_RFC);
+  auto data=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;
+  int active=0;for(const auto& [hwnd,shell]:g_shells)if(shell&&!shell->closing_&&shell->download_client_)active+=static_cast<int>(shell->download_client_->live.size());
+  if(data)data->SetInt("active",active);
+  const std::string eventJson=data?CefWriteJSON(value,JSON_WRITER_DEFAULT):json;
+  for(const auto& [hwnd,shell]:g_shells){
+    if(!shell||shell->closing_)continue;
+    shell->PushEvent(eventJson);shell->PushEventTo(shell->downloads_browser_,eventJson);
+    for(const auto& tab:shell->tabs_)if(tab.browser&&(tab.url=="rooted://downloads"||tab.url=="rooted://downloads/"||tab.url=="rooted://app/downloads.html"))shell->PushEventTo(tab.browser,eventJson);
+    if(active)SetPropW(hwnd,L"RootedDownloadBusy",reinterpret_cast<HANDLE>(1));else RemovePropW(hwnd,L"RootedDownloadBusy");
+    if(RootedStorage::Setting("logoMode")=="state")RootedRefreshTaskbarIcon(hwnd);
+  }
+  if(data&&!data->GetString("state").empty()){
+    const std::string state=data->GetString("state");
+    RootedAutomationEmit(state=="start"?"download.started":(state=="progress"||state=="paused")?"download.progress":"download.finished",eventJson);
+  }
+}
+
+void RootedShell::OpenDownload(int id) {
+  const std::wstring path = RootedStorage::DownloadPathW(id);
+  if (path.empty()) {
+    return;
+  }
+  ::ShellExecuteW(main_window_, L"open", path.c_str(), nullptr, nullptr,
+                  SW_SHOWNORMAL);
+}
+
+// ---------------------------------------------------------------------------
+// MenuClient
+
+void MenuClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  shell_->AttachMenu(browser);
+}
+
+void MenuClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  shell_->OnMenuClosed(browser);
+}
+
+bool MenuClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+                                          CefRefPtr<CefFrame> frame,
+                                          CefProcessId source_process,
+                                          CefRefPtr<CefProcessMessage> message) {
+  return shell_->HandleUiMessage(browser, frame, source_process, message);
+}
+
+// ---------------------------------------------------------------------------
+// SessionClient
+
+void SessionClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  shell_->AttachSession(browser);
+}
+
+void SessionClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  shell_->OnSessionClosed(browser);
+}
+
+bool SessionClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+                                            CefRefPtr<CefFrame> frame,
+                                            CefProcessId source_process,
+                                            CefRefPtr<CefProcessMessage> message) {
+  return shell_->HandleUiMessage(browser, frame, source_process, message);
+}
+
+// ---------------------------------------------------------------------------
+// UiCommandHandler
+
+void UiCommandHandler::OnQueryCanceled(CefRefPtr<CefBrowser> browser,
+    CefRefPtr<CefFrame>, int64_t query_id) {
+  CEF_REQUIRE_UI_THREAD();
+  if (!browser) return;
+  auto it = imports_->queries.find({browser->GetIdentifier(), query_id});
+  if (it == imports_->queries.end()) return;
+  it->second->callback = nullptr;
+  RootedImportCancel(it->second->operation);
+}
+
+void UiCommandHandler::CancelBrowserImports(int browser_id) {
+  CEF_REQUIRE_UI_THREAD();
+  for (const auto& [key, entry] : imports_->queries) if (key.first == browser_id) {
+    entry->callback = nullptr;
+    RootedImportCancel(entry->operation);
+  }
+  imports_->latest.erase(browser_id);
+}
+
+void UiCommandHandler::CancelAllImports() {
+  CEF_REQUIRE_UI_THREAD();
+  imports_->closing = true;
+  for (const auto& [key, entry] : imports_->queries) {
+    entry->callback = nullptr;
+    RootedImportCancel(entry->operation);
+  }
+  imports_->latest.clear();
+}
+
+bool UiCommandHandler::HandleImport(CefRefPtr<CefBrowser> browser,
+    CefRefPtr<CefFrame> frame, int64_t query_id,
+    CefRefPtr<CefDictionaryValue> request, CefRefPtr<Callback> callback) {
+  const std::string url = frame->GetURL(), cmd = request->GetString("cmd");
+  auto active = shell_->ActiveBrowser();
+  if (imports_->closing || !browser || !browser->IsValid() || !active || !active->IsSame(browser) ||
+      (url != "rooted://import" && url != "rooted://import/" && url != "rooted://app/import.html")) {
+    callback->Failure(-3, "Импорт доступен только на активной странице импорта."); return true;
+  }
+  const int browser_id = browser->GetIdentifier();
+  if (cmd == "importCancel" || cmd == "importStatus") {
+    auto it = imports_->latest.find(browser_id);
+    if (it == imports_->latest.end()) { callback->Failure(-2, "No owned import operation."); return true; }
+    if (cmd == "importCancel") {
+      if (!it->second->completed) RootedImportCancel(it->second->operation);
+      callback->Success("{\"cancelRequested\":true}");
+    } else callback->Success(RootedImportReport(it->second->operation));
+    return true;
+  }
+  if (cmd != "importScan" && cmd != "importRun" && cmd != "importBookmarksHtml" && cmd != "importCookieTransfer" && cmd != "importPasswordsCsv") {
+    callback->Failure(-2, "Unknown import command."); return true;
+  }
+  for (const auto& [key, entry] : imports_->queries) if (key.first == browser_id && !entry->completed) {
+    callback->Failure(-2, "Wait for the current import or scan to finish."); return true;
+  }
+  const auto key = std::make_pair(browser_id, query_id);
+  const auto state = imports_;
+  auto entry = std::make_shared<ImportQuery>(); entry->callback = callback;
+  state->queries.emplace(key, entry);
+  RootedShell::NoteImportStarted();
+  const bool importing = cmd != "importScan";
+  // Own only query state, never the handler/shell. The operation completes on UI.
+  auto done = [state, entry, key, importing](const std::string& report) {
+    if (entry->completed) return;
+    entry->completed = true;
+    auto reply = entry->callback; entry->callback = nullptr;
+    state->queries.erase(key);
+    if (importing) RootedShell::NotifyBookmarksChanged();
+    if (!state->closing && reply) reply->Success(report);
+    RootedShell::NoteImportFinished();
+  };
+  if (cmd == "importBookmarksHtml" || cmd == "importCookieTransfer" || cmd == "importPasswordsCsv") {
+    const HWND owner = shell_->NativeWindow();
+    auto* const expected_shell = shell_; // Identity only, never dereference after Show.
+    const auto frame_id = frame->GetIdentifier();
+    auto current = [state, entry, owner, expected_shell, browser, frame, frame_id, url]() {
+      if (state->closing || !entry->callback || !browser->IsValid() || !frame->IsValid()) return false;
+      auto* live = RootedShell::ForWindow(owner);
+      if (!live || live != expected_shell || !IsWindowVisible(owner)) return false;
+      auto active_browser = live->ActiveBrowser();
+      auto top = browser->GetMainFrame();
+      return active_browser && active_browser->IsSame(browser) && top && top->IsValid() &&
+          top->GetIdentifier() == frame_id && frame->GetURL() == url && top->GetURL() == url;
+    };
+    entry->operation = cmd == "importBookmarksHtml" ? RootedImportBookmarksHtml(owner, done, std::move(current)) :
+        RootedImportExternalFile(owner, request, done, std::move(current));
+  } else {
+    entry->operation = importing ? RootedImportRun(request, done) : RootedImportScanJson(done);
+  }
+  if (!entry->operation) {
+    entry->callback = nullptr; entry->completed = true; state->queries.erase(key);
+    RootedShell::NoteImportFinished(); callback->Failure(-2, "Could not start import."); return true;
+  }
+  if (importing && !state->closing && entry->callback) state->latest[browser_id] = entry;
+  return true;
+}
+
+bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
+                               CefRefPtr<CefFrame> frame,
+                               int64_t query_id,
+                               const CefString& request,
+                               bool,
+                               CefRefPtr<Callback> callback) {
+  CEF_REQUIRE_UI_THREAD();
+  if(frame&&frame->IsMain()&&!RootedTrustedPage(frame->GetURL().ToString())){auto value=CefParseJSON(request,JSON_PARSER_RFC);auto d=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;if(d&&d->GetString("cmd")=="moduleMediaReport")return RootedModuleV2MediaReport(shell_,browser,d,callback);callback->Failure(-3,"forbidden");return true;}
+  // Security gate: window.cefQuery() is injected into EVERY renderer context
+  // (RootedApp::OnContextCreated has no scheme filter), so without this check
+  // any web page could drive the shell — close tabs/windows, navigate, spawn
+  // DevTools. Only our rooted:// pages (app/, history, bookmarks, settings)
+  // may issue commands; http(s)/file frames are rejected.
+  if (!frame || !frame->IsMain() ||
+      !RootedTrustedPage(frame->GetURL().ToString())) {
+    LOG(WARNING) << "rooted: cefQuery rejected from "
+                 << (frame ? frame->GetURL().ToString() : std::string("null frame"));
+    callback->Failure(-3, "forbidden");
+    return true;
+  }
+  CefRefPtr<CefValue> parsed = CefParseJSON(request, JSON_PARSER_RFC);
+  if (!parsed || parsed->GetType() != VTYPE_DICTIONARY) {
+    callback->Failure(-2, "bad request");
+    return true;
+  }
+  CefRefPtr<CefDictionaryValue> dict = parsed->GetDictionary()->Copy(false);
+  const std::string cmd = dict->GetString("cmd");
+
+  if (cmd.rfind("omnibox", 0) == 0) return RootedOmniboxQuery(shell_, browser, frame, dict, callback);
+  if (cmd.rfind("import", 0) == 0) return HandleImport(browser, frame, query_id, dict, callback);
+
+  if (cmd.rfind("password", 0) == 0) {
+    const HWND owner = shell_->NativeWindow();
+    return RootedPasswordManagerQuery(browser, frame, dict, callback, owner,
+        shell_->IsChrome(browser), [owner]() -> CefRefPtr<CefBrowser> {
+          auto* current = RootedShell::ForWindow(owner);
+          return current ? current->ActiveBrowser() : nullptr;
+        });
+  }
+  if(cmd.rfind("automation",0)==0){
+    const std::string url=frame->GetURL();
+    if(url!="rooted://automation"&&url!="rooted://automation/"&&
+       url!="rooted://app/automation.html"&&url!="rooted://settings"&&
+       url!="rooted://settings/"&&url!="rooted://app/settings.html"){
+      callback->Failure(-3,"Automation settings are user-only");return true;
+    }
+    if(RootedAutomationUiQuery(shell_,dict,callback))return true;
+  }
+  if(cmd.rfind("modules",0)==0||cmd.rfind("module",0)==0||cmd=="skillsList"){
+    const std::string url=frame->GetURL();
+    const bool skill_from_ai=cmd=="skillsList"&&shell_->IsAI(browser)&&
+      url=="rooted://app/ai.html";
+    if(!skill_from_ai&&url!="rooted://modules"&&url!="rooted://modules/"&&
+       url!="rooted://app/modules.html"&&url!="rooted://settings"&&
+       url!="rooted://settings/"&&url!="rooted://app/settings.html"){
+      callback->Failure(-3,"Module management is user-only");return true;
+    }
+    if(RootedModulesUiQuery(dict,callback))return true;
+  }
+
+  if(cmd.rfind("notifications",0)==0){
+    const std::string url=frame->GetURL();
+    if(shell_->IsAI(browser)||(url!="rooted://settings"&&url!="rooted://settings/"&&url!="rooted://app/settings.html")){callback->Failure(-3,"Notification settings are user-only");return true;}
+    return RootedNotificationSettings(dict,callback);
+  }
+  // V6.7: команды панели щитов совпадают по префиксу с настройками щитов,
+  // поэтому их надо разобрать ДО диспетчера, который их не знает.
+  if (cmd=="shieldsToggle" || cmd=="shieldsClose" || cmd=="shieldsChanged") {
+    return shell_->HandlePanelCommand(browser, frame, dict, callback);
+  }
+  if (cmd.rfind("shields",0)==0) {
+    // The AI panel may read the shield state, but only the user can change it.
+    return RootedShieldsQuery(shell_, dict, callback, shell_->IsAI(browser));
+  }
+  if (cmd.rfind("ai",0)==0 || cmd=="downloadsToggle" || cmd=="downloadsClose" || cmd=="downloadControl") {
+    return shell_->HandlePanelCommand(browser, frame, dict, callback);
+  }
+  if (cmd == "ready") {
+    shell_->SendTabsState();
+    shell_->SendWinState();shell_->SendAIUnread();
+  } else if (cmd == "historyList") {
+    callback->Success(
+        RootedStorage::HistoryJson(dict->GetString("q"), 1000));
+    return true;
+  } else if (cmd == "historyClear") {
+    RootedStorage::ClearHistory();
+    callback->Success("{}");
+    return true;
+  } else if (cmd == "bookmarksList") {
+    callback->Success(RootedStorage::BookmarksJson(dict->GetString("q")));
+    return true;
+  } else if (cmd == "bookmarkRemove") {
+    const bool removed=RootedStorage::RemoveBookmark(dict->GetString("url"));
+    RootedShell::NotifyBookmarksChanged();
+    callback->Success(std::string("{\"removed\":")+(removed?"true":"false")+",\"starred\":false}");return true;
+  } else if (cmd == "bookmarkToggle") {
+    const bool starred = RootedStorage::ToggleBookmark(
+        dict->GetString("url"), dict->GetString("title"),
+        dict->GetString("fav"));
+    RootedShell::NotifyBookmarksChanged();  // bars and stars in every window
+    callback->Success(std::string("{\"starred\":") +
+                      (starred ? "true" : "false") + "}");
+    return true;
+  } else if (cmd == "debugPush") {
+    LOG(WARNING) << "rooted push FAILED in JS: " << dict->GetString("err");
+  } else if (cmd == "debugCt") {
+    LOG(WARNING) << "rooted debug: url=" << dict->GetString("url")
+                 << " contentType=" << dict->GetString("ct")
+                 << " html[" << dict->GetString("html") << "]";
+  } else if (cmd == "navigate") {
+    shell_->Navigate(dict->GetString("url"));
+  } else if (cmd == "newTab") {
+    shell_->NewTab(dict->GetString("url"));
+  } else if (cmd == "closeTab") {
+    shell_->CloseTab(dict->GetInt("id"));
+  } else if (cmd == "activateTab") {
+    shell_->ActivateTab(dict->GetInt("id"), !dict->HasKey("focus") || dict->GetBool("focus"));
+  } else if (cmd == "tabAudioToggle") {
+    if(!shell_->IsChrome(browser)){callback->Failure(-3,"Chrome only");return true;}
+    shell_->ToggleTabAudio(dict->GetInt("id"));
+  } else if (cmd == "back") {
+    shell_->Back();
+    shell_->FocusContent();
+  } else if (cmd == "forward") {
+    shell_->Forward();
+    shell_->FocusContent();
+  } else if (cmd == "reload") {
+    shell_->Reload();
+    shell_->FocusContent();
+  } else if (cmd == "errorRetry") {
+    shell_->RetryPageError();
+  } else if (cmd == "stop") {
+    shell_->Stop();
+    shell_->FocusContent();
+  } else if (cmd == "dragWindow") {
+    shell_->DragWindow();
+  } else if (cmd == "minimize") {
+    shell_->Minimize();
+  } else if (cmd == "maxOrRestore") {
+    shell_->MaxOrRestore();
+    shell_->FocusContent();
+  } else if (cmd == "closeWindow") {
+    shell_->CloseWindow();
+  } else if (cmd == "closeYes") {
+    shell_->CloseAll();
+  } else if (cmd == "closeNo") {
+    LOG(INFO) << "rooted: closeNo received";
+    shell_->HideCloseConfirm();
+  } else if (cmd == "restoreSession") {
+    shell_->RestoreSessionFromPrompt();
+  } else if (cmd == "discardSession") {
+    shell_->DiscardSessionPrompt();
+  } else if (cmd == "popupReady") {
+    shell_->PopupReady(browser,dict->GetString("page"));
+  } else if (cmd == "openMenu") {
+    shell_->ShowMenu();
+  } else if (cmd == "menuToggle") {
+    shell_->MenuToggle();
+  } else if (cmd == "menuClose") {
+    shell_->HideMenu();
+  } else if (cmd == "newWindow") {
+    shell_->HideMenu();
+    shell_->NewWindow();
+  } else if (cmd == "newtabData") {
+    callback->Success(RootedStorage::NewtabJson(8));
+    return true;
+  } else if (cmd == "hotkeysList") {
+    callback->Success(RootedHotkeysJson()); return true;
+  } else if (cmd == "hotkeysAdd") {
+    std::string error;if(!RootedHotkeysAdd(dict->GetString("action"),dict->GetString("keys"),&error)){callback->Failure(-2,error);return true;}callback->Success(RootedHotkeysJson());return true;
+  } else if (cmd == "hotkeysRebind") {
+    std::string error;if(!RootedHotkeysRebind(dict->GetString("action"),dict->GetString("keys"),&error)){callback->Failure(-2,error);return true;}callback->Success(RootedHotkeysJson());return true;
+  } else if (cmd == "hotkeysReset") {
+    std::string error;if(dict->GetString("action").empty())RootedHotkeysResetAll();else if(!RootedHotkeysReset(dict->GetString("action"),&error)){callback->Failure(-2,error);return true;}callback->Success(RootedHotkeysJson());return true;
+  } else if (cmd == "hotkeysRemove") {
+    std::string error;if(!RootedHotkeysRemove(dict->GetString("action"),&error)){callback->Failure(-2,error);return true;}callback->Success(RootedHotkeysJson());return true;
+  } else if (cmd == "hotkeysTrigger") {
+    std::string error;if(!RootedHotkeysTrigger(shell_,dict->GetString("action"),&error)){callback->Failure(-2,error);return true;}callback->Success("{}");return true;
+  } else if (cmd == "downloadsList") {
+    callback->Success(shell_->AllDownloadsJson());
+    return true;
+  } else if (cmd == "openDownload") {
+    shell_->OpenDownload(dict->GetInt("id")); callback->Success("{}"); return true;
+  } else if (cmd == "downloadRemove") {
+    bool ok=RootedStorage::RemoveDownload(dict->GetInt("id"),dict->GetBool("deleteFile"));if(ok)shell_->PushDownloadEvent("{\"type\":\"download\"}");callback->Success(ok?"{\"removed\":true}":"{\"removed\":false}");return true;
+  } else if (cmd == "downloadsClear") {
+    RootedStorage::ClearDownloads(dict->GetBool("deleteFiles"));shell_->PushDownloadEvent("{\"type\":\"download\"}");callback->Success("{}");return true;
+  } else if (cmd == "downloadsOpenFolder") {
+    ShellExecuteW(shell_->NativeWindow(),L"open",DownloadsDir().c_str(),nullptr,nullptr,SW_SHOWNORMAL);callback->Success("{}");return true;
+  } else if (cmd == "downloadCopyPath") {
+    auto path=RootedStorage::DownloadPathW(dict->GetInt("id"));if(!path.empty()&&OpenClipboard(shell_->NativeWindow())){EmptyClipboard();auto h=GlobalAlloc(GMEM_MOVEABLE,(path.size()+1)*sizeof(wchar_t));if(h){memcpy(GlobalLock(h),path.c_str(),(path.size()+1)*sizeof(wchar_t));GlobalUnlock(h);SetClipboardData(CF_UNICODETEXT,h);}CloseClipboard();}callback->Success("{}");return true;
+  } else if (cmd == "moduleOverridesGet") { callback->Success(RootedModuleV2OverridesJson()); return true;
+  } else if (cmd == "moduleOverridesRevertAll") { RootedModuleV2RevertAll(); callback->Success(RootedModuleV2OverridesJson()); return true;
+  } else if (cmd == "designGet") {
+    callback->Success(RootedDesignJson());
+    return true;
+  } else if (cmd == "designProfilesGet") {
+    callback->Success(RootedDesignProfilesJson());
+    return true;
+  } else if (cmd == "designSet" || cmd == "designPatch" || cmd == "designReset") {
+    // The main RootedTrustedPage gate above is the security boundary. Design
+    // writes are intentionally available to every internal page, including the
+    // AI panel; public web pages still cannot reach cefQuery commands.
+    const int expected=dict->HasKey("expectedRevision")?dict->GetInt("expectedRevision"):-1;
+    std::string saved,error; bool ok=false;
+    if(cmd=="designReset")ok=RootedDesignReset(expected,&saved,&error);
+    else if(cmd=="designPatch")ok=RootedDesignPatch(dict->GetDictionary("patch"),expected,&saved,&error);
+    else ok=RootedDesignSave(dict->GetDictionary("design"),expected,&saved,&error);
+    if(!ok){callback->Failure(error=="revision-conflict"?-9:-2,error);return true;}
+    shell_->SettingsChanged();callback->Success(saved);return true;
+  } else if (cmd == "designProfileSave" || cmd == "designProfileRename" ||
+             cmd == "designProfileDelete" || cmd == "designProfileActivate") {
+    std::string profiles,saved,error; bool ok=false;
+    const std::string id=dict->GetString("id"),name=dict->GetString("name");
+    if(cmd=="designProfileSave")ok=RootedDesignProfileSave(id,name,dict->GetDictionary("design"),dict->HasKey("expectedRevision")?dict->GetInt("expectedRevision"):-1,&saved,&profiles,&error);
+    else if(cmd=="designProfileRename")ok=RootedDesignProfileRename(id,name,&profiles,&error);
+    else if(cmd=="designProfileDelete")ok=RootedDesignProfileDelete(id,&profiles,&error);
+    else ok=RootedDesignProfileActivate(id,dict->HasKey("expectedRevision")?dict->GetInt("expectedRevision"):-1,&saved,&profiles,&error);
+    if(!ok){callback->Failure(error=="revision-conflict"?-9:-2,error);return true;}
+    if(cmd=="designProfileActivate"||cmd=="designProfileSave"){
+      auto result=CefDictionaryValue::Create();
+      auto design_value=CefParseJSON(saved,JSON_PARSER_RFC),profiles_value=CefParseJSON(profiles,JSON_PARSER_RFC);
+      result->SetDictionary("design",design_value->GetDictionary());result->SetDictionary("profiles",profiles_value->GetDictionary());
+      auto value=CefValue::Create();value->SetDictionary(result);shell_->SettingsChanged();callback->Success(CefWriteJSON(value,JSON_WRITER_DEFAULT));return true;
+    }
+    callback->Success(profiles);return true;
+  } else if (cmd == "appearanceSet") {
+    if(!RootedStorage::SetAppearance(dict->GetString("theme"),dict->GetString("accent"))){callback->Failure(-2,"Некорректное оформление");return true;}
+    shell_->SettingsChanged();callback->Success("{}");return true;
+  } else if (cmd == "settingsData") {
+    callback->Success(RootedStorage::SettingsJson());
+    return true;
+  } else if (cmd == "setSetting") {
+    RootedStorage::SetSetting(dict->GetString("k"), dict->GetString("v"));
+    shell_->SendTabsState();  // bookmarks bar visibility follows live
+    shell_->SettingsChanged();
+    callback->Success("{}");
+    return true;
+  } else if (cmd == "historyRemove") {
+    RootedStorage::RemoveVisit(dict->GetString("url"));
+    callback->Success("{}");
+    return true;
+  } else if (cmd == "devtools") {
+    shell_->ShowDevTools();
+  } else if (cmd == "beginTabDrag") {
+    if(!shell_->IsChrome(browser)){callback->Failure(-3,"Chrome only");return true;}
+    const bool ok=RootedBeginTabDrag(shell_,dict->GetInt("id"),dict->GetInt("width"),
+      dict->GetInt("height"),dict->GetInt("grabX"),dict->GetInt("grabY"));
+    callback->Success(ok ? "{\"native\":true}" : "{\"native\":false}");return true;
+  } else if (cmd == "cancelTabDrag") {
+    if(!shell_->IsChrome(browser)){callback->Failure(-3,"Chrome only");return true;}
+    RootedCancelTabDrag(shell_);
+  } else if (cmd == "moveTabOut") {
+    shell_->MoveTabOut(dict->GetInt("id"), dict->GetInt("x"),
+                       dict->GetInt("y"));
+  } else if (cmd == "reorderTabs") {
+    std::vector<int64_t> order;
+    CefRefPtr<CefListValue> list = dict->GetList("order");
+    if (!list) { callback->Failure(-2,"order must be an array"); return true; }
+    for (size_t i = 0; i < list->GetSize(); ++i) {
+      order.push_back(list->GetInt(i));
+    }
+    shell_->ReorderTabs(order);
+  } else {
+    callback->Failure(-1, "unknown cmd: " + cmd);
+    return true;
+  }
+  // All UI command acknowledgements are JSON objects, including navigation.
+  callback->Success("{}");
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// RootedShell
+
+int RootedShell::g_aliveWindows = 0;
+int RootedShell::g_aliveBrowsers = 0;
+std::wstring RootedShell::g_sessionPath;
+std::map<HWND, RootedShell*> RootedShell::g_shells;
+
+void RootedShell::RegisterShell(HWND hwnd, RootedShell* shell) {
+  g_shells[hwnd] = shell;
+}
+
+RootedShell* RootedShell::FindShellForPoint(int screen_x, int screen_y,
+                                            RootedShell* exclude) {
+  // Only the visible window under the pointer, and only its tab/address zone.
+  const POINT p{screen_x,screen_y};
+  const HWND hwnd=GetAncestor(WindowFromPoint(p),GA_ROOT);
+  auto* target=ForWindow(hwnd);
+  if(!target||target==exclude||target->closing_||IsIconic(hwnd))return nullptr;
+  POINT q=p;ScreenToClient(hwnd,&q);RECT r{};GetClientRect(hwnd,&r);
+  return q.x>=0&&q.x<r.right&&q.y>=0&&q.y<MulDiv(64,GetDpiForWindow(hwnd),96)?target:nullptr;
+}
+
+RootedShell* RootedShell::OwnerForTab(int64_t id) {
+  if(id<=0)return nullptr;
+  for(auto [hwnd,s]:g_shells)if(!s->closing_&&s->Find(id)!=s->tabs_.end())return s;
+  return nullptr;
+}
+RootedShell* RootedShell::Primary() {
+  for (const auto& [hwnd,shell] : g_shells)
+    if (shell && !shell->closing_) return shell;
+  return nullptr;
+}
+int RootedShell::TabIdForBrowser(CefRefPtr<CefBrowser> browser) const{if(!browser)return 0;for(const auto& tab:tabs_)if(tab.browser&&tab.browser->IsSame(browser))return static_cast<int>(tab.id);return 0;}
+
+void RootedShell::NoteImportFinished() {
+  CEF_REQUIRE_UI_THREAD();
+  if (g_pendingImports > 0) --g_pendingImports;
+  // The watchdog covers stalled browser teardown, not accepted durable writes.
+  if (g_pendingImports == 0 && !Primary()) RootedArmExitDeadline();
+  QuitIfIdle();
+}
+
+void RootedShell::CloseAllWindows() {
+  std::vector<RootedShell*> live;
+  for (const auto& [hwnd,shell] : g_shells)
+    if (shell && !shell->closing_) live.push_back(shell);
+  for (auto* shell : live) shell->CloseAll();
+}
+bool RootedShell::ForwardTab(int64_t id) {
+  auto* owner=OwnerForTab(id);if(!owner)return false;
+  auto browser=owner->BrowserForAI(static_cast<int>(id));
+  if(!browser||!browser->GetMainFrame())return false;
+  RootedExternalProtocolInvalidate(owner->NativeWindow());
+  browser->GoForward();return true;
+}
+void RootedShell::BroadcastAI(const std::string& json) {
+  for(auto [hwnd,s]:g_shells)if(!s->closing_)s->AiEvent(json);
+}
+bool UIClient::OnPreKeyEvent(CefRefPtr<CefBrowser>,const CefKeyEvent& e,CefEventHandle,bool*) {
+  return shell_->HandleGlobalKey(e);
+}
+bool RootedShell::HandleGlobalKey(const CefKeyEvent& e) {
+  if(e.type!=KEYEVENT_RAWKEYDOWN)return false;
+  if(e.windows_key_code==VK_ESCAPE && browser_fullscreen_ && !content_fullscreen_tab_) {
+    browser_fullscreen_=false;ApplyFullscreen();return true;
+  }
+  return RootedHotkeysHandle(this,e);
+}
+void ContentClient::OnFullscreenModeChange(CefRefPtr<CefBrowser>,bool enter) {
+  CEF_REQUIRE_UI_THREAD();shell_->ContentFullscreen(tab_id_,enter);
+}
+void RootedShell::ExitContentFullscreen() {
+  if(!content_fullscreen_tab_)return;
+  auto it=Find(content_fullscreen_tab_);content_fullscreen_tab_=0;
+  if(it!=tabs_.end()&&it->browser&&it->browser->GetMainFrame())
+    it->browser->GetMainFrame()->ExecuteJavaScript(
+      "if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});", "", 0);
+  ApplyFullscreen();
+}
+void RootedShell::ToggleFullscreen() {
+  if(content_fullscreen_tab_){browser_fullscreen_=false;ExitContentFullscreen();}
+  else{browser_fullscreen_=!browser_fullscreen_;ApplyFullscreen();}
+}
+void RootedShell::ContentFullscreen(int64_t id,bool enter) {
+  if(enter){if(id!=active_id_)return;content_fullscreen_tab_=id;}
+  else if(content_fullscreen_tab_==id)content_fullscreen_tab_=0;
+  ApplyFullscreen();
+}
+void RootedShell::ApplyFullscreen() {
+  if(!main_window_||closing_)return;
+  const bool enter=IsFullscreen();
+  if(enter&&!native_fullscreen_) {
+    GetWindowPlacement(main_window_,&restored_placement_);
+    restored_style_=GetWindowLongPtrW(main_window_,GWL_STYLE);
+    native_fullscreen_=true;
+    SetWindowLongPtrW(main_window_,GWL_STYLE,restored_style_ & ~WS_OVERLAPPEDWINDOW);
+  } else if(!enter&&native_fullscreen_) {
+    native_fullscreen_=false;
+    SetWindowLongPtrW(main_window_,GWL_STYLE,restored_style_);
+    SetWindowPlacement(main_window_,&restored_placement_);
+    SetWindowPos(main_window_,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
+  }
+  if(enter) {
+    MONITORINFO mi{sizeof(mi)};
+    if(GetMonitorInfoW(MonitorFromWindow(main_window_,MONITOR_DEFAULTTONEAREST),&mi))
+      SetWindowPos(main_window_,HWND_TOP,mi.rcMonitor.left,mi.rcMonitor.top,
+        mi.rcMonitor.right-mi.rcMonitor.left,mi.rcMonitor.bottom-mi.rcMonitor.top,
+        SWP_NOACTIVATE|SWP_FRAMECHANGED);
+  }
+  RootedRequestDevToolsLayout(this);Layout();
+}
+
+void RootedShell::MoveTabOut(int64_t id, int x, int y, bool physical) {
+  auto it=Find(id);
+  if(!CanDragTab(id)||it==tabs_.end())return;
+  const UINT dpi=GetDpiForWindow(main_window_);
+  POINT p{physical?x:MulDiv(x,dpi,96),physical?y:MulDiv(y,dpi,96)};
+  auto* target=FindShellForPoint(p.x,p.y,this);
+  if(!target&&tabs_.size()==1){
+    // One tab already is one window. Tear it off by moving that window.
+    if(IsZoomed(main_window_))ShowWindow(main_window_,SW_RESTORE);
+    SetWindowPos(main_window_,HWND_TOP,p.x-MulDiv(80,dpi,96),p.y-MulDiv(16,dpi,96),
+      0,0,SWP_NOSIZE|SWP_NOACTIVATE);Layout();return;
+  }
+  ExitContentFullscreen();
+  const bool created=!target;
+  if(!target)target=RootedCreateTransferWindow(p);
+  if(!target||target->closing_||!target->main_window_)return;
+  const auto browser=it->browser;
+  const HWND child=browser->GetHost()->GetWindowHandle();
+  if(!child||!IsWindow(child)){if(created)target->CloseAll();return;}
+  RootedExternalProtocolInvalidate(main_window_);
+  RootedExternalProtocolInvalidate(target->main_window_);
+  CancelBrowserImports(browser->GetIdentifier());
+  RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
+  if (auto current = target->ActiveBrowser()) RootedPasswordManagerCancelForBrowser(current->GetIdentifier());
+  // Cancel source-router queries before rebinding the content client.
+  if (ui_router_) ui_router_->OnBeforeClose(browser);
+  // The page remains the SAME CEF browser: DOM, navigation history, forms,
+  // playback and scroll stay alive. No CloseBrowser/LoadURL during a move.
+  SetLastError(ERROR_SUCCESS);
+  const HWND previousParent=SetParent(child,target->main_window_);
+  if(!previousParent&&GetLastError()!=ERROR_SUCCESS){if(created)target->CloseAll();return;}
+  if(auto current=target->ActiveBrowser())ShowWindow(current->GetHost()->GetWindowHandle(),SW_HIDE);
+  const bool wasActive=id==active_id_;
+  const int64_t nextId=id; // Transfer ownership, not identity.
+  it->id=nextId;it->client->Rebind(target,nextId);
+  target->tabs_.splice(target->tabs_.end(),tabs_,it);
+  target->active_id_=nextId;
+  RootedTransferDevTools(this,target,browser->GetIdentifier());
+  // The browser and tab id are unchanged: tasks in other windows remain valid.
+  if(wasActive)active_id_=tabs_.empty()?0:tabs_.front().id;
+  const bool closeEmptySource=tabs_.empty();
+  if(auto current=ActiveBrowser())ShowWindow(current->GetHost()->GetWindowHandle(),SW_SHOWNOACTIVATE);
+  Layout();SendTabsState();
+  ShowWindow(child,SW_SHOWNOACTIVATE);target->Layout();target->SendTabsState();
+  SetForegroundWindow(target->main_window_);browser->GetHost()->SetFocus(true);
+  if(closeEmptySource)CloseAll(); // Only after successful adoption; no replacement NTP.
+}
+
+void RootedShell::NewWindowWithUrl(const std::string& url) {
+  if (!main_window_) {
+    return;
+  }
+  static const ULONG_PTR kMagic = 0x524F4F54;  // matches rooted_main.cc
+  const std::wstring payload = L"url|" + CefString(url).ToWString();
+  COPYDATASTRUCT cds;
+  cds.dwData = kMagic;
+  cds.cbData = static_cast<DWORD>((payload.size() + 1) * sizeof(wchar_t));
+  cds.lpData = (PVOID)payload.c_str();
+  ::SendMessageTimeoutW(main_window_, WM_COPYDATA, 0, (LPARAM)&cds,
+                        SMTO_NORMAL, 2000, nullptr);
+}
+
+void RootedShell::SetSessionPath(std::wstring path) {
+  g_sessionPath = std::move(path);
+}
+
+void RootedShell::SaveSession() {
+  if (g_sessionPath.empty()) {
+    return;
+  }
+  std::string json = "{\"tabs\":[";
+  bool first = true;
+  for (const Tab& tab : tabs_) {
+    if (tab.url.empty() ||
+        tab.url.rfind("rooted://app/newtab.html", 0) == 0) {
+      continue;  // blank pages are not worth restoring
+    }
+    if (!first) {
+      json += ",";
+    }
+    first = false;
+    json += "\"" + EscapeJson(tab.url) + "\"";
+  }
+  json += "]}";
+  std::ofstream f(g_sessionPath, std::ios::binary | std::ios::trunc);
+  if (f) {
+    f << json;
+  }
+}
+
+std::vector<std::string> RootedShell::LoadSavedSession() {
+  std::vector<std::string> urls;
+  if (g_sessionPath.empty()) {
+    return urls;
+  }
+  std::ifstream f(g_sessionPath, std::ios::binary);
+  if (!f) {
+    return urls;
+  }
+  std::string data((std::istreambuf_iterator<char>(f)),
+                   std::istreambuf_iterator<char>());
+  CefRefPtr<CefValue> parsed = CefParseJSON(data, JSON_PARSER_RFC);
+  if (!parsed || parsed->GetType() != VTYPE_DICTIONARY) {
+    return urls;
+  }
+  CefRefPtr<CefListValue> tabs = parsed->GetDictionary()->GetList("tabs");
+  if (!tabs) {
+    return urls;
+  }
+  for (size_t i = 0; i < tabs->GetSize(); ++i) {
+    std::string url = tabs->GetString(i);
+    if (!url.empty()) {
+      urls.push_back(url);
+    }
+  }
+  return urls;
+}
+
+// ---------------------------------------------------------------------------
+// Startup session prompt — ask the user before reopening the previous run.
+
+void RootedShell::PromptRestoreSession(std::vector<std::string> urls) {
+  if (closing_ || urls.empty()) {
+    return;
+  }
+  pending_session_ = std::move(urls);
+  session_placeholder_tab_id_=(tabs_.size()==1)?active_id_:0;
+  ShowSessionPrompt();
+}
+
+CefRect RootedShell::SessionRect() const {
+  const UINT dpi=main_window_?::GetDpiForWindow(main_window_):96;RECT rc{};::GetClientRect(main_window_,&rc);
+  // The sheet fills its window: the page paints the same 16px radius the window
+  // region clips, so the corners match every other popup surface.
+  const int w=(std::min)(::MulDiv(430,dpi,96),(std::max)(280,static_cast<int>(rc.right)-24));
+  const int h=::MulDiv(230,dpi,96);const int margin=::MulDiv(14,dpi,96);
+  return CefRect((std::max)(0,static_cast<int>(rc.right)-w-margin),(std::max)(margin,ToolbarH()+margin),w,h);
+}
+int RootedShell::SessionMotionY(const CefRect& r) const{
+  // 0 = tucked above the toolbar, 1 = docked at rest. Slightly past 1 is
+  // allowed so the sheet can settle with a soft overshoot.
+  const double p=(std::max)(0.0,(std::min)(1.06,session_motion_progress_));
+  const int dpi=main_window_?static_cast<int>(::GetDpiForWindow(main_window_)):96;
+  const int closed=-r.height-::MulDiv(12,dpi,96);
+  return closed+static_cast<int>(std::llround((r.y-closed)*p));
+}
+void RootedShell::PositionSessionWindow(){
+  if(!session_browser_||!main_window_)return;
+  const auto r=SessionRect();const auto hwnd=session_browser_->GetHost()->GetWindowHandle();
+  // The native child owns the slide: Chromium cannot move its own window, and
+  // an opaque child parked at the final rect kept painting a dark card after
+  // the web layer had faded, which is what looked like "no animation".
+  ::SetWindowPos(hwnd,nullptr,r.x,SessionMotionY(r),r.width,r.height,
+                 SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+}
+void RootedShell::BeginSessionMotion(bool show){
+  if(!session_browser_||!session_ready_)return;
+  const std::string shade=show?"{\"type\":\"sessionShade\",\"show\":true}":"{\"type\":\"sessionShade\",\"show\":false}";
+  PushEventTo(ui_browser_,shade);if(auto content=ActiveBrowser())PushEventTo(content,shade);
+  session_motion_from_=session_motion_progress_;session_motion_to_=show?1.0:0.0;
+  session_motion_duration_=show?540:460;session_motion_started_=GetTickCount64();
+  session_motion_active_=MotionDelay()>0;session_visible_=show;
+  if(!session_motion_active_){
+    session_motion_progress_=session_motion_to_;KillTimer(main_window_,0x524F);PositionSessionWindow();
+    ::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),show?SW_SHOWNOACTIVATE:SW_HIDE);return;
+  }
+  PositionSessionWindow();
+  if(show){RootedClipPopupWindow(session_browser_->GetHost()->GetWindowHandle());::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_SHOWNOACTIVATE);}
+  SetTimer(main_window_,0x524F,8,nullptr);
+  PushEventTo(session_browser_,show?"{\"type\":\"panelMotion\",\"show\":true}":"{\"type\":\"panelMotion\",\"show\":false}");
+}
+void RootedShell::TickSessionMotion(){
+  if(!session_motion_active_)return;
+  const double span=(std::max)(.001,std::abs(session_motion_to_-session_motion_from_));
+  const ULONGLONG now=GetTickCount64();double t=now<session_motion_started_?0.0:(now-session_motion_started_)/((double)session_motion_duration_*span);
+  t=(std::max)(0.0,(std::min)(1.0,t));
+  const bool opening=session_motion_to_>session_motion_from_;
+  // Opening settles like a macOS sheet (soft overshoot); closing uses a
+  // symmetric smoothstep so the last frames glide out instead of snapping.
+  const double e=opening?(1.0+1.10*std::pow(t-1.0,3.0)+1.10*std::pow(t-1.0,2.0)):(t*t*(3.0-2.0*t));
+  session_motion_progress_=session_motion_from_+(session_motion_to_-session_motion_from_)*e;
+  PositionSessionWindow();
+  if(t>=1){session_motion_progress_=session_motion_to_;session_motion_active_=false;KillTimer(main_window_,0x524F);PositionSessionWindow();}
+  if(!session_motion_active_&&session_motion_to_<=0&&session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
+}
+void RootedShell::ShowSessionPrompt() {
+  if(closing_||pending_session_.empty())return;session_visible_=true;
+  if(session_browser_){BeginSessionMotion(true);session_browser_->GetHost()->SetFocus(true);return;}
+  if(session_creating_)return;session_creating_=true;const CefRect rect=SessionRect();CefWindowInfo wi;wi.SetAsChild(main_window_,rect);wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb();std::string url="rooted://app/session.html?count="+std::to_string(pending_session_.size());if(CefBrowserHost::CreateBrowser(wi,new SessionClient(this),url,bs,nullptr,nullptr))NoteBrowserCreated();
+}
+void RootedShell::HideSessionPrompt(){if(!session_browser_)return;session_visible_=false;RootedRequestDevToolsLayout(this);BeginSessionMotion(false);FocusContent();}
+void RootedShell::AttachSession(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}session_browser_=browser;session_creating_=false;session_ready_=false;::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
+
+void RootedShell::OnSessionClosed(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  if (ui_router_) {
+    ui_router_->OnBeforeClose(browser);
+  }
+  session_browser_ = nullptr;
+  session_visible_=false;session_ready_=false;session_motion_active_=false;RootedRequestDevToolsLayout(this);
+  NoteBrowserClosed();
+}
+
+namespace {
+// Browser creation blocks the UI thread. Restoring tabs while the session
+// sheet is still leaving starves the motion timer and the animation dies
+// mid-flight, so the heavy work waits until the sheet is off screen.
+void RestoreSessionTabsDeferred(RootedShell* shell,
+                               std::vector<std::string> urls,
+                               int64_t placeholder) {
+  if (shell) shell->RestoreSessionTabs(std::move(urls), placeholder);
+}
+}  // namespace
+
+void RootedShell::RestoreSessionFromPrompt() {
+  auto urls = std::move(pending_session_);
+  pending_session_.clear();
+  const int64_t placeholder=session_placeholder_tab_id_;session_placeholder_tab_id_=0;
+  HideSessionPrompt();
+  const int delay=session_motion_active_?session_motion_duration_+24:0;
+  if(delay<=0){RestoreSessionTabs(std::move(urls),placeholder);return;}
+  CefPostDelayedTask(TID_UI,base::BindOnce(&RestoreSessionTabsDeferred,this,std::move(urls),placeholder),delay);
+}
+
+void RootedShell::RestoreSessionTabs(std::vector<std::string> urls,int64_t placeholder) {
+  CEF_REQUIRE_UI_THREAD();
+  if(closing_)return;
+  const size_t before=tabs_.size();
+  for(auto&u:urls)if(!u.empty())NewTab(u);
+  auto seed_it=tabs_.begin();std::advance(seed_it,(std::min)(before,tabs_.size()));
+  for(auto it=seed_it;it!=tabs_.end();++it)it->seed=true;
+  auto placeholder_it=Find(placeholder);
+  if(placeholder&&placeholder_it!=tabs_.end()&&tabs_.size()>1&&
+     (placeholder_it->url.empty()||placeholder_it->url=="about:blank"||placeholder_it->url.find("newtab.html")!=std::string::npos))CloseTab(placeholder);
+  if(tabs_.empty())NewTab("");
+}
+
+void RootedShell::DiscardSessionPrompt() {
+  pending_session_.clear();session_placeholder_tab_id_=0;
+  HideSessionPrompt();
+}
+
+// DevTools opens in its own popup window. The minimal handler keeps DevTools
+// behaving itself without pulling the rest of the shell into that browser.
+int RootedShell::ToolbarH() const {
+  // CSS metrics come from the validated Rooted Design document. In vertical
+  // mode the top inset is zero; ChromeRect() supplies the side inset instead.
+  const RootedDesignGeometry design=RootedDesignCurrentGeometry();
+  if(design.tabs_position!="top")return 0;
+  const int css=design.tab_height+design.toolbar_height+
+    (RootedStorage::Setting("showBar")=="0"?0:design.bookmarks_height);
+  const UINT dpi=main_window_?::GetDpiForWindow(main_window_):96;
+  return ::MulDiv(css,static_cast<int>(dpi),96);
+}
+
+CefRect RootedShell::ChromeRect() const {
+  RECT rc{};if(main_window_)::GetClientRect(main_window_,&rc);
+  const RootedDesignGeometry design=RootedDesignCurrentGeometry();
+  if(design.tabs_position=="top")return CefRect(0,0,rc.right,ToolbarH());
+  const UINT dpi=main_window_?::GetDpiForWindow(main_window_):96;
+  const int width=(std::min)(static_cast<int>(rc.right),
+    ::MulDiv(design.chrome_width,static_cast<int>(dpi),96));
+  return CefRect(design.tabs_position=="right"?rc.right-width:0,0,width,rc.bottom);
+}
+
+void RootedShell::Init(HWND main_window) {
+  NoteWindowOpened();
+  RootedCancelExitDeadline();
+  AiWindowOpened();
+  main_window_ = main_window;
+  download_client_ = new DownloadClient(this);
+  RegisterShell(main_window_, this);
+  RootedTelegramControlSync(main_window_); // Enabled control also works before the AI panel is opened.
+  RootedExternalProtocolRegisterWindow(main_window_);
+
+  CefMessageRouterConfig config;
+  ui_router_ = CefMessageRouterBrowserSide::Create(config);
+  ui_handler_ = new UiCommandHandler(this);
+  ui_router_->AddHandler(ui_handler_, false);
+
+  RECT rc;
+  ::GetClientRect(main_window_, &rc);
+  CefWindowInfo window_info;
+  window_info.SetAsChild(main_window_, ChromeRect());
+  // Alloy style: pure content layer, no Chrome tab strip/toolbar — the chrome
+  // UI is our own rooted://app HTML page.
+  window_info.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
+  CefBrowserSettings settings;
+  settings.background_color = RootedThemeSurfaceArgb();
+  if(CefBrowserHost::CreateBrowser(window_info, new UIClient(this),
+                                "rooted://app/index.html", settings, nullptr,
+                                nullptr)) NoteBrowserCreated();
+}
+
+void RootedShell::Layout() {
+  if (!main_window_ || !::IsWindow(main_window_)) return;
+  RECT rc; ::GetClientRect(main_window_, &rc);
+  const bool fullscreen=IsFullscreen();
+  const int w=rc.right,h=rc.bottom;
+  const RootedDesignGeometry design=RootedDesignCurrentGeometry();
+  const bool vertical=!fullscreen&&design.tabs_position!="top";
+  const CefRect chrome=ChromeRect();
+  const int top=fullscreen?0:(vertical?0:chrome.height);
+  const int content_left=vertical&&design.tabs_position=="left"?chrome.width:0;
+  const int content_right=vertical&&design.tabs_position=="right"?chrome.x:w;
+  const int zoomed = ::IsZoomed(main_window_) ? 1 : 0;
+  if (zoomed != last_zoom_) { last_zoom_ = zoomed; SendWinState(); }
+  const int available=(std::max)(0,content_right-content_left);
+  const int min_content=::MulDiv(320,::GetDpiForWindow(main_window_),96);
+  const int max_panel=(std::max)(0,available-min_content);
+  const bool show_ai = (ai_visible_ || ai_motion_active_) && !fullscreen;
+  const int panel_target=(std::min)(::MulDiv(ai_width_,::GetDpiForWindow(main_window_),96),max_panel);
+  const int panel_w=show_ai?static_cast<int>(std::lround(panel_target*(std::max)(0.0,(std::min)(1.0,ai_motion_progress_)))):0;
+  for(auto [b,visible]:std::vector<std::pair<CefRefPtr<CefBrowser>,bool>>{
+      {ui_browser_,true},{downloads_browser_,downloads_visible_},{shields_browser_,shields_visible_}})
+    if(b)::ShowWindow(b->GetHost()->GetWindowHandle(),visible&&!fullscreen?SW_SHOWNOACTIVATE:SW_HIDE);
+  if (ui_browser_) ::SetWindowPos(ui_browser_->GetHost()->GetWindowHandle(), nullptr,
+      chrome.x,chrome.y,fullscreen?0:chrome.width,fullscreen?0:chrome.height,SWP_NOZORDER|SWP_NOACTIVATE);
+  auto set_surface_geometry = [&](CefRefPtr<CefBrowser> browser, int x, int y) {
+    if (!browser || !browser->GetMainFrame() || !browser->GetMainFrame()->IsValid()) return;
+    const UINT dpi = ::GetDpiForWindow(main_window_);
+    const int css_w = ::MulDiv(w, 96, dpi), css_h = ::MulDiv(h, 96, dpi);
+    const int css_x = ::MulDiv(x, 96, dpi), css_y = ::MulDiv(y, 96, dpi);
+    const std::string js = "try{const s=document.documentElement.style;s.setProperty('--rooted-window-width','" + std::to_string(css_w) + "px');s.setProperty('--rooted-window-height','" + std::to_string(css_h) + "px');s.setProperty('--rooted-surface-x','" + std::to_string(css_x) + "px');s.setProperty('--rooted-surface-y','" + std::to_string(css_y) + "px')}catch(e){}";
+    browser->GetMainFrame()->ExecuteJavaScript(js, "rooted://app/layout", 0);
+  };
+  set_surface_geometry(ui_browser_, chrome.x, chrome.y);
+  RECT content{content_left,top,(std::max)(content_left,content_right-panel_w),h};auto active=ActiveBrowser();
+  RECT page_content=content;
+  page_content.right=rooted::AIPageRight(content_left,content_right,panel_w,ai_motion_active_ && show_ai);
+  RootedLayoutDevTools(this,active?active->GetIdentifier():0,page_content);
+  // Keep BOTH Chromium viewports stable during motion. Repeated page resizes
+  // exposed newly allocated, not-yet-painted gray backing pixels beside AI.
+  // Expand once at close start while still covered; commit final width at rest.
+  const int content_w=(std::max)(0L,page_content.right-page_content.left),content_h=(std::max)(0L,content.bottom-content.top);
+  const auto active_hwnd=active?active->GetHost()->GetWindowHandle():nullptr;
+  const auto ai_hwnd=ai_browser_?ai_browser_->GetHost()->GetWindowHandle():nullptr;
+  HDWP motion_batch=::BeginDeferWindowPos(2);
+  if(active_hwnd&&motion_batch)motion_batch=::DeferWindowPos(motion_batch,active_hwnd,nullptr,
+      content.left,content.top,content_w,content_h,SWP_NOZORDER|SWP_NOACTIVATE);
+  if(ai_hwnd&&show_ai&&motion_batch)motion_batch=::DeferWindowPos(motion_batch,ai_hwnd,HWND_TOP,
+      content_right-panel_w,top,panel_target,(std::max)(0,h-top),SWP_NOACTIVATE);
+  const bool positioned=motion_batch&&::EndDeferWindowPos(motion_batch);
+  if(!positioned) {
+    if(active_hwnd)::SetWindowPos(active_hwnd,nullptr,content.left,content.top,content_w,content_h,SWP_NOZORDER|SWP_NOACTIVATE);
+    if(ai_hwnd&&show_ai)::SetWindowPos(ai_hwnd,HWND_TOP,content_right-panel_w,top,panel_target,(std::max)(0,h-top),SWP_NOACTIVATE);
+  }
+  if(ai_hwnd) {
+    const int clip_w=show_ai?panel_w:0,clip_h=(std::max)(0,h-top);
+    if(ai_clip_width_!=clip_w||ai_clip_height_!=clip_h) {
+      HRGN region=CreateRectRgn(0,0,clip_w,clip_h);
+      if(region) {
+        if(SetWindowRgn(ai_hwnd,region,TRUE)) {ai_clip_width_=clip_w;ai_clip_height_=clip_h;}
+        else DeleteObject(region);
+      }
+    }
+    ::ShowWindow(ai_hwnd,show_ai&&panel_w>0?SW_SHOWNOACTIVATE:SW_HIDE);
+  }
+  if(active)::ShowWindow(active->GetHost()->GetWindowHandle(),error_overlay_visible_?SW_HIDE:SW_SHOWNOACTIVATE);
+  if(error_browser_){
+    auto hwnd=error_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,content.left,content.top,(std::max)(0L,content.right-content.left),(std::max)(0L,content.bottom-content.top),SWP_NOACTIVATE);
+    ::ShowWindow(hwnd,error_overlay_visible_&&error_overlay_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
+  }
+  if (active && active->GetMainFrame() && RootedTrustedPage(active->GetMainFrame()->GetURL().ToString())) set_surface_geometry(active, content.left, content.top);
+  if (downloads_browser_ && downloads_visible_) {
+    auto r=DownloadsRect();auto hwnd=downloads_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
+  }
+  if (shields_browser_ && shields_visible_) {
+    auto r=ShieldsRect();auto hwnd=shields_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
+  }
+  RootedOmniboxLayout(this);
+  if(menu_browser_&&(menu_visible_||menu_motion_active_)){
+    auto r=MenuRect();auto hwnd=menu_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
+    const double p=(std::max)(0.0,(std::min)(1.0,menu_motion_progress_));const int minw=(std::max)(8,::MulDiv(22,::GetDpiForWindow(main_window_),96));const int minh=(std::max)(8,::MulDiv(16,::GetDpiForWindow(main_window_),96));const int rw=minw+static_cast<int>((r.width-minw)*p);const int rh=minh+static_cast<int>((r.height-minh)*p);HRGN region=CreateRoundRectRgn(r.width-rw,0,r.width+1,rh+1,(std::max)(4,static_cast<int>(16*p)),(std::max)(4,static_cast<int>(16*p)));SetWindowRgn(hwnd,region,TRUE);::ShowWindow(hwnd,menu_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
+  }else if(menu_browser_)::ShowWindow(menu_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
+  if (overlay_browser_ && overlay_visible_) {
+    auto r=CenteredRect(460,240);auto hwnd=overlay_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
+  }
+  if(session_browser_&&(session_visible_||session_motion_active_)){
+    auto r=SessionRect();auto hwnd=session_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,SessionMotionY(r),r.width,r.height,SWP_NOACTIVATE|SWP_NOSENDCHANGING);RootedClipPopupWindow(hwnd);::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
+  }else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
+}
+
+CefRect RootedShell::CenteredRect(int w_css, int h_css) const {
+  const UINT dpi = main_window_ ? ::GetDpiForWindow(main_window_) : 96;
+  const int scale = static_cast<int>(dpi);
+  RECT rc;
+  ::GetClientRect(main_window_, &rc);
+  const int w = (std::min)(static_cast<int>(rc.right), ::MulDiv(w_css, scale, 96));
+  const int h = (std::min)(static_cast<int>(rc.bottom), ::MulDiv(h_css, scale, 96));
+  return CefRect((rc.right - w) / 2, (rc.bottom - h) / 2, w, h);
+}
+
+void RootedShell::ShowCloseConfirm() {
+  if (closing_) {
+    return;
+  }
+  const std::string payload =
+      "{\"type\":\"confirmClose\",\"count\":" + std::to_string(tabs_.size()) +
+      "}";
+  if (overlay_browser_) {
+    // Reuse the hidden overlay: refresh the counter and bring it back.
+    HWND oh = overlay_browser_->GetHost()->GetWindowHandle();
+    const CefRect rect = CenteredRect(460, 240);
+    ::ShowWindow(oh, SW_SHOW);
+    ::SetWindowPos(oh, HWND_TOP, rect.x, rect.y, rect.width, rect.height,
+                   SWP_NOACTIVATE); RootedClipPopupWindow(oh);
+    overlay_visible_ = true;RootedRequestDevToolsLayout(this);Layout();
+    PushEventTo(overlay_browser_, payload);
+    overlay_browser_->GetHost()->SetFocus(true);
+    return;
+  }
+  if(overlay_creating_)return;overlay_creating_=true;
+  const CefRect rect = CenteredRect(460, 240);
+  CefWindowInfo window_info;
+  window_info.SetAsChild(main_window_, rect);
+  window_info.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
+  CefBrowserSettings settings;
+  settings.background_color = RootedThemeSurfaceArgb();
+  const std::string url =
+      "rooted://app/confirm.html?count=" + std::to_string(tabs_.size());
+  const bool created = CefBrowserHost::CreateBrowser(
+      window_info, new ConfirmClient(this), url, settings, nullptr, nullptr);
+  if(created)NoteBrowserCreated();else overlay_creating_=false;
+  LOG(INFO) << "rooted: confirm overlay CreateBrowser=" << created;
+}
+
+void RootedShell::AttachOverlay(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  if (closing_) {
+    CefPostDelayedTask(TID_UI, base::BindOnce(&CloseBrowserDeferred, browser),
+                       300);
+    return;
+  }
+  overlay_browser_ = browser;overlay_creating_=false;
+  overlay_visible_ = true;RootedRequestDevToolsLayout(this);
+  Layout();
+  browser->GetHost()->SetFocus(true);
+}
+
+void RootedShell::HideCloseConfirm() {
+  if (overlay_browser_) {
+    // NEVER CloseBrowser mid-session (CEF 144 crash); hide for reuse.
+    ::ShowWindow(overlay_browser_->GetHost()->GetWindowHandle(), SW_HIDE);
+    overlay_visible_ = false;RootedRequestDevToolsLayout(this);
+    Layout();  // re-fit the chrome + tabs to the (possibly changed) window
+    FocusContent();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main menu (≡): a card-sized child browser pinned top-right, Brave-style.
+// The page around the card stays visible because the child HWND only covers
+// the card area; clicks outside land in the page/chrome and close the menu
+// via OnGotFocus.
+
+CefRect RootedShell::MenuRect() const {
+  const UINT dpi = main_window_ ? ::GetDpiForWindow(main_window_) : 96;
+  const int scale = static_cast<int>(dpi);
+  RECT rc;
+  ::GetClientRect(main_window_, &rc);
+  const int w = ::MulDiv(322, scale, 96);
+  const int h = (std::min)(static_cast<int>(rc.bottom)-40, ::MulDiv(404, scale, 96));
+  // Anchor the menu right under the ≡ button (no huge gap, macOS-style):
+  //   • right edge aligned with ≡'s right edge — ≡ is the first of four
+  //     46-px-wide win-controls, so its right edge is 3×46 CSS px in.
+  //   • top sits just below the tabstrip (34 CSS px) + 4 px breathing room.
+  // The card floats over the toolbar — that's the normal look for a dropdown
+  // anchored to a chrome button (Chromium's own menu does the same).
+  constexpr int kMenuRightOffsetCSS = 3 * 46;  // width of min/max/close
+  auto design=RootedDesignCurrentGeometry();
+  int x=rc.right-w-::MulDiv(kMenuRightOffsetCSS,scale,96);
+  int y=::MulDiv(design.tab_height,scale,96)+::MulDiv(4,scale,96);
+  if(design.tabs_position!="top"){
+    const int side=::MulDiv(design.chrome_width,scale,96);y=8;
+    x=design.tabs_position=="left"?side+8:rc.right-side-w-8;
+  }
+  return CefRect((std::max)(0,x),y,w,h);
+}
+
+void RootedShell::BeginMenuMotion(bool show){if(!menu_browser_||!menu_ready_)return;menu_motion_from_=menu_motion_progress_;menu_motion_to_=show?1.0:0.0;menu_motion_started_=GetTickCount64();menu_motion_active_=MotionDelay()>0;menu_visible_=show;if(!menu_motion_active_){menu_motion_progress_=menu_motion_to_;KillTimer(main_window_,0x524E);Layout();return;}SetTimer(main_window_,0x524E,16,nullptr);Layout();PushEventTo(menu_browser_,show?"{\"type\":\"panelMotion\",\"show\":true}":"{\"type\":\"panelMotion\",\"show\":false}");}
+void RootedShell::TickMenuMotion(){if(!menu_motion_active_)return;double distance=(std::max)(.001,std::abs(menu_motion_to_-menu_motion_from_));double t=(GetTickCount64()-menu_motion_started_)/(780.0*distance);t=(std::max)(0.0,(std::min)(1.0,t));double e=t*t*(3.0-2.0*t);menu_motion_progress_=menu_motion_from_+(menu_motion_to_-menu_motion_from_)*e;if(t>=1){menu_motion_progress_=menu_motion_to_;menu_motion_active_=false;KillTimer(main_window_,0x524E);if(menu_motion_to_<=0&&menu_browser_)::ShowWindow(menu_browser_->GetHost()->GetWindowHandle(),SW_HIDE);}Layout();}
+void RootedShell::ShowMenu(){if(closing_)return;menu_visible_=true;if(menu_browser_){BeginMenuMotion(true);menu_browser_->GetHost()->SetFocus(true);return;}if(menu_creating_)return;menu_creating_=true;const CefRect rect=MenuRect();CefWindowInfo wi;wi.SetAsChild(main_window_,rect);wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb();if(CefBrowserHost::CreateBrowser(wi,new MenuClient(this),"rooted://app/menu.html",bs,nullptr,nullptr))NoteBrowserCreated();}
+void RootedShell::MenuToggle(){if(menu_visible_)HideMenu();else ShowMenu();}
+void RootedShell::FinishHideMenu(RootedShell* s,int serial){if(s&&!s->menu_visible_)s->BeginMenuMotion(false);}
+void RootedShell::HideMenu(){if(menu_browser_&&(menu_visible_||menu_motion_active_)){menu_visible_=false;RootedRequestDevToolsLayout(this);BeginMenuMotion(false);FocusContent();}}
+void RootedShell::AttachMenu(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}menu_browser_=browser;menu_creating_=false;menu_ready_=false;::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
+void RootedShell::PopupReady(CefRefPtr<CefBrowser> browser,const std::string& page){if(page=="menu"&&menu_browser_&&browser->IsSame(menu_browser_)){menu_ready_=true;menu_motion_progress_=0;BeginMenuMotion(menu_visible_);if(menu_visible_)menu_browser_->GetHost()->SetFocus(true);}else if(page=="session"&&session_browser_&&browser->IsSame(session_browser_)){session_ready_=true;session_motion_progress_=0;BeginSessionMotion(session_visible_);if(session_visible_)session_browser_->GetHost()->SetFocus(true);}}
+
+void RootedShell::OnMenuClosed(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  if (ui_router_) {
+    ui_router_->OnBeforeClose(browser);
+  }
+  menu_browser_=nullptr;menu_visible_=false;menu_ready_=false;menu_motion_active_=false;RootedRequestDevToolsLayout(this);
+  NoteBrowserClosed();
+  FocusContent();
+}
+
+void RootedShell::NewWindow() {
+  // Reuse the second-launch handoff: WM_COPYDATA "openwindow" to our own
+  // window runs CreateRootedWindow with a fresh RootedShell.
+  if (!main_window_) {
+    return;
+  }
+  static const ULONG_PTR kMagic = 0x524F4F54;  // must match rooted_main.cc
+  const std::wstring payload = L"openwindow";
+  COPYDATASTRUCT cds;
+  cds.dwData = kMagic;
+  cds.cbData = static_cast<DWORD>((payload.size() + 1) * sizeof(wchar_t));
+  cds.lpData = (PVOID)payload.c_str();
+  ::SendMessageTimeoutW(main_window_, WM_COPYDATA, 0, (LPARAM)&cds,
+                        SMTO_NORMAL, 2000, nullptr);
+}
+
+void RootedShell::PushEventTo(CefRefPtr<CefBrowser> browser,
+                              const std::string& json) {
+  if (!browser) {
+    return;
+  }
+  CefRefPtr<CefFrame> frame = browser->GetMainFrame();
+  if (!frame || !frame->IsValid()) {
+    return;
+  }
+  const std::string js =
+      "try{const e=JSON.parse(decodeURIComponent('"+UrlEncode(json)+"'));window.dispatchEvent(new CustomEvent('rooted-native',{detail:e}));window.__rootedEvent&&window.__rootedEvent(e);}catch(e){}";
+  frame->ExecuteJavaScript(js, "rooted://app/internal", 0);
+}
+
+void RootedShell::OnOverlayClosed(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  if (ui_router_) {
+    ui_router_->OnBeforeClose(browser);
+  }
+  overlay_browser_ = nullptr;
+  overlay_visible_ = false;RootedRequestDevToolsLayout(this);
+  NoteBrowserClosed();
+  FocusContent();
+}
+
+void RootedShell::CloseAll() {
+  if (closing_) {
+    return;
+  }
+  closing_ = true;
+  RootedOmniboxShutdown(this);
+  // Wipe secrets now, not when asynchronous OnBeforeClose eventually arrives.
+  if (ui_browser_) RootedPasswordManagerCancelForBrowser(ui_browser_->GetIdentifier());
+  for (const auto& tab : tabs_) if (tab.browser) RootedPasswordManagerCancelForBrowser(tab.browser->GetIdentifier());
+  for (const auto& pooled : browser_pool_) RootedPasswordManagerCancelForBrowser(pooled->GetIdentifier());
+  RootedExternalProtocolForgetWindow(main_window_);
+  if (ui_handler_) ui_handler_->CancelAllImports();
+  RootedCancelTabDrag(this);
+  AiCancel(this);
+  RootedTelegramWindowClosed(main_window_);
+  if (ai_browser_) ai_browser_->GetHost()->CloseBrowser(true);
+  if (downloads_browser_) downloads_browser_->GetHost()->CloseBrowser(true);
+  if (shields_browser_) shields_browser_->GetHost()->CloseBrowser(true);
+  RootedCloseDevTools(this);
+  // Window destruction is asynchronous; all remaining HWNDs may already be closing.
+  const bool last_window = (Primary() == nullptr);
+  if(last_window)SaveSession(); // Do not overwrite the surviving window session with an empty transfer source.
+  if(last_window){AiBeginShutdown();if(g_pendingImports==0)RootedArmExitDeadline();}
+  if (main_window_) {
+    ::ShowWindow(main_window_, SW_HIDE);  // instant visual close
+  } else {
+    NoteWindowClosed();  // window never finished attaching
+  }
+  if (overlay_browser_) {
+    overlay_browser_->GetHost()->CloseBrowser(true);
+  }
+  if(error_browser_)error_browser_->GetHost()->CloseBrowser(true);
+  if (menu_browser_) {
+    menu_browser_->GetHost()->CloseBrowser(true);
+  }
+  if (session_browser_) {
+    session_browser_->GetHost()->CloseBrowser(true);
+  }
+  for (auto& pooled : browser_pool_) {
+    AiTabClosing(pooled->GetIdentifier());
+    pooled->GetHost()->CloseBrowser(true);
+  }
+  browser_pool_.clear();
+  pool_clients_.clear();
+  for (const Tab& tab : tabs_) {
+    if (tab.browser) {
+      AiTabClosing(tab.browser->GetIdentifier());
+      tab.browser->GetHost()->CloseBrowser(true);
+    }
+  }
+  tabs_.clear();
+  if (ui_browser_) {
+    ui_browser_->GetHost()->CloseBrowser(true);
+  } else if(last_window && g_aliveBrowsers<=0) {
+    NoteWindowClosed();
+  }
+  // A pending UI creation closes from AttachUi. Do not quit CEF prematurely.
+  if (false && last_window) {
+    // Disabled: never CefShutdown with live browser observers. Last-resort watchdog: quit if teardown is truly wedged. Must stay WELL
+    // above normal exit time (~200ms) — quitting while CEF is still tearing
+    // down browsers trips the observers_ CHECK (CEF 144 crash).
+    CefPostDelayedTask(TID_UI, base::BindOnce(&RootedShell::ForceQuit), 15000);
+  }
+}
+
+void RootedShell::DragWindow() {
+  if (!main_window_) {
+    return;
+  }
+  ::ReleaseCapture();
+  ::PostMessageW(main_window_, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+}
+
+void RootedShell::Minimize() {
+  if (main_window_) {
+    ::ShowWindow(main_window_, SW_MINIMIZE);
+  }
+}
+
+void RootedShell::MaxOrRestore() {
+  if (!main_window_) {
+    return;
+  }
+  ::ShowWindow(main_window_,
+               ::IsZoomed(main_window_) ? SW_RESTORE : SW_MAXIMIZE);
+}
+
+void RootedShell::FocusContent() {
+  if(error_overlay_visible_&&error_browser_){error_browser_->GetHost()->SetFocus(true);return;}
+  if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) {
+    browser->GetHost()->SetFocus(true);
+  }
+}
+
+void RootedShell::CloseWindow() {
+  if (closing_) {
+    return;
+  }
+  LOG(INFO) << "rooted: closeWindow, tabs=" << tabs_.size();
+  if (tabs_.size() > 1) {
+    ShowCloseConfirm();  // full-window overlay, Brave-style
+  } else {
+    CloseAll();  // single tab (or none): force close right away
+  }
+}
+
+void RootedShell::ReorderTabs(std::vector<int64_t> order) {
+  std::list<Tab> reordered;
+  for (const int64_t id : order) {
+    TabIt it = Find(id);
+    if (it != tabs_.end()) {
+      reordered.splice(reordered.end(), tabs_, it);
+    }
+  }
+  // Any tabs missing from |order| keep their relative order at the end.
+  reordered.splice(reordered.end(), tabs_);
+  tabs_ = std::move(reordered);
+  SendTabsState();
+}
+
+void RootedShell::Navigate(std::string url) {
+  RootedOmniboxHide(this);
+  if (url.empty()) {
+    return;
+  }
+  if (!OmniboxHostPort(url) && RootedIsExternalProtocol(url)) {
+    if (auto browser = ActiveBrowser()) RootedRequestExternalProtocol(main_window_, active_id_, browser, browser->GetMainFrame(), url, false);
+    return;
+  }
+  RootedExternalProtocolInvalidate(main_window_);
+  url = NormalizeUrl(url);
+  TabIt it = Find(active_id_);
+  if (it == tabs_.end()) {
+    NewTab(url);
+    return;
+  }
+  it->url = url;
+  if (it->browser) {
+    it->browser->GetMainFrame()->LoadURL(url);
+    FocusContent();
+  }
+  SendTabsState();
+}
+
+bool RootedShell::AdoptPopupTab(bool foreground,
+                                const std::string& url,
+                                CefWindowInfo& window_info,
+                                CefRefPtr<CefClient>& client,
+                                CefBrowserSettings& settings) {
+  CEF_REQUIRE_UI_THREAD();
+  if (closing_ || !main_window_) return false;
+  RootedExternalProtocolInvalidate(main_window_);
+  if (foreground) {
+    if (auto current = ActiveBrowser()) RootedPasswordManagerCancelForBrowser(current->GetIdentifier());
+    ExitContentFullscreen();
+  }
+  Tab tab;
+  tab.id = next_id_++;
+  const int64_t new_id = tab.id;
+  tab.url = url.empty() ? "about:blank" : url;
+  tab.loading = true;
+  tab.created_at = ::GetTickCount64();
+  // Hide the current content now; the popup browser attaches asynchronously.
+  if (foreground) {
+    if (auto current = ActiveBrowser()) ::ShowWindow(current->GetHost()->GetWindowHandle(), SW_HIDE);
+    active_id_ = tab.id;
+  }
+  tab.client = new ContentClient(this, new_id);
+  client = tab.client;
+  tabs_.push_back(std::move(tab));
+
+  RECT rc;
+  ::GetClientRect(main_window_, &rc);
+  const RootedDesignGeometry design = RootedDesignCurrentGeometry();
+  const CefRect chrome = ChromeRect();
+  const bool vertical = design.tabs_position != "top";
+  const int content_x = vertical && design.tabs_position == "left" ? chrome.width : 0;
+  const int content_right = vertical && design.tabs_position == "right" ? chrome.x : rc.right;
+  const int content_y = vertical ? 0 : chrome.height;
+  // The popup lives inside the ROOTED window as a tab, never as a bare OS window.
+  window_info.SetAsChild(main_window_, CefRect(content_x, content_y,
+      (std::max)(0, content_right - content_x),
+      (std::max)(0, static_cast<int>(rc.bottom) - content_y)));
+  window_info.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
+  window_info.style &= ~WS_VISIBLE;
+  settings.background_color = RootedThemeSurfaceArgb();
+  SendTabsState();
+  return true;
+}
+
+int64_t RootedShell::NewTab(std::string url, bool activate) {
+  if (closing_) return 0;
+  const auto previous_id=active_id_;
+  RootedExternalProtocolInvalidate(main_window_);
+  if (activate) if (auto current = ActiveBrowser()) RootedPasswordManagerCancelForBrowser(current->GetIdentifier());
+  if(activate)ExitContentFullscreen();
+  const std::string load_url =
+      url.empty() ? "rooted://app/newtab.html" : NormalizeUrl(url);
+  Tab tab;
+  tab.id = next_id_++;
+  const int64_t new_id=tab.id;
+  tab.url = load_url;
+  tab.loading = true;
+  tab.created_at = ::GetTickCount64();
+  // Hide the previously active content NOW: the new browser attaches
+  // asynchronously, and otherwise the old page stays visible under the new
+  // tab's chip (the "content moved into the empty tab" bug).
+  if (activate) {
+    if (auto current = ActiveBrowser()) ::ShowWindow(current->GetHost()->GetWindowHandle(), SW_HIDE);
+    active_id_ = tab.id;
+  }
+
+  if (!browser_pool_.empty()) {
+    // Reuse a parked browser: no CreateBrowser, no CloseBrowser mid-session.
+    tab.browser = browser_pool_.back();
+    tab.client = pool_clients_.back();
+    tab.client->set_tab_id(tab.id);
+    browser_pool_.pop_back();
+    pool_clients_.pop_back();
+    tabs_.push_back(std::move(tab));
+    HWND hwnd = tabs_.back().browser->GetHost()->GetWindowHandle();
+    ::ShowWindow(hwnd, activate?SW_SHOWNOACTIVATE:SW_HIDE);
+    ::SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    tabs_.back().browser->GetMainFrame()->LoadURL(load_url);
+    if(activate)tabs_.back().browser->GetHost()->SetFocus(true);
+    Layout();
+    SendTabsState();
+    return new_id;
+  }
+
+  tab.client = new ContentClient(this, new_id);
+  tabs_.push_back(std::move(tab));
+
+  RECT rc;
+  ::GetClientRect(main_window_, &rc);
+  const RootedDesignGeometry design=RootedDesignCurrentGeometry();
+  const CefRect chrome=ChromeRect();
+  const bool vertical=design.tabs_position!="top";
+  const int content_x=vertical&&design.tabs_position=="left"?chrome.width:0;
+  const int content_right=vertical&&design.tabs_position=="right"?chrome.x:rc.right;
+  const int content_y=vertical?0:chrome.height;
+  CefWindowInfo window_info;
+  window_info.SetAsChild(main_window_, CefRect(content_x,content_y,
+      (std::max)(0,content_right-content_x),(std::max)(0,static_cast<int>(rc.bottom)-content_y)));
+  window_info.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
+  CefBrowserSettings settings;
+  settings.background_color = RootedThemeSurfaceArgb();
+  window_info.style &= ~WS_VISIBLE;
+  const bool created = CefBrowserHost::CreateBrowser(
+      window_info, tabs_.back().client, load_url, settings, nullptr, nullptr);
+  if (!created) {
+    // Roll the placeholder back out instead of leaving a ghost tab.
+    LOG(ERROR) << "rooted: CreateBrowser failed for " << load_url;
+    tabs_.pop_back();
+    active_id_ = previous_id;
+    if(auto b=ActiveBrowser())::ShowWindow(b->GetHost()->GetWindowHandle(),SW_SHOW);
+  } else {
+    NoteBrowserCreated();
+  }
+  SendTabsState();
+  return created?new_id:0;
+}
+
+void RootedShell::CloseTab(int64_t id) {
+  if (closing_) {
+    return;
+  }
+  TabIt it = Find(id);
+  if (it == tabs_.end()) {
+    return;
+  }
+  RootedExternalProtocolInvalidate(main_window_);
+  if (it->browser) {
+    CancelBrowserImports(it->browser->GetIdentifier());
+    RootedPasswordManagerCancelForBrowser(it->browser->GetIdentifier());
+    if (ui_router_) ui_router_->OnBeforeClose(it->browser);
+  }
+  if(id==content_fullscreen_tab_)ExitContentFullscreen();
+  LOG(INFO) << "rooted tabs: close id=" << id;
+  if(!it->url.empty()&&it->url!="about:blank"){closed_tabs_.push_front(it->url);if(closed_tabs_.size()>32)closed_tabs_.pop_back();}
+  const bool was_active = (id == active_id_);
+  // Closing the final tab opens a new-tab page; only explicit window close exits.
+  if(tabs_.size()==1){NewTab("rooted://app/newtab.html");it=Find(id);if(tabs_.size()==1||it==tabs_.end())return;}
+  const bool is_last = false;
+  CefRefPtr<CefBrowser> browser = it->browser;
+  CefRefPtr<ContentClient> client = it->client;
+
+  // Pick the neighbour before erasing (erase invalidates the iterator).
+  TabIt next = tabs_.end();
+  if (was_active && !is_last) {
+    next = std::next(it);
+    if (next == tabs_.end()) {
+      next = std::prev(it);
+    }
+  }
+  if(browser)AiTabClosing(browser->GetIdentifier());
+  auto closed=CefDictionaryValue::Create();closed->SetString("type","aiTabClosed");closed->SetInt("tabId",static_cast<int>(id));
+  auto cv=CefValue::Create();cv->SetDictionary(closed);BroadcastAI(CefWriteJSON(cv,JSON_WRITER_DEFAULT));
+  tabs_.erase(it);
+
+  if (was_active) {
+    // Switch to a neighbour immediately — browser teardown is async, so this
+    // keeps the visible UI responsive instead of showing a stale gap.
+    active_id_ = next->id;
+    if (next->browser) {
+      HWND hwnd = next->browser->GetHost()->GetWindowHandle();
+      ::ShowWindow(hwnd, SW_SHOW);
+      ::SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+      next->browser->GetHost()->SetFocus(true);
+    }
+  }
+  Layout();
+  SendTabsState();
+  FocusContent();  // return focus to the page, not to the clicked button
+  if (browser) {
+    ::ShowWindow(browser->GetHost()->GetWindowHandle(), SW_HIDE);
+    browser->GetHost()->SetAudioMuted(false);
+    // CEF 144 crashes destroying browsers mid-session; park for reuse.
+    if (browser_pool_.size() < 1 && client) {
+      browser->StopLoad();
+      browser->GetMainFrame()->LoadURL("about:blank");
+      browser_pool_.push_back(browser);
+      pool_clients_.push_back(client);
+    } else {
+      CefPostDelayedTask(TID_UI, base::BindOnce(&CloseBrowserDeferred, browser),
+                         300);
+    }
+  }
+}
+
+void RootedShell::ActivateTab(int64_t id, bool focus) {
+  RootedOmniboxHide(this);
+  if (Find(id) == tabs_.end()) return;
+  if(id!=active_id_)ExitContentFullscreen();
+  if (id == active_id_ && Find(id) != tabs_.end()) {
+    SendTabsState();
+    return;
+  }
+  RootedExternalProtocolInvalidate(main_window_);
+  if (CefRefPtr<CefBrowser> current = ActiveBrowser()) {
+    RootedPasswordManagerCancelForBrowser(current->GetIdentifier());
+    ::ShowWindow(current->GetHost()->GetWindowHandle(), SW_HIDE);
+  }
+  active_id_ = id;
+  TabIt it = Find(id);
+  if (it != tabs_.end() && it->browser) {
+    HWND hwnd = it->browser->GetHost()->GetWindowHandle();
+    ::ShowWindow(hwnd, focus ? SW_SHOW : SW_SHOWNOACTIVATE);
+    ::SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if(focus)it->browser->GetHost()->SetFocus(true);
+  }
+  SyncErrorOverlay();
+  Layout();
+  SendTabsState();
+}
+
+void RootedShell::Back() {
+  if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) {
+    RootedExternalProtocolInvalidate(main_window_);
+    browser->GoBack();
+  }
+}
+
+void RootedShell::Forward() {
+  if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) {
+    RootedExternalProtocolInvalidate(main_window_);
+    browser->GoForward();
+  }
+}
+
+void RootedShell::Reload() {
+  if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) {
+    RootedExternalProtocolInvalidate(main_window_);
+    browser->Reload();
+  }
+}
+
+void RootedShell::Stop() {
+  if (CefRefPtr<CefBrowser> browser = ActiveBrowser()) {
+    browser->StopLoad();
+  }
+}
+
+void RootedShell::ToggleTabAudio(int64_t id) {
+  TabIt it=Find(id);if(it==tabs_.end()||!it->browser)return;
+  CefRefPtr<CefBrowserHost> host=it->browser->GetHost();
+  const bool muted=!host->IsAudioMuted();
+  host->SetAudioMuted(muted);it->muted=muted;SendTabsState();
+}
+
+void RootedShell::OnAudioState(int64_t id,bool audible) {
+  CEF_REQUIRE_UI_THREAD();
+  TabIt it=Find(id);if(it==tabs_.end()||it->audible==audible)return;
+  it->audible=audible;
+  if(it->browser)it->muted=it->browser->GetHost()->IsAudioMuted();
+  SendTabsState();
+}
+
+void RootedShell::CycleTab(int direction) {
+  if (tabs_.size() < 2) {
+    return;
+  }
+  TabIt it = Find(active_id_);
+  if (it == tabs_.end()) {
+    return;
+  }
+  if (direction > 0) {
+    ++it;
+    if (it == tabs_.end()) {
+      it = tabs_.begin();
+    }
+  } else {
+    it = it == tabs_.begin() ? std::prev(tabs_.end()) : std::prev(it);
+  }
+  ActivateTab(it->id);
+}
+
+void RootedShell::FocusOmnibox() {
+  if (!ui_browser_) {
+    return;
+  }
+  ui_browser_->GetHost()->SetFocus(true);
+  PushEvent("{\"type\":\"focusOmnibox\"}");
+}
+
+void RootedShell::ReopenClosedTab(){if(closed_tabs_.empty())return;auto url=closed_tabs_.front();closed_tabs_.pop_front();NewTab(url);}
+void RootedShell::ActivateTabByIndex(int index,bool last){if(tabs_.empty())return;auto it=last?std::prev(tabs_.end()):tabs_.begin();if(!last){index=(std::max)(1,index);for(int i=1;i<index&&std::next(it)!=tabs_.end();++i)++it;}ActivateTab(it->id);}
+void RootedShell::ToggleActiveBookmark(){auto it=Find(active_id_);if(it==tabs_.end())return;RootedStorage::ToggleBookmark(it->url,it->title,it->fav);NotifyBookmarksChanged();SendTabsState();}
+void RootedShell::FocusPageSearch(){auto b=ActiveBrowser();if(!b||!b->GetMainFrame())return;b->GetHost()->SetFocus(true);b->GetMainFrame()->ExecuteJavaScript("(()=>{const x=document.querySelector('input[type=search],#search,#q');if(x){x.focus();x.select&&x.select();}})()",b->GetMainFrame()->GetURL(),0);}
+
+void RootedShell::AttachUi(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  if (closing_) {
+    // The window was closed while the UI browser was being created; closing
+    // a fresh browser synchronously crashes CEF 144, so defer.
+    CefPostDelayedTask(TID_UI, base::BindOnce(&CloseBrowserDeferred, browser),
+                       300);
+    return;
+  }
+  ui_browser_ = browser;
+  Layout();
+}
+void RootedShell::AdjustZoom(double delta){page_zoom_level_=(std::max)(-5.0,(std::min)(5.0,page_zoom_level_+delta));auto b=ActiveBrowser();if(b)b->GetHost()->SetZoomLevel(page_zoom_level_);const int percent=static_cast<int>(std::lround(std::pow(1.2,page_zoom_level_)*100.0));PushEvent("{\"type\":\"zoom\",\"percent\":"+std::to_string(percent)+"}");}
+void RootedShell::ResetZoom(){page_zoom_level_=0;auto b=ActiveBrowser();if(b)b->GetHost()->SetZoomLevel(0);PushEvent("{\"type\":\"zoom\",\"percent\":100}");}
+void RootedShell::PrintActive(){auto b=ActiveBrowser();if(b)b->GetHost()->Print();}
+
+void RootedShell::OnUiClosed(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  if (ui_router_) {
+    ui_router_->OnBeforeClose(browser);
+  }
+  ui_browser_ = nullptr;
+  if (ui_handler_) ui_handler_->CancelAllImports();
+  if(main_window_){RootedExternalProtocolForgetWindow(main_window_);g_shells.erase(main_window_);::DestroyWindow(main_window_);main_window_=nullptr;}
+  NoteWindowClosed();
+  NoteBrowserClosed();
+}
+
+void RootedShell::AttachBrowser(int64_t id, CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  TabIt it = Find(id);
+  if (it == tabs_.end()) {
+    // Tab was closed while its browser was still creating; closing a fresh
+    // browser synchronously crashes CEF, so defer.
+    CefPostDelayedTask(TID_UI, base::BindOnce(&CloseBrowserDeferred, browser), 300);
+    return;
+  }
+  it->browser = browser;
+  HWND hwnd = browser->GetHost()->GetWindowHandle();
+  ::ShowWindow(hwnd, id == active_id_ ? SW_SHOW : SW_HIDE);
+  ::SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  Layout();
+}
+
+void RootedShell::OnTabClosed(CefRefPtr<CefBrowser> browser) {
+  CEF_REQUIRE_UI_THREAD();
+  RootedExternalProtocolInvalidate(main_window_);
+  CancelBrowserImports(browser->GetIdentifier());
+  if(ui_router_)ui_router_->OnBeforeClose(browser);
+  // window.close() may reach here without a UI CloseTab command.
+  for(auto it=tabs_.begin();it!=tabs_.end();++it)if(it->browser && it->browser->IsSame(browser)){
+    const auto id=it->id;tabs_.erase(it);
+    if(!closing_){
+      auto ev=CefDictionaryValue::Create();ev->SetString("type","aiTabClosed");ev->SetInt("tabId",static_cast<int>(id));
+      auto v=CefValue::Create();v->SetDictionary(ev);BroadcastAI(CefWriteJSON(v,JSON_WRITER_DEFAULT));
+      if(tabs_.empty())NewTab("rooted://app/newtab.html");
+      else if(id==active_id_)ActivateTab(tabs_.front().id);
+    }break;
+  }
+  for(size_t i=0;i<browser_pool_.size();)if(browser_pool_[i]->IsSame(browser)){
+    browser_pool_.erase(browser_pool_.begin()+i);pool_clients_.erase(pool_clients_.begin()+i);
+  }else ++i;
+  NoteBrowserClosed();
+  SendTabsState();
+}
+
+void RootedShell::OnTitle(int64_t id, std::string title) {
+  TabIt it = Find(id);
+  if (it == tabs_.end()) {
+    return;
+  }
+  it->title = std::move(title);
+  // History was recorded at load end (OnLoading). Title churn here only
+  // refreshes the stored entry — never dates, never counts.
+  if (!it->seed && !it->url.empty() && it->url.rfind("rooted://", 0) != 0 &&
+      it->url == it->hist_url) {
+    RootedStorage::UpdateVisitMeta(it->url, it->title, it->fav);
+  }
+  SendTabsState();
+}
+
+void RootedShell::OnFavicon(int64_t id, std::string icon_url) {
+  TabIt it = Find(id);
+  if (it == tabs_.end()) {
+    return;
+  }
+  if (it->fav == icon_url) {
+    return;
+  }
+  it->fav = std::move(icon_url);
+  // The favicon usually lands after the visit was recorded — backfill it.
+  RootedStorage::UpdateVisitFav(it->url, it->fav);
+  SendTabsState();
+}
+
+void RootedShell::OnUrl(int64_t id, std::string url) {
+  TabIt it = Find(id);
+  if (it == tabs_.end()) {
+    return;
+  }
+  if (it->url != url) it->fav.clear();
+  it->url = std::move(url);
+  SendTabsState();
+}
+
+void RootedShell::OnNavStarted(int64_t id, const std::string& url,
+                               uint32_t transition) {
+  TabIt it = Find(id);
+  if (it == tabs_.end()) {
+    return;
+  }
+  ++it->nav_version;
+  it->nav_url = url;
+  it->nav_transition = transition;
+  it->nav_failed = false;
+  // Keep the ROOTED error surface until something else really commits: DNS
+  // probes and retry hops re-enter the SAME url, and clearing here handed the
+  // tab back to Chromium's built-in error page mid-flight.
+  if(it->error_code==0||it->error_url.empty()||url!=it->error_url){
+    it->error_code=0;it->http_status=0;it->error_text.clear();it->error_url.clear();it->error_nav_version=-1;
+  }
+  if(RootedStorage::Setting("errorPages")!="chromium"&&url.rfind("rooted://",0)!=0)EnsureErrorOverlay();
+  if(id==active_id_)SyncErrorOverlay();
+  HideMenu();  // navigating away closes the floating menu
+  auto event=CefDictionaryValue::Create();
+  event->SetInt("tabId",static_cast<int>(id));event->SetString("url",url);
+  event->SetDouble("navigationVersion",static_cast<double>(it->nav_version));
+  auto value=CefValue::Create();value->SetDictionary(event);
+  RootedAutomationEmit("nav.started",CefWriteJSON(value,JSON_WRITER_DEFAULT));
+}
+
+void RootedShell::OnNavFailed(int64_t id) {
+  TabIt it = Find(id);
+  if (it != tabs_.end()) {
+    it->nav_failed = true;
+    auto event=CefDictionaryValue::Create();event->SetInt("tabId",static_cast<int>(id));
+    event->SetBool("ok",false);event->SetString("url",it->url);
+    auto value=CefValue::Create();value->SetDictionary(event);
+    RootedAutomationEmit("nav.completed",CefWriteJSON(value,JSON_WRITER_DEFAULT));
+  }
+}
+
+void RootedShell::OnHttpStatus(int64_t id,int status){
+  auto it=Find(id);if(it==tabs_.end())return;it->http_status=status;
+  if(id==active_id_&&it->error_code!=0)SyncErrorOverlay();
+}
+void RootedShell::OnPageError(int64_t id,int code,std::string text,std::string url){
+  auto it=Find(id);if(it==tabs_.end())return;
+  it->error_code=code;it->error_text=std::move(text);it->error_url=std::move(url);it->error_nav_version=it->nav_version;
+  if(id==active_id_)SyncErrorOverlay();
+}
+void RootedShell::OnPageLoadFinished(int64_t id,const std::string& url,int status){
+  auto it=Find(id);if(it==tabs_.end())return;
+  const bool chrome_error=url.rfind("chrome-error:",0)==0||url.rfind("chrome://network-error",0)==0;
+  if(status>=400&&it->http_status==0)it->http_status=status;
+  if(it->error_code==0&&chrome_error&&RootedStorage::Setting("errorPages")!="chromium"){
+    // Catch-all: Chromium committed its own error document and we never saw a
+    // matching OnLoadError. Adopt it so the built-in page is never left up.
+    it->error_code=-2;it->error_text="ERR_FAILED";it->error_url=it->nav_url.empty()?it->url:it->nav_url;
+    it->error_nav_version=it->nav_version;
+    if(id==active_id_)SyncErrorOverlay();
+    return;
+  }
+  if(it->error_code!=0&&!chrome_error&&it->error_nav_version!=it->nav_version){
+    // A later navigation committed a real document: the error is stale.
+    it->error_code=0;it->http_status=0;it->error_text.clear();it->error_url.clear();it->error_nav_version=-1;
+    if(id==active_id_)SyncErrorOverlay();
+    return;
+  }
+  if(it->error_code!=0&&id==active_id_)SyncErrorOverlay();
+}
+void RootedShell::EnsureErrorOverlay(){
+  if(error_browser_||error_overlay_creating_||closing_)return;
+  error_overlay_creating_=true;RECT rc{};::GetClientRect(main_window_,&rc);const CefRect chrome=ChromeRect();
+  const RootedDesignGeometry d=RootedDesignCurrentGeometry();const bool vertical=d.tabs_position!="top";
+  const int x=vertical&&d.tabs_position=="left"?chrome.width:0;
+  const int right=vertical&&d.tabs_position=="right"?chrome.x:rc.right;const int y=vertical?0:chrome.height;
+  CefWindowInfo wi;wi.SetAsChild(main_window_,CefRect(x,y,(std::max)(0,right-x),(std::max)(0,static_cast<int>(rc.bottom)-y)));
+  wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb();
+  if(CefBrowserHost::CreateBrowser(wi,new ErrorOverlayClient(this),"rooted://app/error.html",bs,nullptr,nullptr))NoteBrowserCreated();else error_overlay_creating_=false;
+}
+void RootedShell::AttachErrorOverlay(CefRefPtr<CefBrowser> browser){
+  CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}
+  error_browser_=browser;error_overlay_creating_=false;error_overlay_ready_=false;::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();
+}
+void RootedShell::ErrorOverlayReady(){CEF_REQUIRE_UI_THREAD();error_overlay_ready_=true;SyncErrorOverlay();}
+void RootedShell::OnErrorOverlayClosed(CefRefPtr<CefBrowser> browser){
+  CEF_REQUIRE_UI_THREAD();if(ui_router_)ui_router_->OnBeforeClose(browser);error_browser_=nullptr;error_overlay_ready_=false;error_overlay_creating_=false;error_overlay_visible_=false;NoteBrowserClosed();
+}
+void RootedShell::SyncErrorOverlay(){
+  auto it=Find(active_id_);const bool custom=RootedStorage::Setting("errorPages")!="chromium";
+  const bool want=custom&&it!=tabs_.end()&&it->error_code!=0;error_overlay_visible_=want;
+  if(it!=tabs_.end()&&it->browser)::ShowWindow(it->browser->GetHost()->GetWindowHandle(),want?SW_HIDE:SW_SHOWNOACTIVATE);
+  if(!want){if(error_browser_)::ShowWindow(error_browser_->GetHost()->GetWindowHandle(),SW_HIDE);Layout();return;}
+  EnsureErrorOverlay();
+  if(error_browser_&&error_overlay_ready_){
+    const std::string event="{\"type\":\"pageError\",\"code\":"+std::to_string(it->error_code)+",\"text\":\""+EscapeJson(it->error_text)+"\",\"url\":\""+EscapeJson(it->error_url)+"\",\"httpStatus\":"+std::to_string(it->http_status)+"}";
+    PushEventTo(error_browser_,event);::ShowWindow(error_browser_->GetHost()->GetWindowHandle(),SW_SHOWNOACTIVATE);error_browser_->GetHost()->SetFocus(true);
+  }
+  Layout();
+}
+void RootedShell::RetryPageError(){auto it=Find(active_id_);if(it==tabs_.end()||it->error_url.empty())return;const std::string url=it->error_url;it->error_code=0;SyncErrorOverlay();it->browser->GetMainFrame()->LoadURL(url);it->browser->GetHost()->SetFocus(true);}
+void RootedShell::OnLoading(int64_t id, bool loading, bool can_back,
+                            bool can_forward) {
+  TabIt it = Find(id);
+  if (it == tabs_.end()) {
+    return;
+  }
+  it->loading = loading;
+  it->can_back = can_back;
+  it->can_forward = can_forward;
+  if (!loading && !it->seed) {
+    // A load just settled: record ONE visit, Chromium-style. The nav
+    // snapshot's flags decide: pure redirect hops (server/JS redirects that
+    // are not the chain end) are merged into the chain and not recorded.
+    const uint32_t t = it->nav_transition;
+    const bool redirect_hop =
+        (t & TT_IS_REDIRECT_MASK) && !(t & TT_CHAIN_END_FLAG);
+    if (!it->nav_failed && !it->nav_url.empty() &&
+        it->nav_url.rfind("rooted://", 0) != 0 &&
+        it->url != it->hist_url && !redirect_hop) {
+      it->hist_url = it->url;
+      RootedStorage::AddVisit(it->url, it->title, it->fav);
+      LOG(INFO) << "rooted: visit recorded " << it->url;
+    }
+    it->nav_failed = false;
+    it->nav_url.clear();  // a stale snapshot must never fire next settle
+  }
+  if (it->seed && !loading) {
+    // Restored tab's first load settled: baseline, no visit recorded.
+    it->seed = false;
+    it->hist_url = it->url;
+    it->nav_url.clear();
+  }
+  if(!loading){
+    auto event=CefDictionaryValue::Create();event->SetInt("tabId",static_cast<int>(id));
+    event->SetBool("ok",!it->nav_failed);event->SetString("url",it->url);
+    event->SetString("title",it->title);event->SetBool("canBack",can_back);
+    event->SetBool("canForward",can_forward);auto value=CefValue::Create();
+    value->SetDictionary(event);RootedAutomationEmit("nav.completed",CefWriteJSON(value,JSON_WRITER_DEFAULT));
+  }
+  SendTabsState();
+}
+
+RootedShell::TabIt RootedShell::Find(int64_t id) {
+  for (auto it = tabs_.begin(); it != tabs_.end(); ++it) {
+    if (it->id == id) {
+      return it;
+    }
+  }
+  return tabs_.end();
+}
+
+CefRefPtr<CefBrowser> RootedShell::ActiveBrowser() {
+  TabIt it = Find(active_id_);
+  return it != tabs_.end() ? it->browser : nullptr;
+}
+
+void RootedShell::SendTabsState() {
+  std::string json = "{\"type\":\"tabs\",\"active\":";
+  json += std::to_string(active_id_);
+  json += ",\"tabs\":[";
+  bool first = true;
+  for (const Tab& tab : tabs_) {
+    if (!first) {
+      json += ",";
+    }
+    first = false;
+    json += "{\"id\":";
+    json += std::to_string(tab.id);
+  json += ",\"url\":\"";
+  json += EscapeJson(tab.url);
+  json += "\",\"fav\":\"";
+  json += EscapeJson(tab.fav);
+  json += "\",\"title\":\"";
+  json += EscapeJson(tab.title);
+  json += "\",\"loading\":";
+    json += tab.loading ? "true" : "false";
+    json += ",\"star\":";
+    json += RootedStorage::IsBookmarked(tab.url) ? "true" : "false";
+    json += ",\"canBack\":";
+    json += tab.can_back ? "true" : "false";
+    json += ",\"canForward\":";
+    json += tab.can_forward ? "true" : "false";
+    json += ",\"audible\":";
+    json += tab.audible ? "true" : "false";
+    json += ",\"muted\":";
+    json += tab.muted ? "true" : "false";
+    json += "}";
+  }
+  json += "],\"bookmarks\":";
+  json += RootedStorage::BookmarksArrayJson();
+  json += ",\"showBar\":";
+  json += RootedStorage::Setting("showBar") == "0" ? "false" : "true";
+  json += "}";
+  PushEvent(json);
+  RootedAutomationEmit("tabs.changed", TabsForAI());
+  Layout();
+}
+
+void RootedShell::SendWinState() {
+  const bool maxed = main_window_ && ::IsZoomed(main_window_);
+  PushEvent(std::string("{\"type\":\"winstate\",\"maximized\":") +
+            (maxed ? "true" : "false") + "}");
+}
+
+void RootedShell::PushEvent(const std::string& json) {
+  if (!ui_browser_) {
+    return;
+  }
+  CefRefPtr<CefFrame> frame = ui_browser_->GetMainFrame();
+  if (!frame || !frame->IsValid()) {
+    return;
+  }
+  // The payload travels URL-encoded inside a JS string literal: no quote,
+  // brace or newline from the data can ever break the enclosing JS again.
+  const std::string js =
+      "try{window.__rootedEvent&&window.__rootedEvent(JSON.parse("
+      "decodeURIComponent('" + UrlEncode(json) + "')));}catch(e){window."
+      "cefQuery&&window.cefQuery({request:JSON.stringify({cmd:'debugPush',"
+      "err:String(e)})});}";
+  frame->ExecuteJavaScript(js, "rooted://app/internal", 0);
+}
+
+void RootedShell::PresentAfterResize(){std::vector<CefRefPtr<CefBrowser>> surfaces={ui_browser_,ActiveBrowser()};if(ai_visible_)surfaces.push_back(ai_browser_);if(menu_visible_)surfaces.push_back(menu_browser_);if(downloads_visible_)surfaces.push_back(downloads_browser_);if(shields_visible_)surfaces.push_back(shields_browser_);for(auto&browser:surfaces)if(browser&&browser->GetHost()){browser->GetHost()->NotifyMoveOrResizeStarted();browser->GetHost()->Invalidate(PET_VIEW);}}
+
+void RootedShell::SettingsChanged(){
+  const std::string e="{\"type\":\"settingsChanged\",\"design\":"+RootedDesignJson()+",\"moduleDesignOverrides\":"+RootedModuleV2DesignJson()+"}";
+  RootedModuleV2SystemChanged();  // system.watch subscribers
+  for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;RootedRefreshTaskbarIcon(s->main_window_);s->PushEventTo(s->ui_browser_,e);s->PushEventTo(s->menu_browser_,e);s->PushEventTo(s->ai_browser_,e);s->PushEventTo(s->error_browser_,e);s->PushEventTo(s->downloads_browser_,e);s->PushEventTo(s->shields_browser_,e);RootedOmniboxSettingsChanged(s,e);for(const auto& tab:s->tabs_)if(RootedTrustedPage(tab.url))s->PushEventTo(tab.browser,e);else if(tab.browser)RootedApplyAllScrollbars(tab.browser);for(auto b:{s->ui_browser_,s->menu_browser_,s->ai_browser_,s->downloads_browser_,s->shields_browser_})if(b&&b->GetMainFrame())RootedModuleV2InjectFrame(b->GetMainFrame());for(const auto& tab:s->tabs_)if(tab.browser&&RootedTrustedPage(tab.url)&&tab.browser->GetMainFrame())RootedModuleV2InjectFrame(tab.browser->GetMainFrame());s->SyncErrorOverlay();s->Layout();RootedRefreshDevTools(s);}
+}
+
+int RootedShell::MotionDelay(){BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);return enabled&&RootedStorage::Setting("motion")!="none"?200:0;}
+
+void ContentClient::OnLoadEnd(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> f,int status){
+  RootedApplyPageScrollbars(f);RootedShieldsInjectCosmetics(f);RootedModuleV2InjectFrame(f);
+  // Reconcile the ROOTED error surface with what actually committed: some
+  // failures (DNS probe reloads, https-only fallbacks, redirect chains)
+  // commit Chromium's own error document without a fresh OnLoadError, and a
+  // retry that finally succeeds has to drop the overlay again.
+  if(f&&f->IsMain())shell_->OnPageLoadFinished(tab_id_,f->GetURL().ToString(),status);
+  // Last: consent may destroy the shell in its nested native message loop.
+  RootedPasswordManagerLoadFinished(browser, f, status, PasswordActiveResolver(shell_->NativeWindow()));
+}
+
+void RootedShell::NotifyBookmarksChanged(){for(const auto& entry:g_shells)if(entry.second&&!entry.second->closing_)entry.second->SendTabsState();}

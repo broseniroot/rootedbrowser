@@ -1,0 +1,13 @@
+{
+  "id": "example.privacy-headers",
+  "name": "Privacy headers",
+  "version": "1.0.0",
+  "entry": "main.js",
+  "minApi": 1,
+  "description": "Demonstrates declarative request modification after Shields.",
+  "permissions": ["net.write", "ui", "settings"],
+  "settings": [
+    {"key": "dnt", "type": "bool", "label": "Send DNT header", "default": true},
+    {"key": "pattern", "type": "string", "label": "URL glob", "default": "https://*"}
+  ]
+}

@@ -1,0 +1,584 @@
+(() => {
+  "use strict";
+  const D = window.RootedDesign, R = window.RootedUI, $ = (id) => document.getElementById(id);
+  if (!D) return;
+
+  const TOKEN_LABELS = [
+    ["bg", "Главный фон", "#131916"], ["surface", "Поверхность", "#1d2521"],
+    ["raised", "Поднятая поверхность", "#29332d"], ["dialog", "Диалоги", "#1c241f"],
+    ["text", "Основной текст", "#edf1ec"], ["muted", "Вторичный текст", "#a2ada5"],
+    ["subtle", "Тихий текст", "#99a59c"], ["line", "Разделители", "#38433c"],
+    ["controlLine", "Границы контролов", "#697b6e"], ["accent", "Акцент", "#b6e9c7"],
+    ["accentInk", "Текст на акценте", "#172d1f"], ["danger", "Опасное действие", "#f4ab9c"],
+    ["dangerFill", "Заливка опасного", "#963b33"], ["glow", "Свечение", "#7baf8715"],
+  ];
+  const METRICS = [
+    ["tabHeight", "Высота вкладки", 26, 64, " px"],
+    ["toolbarHeight", "Высота адресной панели", 28, 72, " px"],
+    ["bookmarksHeight", "Высота закладок", 20, 64, " px"],
+    ["chromeWidth", "Ширина боковой оболочки", 180, 520, " px"],
+    ["tabMinWidth", "Минимальная ширина вкладки", 40, 220, " px"],
+    ["tabMaxWidth", "Максимальная ширина вкладки", 80, 480, " px"],
+    ["iconSize", "Размер иконок", 12, 32, " px"],
+    ["controlHeight", "Высота контролов", 26, 64, " px"],
+    ["sidebarWidth", "Ширина внутреннего меню", 180, 420, " px"],
+    ["pageWidth", "Максимальная ширина страниц", 560, 1800, " px"],
+  ];
+  const PRESETS = [
+    { id: "rooted", name: "ROOTED", swatch: "linear-gradient(135deg,#131916,#29332d 65%,#b6e9c7)", patch: {} },
+    { id: "oled", name: "OLED", swatch: "linear-gradient(135deg,#000,#171717 70%,#7df5ae)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#000000", surface: "#0b0b0b", raised: "#171717", dialog: "#0d0d0d", line: "#2b2b2b", accent: "#7df5ae", accentInk: "#07140c" }, shape: { radius: 6, controlRadius: 5, tabRadius: 5, shadow: "none" } } },
+    { id: "forest", name: "Forest", swatch: "linear-gradient(135deg,#0a1712,#163c2c 65%,#d8b56a)", patch: { tokens: { bg: "#0a1712", surface: "#11231b", raised: "#193529", dialog: "#0d1e17", text: "#edf6ef", muted: "#a5bdad", line: "#2e5141", accent: "#d8b56a", accentInk: "#2b210c", glow: "#d8b56a18" }, background: { type: "gradient", gradient: "radial-gradient(circle at 70% 10%,#244c38 0,transparent 45%),linear-gradient(150deg,#07110d,#14291f)", overlay: 0 } } },
+    { id: "nord", name: "Nord", swatch: "linear-gradient(135deg,#242933,#3b4252 65%,#88c0d0)", patch: { appearance: { theme: "dark", accent: "ice" }, tokens: { bg: "#242933", surface: "#2e3440", raised: "#3b4252", dialog: "#2b303b", text: "#eceff4", muted: "#b7c2d0", line: "#4c566a", accent: "#88c0d0", accentInk: "#172027", danger: "#bf616a" } } },
+    { id: "sunset", name: "Sunset", swatch: "linear-gradient(135deg,#241a22,#573143 60%,#ffc07a)", patch: { appearance: { theme: "dark", accent: "sand" }, tokens: { bg: "#1d151b", surface: "#2b1d27", raised: "#422b38", dialog: "#271a22", text: "#fff2eb", muted: "#c7aab3", line: "#604050", accent: "#ffc07a", accentInk: "#3b210b", glow: "#ff8a5b1f" }, background: { type: "gradient", gradient: "radial-gradient(circle at 80% 0,#7b3f54 0,transparent 42%),linear-gradient(150deg,#171017,#3a222e)", overlay: 0 }, shape: { radius: 16, controlRadius: 11, tabRadius: 14, shadow: "strong" } } },
+    { id: "paper", name: "Paper", swatch: "linear-gradient(135deg,#f4f0e7,#fffdf7 65%,#84613a)", patch: { appearance: { theme: "light", accent: "sand" }, tokens: { bg: "#f4f0e7", surface: "#fffdf7", raised: "#e9e1d4", dialog: "#fffaf1", text: "#332b23", muted: "#75695d", line: "#cfc4b4", accent: "#84613a", accentInk: "#ffffff" }, typography: { family: "serif", scale: 103, weight: 400, lineHeight: 1.58 }, shape: { radius: 4, controlRadius: 3, tabRadius: 3, shadow: "soft" } } },
+    {id:"glass",name:"Glass",swatch:"linear-gradient(135deg,#17232d,#8ed8f8)",patch:{tokens:{bg:"#101820",surface:"#1b2b37cc",raised:"#294657cc",dialog:"#152630ee",text:"#f4fbff",muted:"#b8cbd5",line:"#6f96aa",accent:"#8ed8f8",accentInk:"#08202c"}}},
+    {id:"amber",name:"Amber",swatch:"linear-gradient(135deg,#181209,#f4b942)",patch:{tokens:{bg:"#181209",surface:"#271c0d",raised:"#3b2912",dialog:"#21170b",text:"#fff4dc",muted:"#cdbb98",line:"#61451e",accent:"#f4b942",accentInk:"#261600"}}},
+    {id:"crimson",name:"Crimson",swatch:"linear-gradient(135deg,#160a0f,#ef5b78)",patch:{tokens:{bg:"#160a0f",surface:"#271017",raised:"#3b1723",dialog:"#210d14",text:"#fff0f3",muted:"#c9a8b1",line:"#63263a",accent:"#ef5b78",accentInk:"#31040d"}}},
+    {id:"mono",name:"Mono",swatch:"linear-gradient(135deg,#101010,#eee)",patch:{tokens:{bg:"#101010",surface:"#1b1b1b",raised:"#292929",dialog:"#171717",text:"#f2f2f2",muted:"#b0b0b0",line:"#484848",accent:"#e6e6e6",accentInk:"#111"},shape:{radius:2,controlRadius:2,tabRadius:2,shadow:"none"}}},
+    {id:"teal",name:"Teal",swatch:"linear-gradient(135deg,#071717,#64d8cb)",patch:{tokens:{bg:"#071717",surface:"#0d2726",raised:"#143b39",dialog:"#0a211f",text:"#ecfffc",muted:"#a6c9c5",line:"#285d59",accent:"#64d8cb",accentInk:"#052523"}}},
+    {id:"solarized",name:"Solarized",swatch:"linear-gradient(135deg,#002b36,#b58900)",patch:{tokens:{bg:"#002b36",surface:"#073642",raised:"#174b56",dialog:"#06323d",text:"#fdf6e3",muted:"#93a1a1",line:"#315a63",accent:"#b58900",accentInk:"#fff7d7"}}},
+    {id:"macos",name:"macOS",swatch:"linear-gradient(135deg,#eef1f6,#ffffff 60%,#0a84ff)",patch:{appearance:{theme:"light",accent:"ice"},tokens:{bg:"#eef1f6",surface:"#ffffffcc",raised:"#ffffff",dialog:"#f8f9fbeb",text:"#1d1d1f",muted:"#6e6e73",line:"#c7c7cc",accent:"#0a84ff",accentInk:"#ffffff"},shape:{radius:12,controlRadius:9,tabRadius:10,shadow:"soft"},typography:{family:"system",scale:100,weight:400,lineHeight:1.45}}},
+    {id:"liquid-glass",name:"Liquid Glass",swatch:"linear-gradient(135deg,#101728,#65d9ff 55%,#be8cff)",patch:{appearance:{theme:"dark",accent:"ice"},tokens:{bg:"#08101f",surface:"#ffffff18",raised:"#ffffff24",dialog:"#111b31d9",text:"#f7fbff",muted:"#b8c7dc",line:"#ffffff35",accent:"#70ddff",accentInk:"#04141d",glow:"#76dfff38"},background:{type:"gradient",gradient:"radial-gradient(circle at 15% 0,#3169a8 0,transparent 42%),radial-gradient(circle at 90% 15%,#744ca8 0,transparent 38%),linear-gradient(145deg,#07101f,#16243d)",overlay:0},shape:{radius:20,controlRadius:14,tabRadius:16,shadow:"strong"}}},
+  ];
+  const PART_NAMES = { navigation: "Навигация", omnibox: "Адрес", shields: "Щит", downloads: "Загрузки", ai: "ИИ", favicon: "Иконка", title: "Заголовок", audio: "Звук", close: "Закрытие" };
+
+  let draft, profileState = { revision: 0, active: "", profiles: [] };
+  let undoStack = [], redoStack = [], dirty = false, saveTimer = 0, saving = false;
+  let selectedElement = "chrome.root", selectedScope = "global", backgroundRegion = "chrome", surfaceBackgroundScope = "settings", errorDesignScope = "error";
+  let historyKey = "", historyAt = 0;
+  const elements = D.elements();
+
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+  function merge(base, patch) {
+    const out = clone(base);
+    for (const [k, v] of Object.entries(patch || {}))
+      out[k] = v && typeof v === "object" && !Array.isArray(v) && out[k] && typeof out[k] === "object" && !Array.isArray(out[k]) ? merge(out[k], v) : clone(v);
+    return out;
+  }
+  function scopeDoc(scope = selectedScope, create = true) {
+    if (scope === "global") return draft;
+    if (create) draft.scopes[scope] ||= {};
+    return draft.scopes[scope] || {};
+  }
+  function splitBackground() { return !!(draft.scopes?.chrome?.background || draft.scopes?.newtab?.background); }
+  function currentBackground() {
+    if (!splitBackground()) return draft.background;
+    draft.scopes ||= {}; draft.scopes[backgroundRegion] ||= {};
+    return (draft.scopes[backgroundRegion].background ||= clone(draft.background));
+  }
+  function setBackgroundMode(mode) {
+    draft.scopes ||= {};
+    if (mode === "split") {
+      draft.scopes.chrome ||= {}; draft.scopes.newtab ||= {};
+      draft.scopes.chrome.background ||= clone(draft.background);
+      draft.scopes.newtab.background ||= clone(draft.background);
+    } else {
+      draft.background = clone(currentBackground());
+      if (draft.scopes.chrome) delete draft.scopes.chrome.background;
+      if (draft.scopes.newtab) delete draft.scopes.newtab.background;
+    }
+  }
+  function previewStyle(node, background) {
+    if(!node||!background)return;
+    let layer=node.querySelector(":scope > .background-preview-layer");if(!layer){layer=document.createElement("span");layer.className="background-preview-layer";node.prepend(layer);}
+    let video=node.querySelector(":scope > .background-preview-video");if(!video){video=document.createElement("video");video.className="background-preview-video";video.muted=true;video.loop=true;video.autoplay=true;video.playsInline=true;node.prepend(video);}
+    const blur=Math.max(0,Number(background.blur)||0),overscan=Math.ceil(blur*3),isVideo=background.type==="video"&&background.video;
+    video.hidden=!isVideo;if(isVideo){if(video.src!==background.video)video.src=background.video;video.style.objectFit=background.fit==="100% 100%"?"fill":background.fit==="auto"?"none":background.fit||"cover";video.style.objectPosition=background.position||"center";video.style.filter=`blur(${blur}px) brightness(${background.brightness??100}%)`;video.play().catch(()=>{});}else{video.pause();video.removeAttribute("src");}
+    const image=background.type==="gradient"?(D.gradientCss(background)||"none"):background.type==="image"&&background.image?`${`linear-gradient(rgb(0 0 0/${background.overlay||0}%),rgb(0 0 0/${background.overlay||0}%))`},url("${String(background.image).replace(/["\\]/g,"")}")`:isVideo?`linear-gradient(rgb(0 0 0/${background.overlay||0}%),rgb(0 0 0/${background.overlay||0}%))`:"none";
+    node.style.background="transparent";node.style.filter="none";node.style.opacity="1";layer.style.inset=`-${overscan}px`;layer.style.backgroundColor=background.color||"var(--bg)";layer.style.backgroundImage=image;layer.style.backgroundSize=background.fit||"cover";layer.style.backgroundPosition=background.position||"center";layer.style.backgroundRepeat=background.repeat||"no-repeat";layer.style.filter=isVideo?"none":`blur(${blur}px) brightness(${background.brightness??100}%)`;layer.style.opacity=String((background.opacity??100)/100);node.dataset.previewLabel=`blur ${blur}px · ${background.fit||"cover"}`;
+  }
+  function updateSplitBackgroundUI() {
+    const split = splitBackground();
+    $("splitBackgroundUploads").hidden = !split;
+    if (!split) return;
+    previewStyle($("chromeBackgroundPreview"), draft.scopes.chrome.background);
+    previewStyle($("newtabBackgroundPreview"), draft.scopes.newtab.background);
+  }
+  async function imageData(file) {
+    if (!file) return "";
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error("Нужен PNG, JPEG, WebP или GIF");
+    if (file.size > 3 * 1024 * 1024) throw new Error("Файл больше 3 МБ");
+    return await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error("Не удалось прочитать файл")); reader.readAsDataURL(file); });
+  }
+  async function mediaData(file){
+    if(!file)return null;const image=/^image\/(png|jpeg|webp|gif)$/.test(file.type),video=/^video\/(mp4|webm)$/.test(file.type);
+    if(!image&&!video)throw new Error("Нужен PNG, JPEG, WebP, GIF, MP4 или WebM");
+    const limit=image?3*1024*1024:4*1024*1024;if(file.size>limit)throw new Error(image?"Изображение больше 3 МБ":"Видео больше 4 МБ — используйте URL");
+    const value=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(new Error("Не удалось прочитать файл"));r.readAsDataURL(file);});
+    return {type:image?"image":"video",value};
+  }
+  // Ссылки CDN часто без расширения (tenor, giphy, discord, googleusercontent),
+  // поэтому тип определяем по адресу, а если он молчит — по выбранному режиму.
+  function mediaKind(url,expected){
+    const raw=String(url||"").trim();
+    if(/^data:video\//i.test(raw))return "video";
+    if(/^data:image\//i.test(raw))return "image";
+    let path=raw;try{const u=new URL(raw,location.href);path=u.pathname+u.search+u.hash;}catch(_){}
+    if(/\.(mp4|webm|m4v|mov|ogv)(?:$|[?#&])/i.test(path)||/[?&/=](mp4|webm)(?:$|[?&/=])/i.test(path))return "video";
+    if(/\.(png|jpe?g|webp|gif|avif|bmp|svg)(?:$|[?#&])/i.test(path))return "image";
+    return expected==="video"?"video":"image";
+  }
+  function probeMedia(url,kind){
+    return new Promise(resolve=>{
+      if(!/^https?:/i.test(url))return resolve(true);
+      let settled=false;const done=ok=>{if(settled)return;settled=true;clearTimeout(timer);resolve(ok);};
+      const timer=setTimeout(()=>done(false),7000);
+      if(kind==="video"){const probe=document.createElement("video");probe.muted=true;probe.preload="metadata";probe.onloadedmetadata=()=>done(true);probe.onerror=()=>done(false);probe.src=url;}
+      else{const probe=new Image();probe.onload=()=>done(true);probe.onerror=()=>done(false);probe.src=url;}
+    });
+  }
+  // Ссылка сохраняется всегда: проверка нужна только для подсказки. Раньше
+  // navigator.onLine (внутри CEF он часто false) и любая неудачная проверка
+  // полностью блокировали фон по ссылке, GIF и видео — это и был баг.
+  async function useMediaUrl(raw,key,assign,expected){
+    const url=String(raw||"").trim();
+    if(!url){change(key,()=>assign("",""),true);return;}
+    if(/^data:(image|video)\//i.test(url)){change(key,()=>assign(mediaKind(url,expected),url),true);return;}
+    let parsed=null;try{parsed=new URL(url,location.href);}catch(_){}
+    if(!parsed||!["http:","https:"].includes(parsed.protocol)){status("Нужна ссылка http:// или https:// либо файл с компьютера",true);return;}
+    const kind=mediaKind(url,expected);
+    status("Проверяем ссылку…");
+    const reachable=await probeMedia(url,kind);
+    change(key,()=>assign(kind,url),true);
+    if(reachable)status(kind==="video"?"Видео по ссылке подключено":"Фото по ссылке подключено",false,1800);
+    else status((kind==="video"?"Видео":"Фото")+" по ссылке сохранено, но проверить его не удалось. Если фон не появился — возьмите прямую ссылку на файл (.mp4, .webm, .gif, .jpg, .png), а не на страницу",true);
+  }
+
+  function internalBackgroundMode() { return draft.scopes?.internal?.background?.type === "color" ? "color" : "page"; }
+  function setInternalBackgroundMode(mode) {
+    draft.scopes ||= {}; draft.scopes.internal ||= {};
+    if (mode === "color") {
+      const source = draft.scopes.internal.background || clone(draft.background);
+      source.type = "color"; source.image = ""; source.gradient = "";
+      source.color ||= draft.tokens.bg || "#131916";
+      draft.scopes.internal.background = source;
+    } else delete draft.scopes.internal.background;
+  }
+
+  function surfaceBackground(create=true){draft.scopes ||= {};if(create)draft.scopes[surfaceBackgroundScope] ||= {};return draft.scopes[surfaceBackgroundScope]?.background;}
+  function setSurfaceBackgroundMode(mode){draft.scopes ||= {};draft.scopes[surfaceBackgroundScope] ||= {};if(mode==="inherit"){delete draft.scopes[surfaceBackgroundScope].background;return;}const current=surfaceBackground(false)||clone(draft.background);current.type=mode;current.opacity ??= 100;if(mode==="color"){current.image="";current.video="";current.gradient="";}if(mode==="gradient"){current.image="";current.video="";current.gradientMode="stops";current.gradientSpec ||= {type:"linear",angle:135,position:"center",stops:[{color:current.color||"#131916",position:0},{color:draft.tokens.accent||"#b6e9c7",position:100}]};if(!Array.isArray(current.gradientSpec.stops)||current.gradientSpec.stops.length<2)current.gradientSpec.stops=[{color:"#131916",position:0},{color:"#b6e9c7",position:100}];}if(mode==="image")current.video="";if(mode==="video")current.image="";draft.scopes[surfaceBackgroundScope].background=current;}
+  function surfaceMotion(create=true){draft.scopes ||= {};if(create)draft.scopes[surfaceBackgroundScope] ||= {};return draft.scopes[surfaceBackgroundScope]?.panelMotion;}
+  function renderSurfaceMotion(){const supported=["menu","ai","session"].includes(surfaceBackgroundScope);$("surfaceMotionEditor").hidden=!supported;if(!supported)return;const m=surfaceMotion(false)||{},mode=m.mode||"inherit";$("surfaceMotionMode").value=mode;$("surfaceMotionDuration").value=Number.isFinite(Number(m.duration))?Number(m.duration):980;$("surfaceMotionDurationOutput").textContent=`${$("surfaceMotionDuration").value} мс`;$("surfaceMotionEasing").value=m.easing||"cubic-bezier(.22,1,.36,1)";$("surfaceMotionKeyframes").value=m.keyframes||"";$("surfaceMotionCustomRow").hidden=mode!=="custom";$("surfaceMotionDurationRow").hidden=mode==="inherit"||mode==="none";$("surfaceMotionEasingRow").hidden=mode==="inherit"||mode==="none";}
+  const ERROR_PREVIEW={error:["!","Не удалось открыть страницу","Проверьте соединение и повторите попытку."],errorOffline:["↯","Нет подключения к интернету","Проверьте сеть и повторите попытку."],errorDns:["?","Не удалось найти сайт","Проверьте адрес или DNS-сервер."],errorTimeout:["◷","Сайт отвечает слишком долго","Попробуйте ещё раз через несколько секунд."],errorTls:["◇","Соединение не защищено","Сертификат сайта недействителен."],errorConnection:["↻","Не удалось подключиться","Сайт временно недоступен."],errorBlocked:["⊘","Загрузка заблокирована","Запрос остановлен политикой безопасности."],errorHttp:["503","Сервис временно недоступен","Сервер вер��ул HTTP 503."],errorOther:["!","Не удалось открыть страницу","Проверьте соединение и повторите попытку."]};
+  function errorBackground(create=true){draft.scopes||={};if(create)draft.scopes[errorDesignScope]||={};return draft.scopes[errorDesignScope]?.background;}
+  function inheritedErrorBackground(){if(errorDesignScope!=="error"&&draft.scopes?.error?.background)return draft.scopes.error.background;return draft.background;}
+  function setErrorBackgroundMode(mode){draft.scopes||={};draft.scopes[errorDesignScope]||={};if(mode==="inherit"){delete draft.scopes[errorDesignScope].background;return;}const b=errorBackground(false)||clone(inheritedErrorBackground());b.type=mode;b.opacity??=100;b.brightness??=100;b.overlay??=0;b.fit||="cover";if(mode==="color"){b.image="";b.video="";b.gradient="";}if(mode==="gradient"){b.image="";b.video="";b.gradientMode="stops";b.gradientSpec||={type:"linear",angle:135,position:"center",stops:[{color:b.color||"#131916",position:0},{color:draft.tokens.accent||"#b6e9c7",position:100}]};}if(mode==="image")b.video="";if(mode==="video")b.image="";draft.scopes[errorDesignScope].background=b;}
+  function setRangeValue(id,value,text){const el=$(id);if(document.activeElement!==el)el.value=value;$(id+"Output").textContent=text;}
+  // Dragging blur or dimming used to overwrite the inherited look with a flat
+  // colour. The override now starts as a copy of what is actually on screen.
+  function ensureErrorBackground(){
+    let b=errorBackground(false);
+    if(!b){
+      b=clone(inheritedErrorBackground()||{});
+      b.type=b.type&&b.type!=="default"?b.type:"color";
+      b.color||=draft.tokens.bg||"#131916";b.opacity??=100;b.brightness??=100;b.overlay??=0;b.fit||="cover";
+      draft.scopes||={};draft.scopes[errorDesignScope]||={};draft.scopes[errorDesignScope].background=b;
+    }
+    return errorBackground();
+  }
+  function renderErrorDesign(){const custom=$("errorPageMode").value!=="chromium",b=errorBackground(false),effective=b||inheritedErrorBackground(),copy=ERROR_PREVIEW[errorDesignScope]||ERROR_PREVIEW.error;$("errorDesignControls").hidden=!custom;$("errorDesignScope").value=errorDesignScope;$("errorPreviewIcon").textContent=copy[0];$("errorPreviewTitle").textContent=copy[1];$("errorPreviewText").textContent=copy[2];$("errorDesignPreview").classList.toggle("disabled",!custom);$("errorBackgroundMode").value=b?.type||"inherit";const color=b?.color||draft.tokens.bg||"#131916";$("errorBackgroundColor").value=color;$("errorBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("errorGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("errorGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("errorGradientAngle").value=b?.gradientSpec?.angle??135;const errorMedia=String((b?.type==="video"?b.video:b?.image)||"");$("errorMediaUrl").value=errorMedia.startsWith("data:")?"":errorMedia;$("errorBackgroundFit").value=effective.fit||"cover";setRangeValue("errorBackgroundBlur",effective.blur||0,`${effective.blur||0} px`);setRangeValue("errorBackgroundOverlay",effective.overlay||0,`${effective.overlay||0}%`);$("errorColorControls").hidden=b?.type!=="color";$("errorGradientControls").hidden=b?.type!=="gradient";$("errorMediaControls").hidden=!['image','video'].includes(b?.type);previewStyle($("errorDesignPreview"),effective);}
+  function openErrorElements(){selectedScope=errorDesignScope;$("scopeSelect").value=errorDesignScope;buildElementList();selectedElement="error.root";loadElement();document.querySelector(".element-editor")?.scrollIntoView({behavior:"smooth",block:"center"});}
+  function openErrorCss(){$("cssScope").value=errorDesignScope;loadCssEditor();$("customCSS")?.scrollIntoView({behavior:"smooth",block:"center"});}
+  function renderSurfaceBackground(){const b=surfaceBackground(false),mode=b?.type||"inherit",effective=b||currentBackground();$("surfaceBackgroundScope").value=surfaceBackgroundScope;$("surfaceBackgroundMode").value=mode;const color=b?.color||draft.tokens.bg||"#131916";$("surfaceBackgroundColor").value=color;$("surfaceBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("surfaceGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("surfaceGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("surfaceGradientAngle").value=b?.gradientSpec?.angle??135;$("surfaceBackgroundOpacity").value=b?.opacity??100;$("surfaceBackgroundOpacityOutput").textContent=`${b?.opacity??100}%`;$("surfaceColorControls").hidden=mode!=="color";$("surfaceGradientControls").hidden=mode!=="gradient";$("surfacePhotoButton").hidden=!["image","video"].includes(mode);$("surfaceMediaRow").hidden=!["image","video"].includes(mode);const surfaceMedia=String((mode==="video"?b?.video:b?.image)||"");$("surfaceMediaUrl").value=surfaceMedia.startsWith("data:")?"":surfaceMedia;$("surfaceOpacityControls").hidden=mode==="inherit";const preview=$("surfaceBackgroundPreview"),ratios={menu:"320 / 404",downloadsPopup:"380 / 430",shieldsPopup:"360 / 470",confirm:"460 / 240",session:"430 / 230"};preview.style.aspectRatio=ratios[surfaceBackgroundScope]||"16 / 9";previewStyle(preview,effective);preview.dataset.previewLabel=`${surfaceBackgroundScope} · blur ${effective.blur||0}px · ${effective.fit||"cover"}`;renderSurfaceMotion();}
+  function status(text, error = false, timeout = 0) {
+    const el = $("designStatus"); el.textContent = text || ""; el.hidden = !text;
+    el.className = "design-status " + (error ? "error" : "ok");
+    if (timeout) setTimeout(() => { if (el.textContent === text) el.hidden = true; }, timeout);
+  }
+  function markDirty(value = true) {
+    dirty = value; $("designName").classList.toggle("design-dirty", value);
+  }
+  function updateHistoryButtons() { $("undo").disabled = !undoStack.length; $("redo").disabled = !redoStack.length; }
+  function pushHistory(key) {
+    const now = performance.now();
+    if (key !== historyKey || now - historyAt > 700) {
+      undoStack.push(clone(draft)); if (undoStack.length > 20) undoStack.shift(); redoStack = [];
+      historyKey = key; historyAt = now; updateHistoryButtons();
+    }
+  }
+  function change(key, fn, render = false) {
+    pushHistory(key); fn(); draft.revision = D.get().revision;
+    try { D.preview(draft); markDirty(); updatePreview(); if (render) renderAll(false); scheduleSave(); }
+    catch (e) { status(e.message, true); }
+  }
+  function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 550); }
+  async function saveNow() {
+    clearTimeout(saveTimer);
+    if (saving) { await new Promise((resolve) => setTimeout(resolve, 140)); return dirty ? saveNow() : draft; }
+    if (!dirty) return draft;
+    const snapshot = clone(draft), snapshotBody = JSON.stringify({ ...snapshot, revision: 0 });
+    saving = true; $("saveDesign").disabled = true; status("Сохраняем тему…");
+    try {
+      const saved = await D.save(snapshot, { source: "design-center" });
+      const changedWhileSaving = JSON.stringify({ ...draft, revision: 0 }) !== snapshotBody;
+      if (changedWhileSaving) {
+        draft.revision = saved.revision; D.preview(draft); markDirty(true); scheduleSave();
+        status("Часть изменений сохранена · сохраняю новые…", false, 1400);
+      } else {
+        draft = saved; markDirty(false); status("Сохранено", false, 1800); refreshJson();
+      }
+      return draft;
+    }
+    catch (e) { status(e.message || "Не удалось сохранить тему", true); throw e; }
+    finally { saving = false; $("saveDesign").disabled = false; }
+  }
+
+  function setColorPair(text, picker, value, fallback) {
+    text.value = value || ""; const color = value && CSS.supports("color", value) && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+    picker.value = /^#[0-9a-f]{6}$/i.test(color) ? color : "#000000";
+  }
+  function buildTokens() {
+    const grid = $("tokenGrid"); grid.replaceChildren();
+    for (const [key, label, fallback] of TOKEN_LABELS) {
+      const row = document.createElement("div"); row.className = "token-item";
+      const title = document.createElement("label"); title.htmlFor = "token-" + key; title.textContent = label;
+      const pair = document.createElement("div"); pair.className = "design-color";
+      const picker = document.createElement("input"); picker.type = "color"; picker.title = label;
+      const text = document.createElement("input"); text.type = "text"; text.id = "token-" + key; text.placeholder = "наследовать · " + fallback;
+      setColorPair(text, picker, draft.tokens[key], fallback);
+      picker.oninput = () => change("token." + key, () => { draft.tokens[key] = picker.value; text.value = picker.value; });
+      text.onchange = () => change("token." + key, () => { const value = text.value.trim(); if (value) draft.tokens[key] = value; else delete draft.tokens[key]; setColorPair(text, picker, value, fallback); });
+      pair.append(picker, text); row.append(title, pair); grid.append(row);
+    }
+  }
+  function buildMetrics() {
+    const root = $("metrics"); root.replaceChildren();
+    for (const [key, label, min, max, suffix] of METRICS) {
+      const row = document.createElement("div"); row.className = "design-row";
+      const title = document.createElement("label"); title.htmlFor = "metric-" + key; title.textContent = label;
+      const wrap = document.createElement("div"); wrap.className = "design-range";
+      const input = document.createElement("input"); input.type = "range"; input.id = "metric-" + key; input.min = min; input.max = max; input.value = draft.metrics[key];
+      const output = document.createElement("output"); output.textContent = input.value + suffix;
+      input.oninput = () => { output.textContent = input.value + suffix; change("metric." + key, () => draft.metrics[key] = Number(input.value)); };
+      wrap.append(input, output); row.append(title, wrap); root.append(row);
+    }
+  }
+
+  function buildGradientStops() {
+    const root = $("gradientStops"), stops = currentBackground().gradientSpec.stops; root.replaceChildren();
+    stops.forEach((stop, index) => {
+      const row = document.createElement("div"); row.className = "gradient-stop";
+      const picker = document.createElement("input"); picker.type = "color"; picker.value = /^#[0-9a-f]{6}$/i.test(stop.color) ? stop.color : "#000000"; picker.title = "Цвет стопа";
+      const color = document.createElement("input"); color.value = stop.color; color.placeholder = "#b6e9c7 или rgb(...)"; color.setAttribute("aria-label", `Цвет стопа ${index + 1}`);
+      const position = document.createElement("input"); position.type = "number"; position.min = 0; position.max = 100; position.step = 1; position.value = stop.position; position.setAttribute("aria-label", `Позиция стопа ${index + 1}`);
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "button design-danger"; remove.textContent = "×"; remove.title = "Удалить стоп"; remove.disabled = stops.length <= 2;
+      picker.oninput = () => change(`gradient.stop.${index}.color`, () => { stop.color = picker.value; color.value = picker.value; });
+      color.onchange = () => change(`gradient.stop.${index}.color`, () => { stop.color = color.value.trim(); if (/^#[0-9a-f]{6}$/i.test(stop.color)) picker.value = stop.color; });
+      position.oninput = () => change(`gradient.stop.${index}.position`, () => stop.position = Math.max(0, Math.min(100, Number(position.value))));
+      remove.onclick = () => change("gradient.stop.remove", () => stops.splice(index, 1), true);
+      row.append(picker, color, position, remove); root.append(row);
+    });
+  }
+  function syncGradientControls() {
+    const builder = currentBackground().gradientMode === "stops";
+    for (const id of ["gradientType", "gradientAngle", "gradientPosition", "addGradientStop"]) $(id).disabled = !builder;
+    $("backgroundGradient").disabled = builder;
+    $("gradientStops").querySelectorAll("input,button").forEach((el) => el.disabled = !builder || (el.tagName === "BUTTON" && currentBackground().gradientSpec.stops.length <= 2));
+  }
+  function renderProfiles(selected = profileState.active || "") {
+    const select = $("profileSelect"), current = selected || select.value; select.replaceChildren(new Option("Текущий дизайн · без профиля", ""));
+    for (const profile of profileState.profiles || []) select.append(new Option((profile.id === profileState.active ? "● " : "") + profile.name, profile.id));
+    select.value = [...select.options].some((o) => o.value === current) ? current : (profileState.active || "");
+    const profile = (profileState.profiles || []).find((x) => x.id === select.value);
+    if (profile) $("profileName").value = profile.name;
+    $("activateProfile").disabled = !profile || profile.id === profileState.active;
+    $("renameProfile").disabled = !profile;
+    $("deleteProfile").disabled = !profile;
+    $("profileHint").textContent = profileState.active ? "Активный профиль обновляется при каждом сохранении дизайна." : "Текущий дизайн пока не привязан к профилю. Сохраните его, чтобы быстро возвращаться к этой версии.";
+  }
+  async function refreshProfiles() {
+    try { profileState = await D.profiles(); renderProfiles(); }
+    catch (e) { status("Не удалось загрузить профили: " + e.message, true); }
+  }
+
+  function buildPresets() {
+    const root = $("presets"); root.replaceChildren();
+    for (const preset of PRESETS) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "preset"; b.title = "Использовать как основу: " + preset.name;
+      b.style.setProperty("--preset", preset.swatch); b.innerHTML = '<span class="preset-swatch"></span><strong></strong>'; b.querySelector("strong").textContent = preset.name;
+      b.onclick = () => change("preset", () => { const revision = D.get().revision; draft = D.normalize(merge(D.defaults(), preset.patch)); draft.revision = revision; draft.meta.name = preset.name + " Custom"; }, true);
+      root.append(b);
+    }
+  }
+  function orderList(id, key) {
+    const root = $(id), list = draft.layout[key]; root.replaceChildren(); root.setAttribute("role", "list");
+    const move = (part, destination) => {
+      const current = draft.layout[key], from = current.indexOf(part);
+      if (from < 0) return;
+      const to = Math.max(0, Math.min(current.length - 1, destination));
+      if (from === to) return;
+      change("order." + key, () => { current.splice(from, 1); current.splice(to, 0, part); }, true);
+    };
+    const drop = (moved, target, after) => {
+      const current = draft.layout[key], from = current.indexOf(moved), targetAt = current.indexOf(target);
+      if (from < 0 || targetAt < 0 || moved === target) return;
+      change("order." + key, () => {
+        current.splice(from, 1);
+        let to = current.indexOf(target) + (after ? 1 : 0);
+        current.splice(Math.max(0, Math.min(current.length, to)), 0, moved);
+      }, true);
+    };
+    list.forEach((part, index) => {
+      const chip = document.createElement("div"); chip.className = "order-chip"; chip.dataset.part = part; chip.setAttribute("role", "listitem");
+      const handle = document.createElement("button"); handle.type = "button"; handle.className = "drag-handle"; handle.textContent = ""; handle.title = `Перетащить «${PART_NAMES[part] || part}»`; handle.draggable = true; handle.setAttribute("aria-label", handle.title);
+      const number = document.createElement("span"); number.className = "order-number"; number.textContent = String(index + 1);
+      const label = document.createElement("span"); label.className = "order-label"; label.textContent = PART_NAMES[part] || part;
+      const actions = document.createElement("span"); actions.className = "order-actions";
+      const up = document.createElement("button"), down = document.createElement("button"); up.type = down.type = "button"; up.textContent = "↑"; down.textContent = "↓"; up.title = "Сдвинуть выше"; down.title = "Сдвинуть ниже"; up.setAttribute("aria-label", up.title); down.setAttribute("aria-label", down.title); up.disabled = index === 0; down.disabled = index === list.length - 1;
+      up.onclick = () => { const at = draft.layout[key].indexOf(part); move(part, at - 1); };
+      down.onclick = () => { const at = draft.layout[key].indexOf(part); move(part, at + 1); };
+      handle.addEventListener("dragstart", (event) => { chip.classList.add("dragging"); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("application/x-rooted-order", part); event.dataTransfer.setData("text/plain", part); });
+      handle.addEventListener("dragend", () => { chip.classList.remove("dragging"); root.querySelectorAll(".drop-before,.drop-after").forEach((node) => node.classList.remove("drop-before", "drop-after")); });
+      chip.addEventListener("dragover", (event) => { event.preventDefault(); const after = event.clientY >= chip.getBoundingClientRect().top + chip.offsetHeight / 2; chip.classList.toggle("drop-before", !after); chip.classList.toggle("drop-after", after); event.dataTransfer.dropEffect = "move"; });
+      chip.addEventListener("dragleave", (event) => { if (!chip.contains(event.relatedTarget)) chip.classList.remove("drop-before", "drop-after"); });
+      chip.addEventListener("drop", (event) => { event.preventDefault(); const moved = event.dataTransfer.getData("application/x-rooted-order") || event.dataTransfer.getData("text/plain"); const after = event.clientY >= chip.getBoundingClientRect().top + chip.offsetHeight / 2; drop(moved, part, after); });
+      actions.append(up, down); chip.append(handle, number, label, actions); root.append(chip);
+    });
+  }
+  function buildElementList() {
+    const term = $("elementSearch").value.toLowerCase(), root = $("elementList"); root.replaceChildren();
+    for (const id of Object.keys(elements).filter((x) => x.toLowerCase().includes(term))) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = id; b.classList.toggle("active", id === selectedElement);
+      b.onclick = () => { selectedElement = id; buildElementList(); loadElement(); };
+      root.append(b);
+    }
+  }
+  const COMPUTED_PROPERTIES=["display","position","inset","z-index","box-sizing","width","min-width","max-width","height","min-height","max-height","margin","padding","gap","order","overflow","opacity","visibility","color","background","border","border-radius","box-shadow","backdrop-filter","filter","transform","transform-origin","transition","animation","font","font-size","font-weight","line-height","letter-spacing","text-align"];
+  function inspectorPage(){const prefix=selectedElement.split(".")[0];if(prefix==="chrome")return"index.html";if(prefix==="error")return"error.html";if(prefix==="ai")return"ai.html";if(prefix==="newtab")return"newtab.html";if(prefix==="popup")return"menu.html";const byScope={settings:"settings.html",design:"design.html",newtab:"newtab.html",ai:"ai.html",error:"error.html",errorOffline:"error.html",errorDns:"error.html",errorTimeout:"error.html",errorTls:"error.html",errorConnection:"error.html",errorBlocked:"error.html",errorHttp:"error.html",errorOther:"error.html",popup:"menu.html"};return byScope[selectedScope]||"settings.html";}
+  let inspectorSerial=0;
+  function refreshCurrentElementCss(){const output=$("elementCurrentCss"),frame=$("elementInspectorFrame"),serial=++inspectorSerial,selector=elements[selectedElement];output.value="Загружаем фактический CSS…";const file=inspectorPage(),url=location.protocol==="rooted:"?`${location.protocol}//${location.host}/${file}`:file;
+    const read=()=>setTimeout(()=>{if(serial!==inspectorSerial)return;try{const doc=frame.contentDocument,win=frame.contentWindow;win.RootedDesign?.preview?.(draft);const node=doc?.querySelector(selector);if(!node){output.value=`${selector} {\n  /* Элемент отсутствует на странице ${file} */\n}`;return;}const style=win.getComputedStyle(node),lines=COMPUTED_PROPERTIES.map(name=>[name,style.getPropertyValue(name).trim()]).filter(([,v])=>v&&v!=="none"&&v!=="normal"&&v!=="auto").map(([k,v])=>`  ${k}: ${v};`);output.value=`${selector} {\n${lines.join("\n")||"  /* Нет нестандартных computed-значений */"}\n}`;}catch(e){output.value=`${selector} {\n  /* Не удалось прочитать стили страницы ${file}: ${e.message} */\n}`;}},140);
+    if(frame.getAttribute("src")===url&&frame.contentDocument?.readyState==="complete")read();else{frame.onload=read;frame.src=url;}}
+  function loadElement() {
+    const item = scopeDoc(selectedScope, false).elements?.[selectedElement] || {};
+    $("elementTitle").textContent = selectedElement; $("elementSelector").textContent = elements[selectedElement];
+    $("elementHidden").checked = !!item.hidden; $("elementMotionMode").value=item.motion==="none"?"none":(item.transition||item.animation?"custom":"inherit"); $("elementOrder").value = Number.isFinite(item.order) ? item.order : "";
+    $("elementTransition").value = item.transition || ""; $("elementAnimation").value = item.animation || "";
+    $("elementStyle").value = Object.entries(item.style || {}).map(([k, v]) => `${k}: ${v};`).join("\n");refreshCurrentElementCss();
+  }
+  function parseDeclarations(text) {
+    const out = {};
+    for (const piece of String(text).split(/;\s*(?:\n|$)|\n+/)) {
+      const i = piece.indexOf(":"); if (i < 1) continue;
+      const key = piece.slice(0, i).trim(), value = piece.slice(i + 1).trim(); if (key && value) out[key] = value;
+    }
+    return out;
+  }
+  function customCssDoc(scope) { return scope === "global" ? draft : (draft.scopes[scope] ||= {}); }
+  function loadCssEditor() { const scope=$("cssScope").value;$("customCSS").value = customCssDoc(scope).customCSS || "";$("customCssEffective").value=D.compile(draft,scope==="global"?"design":scope); }
+  function refreshJson() { $("jsonEditor").value = JSON.stringify(draft, null, 2); }
+  function updatePreview() {
+    $("designName").textContent = draft.meta.name || "Без названия";
+    const b = currentBackground(), p = $("backgroundPreview"); previewStyle(p, b); p.style.aspectRatio = "16 / 9"; p.dataset.previewLabel = `Окно 16:9 · blur ${b.blur || 0}px · ${b.fit || "cover"}`;
+    for (const id of ["backgroundBlur", "backgroundBrightness", "backgroundOverlay", "fontScale", "fontWeight", "radius", "tabRadius", "motionDuration"]) {
+      const out = document.querySelector(`[data-output="${id}"]`), input = $(id); if (!out || !input) continue;
+      out.textContent = input.value + ({ backgroundBlur: " px", backgroundBrightness: " %", backgroundOverlay: " %", fontScale: " %", fontWeight: "", radius: " px", tabRadius: " px", motionDuration: " ms" }[id] || "");
+    }
+  }
+  function renderAll(resetEditors = true) {
+    $("metaName").value = draft.meta.name; $("metaAuthor").value = draft.meta.author;
+    $("baseTheme").value = draft.appearance.theme; $("baseAccent").value = draft.appearance.accent;
+    const split = splitBackground(); $("backgroundMode").value = split ? "split" : "shared"; $("backgroundRegion").disabled = !split; $("backgroundRegion").value = backgroundRegion; updateSplitBackgroundUI();
+    const internalMode = internalBackgroundMode(); $("internalBackgroundMode").value = internalMode;
+    const internalColor = draft.scopes?.internal?.background?.color || draft.tokens.bg || "#131916";
+    $("internalBackgroundColor").value = internalColor; $("internalBackgroundColorPicker").value = /^#[0-9a-f]{6}$/i.test(internalColor) ? internalColor : "#131916";
+    $("internalBackgroundColor").disabled = $("internalBackgroundColorPicker").disabled = internalMode !== "color";
+    renderSurfaceBackground(); renderErrorDesign();
+    const b = currentBackground(); $("backgroundType").value = b.type; $("backgroundColor").value = b.color; setColorPair($("backgroundColor"), $("backgroundColorPicker"), b.color, "#131916");
+    $("backgroundGradient").value = b.gradient; $("backgroundGradientMode").value = b.gradientMode; $("gradientType").value = b.gradientSpec.type; $("gradientAngle").value = b.gradientSpec.angle; $("gradientPosition").value = b.gradientSpec.position;
+    const mediaUrl=b.type==="video"?b.video:b.image;$("backgroundImage").value = (mediaUrl||"").startsWith("data:") ? "" : (mediaUrl||""); buildGradientStops(); syncGradientControls();
+    $("backgroundFit").value = b.fit; $("backgroundPosition").value = b.position; $("backgroundBlur").value = b.blur; $("backgroundBrightness").value = b.brightness; $("backgroundOverlay").value = b.overlay;
+    const t = draft.typography; $("fontFamily").value = t.family; $("customFamily").value = t.customFamily; $("fontUrl").value = t.fontUrl.startsWith("data:") ? "" : t.fontUrl; $("fontFormat").value = t.fontFormat; $("fontDisplay").value = t.fontDisplay; $("fontScale").value = t.scale; $("fontWeight").value = t.weight;
+    const motion = draft.motion; $("motionEnabled").checked = motion.enabled; $("motionDuration").value = motion.defaultDuration; $("motionEasing").value = motion.defaultEasing; $("reducedMotion").value = motion.reducedMotion; $("keyframesEditor").value = JSON.stringify(motion.keyframes, null, 2);
+    $("radius").value = draft.shape.radius; $("tabRadius").value = draft.shape.tabRadius; $("shadow").value = draft.shape.shadow;
+    $("tabsPosition").value = draft.layout.tabsPosition; $("density").value = draft.density;
+    buildTokens(); buildMetrics(); orderList("toolbarOrder", "toolbarOrder"); orderList("tabOrder", "tabOrder"); buildElementList(); loadElement();
+    if (resetEditors) { loadCssEditor(); refreshJson(); }
+    updatePreview(); updateHistoryButtons();
+  }
+
+  function bind(id, key, setter, event = "change") {
+    $(id).addEventListener(event, () => change(key, () => setter($(id))));
+  }
+  function bindControls() {
+    bind("metaName", "meta.name", (e) => draft.meta.name = e.value.trim());
+    bind("metaAuthor", "meta.author", (e) => draft.meta.author = e.value.trim());
+    bind("baseTheme", "appearance.theme", (e) => draft.appearance.theme = e.value);
+    bind("baseAccent", "appearance.accent", (e) => draft.appearance.accent = e.value);
+    $("backgroundMode").onchange = () => change("background.mode", () => setBackgroundMode($("backgroundMode").value), true);
+    $("internalBackgroundMode").onchange = () => change("background.internal.mode", () => setInternalBackgroundMode($("internalBackgroundMode").value), true);
+    $("internalBackgroundColor").onchange = () => change("background.internal.color", () => { setInternalBackgroundMode("color"); draft.scopes.internal.background.color = $("internalBackgroundColor").value.trim() || "#131916"; }, true);
+    $("internalBackgroundColorPicker").oninput = () => change("background.internal.color", () => { setInternalBackgroundMode("color"); draft.scopes.internal.background.color = $("internalBackgroundColorPicker").value; }, true);
+    $("backgroundRegion").onchange = () => { backgroundRegion = $("backgroundRegion").value; renderAll(false); };
+    $("errorPageMode").onchange=async()=>{try{await R.query({cmd:"setSetting",k:"errorPages",v:$("errorPageMode").value});renderErrorDesign();status($("errorPageMode").value==="custom"?"Включён экран ошибок ROOTED":"Включена стандартная страница Chromium",false,1600);}catch(e){status(e.message,true)}};
+    $("errorDesignScope").onchange=()=>{errorDesignScope=$("errorDesignScope").value;renderErrorDesign();};
+    $("errorBackgroundMode").onchange=()=>change("background.error.mode",()=>setErrorBackgroundMode($("errorBackgroundMode").value),true);
+    $("errorBackgroundColor").onchange=()=>change("background.error.color",()=>{setErrorBackgroundMode("color");errorBackground().color=$("errorBackgroundColor").value.trim()||"#131916";},true);
+    $("errorBackgroundColorPicker").oninput=()=>change("background.error.color",()=>{setErrorBackgroundMode("color");errorBackground().color=$("errorBackgroundColorPicker").value;},true);
+    const errorGradientChange=()=>change("background.error.gradient",()=>{setErrorBackgroundMode("gradient");const b=errorBackground(),stops=b.gradientSpec.stops;stops[0].color=$("errorGradientStart").value;stops[stops.length-1].color=$("errorGradientEnd").value;b.gradientSpec.angle=Number($("errorGradientAngle").value)||0;},true);
+    $("errorGradientStart").oninput=errorGradientChange;$("errorGradientEnd").oninput=errorGradientChange;$("errorGradientAngle").oninput=errorGradientChange;
+    $("errorMediaUrl").onchange=()=>useMediaUrl($("errorMediaUrl").value,"background.error.media",(kind,url)=>{if(!url){const b=errorBackground(false);if(b){b.image="";b.video="";}return;}setErrorBackgroundMode(kind==="video"?"video":"image");errorBackground()[kind==="video"?"video":"image"]=url;},errorBackground(false)?.type);
+    $("errorMediaFile").onchange=async()=>{try{const media=await mediaData($("errorMediaFile").files[0]);if(media)change("background.error.file",()=>{setErrorBackgroundMode(media.type);errorBackground()[media.type==="video"?"video":"image"]=media.value;},true);}catch(e){status(e.message,true)}finally{$("errorMediaFile").value="";}};
+    $("errorMediaClear").onclick=()=>change("background.error.clear",()=>{const b=errorBackground(false);if(b){b.image="";b.video="";}},true);
+    $("errorBackgroundFit").onchange=()=>change("background.error.fit",()=>{ensureErrorBackground().fit=$("errorBackgroundFit").value;},true);
+    const errorRange=(id,key,format)=>{const input=$(id),out=$(id+"Output");
+      input.oninput=()=>{const value=Number(input.value)||0;out.textContent=format(value);change("background.error."+key,()=>{ensureErrorBackground()[key]=value;});previewStyle($("errorDesignPreview"),errorBackground(false)||inheritedErrorBackground());};
+      input.onchange=()=>renderErrorDesign();};
+    errorRange("errorBackgroundBlur","blur",value=>`${value} px`);
+    errorRange("errorBackgroundOverlay","overlay",value=>`${value}%`);
+    $("errorEditElements").onclick=openErrorElements;$("errorEditCss").onclick=openErrorCss;
+    $("surfaceBackgroundScope").onchange=()=>{surfaceBackgroundScope=$("surfaceBackgroundScope").value;renderSurfaceBackground();};
+    $("surfaceBackgroundMode").onchange=()=>change("background.surface.mode",()=>setSurfaceBackgroundMode($("surfaceBackgroundMode").value),true);
+    $("surfaceBackgroundColor").onchange=()=>change("background.surface.color",()=>{setSurfaceBackgroundMode("color");surfaceBackground().color=$("surfaceBackgroundColor").value.trim()||"#131916";},true);
+    $("surfaceBackgroundColorPicker").oninput=()=>change("background.surface.color",()=>{setSurfaceBackgroundMode("color");surfaceBackground().color=$("surfaceBackgroundColorPicker").value;$("surfaceBackgroundColor").value=$("surfaceBackgroundColorPicker").value;},true);
+    const surfaceGradientChange=()=>change("background.surface.gradient",()=>{setSurfaceBackgroundMode("gradient");const b=surfaceBackground(),stops=b.gradientSpec.stops;stops[0].color=$("surfaceGradientStart").value;stops[stops.length-1].color=$("surfaceGradientEnd").value;b.gradientSpec.angle=Number($("surfaceGradientAngle").value)||0;},true);
+    $("surfaceGradientStart").oninput=surfaceGradientChange;$("surfaceGradientEnd").oninput=surfaceGradientChange;$("surfaceGradientAngle").oninput=surfaceGradientChange;
+    $("surfaceBackgroundOpacity").oninput=()=>change("background.surface.opacity",()=>{if(!surfaceBackground(false))setSurfaceBackgroundMode("color");surfaceBackground().opacity=Number($("surfaceBackgroundOpacity").value);$("surfaceBackgroundOpacityOutput").textContent=`${surfaceBackground().opacity}%`;},true);
+    $("surfaceBackgroundFile").onchange=async()=>{try{const media=await mediaData($("surfaceBackgroundFile").files[0]);if(media)change("background.surface.file",()=>{setSurfaceBackgroundMode(media.type);surfaceBackground()[media.type==="video"?"video":"image"]=media.value;},true);}catch(e){status(e.message,true)}finally{$("surfaceBackgroundFile").value="";}};
+    $("surfaceMediaUrl").onchange=()=>useMediaUrl($("surfaceMediaUrl").value,"background.surface.media",(kind,url)=>{if(!url){const b=surfaceBackground(false);if(b){b.image="";b.video="";}return;}setSurfaceBackgroundMode(kind==="video"?"video":"image");surfaceBackground()[kind==="video"?"video":"image"]=url;},surfaceBackground(false)?.type);
+    $("clearSurfaceBackground").onclick=()=>change("background.surface.clear",()=>{draft.scopes ||= {};draft.scopes[surfaceBackgroundScope] ||= {};delete draft.scopes[surfaceBackgroundScope].background;},true);
+    $("surfaceMotionMode").onchange=()=>change("motion.surface.mode",()=>{const scope=(draft.scopes[surfaceBackgroundScope] ||= {}),mode=$("surfaceMotionMode").value;if(mode==="inherit")delete scope.panelMotion;else scope.panelMotion={...(scope.panelMotion||{}),mode,duration:Number($("surfaceMotionDuration").value)||980,easing:$("surfaceMotionEasing").value.trim()||"cubic-bezier(.22,1,.36,1)",keyframes:$("surfaceMotionKeyframes").value};},true);
+    $("surfaceMotionDuration").oninput=()=>{ $("surfaceMotionDurationOutput").textContent=`${$("surfaceMotionDuration").value} мс`;change("motion.surface.duration",()=>{const m=surfaceMotion();m.mode||="macos";m.duration=Number($("surfaceMotionDuration").value);},false);};
+    $("surfaceMotionEasing").onchange=()=>change("motion.surface.easing",()=>{const m=surfaceMotion();m.mode||="macos";m.easing=$("surfaceMotionEasing").value.trim();});
+    $("surfaceMotionKeyframes").onchange=()=>change("motion.surface.keyframes",()=>{const m=surfaceMotion();m.mode="custom";m.keyframes=$("surfaceMotionKeyframes").value;},true);
+    bind("backgroundType", "background.type", (e) => currentBackground().type = e.value);
+    bind("backgroundColor", "background.color", (e) => { currentBackground().color = e.value.trim(); setColorPair(e, $("backgroundColorPicker"), e.value, "#131916"); });
+    bind("backgroundColorPicker", "background.color", (e) => { currentBackground().color = e.value; $("backgroundColor").value = e.value; }, "input");
+    bind("backgroundGradient", "background.gradient", (e) => currentBackground().gradient = e.value.trim());
+    bind("backgroundGradientMode", "background.gradientMode", (e) => { currentBackground().gradientMode = e.value; syncGradientControls(); });
+    bind("gradientType", "background.gradientSpec.type", (e) => currentBackground().gradientSpec.type = e.value);
+    bind("gradientAngle", "background.gradientSpec.angle", (e) => currentBackground().gradientSpec.angle = Number(e.value));
+    bind("gradientPosition", "background.gradientSpec.position", (e) => currentBackground().gradientSpec.position = e.value.trim() || "center");
+    $("backgroundImage").onchange=()=>useMediaUrl($("backgroundImage").value,"background.media",(kind,url)=>{const b=currentBackground();if(!url){b.image="";b.video="";if(b.type==="image"||b.type==="video")b.type="default";return;}b.type=kind;b[kind==="video"?"video":"image"]=url;},currentBackground().type);
+    bind("backgroundFit", "background.fit", (e) => currentBackground().fit = e.value);
+    bind("backgroundPosition", "background.position", (e) => currentBackground().position = e.value);
+    bind("backgroundBlur", "background.blur", (e) => currentBackground().blur = Number(e.value), "input");
+    bind("backgroundBrightness", "background.brightness", (e) => currentBackground().brightness = Number(e.value), "input");
+    bind("backgroundOverlay", "background.overlay", (e) => currentBackground().overlay = Number(e.value), "input");
+    bind("fontFamily", "typography.family", (e) => draft.typography.family = e.value);
+    bind("customFamily", "typography.custom", (e) => draft.typography.customFamily = e.value.trim());
+    bind("fontUrl", "typography.fontUrl", (e) => { draft.typography.fontUrl = e.value.trim(); if (draft.typography.fontUrl) draft.typography.family = "custom"; });
+    bind("fontFormat", "typography.fontFormat", (e) => draft.typography.fontFormat = e.value);
+    bind("fontDisplay", "typography.fontDisplay", (e) => draft.typography.fontDisplay = e.value);
+    bind("fontScale", "typography.scale", (e) => draft.typography.scale = Number(e.value), "input");
+    bind("fontWeight", "typography.weight", (e) => draft.typography.weight = Number(e.value), "input");
+    bind("radius", "shape.radius", (e) => draft.shape.radius = Number(e.value), "input");
+    bind("tabRadius", "shape.tabRadius", (e) => draft.shape.tabRadius = Number(e.value), "input");
+    bind("shadow", "shape.shadow", (e) => draft.shape.shadow = e.value);
+    bind("tabsPosition", "layout.tabs", (e) => draft.layout.tabsPosition = e.value);
+    bind("density", "layout.density", (e) => draft.density = e.value);
+    bind("motionEnabled", "motion.enabled", (e) => draft.motion.enabled = e.checked);
+    bind("motionDuration", "motion.defaultDuration", (e) => draft.motion.defaultDuration = Number(e.value), "input");
+    bind("motionEasing", "motion.defaultEasing", (e) => draft.motion.defaultEasing = e.value.trim());
+    bind("reducedMotion", "motion.reducedMotion", (e) => draft.motion.reducedMotion = e.value);
+    $("keyframesEditor").onchange = () => {
+      try {
+        const parsed = JSON.parse($("keyframesEditor").value || "{}");
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Нужен JSON-объект");
+        change("motion.keyframes", () => draft.motion.keyframes = parsed);
+      } catch (e) { status("Keyframes: " + e.message, true); renderAll(false); }
+    };
+    $("addGradientStop").onclick = () => change("gradient.stop.add", () => {
+      const stops = currentBackground().gradientSpec.stops; if (stops.length >= 16) return;
+      const before = stops.at(-1)?.position ?? 100, prev = stops.at(-2)?.position ?? 0;
+      stops.push({ color: stops.at(-1)?.color || "#b6e9c7", position: Math.round((before + Math.max(prev, before - 20)) / 2) });
+      stops.sort((a, b) => a.position - b.position);
+    }, true);
+    $("backgroundFile").onchange = async () => {
+      try { const media = await mediaData($("backgroundFile").files[0]); if (media) change("background.file", () => { const b=currentBackground(); b.type=media.type;b[media.type==="video"?"video":"image"]=media.value; }, true); }
+      catch (error) { status(error.message, true); }
+      $("backgroundFile").value = "";
+    };
+    for (const region of ["chrome", "newtab"]) {
+      const cap = region[0].toUpperCase() + region.slice(1);
+      $(region + "BackgroundFile").onchange = async () => {
+        try { const media = await mediaData($(region + "BackgroundFile").files[0]); if (media) change("background.file." + region, () => { setBackgroundMode("split"); const b=draft.scopes[region].background;b.type=media.type;b[media.type==="video"?"video":"image"]=media.value; }, true); }
+        catch (error) { status(error.message, true); }
+        $(region + "BackgroundFile").value = "";
+      };
+      $("clear" + cap + "Background").onclick = () => change("background.clear." + region, () => { setBackgroundMode("split"); const b=draft.scopes[region].background; b.image=""; b.type="default"; }, true);
+    }
+    $("clearImage").onclick = () => change("background.clear", () => { const b=currentBackground();b.image="";b.video="";if(b.type==="image"||b.type==="video")b.type="default"; }, true);
+    $("fontFile").onchange = async () => {
+      const file = $("fontFile").files[0]; if (!file) return;
+      const ext = (file.name.split(".").pop() || "").toLowerCase(), formats = { woff2: "woff2", woff: "woff", ttf: "ttf", otf: "otf" };
+      if (!formats[ext]) return status("Нужен WOFF2, WOFF, TTF или OTF", true);
+      if (file.size > 3 * 1024 * 1024) return status("Шрифт больше 3 МБ", true);
+      const raw = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.onerror = reject; r.readAsDataURL(file); });
+      const data = raw.replace(/^data:[^;,]+;base64,/i, `data:font/${formats[ext]};base64,`);
+      change("typography.fontFile", () => { draft.typography.family = "custom"; draft.typography.fontUrl = data; draft.typography.fontFormat = ext === "ttf" ? "truetype" : ext === "otf" ? "opentype" : ext; if (!draft.typography.customFamily) draft.typography.customFamily = file.name.replace(/\.[^.]+$/, ""); }, true);
+    };
+    $("clearFont").onclick = () => change("typography.clearFont", () => { draft.typography.fontUrl = ""; draft.typography.fontFormat = "auto"; }, true);
+    $("elementSearch").oninput = buildElementList;
+    $("copyElementCss").onclick=()=>copyText($("elementCurrentCss").value);
+    $("copyEffectiveCss").onclick=()=>copyText($("customCssEffective").value);
+    $("scopeSelect").onchange = () => { selectedScope = $("scopeSelect").value; loadElement(); };
+    $("applyElement").onclick = () => change("element." + selectedScope + "." + selectedElement, () => {
+      const doc = scopeDoc(), elementsDoc = (doc.elements ||= {}), item = { style: parseDeclarations($("elementStyle").value) };
+      if ($("elementHidden").checked) item.hidden = true;
+      if ($("elementOrder").value !== "") item.order = Number($("elementOrder").value);
+      if ($("elementMotionMode").value === "none") item.motion = "none";
+      if ($("elementMotionMode").value === "custom" && $("elementTransition").value.trim()) item.transition = $("elementTransition").value.trim();
+      if ($("elementMotionMode").value === "custom" && $("elementAnimation").value.trim()) item.animation = $("elementAnimation").value.trim();
+      elementsDoc[selectedElement] = item;
+    }); loadElement();
+    $("removeElement").onclick = () => change("element.remove", () => { const doc = scopeDoc(); if (doc.elements) delete doc.elements[selectedElement]; }, true);
+    $("cssScope").onchange = loadCssEditor;
+    $("customCSS").onchange = () => { change("customCSS." + $("cssScope").value, () => customCssDoc($("cssScope").value).customCSS = $("customCSS").value, true); loadCssEditor(); };
+    $("formatCss").onclick = () => { const e = $("customCSS"); e.value = e.value.replace(/\s*\{\s*/g, " {\n  ").replace(/;\s*/g, ";\n  ").replace(/\s*}\s*/g, "\n}\n").replace(/\n\s*\n/g, "\n").trim() + "\n"; e.dispatchEvent(new Event("change")); };
+  }
+
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (_) { const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+  }
+  function importFile(file) {
+    const reader = new FileReader(); reader.onload = () => {
+      try { const report = D.import(reader.result); change("import", () => { const revision = D.get().revision; draft = report.value; draft.revision = revision; }, true); status(report.warnings.length ? report.warnings.join("\n") : "Тема импортирована", false, 2200); }
+      catch (e) { status(e.message, true); }
+    }; reader.readAsText(file, "utf-8");
+  }
+
+  async function init() {
+    R.hydrate(); R.sectionActive("design"); await D.load(); draft = D.get(); await refreshProfiles();
+    try{const settings=await R.json({cmd:"settingsData"});$("errorPageMode").value=settings.errorPages||"custom";}catch(_){$("errorPageMode").value="custom";}
+    $("elementCount").textContent = Object.keys(elements).length;
+    buildPresets(); bindControls(); renderAll(); markDirty(false);
+    $("saveDesign").onclick = () => saveNow().catch(() => {});
+    $("profileSelect").onchange = () => renderProfiles($("profileSelect").value);
+    $("saveProfile").onclick = async () => {
+      clearTimeout(saveTimer); saveTimer = 0;
+      const name = $("profileName").value.trim() || draft.meta.name || "Новый профиль";
+      try { profileState = await D.saveProfile(name); draft = D.get(); markDirty(false); renderProfiles(profileState.active); refreshJson(); status("Профиль сохранён и активирован", false, 1800); }
+      catch (e) { status(e.message, true); }
+    };
+    $("activateProfile").onclick = async () => {
+      const id = $("profileSelect").value; if (!id) return;
+      try { clearTimeout(saveTimer); const result = await D.activateProfile(id); profileState = result.profiles; draft = result.design; undoStack = []; redoStack = []; markDirty(false); renderAll(); renderProfiles(id); status("Профиль активирован", false, 1800); }
+      catch (e) { status(e.message, true); }
+    };
+    $("renameProfile").onclick = async () => {
+      const id = $("profileSelect").value, name = $("profileName").value.trim(); if (!id || !name) return status("Введите название профиля", true);
+      try { profileState = await D.renameProfile(id, name); renderProfiles(id); status("Профиль переименован", false, 1600); } catch (e) { status(e.message, true); }
+    };
+    $("deleteProfile").onclick = async () => {
+      const id = $("profileSelect").value, profile = profileState.profiles.find((x) => x.id === id); if (!profile) return;
+      if (!(await R.confirm({ title: "Удалить профиль?", text: `Профиль «${profile.name}» будет удалён. Текущий дизайн останется применённым.`, accept: "Удалить" }))) return;
+      try { profileState = await D.deleteProfile(id); renderProfiles(); status("Профиль удалён", false, 1600); } catch (e) { status(e.message, true); }
+    };
+    $("undo").onclick = () => { if (!undoStack.length) return; redoStack.push(clone(draft)); const revision = D.get().revision; draft = undoStack.pop(); draft.revision = revision; D.preview(draft); markDirty(); renderAll(); scheduleSave(); };
+    $("redo").onclick = () => { if (!redoStack.length) return; undoStack.push(clone(draft)); const revision = D.get().revision; draft = redoStack.pop(); draft.revision = revision; D.preview(draft); markDirty(); renderAll(); scheduleSave(); };
+    $("refreshJson").onclick = refreshJson;
+    $("applyJson").onclick = () => { try { const report = D.import($("jsonEditor").value); change("json", () => { const revision = D.get().revision; draft = report.value; draft.revision = revision; }, true); status(report.warnings.length ? report.warnings.join("\n") : "JSON применён", false, 1800); } catch (e) { status(e.message, true); } };
+    $("copyJson").onclick = async () => { refreshJson(); await copyText($("jsonEditor").value); status("JSON скопирован", false, 1400); };
+    $("importTheme").onchange = () => { const f = $("importTheme").files[0]; if (f) importFile(f); };
+    $("exportTheme").onclick = async () => { await saveNow(); D.download(draft.meta.name); };
+    $("validateDesign").onclick = () => { const report = D.validate(draft); status(report.valid ? (report.warnings.length ? "Корректно, предупреждения:\n" + report.warnings.join("\n") : "Тема корректна") : report.errors.join("\n"), !report.valid); };
+    $("resetDesign").onclick = async () => {
+      if (!(await R.confirm({ title: "Сбросить весь дизайн?", text: "Будут удалены палитра, фон, размеры, element overrides и customCSS.", accept: "Сбросить" }))) return;
+      try { draft = await D.reset(); undoStack = []; redoStack = []; markDirty(false); renderAll(); status("Дизайн сброшен", false, 1800); } catch (e) { status(e.message, true); }
+    };
+    D.subscribe((e) => { if (!dirty && ["native", "storage"].includes(e.source)) { draft = e.design; renderAll(); } });
+  }
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", init, { once: true }); else init();
+})();

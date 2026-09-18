@@ -1,0 +1,21 @@
+# Тяжёлые каталоги — в гит не идут
+build/
+cef_engine/
+backups/
+newdesign/
+demos/
+# Корневые дубликаты/артефакты
+/ui/
+/src/
+/preview.html
+*.log
+__pycache__/
+*.pyc
+# Установщик
+app/installer/stage/
+app/installer/dist/
+# Локальные скриншоты/времянки
+*.png
+!app/ui-source/assets/*.png
+!app/rooted.ico
+nul

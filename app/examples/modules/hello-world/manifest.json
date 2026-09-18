@@ -1,0 +1,10 @@
+{
+  "id": "example.hello",
+  "name": "Навигационные уведомления",
+  "version": "1.0.0",
+  "entry": "main.js",
+  "description": "Показывает badge ON и уведомляет после завершения загрузки страницы.",
+  "permissions": ["events", "ui"],
+  "settings": [],
+  "minApi": 1
+}

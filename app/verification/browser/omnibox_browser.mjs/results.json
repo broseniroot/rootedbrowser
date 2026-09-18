@@ -1,0 +1,131 @@
+[
+  {
+    "name": "Real worker merges history/bookmarks/open tabs; first exact action and final AI row",
+    "ok": true
+  },
+  {
+    "name": "Synchronous local fallback works when worker creation fails",
+    "ok": true
+  },
+  {
+    "name": "Immediate Enter after editing never follows an old suggestion",
+    "ok": true
+  },
+  {
+    "name": "Keyboard selection survives late network results",
+    "ok": true
+  },
+  {
+    "name": "Debounce cancels obsolete query results and leaves new query selected",
+    "ok": true
+  },
+  {
+    "name": "URLs, email, tokens, paths and AI prefix do not call remote completions",
+    "ok": true
+  },
+  {
+    "name": "Changing online setting refreshes the active query without focus loss",
+    "ok": true
+  },
+  {
+    "name": "Escape closes first, second Escape restores page; late responses stay closed",
+    "ok": true
+  },
+  {
+    "name": "IME composition cannot navigate/send AI or remote completions prematurely",
+    "ok": true
+  },
+  {
+    "name": "Stale pick/dismiss cannot close or navigate a newer query",
+    "ok": true
+  },
+  {
+    "name": "Native pointer pick accepts modifiers for new tab",
+    "ok": true
+  },
+  {
+    "name": "Blur and switching active tab suppress pending results",
+    "ok": true
+  },
+  {
+    "name": "Explicit AI prefix sends exact text; ordinary typing does not send to AI",
+    "ok": true
+  },
+  {
+    "name": "Failed AI open preserves the address-bar request for retry",
+    "ok": true
+  },
+  {
+    "name": "Settings page persists explicit online suggestions consent",
+    "ok": true
+  },
+  {
+    "name": "Popup renders Design API tokens and reduced motion=false",
+    "ok": true
+  },
+  {
+    "name": "Popup renders Design API tokens and reduced motion=true",
+    "ok": true
+  },
+  {
+    "name": "Popup height grows/shrinks, clamps content and scrolls keyboard choice",
+    "ok": true
+  },
+  {
+    "name": "Popup click/middle click uses model identity and does not interpret HTML",
+    "ok": true
+  },
+  {
+    "name": "Per-element Design API motion off and density survive repeated applies",
+    "ok": true
+  },
+  {
+    "name": "AI handoff preserves composer draft and deduplicates completed request",
+    "ok": true
+  },
+  {
+    "name": "AI without provider durably retains a request even in an empty chat",
+    "ok": true
+  },
+  {
+    "name": "AI persistence failure does not send and preserves visible retry text",
+    "ok": true
+  },
+  {
+    "name": "Navigation Enter keeps URL and accepts JSON ACK",
+    "ok": true
+  },
+  {
+    "name": "Navigation pointer keeps URL and accepts JSON ACK",
+    "ok": false,
+    "error": "page.waitForFunction: Timeout 5000ms exceeded.\n    at /vercel/sandbox/data/proj/app/tests/omnibox_browser.mjs:78:498\n    at async test (/vercel/sandbox/data/proj/app/tests/omnibox_browser.mjs:11:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/omnibox_browser.mjs:78:70"
+  },
+  {
+    "name": "Navigation Enter keeps URL and accepts legacy empty ACK",
+    "ok": true
+  },
+  {
+    "name": "Navigation pointer keeps URL and accepts legacy empty ACK",
+    "ok": true
+  },
+  {
+    "name": "Initial tabs event after focus populates a missing URL",
+    "ok": true
+  },
+  {
+    "name": "Late initial tabs event never overwrites a typed draft",
+    "ok": true
+  },
+  {
+    "name": "Old navigation success cannot blur a newer draft",
+    "ok": true
+  },
+  {
+    "name": "Old navigation failure cannot replace a newer draft",
+    "ok": true
+  },
+  {
+    "name": "Empty data response remains an error, not a successful empty object",
+    "ok": true
+  }
+]

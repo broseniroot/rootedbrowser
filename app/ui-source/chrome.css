@@ -1,0 +1,435 @@
+html:has(body.chrome) {
+  overflow: hidden;
+  height: 100%;
+  min-height: 0;
+}
+.chrome {
+  --tabs-height: 34px;
+  --toolbar-height: 30px;
+  --bookmarks-height: 26px;
+  overflow: hidden;
+  background: var(--bg);
+  height: 100vh;
+  min-height: 0;
+  user-select: none;
+  font-size: 14px;
+}
+.chrome button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 5px;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.chrome button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.chrome button:focus-visible,
+.chrome [tabindex]:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
+}
+.chrome .icon {
+  width: 16px;
+  height: 16px;
+}
+.chrome #tabstrip {
+  height: var(--tabs-height);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 6px;
+  border-bottom: 1px solid var(--line);
+  position: relative;
+}
+.chrome #tabstrip:before { content:none; display:none; }
+.chrome #tabswrap {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  gap: 4px;
+}
+.chrome #tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  max-width: 100%;
+  height: 28px;
+}
+.chrome #tabs::-webkit-scrollbar {
+  display: none;
+}
+.chrome .tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 196px;
+  min-width: 64px;
+  max-width: 196px;
+  height: 28px;
+  padding: 0 5px 0 8px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  cursor: default;
+  overflow: hidden;
+  transition:
+    background 0.13s,
+    opacity 0.17s,
+    max-width 0.17s;
+}
+.chrome .tab:hover {
+  background: var(--surface);
+}
+.chrome .tab.active {
+  background: var(--raised);
+  border-color: var(--line);
+  color: var(--text);
+}
+.chrome .tab .fav {
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.chrome .fav svg {
+  width: 14px;
+  height: 14px;
+}
+.chrome .favimg {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+}
+.chrome .tab .title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 14px;
+  line-height: 20px;
+}
+.chrome .tab .x {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  color: var(--muted);
+  font-size: 16px;
+  opacity: 0.65;
+}
+.chrome .tab:hover .x,
+.chrome .tab.active .x,
+.chrome .tab:focus-within .x {
+  opacity: 1;
+}
+.chrome .tab .x:hover {
+  background: var(--control-line);
+  color: var(--text);
+}
+.chrome .tab.closing {
+  opacity: 0;
+  max-width: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.chrome .tab.dragging {
+  opacity: 0.75;
+  outline: 1px solid var(--accent);
+}
+.chrome .spin {
+  height: 12px;
+  width: 12px;
+  border: 1.5px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.chrome #newtab {
+  width: 28px;
+  height: 28px;
+}
+.chrome #wincontrols {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  gap: 2px;
+  flex: none;
+}
+.chrome #wincontrols button {
+  width: 30px;
+  height: 28px;
+}
+.chrome #closebtn:hover {
+  background: var(--danger-fill);
+  color: #fff;
+}
+.chrome #wincontrols button {
+  border-radius: 7px;
+}
+.chrome #toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--toolbar-height);
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.chrome #toolbar > button {
+  height: 24px;
+  width: 24px;
+}
+.chrome #url-wrap {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  padding: 0 4px;
+  gap: 3px;
+}
+.chrome #url-wrap:focus-within {
+  border-color: var(--control-line);
+  background: var(--bg);
+}
+.chrome #omnibox {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  height: 22px;
+  font: 14px var(--font);
+  color: var(--text);
+  padding: 2px 4px;
+  user-select: text;
+}
+.chrome #omnibox::placeholder {
+  color: var(--muted);
+}
+.chrome #security-icon,
+.chrome #star {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.chrome #security-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.chrome #security-icon.secure {
+  color: var(--accent);
+}
+.chrome #security-icon.insecure {
+  color: var(--danger);
+}
+.chrome #star.on {
+  color: var(--accent);
+}
+.chrome #star.on svg {
+  fill: var(--accent-soft);
+}
+.chrome #bookmarksbar {
+  height: var(--bookmarks-height);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+.chrome #bookmarksbar::-webkit-scrollbar {
+  display: none;
+}
+.chrome .bm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-width: 0;
+  max-width: 210px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 5px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.chrome .bm:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.chrome .bm-av {
+  height: 14px;
+  width: 14px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: transparent !important;
+  color: var(--accent) !important;
+  font-weight: 600;
+  font-size: 13px;
+}
+.chrome .bm-av img {
+  object-fit: contain;
+}
+.chrome .bm-t {
+  display: block !important;
+  font: 14px var(--font);
+  line-height: 20px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chrome .bm-x {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--muted);
+  font-size: 14px;
+  opacity: 0.7;
+}
+.chrome .bm-x:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.chrome .barhint {
+  font-size: 12px;
+  color: var(--muted);
+  padding-left: 5px;
+}
+.chrome #toast {
+  position: fixed;
+  right: 8px;
+  bottom: 6px;
+  z-index: 50;
+  max-width: calc(100% - 16px);
+  padding: 4px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  background: var(--dialog);
+  color: var(--text);
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chrome #toast.show {
+  opacity: 1;
+}
+.chrome .ui-toast {
+  bottom: 5px;
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: calc(100% - 16px);
+}
+
+/* Compact centered omnibox; native strip heights stay 34 / 30 / 26. */
+.chrome #url-wrap { flex:0 1 50%; margin-inline:auto; }
+.chrome #toolbar #aibtn {width:42px;color:var(--accent);font-size:12px;font-weight:650;}
+@media(max-width:600px){.chrome #url-wrap{flex:1;margin-inline:0;}}
+
+/* v6.6 / Ф4 — индикатор щитов в тулбаре. v6.7.1: брейв-стиль — залитый щит,
+   маленькая пилюля-счётчик у ПРАВОГО ВЕРХНЕГО края глифа (наполовину на щите),
+   с тёмным кантом; не перекрывает глиф целиком и не отрывается от него. */
+.chrome #toolbar #shieldsbtn{position:relative;color:var(--text)}
+.chrome #toolbar #shieldsbtn.off{color:var(--muted);opacity:.7}
+/* залитый щит, когда счётчик активен */
+.chrome #toolbar #shieldsbtn[data-count]:not([data-count=""]) [data-icon="shield"] svg,
+.chrome #toolbar #shieldsbtn[data-count]:not([data-count=""])>svg{fill:currentColor}
+.chrome #toolbar #shieldsbtn[data-count]:not([data-count=""]) [data-icon="shield"] svg path:nth-child(2),
+.chrome #toolbar #shieldsbtn[data-count]:not([data-count=""])>svg path:nth-child(2){display:none}
+/* пилюля-счётчик: правый верхний угол, слегка заезжает на щит; круглая,
+   с обводкой цвета тулбара */
+.chrome #toolbar #shieldsbtn[data-count]:not([data-count=""])::after{content:attr(data-count);position:absolute;right:-2px;top:-1px;min-width:12px;height:12px;padding:0 2px;border-radius:50%;background:var(--accent);color:var(--accent-ink);font-size:7.5px;line-height:12px;font-weight:700;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.chrome #toolbar #shieldsbtn.off[data-count]:not([data-count=""])::after{background:var(--muted)}
+#aibtn{position:relative}#aibtn[data-unread]:not([data-unread=""])::after{content:attr(data-unread);position:absolute;right:0;top:0;min-width:14px;padding:1px 3px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-size:9px;line-height:12px}
+
+/* B — «Пружинка», adapted from toolbar-animations.html. No native height changes. */
+.chrome #toolbar button{transition:transform .35s cubic-bezier(.34,1.56,.64,1),color .15s;position:relative}
+.chrome #toolbar>button:hover:not(:disabled){transform:scale(1.14);color:var(--text)}.chrome #toolbar button:active:not(:disabled){transform:scale(.9)}.chrome #reload:hover:not(:disabled){transform:scale(1.16) rotate(-25deg)}
+.chrome #back,.chrome #forward{overflow:visible}.nav-echo{position:absolute;inset:0;display:grid;place-items:center;opacity:0;pointer-events:none;color:var(--accent)}.chrome #back:hover:not(:disabled) .nav-echo{animation:spring-echo-left .5s ease}.chrome #forward:hover:not(:disabled) .nav-echo{animation:spring-echo-right .5s ease}
+.chrome #url-wrap{position:relative;overflow:hidden;transition:transform .25s cubic-bezier(.34,1.4,.5,1),border-color .2s,box-shadow .2s}.chrome #url-wrap:focus-within{transform:translateY(-1px);border-color:var(--control-line);box-shadow:0 2px 8px #0003}
+.chrome #security-icon.secure:hover{transform:translateY(-2px)}.chrome #security-icon.insecure,.chrome #security-icon.insecure:hover,.chrome #security-icon.insecure.spring-pop{color:var(--danger)!important}.chrome #star.spring-pop{animation:spring-star .45s cubic-bezier(.34,1.56,.64,1);color:var(--accent)}.chrome #security-icon.spring-pop{animation:spring-pop .4s cubic-bezier(.34,1.56,.64,1)}.chrome #reload.spring-spin>svg,.chrome #reload.spring-spin>[data-icon]{animation:agent-toolbar-spin .6s cubic-bezier(.34,1.2,.5,1)}
+@keyframes spring-echo-left{from{opacity:.8;transform:translateX(6px)}to{opacity:0;transform:translateX(-10px)}}@keyframes spring-echo-right{from{opacity:.8;transform:translateX(-6px)}to{opacity:0;transform:translateX(10px)}}@keyframes agent-toolbar-spin{to{transform:rotate(360deg)}}@keyframes spring-pop{40%{transform:scale(1.3)}}@keyframes spring-star{45%{transform:scale(1.35) rotate(-18deg) translateY(-2px)}}
+@media(prefers-reduced-motion:reduce){.chrome #toolbar *,.chrome #url-wrap,.chrome #url-wrap:after{animation:none!important;transition:none!important;transform:none!important}}
+html[data-motion=none] .chrome #toolbar *,html[data-motion=none] .chrome #url-wrap,html[data-motion=none] .chrome #url-wrap:after{animation:none!important;transition:none!important;transform:none!important}
+
+/* V6.1: shrink first, scroll at the readable minimum. Controls never disappear. */
+.chrome #tabs{position:relative;flex:0 1 auto;width:max-content;max-width:none;overscroll-behavior-x:contain}
+.chrome #tabswrap{overflow:hidden;flex:1 1 0}
+.chrome .tab{box-sizing:border-box;gap:5px;padding-inline:6px 3px}
+.chrome .tab.compact .title{display:none}.chrome .tab.compact .fav{margin-right:auto}
+.chrome .tab.compact:not(.active):not(:hover) .x{opacity:.5}
+.chrome .tabs-scroll{width:24px;height:28px;flex:none;border-radius:5px;font-size:18px}
+.chrome .tabs-scroll:disabled{opacity:.25;cursor:default}
+.chrome .tab:focus-visible{outline:1px solid var(--accent);outline-offset:-2px}
+.chrome #omnibox{text-decoration:none}
+
+/* V6.2 — native-height drag feedback, not selection-only feedback. */
+.chrome #tabs{touch-action:none}.chrome .tab{touch-action:none}.chrome .tab.drag-source{opacity:.16;border-color:var(--control-line);background:var(--surface)}
+.chrome .tab.drag-ghost{position:fixed;left:0;top:0;z-index:200;pointer-events:none;opacity:1;background:var(--raised);border:1px solid var(--accent);border-radius:8px;box-shadow:0 3px 10px #0005;transition:none;will-change:transform;max-width:none;margin:0;cursor:grabbing}
+.chrome.tab-dragging,.chrome.tab-dragging *{cursor:grabbing!important}.chrome .tab.drag-ghost .title{display:block}.chrome .tab.drag-ghost.compact .title{display:none}
+.chrome .tab.drag-ghost .x{opacity:.5}.chrome .tab.drag-ghost.detaching{border-style:dashed}
+.chrome #newtab{margin:0;flex:none}
+@media(prefers-reduced-motion:reduce){.chrome .tab.drag-ghost{box-shadow:none}}
+
+/* V6.7 — счётчик щита больше не наезжает на сам значок: цифры
+   уходят под щит (как в Brave), а не в правый верхний угол. */
+/* v6.7.1: счётчик вернулся в правый верхний угол (как в Brave), сдвиг глифа убран. */
+.chrome #toolbar #shieldsbtn{width:26px}
+.chrome #toolbar #shieldsbtn[aria-expanded="true"]{background:var(--raised);color:var(--text)}
+
+.chrome #bookmarksbar{display:flex!important;flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important;min-width:0;scrollbar-width:thin}.chrome #bookmarksbar .bm{flex:0 0 auto!important;min-width:0!important;max-width:180px!important}.chrome #bookmarksbar .bm-t{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chrome #tabs{display:flex;flex-wrap:nowrap;min-width:0;max-width:100%!important;overflow-x:auto!important}.chrome .tab{flex:0 1 var(--rooted-tab-max-width,220px);min-width:max(72px,var(--rooted-tab-min-width,72px));max-width:var(--rooted-tab-max-width,220px);overflow:hidden}.chrome .tab .title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Tabs stay packed beside each other. The viewport may shrink/scroll, but the
+   chips must not stretch across all free space (which stranded the close/new
+   tab controls at the far edge for favicon-only tabs). */
+.chrome #tabs{width:auto!important;flex:0 1 auto!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:none!important}
+.chrome #tabs:hover{scrollbar-width:none!important}.chrome #tabs::-webkit-scrollbar,.chrome #bookmarksbar::-webkit-scrollbar{height:0!important}.chrome #tabs::-webkit-scrollbar,.chrome #tabs:hover::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}.chrome #bookmarksbar:hover::-webkit-scrollbar{height:4px!important}.chrome #tabs::-webkit-scrollbar-thumb,.chrome #bookmarksbar::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--accent) 42%,transparent);border-radius:999px}
+.chrome .tab{flex:0 1 var(--rooted-tab-max-width,196px)!important;min-width:var(--rooted-tab-min-width,64px)!important;max-width:var(--rooted-tab-max-width,196px)!important;overflow:hidden!important;contain:layout paint}.chrome .tab .title{display:block!important;flex:1 1 auto!important;width:auto!important;max-width:100%!important;min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}.chrome .tab .fav,.chrome .tab .x,.chrome .tab .tab-audio{flex:0 0 auto!important}
+.chrome #bookmarksbar{scrollbar-width:none!important}.chrome #bookmarksbar:hover{scrollbar-width:thin!important}.chrome #bookmarksbar .bm{width:auto!important;overflow:hidden!important;contain:layout paint}.chrome #bookmarksbar .bm-t{display:block!important;flex:1 1 auto!important;width:auto!important;max-width:150px!important;min-width:0!important;padding:0!important;border:0!important;background:transparent!important;color:inherit!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;text-align:left}.chrome #bookmarksbar .bm-av,.chrome #bookmarksbar .bm-x{flex:0 0 auto!important}
+
+.chrome #zoom-indicator{flex:0 0 auto;min-width:43px;height:20px;padding:0 7px;display:inline-grid;place-items:center;border:1px solid var(--control-line);border-radius:6px;background:var(--raised);color:var(--text);font:600 11px/1 var(--font);font-variant-numeric:tabular-nums;user-select:none}
+.chrome #zoom-indicator[hidden]{display:none!important}.chrome #zoom-indicator.zoom-pop{animation:rooted-zoom-pop .18s ease-out}
+@keyframes rooted-zoom-pop{from{opacity:.35;transform:scale(.88)}to{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.chrome #zoom-indicator.zoom-pop{animation:none}}
+
+/* Tab transforms may extend past the viewport but must never paint a scrollbar. */
+.chrome #tabs{contain:paint;scrollbar-width:none!important;}
+.chrome #tabs::-webkit-scrollbar-corner{background:transparent!important;}

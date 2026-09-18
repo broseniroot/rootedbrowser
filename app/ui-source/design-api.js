@@ -1,0 +1,840 @@
+/* ROOTED Design API v1
+ * Runs only in ROOTED internal pages. It changes presentation and placement;
+ * it deliberately has no API for changing browser behaviour or web content.
+ */
+(() => {
+  "use strict";
+  const R = window.RootedUI;
+  if (!R || window.RootedDesign) return;
+
+  const API = "rooted.design/v1";
+  const CACHE_KEY = "rooted.design.cache.v1";
+  const STYLE_ID = "rooted-design-api-style";
+  const BG_ID = "rooted-design-background";
+  const MAX_CSS = 256 * 1024;
+  const MAX_IMAGE = 3 * 1024 * 1024;
+  const MAX_VIDEO = 6 * 1024 * 1024;
+  const MAX_FONT = 3 * 1024 * 1024;
+  const PROFILE_CACHE_KEY = "rooted.design.profiles.cache.v1";
+  const REDUCED_MOTION = ["respect", "reduce", "allow"];
+  const GRADIENT_TYPES = ["linear", "radial", "conic"];
+  const THEMES = ["dark", "light", "system"];
+  const ACCENTS = ["mint", "ice", "sand", "lilac"];
+  const POSITIONS = ["top", "left", "right"];
+  const DENSITIES = ["compact", "comfortable", "spacious"];
+  const SCOPES = ["chrome", "newtab", "internal", "settings", "design", "data", "downloads", "shields", "ai", "popup", "providers", "import", "hotkeys", "passwords", "automation", "modules", "history", "bookmarks", "menu", "downloadsPopup", "shieldsPopup", "confirm", "session", "error", "errorOffline", "errorDns", "errorTimeout", "errorTls", "errorConnection", "errorBlocked", "errorHttp", "errorOther"];
+
+  // Public, stable element IDs. A theme should use these instead of depending
+  // on private classes. Registry changes are versioned with the API.
+  const ELEMENTS = Object.freeze({
+    "chrome.root": "body.chrome",
+    "chrome.tabstrip": "body.chrome #tabstrip",
+    "chrome.tabs": "body.chrome #tabs",
+    "chrome.tab": "body.chrome .tab",
+    "chrome.tab.active": "body.chrome .tab.active",
+    "chrome.tab.favicon": "body.chrome .tab .fav",
+    "chrome.tab.title": "body.chrome .tab .title",
+    "chrome.tab.audio": "body.chrome .tab .tab-audio",
+    "chrome.tab.close": "body.chrome .tab .x",
+    "chrome.newTab": "body.chrome #newtab",
+    "chrome.windowControls": "body.chrome #wincontrols",
+    "chrome.menu": "body.chrome #menubtn",
+    "chrome.minimize": "body.chrome #minbtn",
+    "chrome.maximize": "body.chrome #maxbtn",
+    "chrome.close": "body.chrome #closebtn",
+    "chrome.toolbar": "body.chrome #toolbar",
+    "chrome.navigation": "body.chrome #back,body.chrome #forward,body.chrome #reload",
+    "chrome.back": "body.chrome #back",
+    "chrome.forward": "body.chrome #forward",
+    "chrome.reload": "body.chrome #reload",
+    "chrome.omnibox": "body.chrome #url-wrap",
+    "chrome.omnibox.input": "body.chrome #omnibox",
+    "chrome.omnibox.suggestions": "body.omnibox-popup #suggestion-card",
+    "chrome.omnibox.suggestion": "body.omnibox-popup .suggestion-row",
+    "chrome.omnibox.suggestion.selected": "body.omnibox-popup .suggestion-row[aria-selected=true]",
+    "chrome.omnibox.suggestion.title": "body.omnibox-popup .suggestion-title",
+    "chrome.omnibox.suggestion.detail": "body.omnibox-popup .suggestion-detail",
+    "chrome.omnibox.suggestion.icon": "body.omnibox-popup .suggestion-icon",
+    "chrome.omnibox.ai": "body.omnibox-popup .suggestion-row[data-kind=ai]",
+    "chrome.omnibox.footer": "body.omnibox-popup #suggestion-footer",
+    "chrome.security": "body.chrome #security-icon",
+    "chrome.bookmark": "body.chrome #star",
+    "chrome.shields": "body.chrome #shieldsbtn",
+    "chrome.downloads": "body.chrome #downloadsbtn",
+    "chrome.ai": "body.chrome #aibtn",
+    "chrome.bookmarksBar": "body.chrome #bookmarksbar",
+    "chrome.bookmarkItem": "body.chrome #bookmarksbar .bm",
+    "internal.root": "body:not(.chrome):not(.ai-shell)",
+    "internal.sidebar": "body:not(.chrome) .sidebar",
+    "internal.brand": "body:not(.chrome) .brand",
+    "internal.navigation": "body:not(.chrome) .nav-list",
+    "internal.navigation.item": "body:not(.chrome) .nav-link",
+    "internal.page": "body:not(.chrome) .page-main",
+    "internal.page.content": "body:not(.chrome) .page-inner",
+    "internal.page.header": "body:not(.chrome) .page-header",
+    "internal.panel": "body:not(.chrome) .panel",
+    "internal.button": "body:not(.chrome) .button",
+    "internal.input": "body:not(.chrome) input,body:not(.chrome) select,body:not(.chrome) textarea",
+    "internal.card": "body:not(.chrome) .bookmark-card,body:not(.chrome) .download-item,body:not(.chrome) .history-item",
+    "newtab.root": "body:has(#greetingTitle)",
+    "newtab.topbar": ".topbar",
+    "newtab.hero": ".hero",
+    "newtab.greeting": "#greetingTitle",
+    "newtab.search": ".search",
+    "newtab.search.input": "#searchInput",
+    "newtab.favorites": ".favorites",
+    "newtab.tile": ".tile",
+    "newtab.stats": ".mini",
+    "newtab.footer": ".foot",
+    "ai.root": "body.ai-shell",
+    "ai.header": "body.ai-shell .ai-head",
+    "ai.history": "body.ai-shell #history",
+    "ai.conversation": "body.ai-shell #messages",
+    "ai.userMessage": "body.ai-shell .message.user",
+    "ai.assistantMessage": "body.ai-shell .message.assistant,body.ai-shell .reply",
+    "ai.tool": "body.ai-shell .tool-row",
+    "ai.composer": "body.ai-shell #composer",
+    "ai.prompt": "body.ai-shell #prompt",
+    "ai.send": "body.ai-shell #send",
+    "popup.root": "body.popup,body.menu",
+    "popup.card": "body.popup .popup-body,body.menu .popup-body",
+    "error.root": "body.error-page #pageError",
+    "error.card": "body.error-page .error-card",
+    "error.icon": "body.error-page #errorIcon",
+    "error.title": "body.error-page #errorTitle",
+    "error.description": "body.error-page #errorDescription",
+    "error.url": "body.error-page #errorUrl",
+    "error.details": "body.error-page #errorDetails",
+    "error.actions": "body.error-page #errorActions",
+    "error.retry": "body.error-page #errorRetry",
+  });
+
+  const TOKEN_VARS = Object.freeze({
+    bg: "--bg", surface: "--surface", raised: "--raised", dialog: "--dialog",
+    text: "--text", muted: "--muted", subtle: "--subtle", line: "--line",
+    controlLine: "--control-line", accent: "--accent", accentInk: "--accent-ink",
+    accentSoft: "--accent-soft", glow: "--glow", danger: "--danger",
+    dangerFill: "--danger-fill", dangerSoft: "--danger-soft", textSoft: "--text-soft",
+    accentChip: "--accent-chip",
+  });
+
+  const TOOLBAR_PARTS = Object.freeze({
+    navigation: "chrome.navigation", omnibox: "chrome.omnibox", shields: "chrome.shields",
+    downloads: "chrome.downloads", ai: "chrome.ai", back: "chrome.back",
+    forward: "chrome.forward", reload: "chrome.reload", security: "chrome.security",
+    bookmark: "chrome.bookmark",
+  });
+  const TAB_PARTS = Object.freeze({
+    favicon: "chrome.tab.favicon", title: "chrome.tab.title",
+    audio: "chrome.tab.audio", close: "chrome.tab.close",
+  });
+
+  const DEFAULT = Object.freeze({
+    api: API,
+    revision: 0,
+    meta: { name: "Rooted Default", author: "ROOTED", description: "Базовая тема браузера" },
+    appearance: { theme: "dark", accent: "mint" },
+    tokens: {},
+    background: {
+      type: "default", color: "", gradient: "", gradientMode: "css",
+      gradientSpec: { type: "linear", angle: 135, position: "center", stops: [{ color: "#101915", position: 0 }, { color: "#274536", position: 100 }] },
+      image: "", video: "", fit: "cover", position: "center", repeat: "no-repeat", blur: 0, brightness: 100, overlay: 0,
+    },
+    typography: { family: "system", customFamily: "", fontUrl: "", fontFormat: "auto", fontDisplay: "swap", scale: 100, weight: 400, lineHeight: 1.5 },
+    motion: { enabled: true, defaultDuration: 180, defaultEasing: "cubic-bezier(.2,.8,.2,1)", reducedMotion: "respect", keyframes: {} },
+    shape: { radius: 10, controlRadius: 7, tabRadius: 8, borderWidth: 1, shadow: "soft" },
+    density: "comfortable",
+    metrics: { tabHeight: 34, toolbarHeight: 30, bookmarksHeight: 26, chromeWidth: 264, tabMinWidth: 64, tabMaxWidth: 196, iconSize: 16, controlHeight: 36, sidebarWidth: 248, pageWidth: 1120 },
+    layout: { tabsPosition: "top", toolbarOrder: ["navigation", "omnibox", "shields", "downloads", "ai"], tabOrder: ["favicon", "title", "audio", "close"], compactLabels: false },
+    elements: {}, customCSS: "", scopes: {},
+  });
+
+  const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const clamp = (v, lo, hi, fallback) => {
+    v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
+  };
+  function merge(base, extra) {
+    const out = isObject(base) ? clone(base) : {};
+    if (!isObject(extra)) return out;
+    for (const [key, value] of Object.entries(extra))
+      out[key] = isObject(value) && isObject(out[key]) ? merge(out[key], value) : clone(value);
+    return out;
+  }
+  function ownObject(value) { return isObject(value) ? value : {}; }
+  function cleanString(value, max = 4096) { return String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").slice(0, max); }
+  function cssUnsafe(value) {
+    const s = String(value || "").toLowerCase();
+    return ["@import", "javascript:", "vbscript:", "expression(", "behavior:", "-moz-binding", "file://", "ftp://", "http://", "https://"].find((x) => s.includes(x));
+  }
+  function fontSourceKind(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return "none";
+    if (/^data:font\/(woff2?|ttf|otf|truetype|opentype);base64,[a-z0-9+/=]+$/i.test(raw)) return "font";
+    if (/^rooted:\/\/app\/[^\s"'(){}]+\.(woff2?|ttf|otf)(?:[?#].*)?$/i.test(raw)) return "font";
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== "https:" || url.username || url.password) return "";
+      if (url.hostname === "fonts.googleapis.com" && /^\/css2?(?:$|[?/])/i.test(url.pathname + url.search)) return "stylesheet";
+      if (/\.(woff2?|ttf|otf)(?:$|[?#])/i.test(url.pathname + url.search + url.hash)) return "font";
+    } catch (_) {}
+    return "";
+  }
+  function primaryFamily(value) {
+    return String(value || "Rooted Custom").split(",", 1)[0].trim().replace(/^['"]|['"]$/g, "").replace(/[\"'\r\n{};]/g, "").slice(0, 120) || "Rooted Custom";
+  }
+  // Ссылка на удалённый файл должна доехать до CSS без изменений: percent-encode
+  // круглых скобок ломал адреса CDN (tenor/giphy/googleusercontent/discord), и
+  // фон по ссылке, GIF и видео молча не открывались. Внутри url("…") опасны
+  // только кавычка, обратный слэш и перевод строки — их и экранируем.
+  function safeCssUrl(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    if (/^(https?:|rooted:|data:|blob:)/i.test(raw)) return raw.replace(/["'\\\r\n]/g, (x) => encodeURIComponent(x));
+    return raw.replace(/["'\\\r\n()]/g, (x) => encodeURIComponent(x));
+  }
+  function safeMediaUrl(value) { const raw=String(value||"").trim();if(!raw)return "";if(/^data:video\/(mp4|webm);base64,[a-z0-9+/=]+$/i.test(raw))return raw;try{const u=new URL(raw);if(!["http:","https:","rooted:"].includes(u.protocol)||u.username||u.password)return "";return raw;}catch(_){return "";} }
+  function gradientCss(background) {
+    if (background.gradientMode !== "stops") return background.gradient || "";
+    const spec = background.gradientSpec || {}, stops = Array.isArray(spec.stops) ? spec.stops : [];
+    if (stops.length < 2) return background.gradient || "";
+    const list = stops.map((stop) => `${stop.color} ${stop.position}%`).join(",");
+    if (spec.type === "radial") return `radial-gradient(circle at ${spec.position || "center"},${list})`;
+    if (spec.type === "conic") return `conic-gradient(from ${spec.angle}deg at ${spec.position || "center"},${list})`;
+    return `linear-gradient(${spec.angle}deg,${list})`;
+  }
+
+  function normalize(input) {
+    const source = isObject(input) ? input : {};
+    const value = merge(DEFAULT, source);
+    value.api = API;
+    value.revision = Math.max(0, Math.trunc(Number(source.revision) || 0));
+    value.meta = {
+      name: cleanString(value.meta?.name || "Без названия", 120),
+      author: cleanString(value.meta?.author || "", 120),
+      description: cleanString(value.meta?.description || "", 600),
+    };
+    value.appearance = {
+      theme: THEMES.includes(value.appearance?.theme) ? value.appearance.theme : "dark",
+      accent: ACCENTS.includes(value.appearance?.accent) ? value.appearance.accent : "mint",
+    };
+    value.tokens = {};
+    for (const [key, raw] of Object.entries(ownObject(source.tokens))) {
+      if (/^[a-z][a-zA-Z0-9]{0,47}$/.test(key)) value.tokens[key] = cleanString(raw, 512);
+    }
+    const bg = ownObject(value.background), rawSpec = ownObject(bg.gradientSpec);
+    const rawStops = Array.isArray(rawSpec.stops) ? rawSpec.stops : DEFAULT.background.gradientSpec.stops;
+    const stops = rawStops.slice(0, 16).map((stop, index) => ({
+      color: cleanString(stop?.color || (index ? "#274536" : "#101915"), 128),
+      position: clamp(stop?.position, 0, 100, rawStops.length > 1 ? index * 100 / (rawStops.length - 1) : 0),
+    }));
+    value.background = {
+      type: ["default", "color", "gradient", "image", "video"].includes(bg.type) ? bg.type : "default",
+      color: cleanString(bg.color, 128), gradient: cleanString(bg.gradient, 8192),
+      gradientMode: ["css", "stops"].includes(bg.gradientMode) ? bg.gradientMode : (source.background?.gradientSpec ? "stops" : "css"),
+      gradientSpec: {
+        type: GRADIENT_TYPES.includes(rawSpec.type) ? rawSpec.type : "linear",
+        angle: clamp(rawSpec.angle, -360, 360, 135),
+        position: cleanString(rawSpec.position || "center", 80),
+        stops: stops.length >= 2 ? stops : clone(DEFAULT.background.gradientSpec.stops),
+      },
+      image: cleanString(bg.image, MAX_IMAGE), video: cleanString(bg.video, MAX_VIDEO), fit: ["cover", "contain", "auto", "100% 100%"].includes(bg.fit) ? bg.fit : "cover",
+      position: cleanString(bg.position || "center", 80), repeat: ["no-repeat", "repeat", "repeat-x", "repeat-y"].includes(bg.repeat) ? bg.repeat : "no-repeat",
+      blur: clamp(bg.blur, 0, 40, 0), brightness: clamp(bg.brightness, 20, 180, 100), overlay: clamp(bg.overlay, 0, 90, 0), opacity: clamp(bg.opacity, 0, 100, 100),
+    };
+    const type = ownObject(value.typography);
+    value.typography = {
+      family: ["system", "serif", "mono", "custom"].includes(type.family) ? type.family : "system",
+      customFamily: cleanString(type.customFamily, 200), fontUrl: cleanString(type.fontUrl, MAX_FONT),
+      fontFormat: ["auto", "woff2", "woff", "truetype", "opentype"].includes(type.fontFormat) ? type.fontFormat : "auto",
+      fontDisplay: ["auto", "block", "swap", "fallback", "optional"].includes(type.fontDisplay) ? type.fontDisplay : "swap",
+      scale: clamp(type.scale, 75, 150, 100), weight: clamp(type.weight, 100, 900, 400), lineHeight: clamp(type.lineHeight, 1, 2.2, 1.5),
+    };
+    const motion = ownObject(value.motion);
+    value.motion = {
+      enabled: motion.enabled !== false,
+      defaultDuration: clamp(motion.defaultDuration, 0, 5000, 180),
+      defaultEasing: cleanString(motion.defaultEasing || DEFAULT.motion.defaultEasing, 160),
+      reducedMotion: REDUCED_MOTION.includes(motion.reducedMotion) ? motion.reducedMotion : "respect",
+      keyframes: {},
+    };
+    for (const [name, body] of Object.entries(ownObject(motion.keyframes)))
+      if (/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/.test(name)) value.motion.keyframes[name] = cleanString(body, 32 * 1024);
+    const shape = ownObject(value.shape);
+    value.shape = {
+      radius: clamp(shape.radius, 0, 32, 10), controlRadius: clamp(shape.controlRadius, 0, 24, 7),
+      tabRadius: clamp(shape.tabRadius, 0, 24, 8), borderWidth: clamp(shape.borderWidth, 0, 4, 1),
+      shadow: ["none", "soft", "strong", "custom"].includes(shape.shadow) ? shape.shadow : "soft",
+    };
+    value.density = DENSITIES.includes(value.density) ? value.density : "comfortable";
+    const m = ownObject(value.metrics);
+    value.metrics = {
+      tabHeight: clamp(m.tabHeight, 26, 64, 34), toolbarHeight: clamp(m.toolbarHeight, 28, 72, 30),
+      bookmarksHeight: clamp(m.bookmarksHeight, 20, 64, 26), chromeWidth: clamp(m.chromeWidth, 180, 520, 264),
+      tabMinWidth: clamp(m.tabMinWidth, 40, 220, 64), tabMaxWidth: clamp(m.tabMaxWidth, 80, 480, 196),
+      iconSize: clamp(m.iconSize, 12, 32, 16), controlHeight: clamp(m.controlHeight, 26, 64, 36),
+      sidebarWidth: clamp(m.sidebarWidth, 180, 420, 248), pageWidth: clamp(m.pageWidth, 560, 1800, 1120),
+    };
+    const layout = ownObject(value.layout);
+    value.layout = {
+      tabsPosition: POSITIONS.includes(layout.tabsPosition) ? layout.tabsPosition : "top",
+      toolbarOrder: Array.isArray(layout.toolbarOrder) ? layout.toolbarOrder.filter((x) => TOOLBAR_PARTS[x]) : clone(DEFAULT.layout.toolbarOrder),
+      tabOrder: Array.isArray(layout.tabOrder) ? layout.tabOrder.filter((x) => TAB_PARTS[x]) : clone(DEFAULT.layout.tabOrder),
+      compactLabels: !!layout.compactLabels,
+    };
+    for (const key of DEFAULT.layout.toolbarOrder) if (!value.layout.toolbarOrder.includes(key)) value.layout.toolbarOrder.push(key);
+    for (const key of DEFAULT.layout.tabOrder) if (!value.layout.tabOrder.includes(key)) value.layout.tabOrder.push(key);
+    value.elements = {};
+    for (const [id, raw] of Object.entries(ownObject(source.elements))) {
+      if (!ELEMENTS[id] || !isObject(raw)) continue;
+      const item = { style: {} };
+      for (const [property, cssValue] of Object.entries(ownObject(raw.style))) {
+        const name = cssPropertyName(property);
+        if (name) item.style[name] = cleanString(cssValue, 2048);
+      }
+      if (raw.hidden === true) item.hidden = true;
+      if (raw.motion === "none") item.motion = "none";
+      if (Number.isFinite(Number(raw.order))) item.order = Math.trunc(Number(raw.order));
+      const transition = cleanString(raw.transition, 2048), animation = cleanString(raw.animation, 2048);
+      if (transition) item.transition = transition;
+      if (animation) item.animation = animation;
+      value.elements[id] = item;
+    }
+    value.customCSS = cleanString(source.customCSS, MAX_CSS);
+    value.scopes = {};
+    for (const [scope, raw] of Object.entries(ownObject(source.scopes))) {
+      if (!SCOPES.includes(scope) || !isObject(raw)) continue;
+      const scoped = clone(raw);
+      delete scoped.api; delete scoped.revision; delete scoped.scopes; delete scoped.meta;
+      value.scopes[scope] = scoped;
+    }
+    return value;
+  }
+
+  // One convention for every surface. elements.style, scopedApply.css and the
+  // scopes sections accept camelCase (outlineOffset) or kebab-case
+  // (outline-offset); both are stored kebab-cased so CSS output is valid.
+  function cssPropertyName(input) {
+    const raw = typeof input === "string" ? input.trim() : "";
+    if (!raw) return "";
+    if (raw.startsWith("--")) return /^--[\w-]{1,64}$/.test(raw) ? raw : "";
+    const name = raw.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+    return /^[a-z][\w-]{0,63}$/.test(name) ? name : "";
+  }
+
+  function validate(input) {
+    const errors = [], warnings = [];
+    if (!isObject(input)) return { valid: false, errors: ["Theme must be an object"], warnings, value: normalize({}) };
+    if (input.api !== API) errors.push(`api must equal ${API}`);
+    const normalized = normalize(input);
+    if (String(input.customCSS || "").length > MAX_CSS) errors.push("customCSS exceeds 256 KiB");
+    if (String(input.background?.image || "").length > MAX_IMAGE) errors.push("background.image exceeds 3 MiB");
+    if (String(input.background?.video || "").length > MAX_VIDEO) errors.push("background.video exceeds 6 MiB");
+    if (String(input.typography?.fontUrl || "").length > MAX_FONT) errors.push("typography.fontUrl exceeds 3 MiB");
+    if (input.typography?.fontUrl && !fontSourceKind(input.typography.fontUrl)) errors.push("typography.fontUrl must be Google Fonts CSS, HTTPS WOFF/WOFF2/TTF/OTF, rooted://app font or a font data URL");
+    const scanCss = (css, where) => { const bad = cssUnsafe(css); if (bad) errors.push(`${where} contains forbidden token ${bad}`); };
+    const scanLayer = (layer, where) => {
+      if (!isObject(layer)) return;
+      scanCss(layer.customCSS, `${where}.customCSS`);
+      for (const [token, raw] of Object.entries(ownObject(layer.tokens))) scanCss(raw, `${where}.tokens.${token}`);
+      for (const key of ["color", "gradient", "fit", "position", "repeat"])
+        scanCss(layer.background?.[key], `${where}.background.${key}`);
+      if(String(layer.background?.image||"").length>MAX_IMAGE)errors.push(`${where}.background.image exceeds 3 MiB`);
+      if(String(layer.background?.video||"").length>MAX_VIDEO)errors.push(`${where}.background.video exceeds 6 MiB`);
+      if(layer.background?.video&&!safeMediaUrl(layer.background.video))errors.push(`${where}.background.video must be MP4/WebM data or http(s)/rooted URL`);
+      const gradient = layer.background?.gradientSpec;
+      if (gradient) {
+        if (!GRADIENT_TYPES.includes(gradient.type)) errors.push(`${where}.background.gradientSpec.type is invalid`);
+        if (!Array.isArray(gradient.stops) || gradient.stops.length < 2 || gradient.stops.length > 16) errors.push(`${where}.background.gradientSpec requires 2 to 16 stops`);
+        scanCss(gradient.position, `${where}.background.gradientSpec.position`);
+        for (const [index, stop] of (Array.isArray(gradient.stops) ? gradient.stops : []).entries()) {
+          scanCss(stop?.color, `${where}.background.gradientSpec.stops.${index}.color`);
+          if (!Number.isFinite(Number(stop?.position)) || Number(stop.position) < 0 || Number(stop.position) > 100) errors.push(`${where}.background.gradientSpec.stops.${index}.position must be 0 to 100`);
+        }
+      }
+      scanCss(layer.typography?.customFamily, `${where}.typography.customFamily`);
+      if (layer.typography?.fontUrl && !fontSourceKind(layer.typography.fontUrl)) errors.push(`${where}.typography.fontUrl is not an allowed font source`);
+      scanCss(layer.motion?.defaultEasing, `${where}.motion.defaultEasing`);
+      scanCss(layer.panelMotion?.easing, `${where}.panelMotion.easing`); scanCss(layer.panelMotion?.keyframes, `${where}.panelMotion.keyframes`);
+      for (const [name, body] of Object.entries(ownObject(layer.motion?.keyframes))) {
+        if (!/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/.test(name)) errors.push(`Invalid keyframe name ${name} in ${where}`);
+        scanCss(body, `${where}.motion.keyframes.${name}`);
+      }
+      for (const [id, item] of Object.entries(ownObject(layer.elements))) {
+        if (!ELEMENTS[id]) {
+          errors.push(`Unknown element ID ${id} in ${where}.elements. RootedDesign.elements() and the module API design.elements({}) list every valid id`);
+          continue;
+        }
+        for (const [property, raw] of Object.entries(ownObject(item?.style))) {
+          if (!cssPropertyName(property)) errors.push(`Invalid CSS property ${property} in ${where}.${id}. Use kebab-case (outline-offset), camelCase (outlineOffset) or a custom property (--my-token)`);
+          scanCss(raw, `${where}.${id}.${property}`);
+        }
+        scanCss(item?.transition, `${where}.${id}.transition`);
+        scanCss(item?.animation, `${where}.${id}.animation`);
+      }
+    };
+    scanLayer(input, "theme");
+    for (const [scope, value] of Object.entries(ownObject(input.scopes))) {
+      if (!SCOPES.includes(scope)) errors.push(`Unknown scope ${scope}. RootedDesign.scopes() and the module API design.scopes({}) list every valid scope name`);
+      scanLayer(value, `scopes.${scope}`);
+    }
+    if (normalized.background.type === "image" && !normalized.background.image) warnings.push("Image background selected without an image");
+    if (normalized.background.type === "video" && !normalized.background.video) warnings.push("Video background selected without a video");
+    if (normalized.typography.family === "custom" && !normalized.typography.customFamily) warnings.push("Custom font selected without a family");
+    return { valid: errors.length === 0, errors, warnings, value: normalized };
+  }
+
+  let writtenScope = "", bodyRetryScheduled = false;
+  function detectScope() {
+    const body = document.body, path = location.pathname;
+    const marked = document.documentElement.dataset.rootedScope || "";
+    // An explicit label from the shell or the error overlay wins. A label this
+    // module wrote itself must not: the first apply can run from cache before
+    // <body> exists, which used to pin popups to "internal" and cost them
+    // their own background and their own motion.
+    if (marked && marked !== writtenScope) return marked;
+    if (!body) return marked || "internal";
+    if (body?.classList.contains("chrome") || body?.classList.contains("omnibox-popup")) return "chrome";
+    if (body?.classList.contains("ai-shell")) return "ai";
+    const page = body?.dataset.page || "";
+    if (page === "menu") return "menu";
+    if (page === "confirm") return "confirm";
+    if (page === "session") return "session";
+    if (/downloads-popup/.test(path)) return "downloadsPopup";
+    if (/shields-popup/.test(path)) return "shieldsPopup";
+    if (body?.classList.contains("popup") || /popup/.test(path)) return "popup";
+    if (page === "passwords" || location.hostname === "passwords" || /password-manager\.html$/.test(path)) return "passwords";
+    if (page === "import" || location.hostname === "import") return "import";
+    if (page === "hotkeys" || location.hostname === "hotkeys") return "hotkeys";
+    if (page === "automation" || location.hostname === "automation") return "automation";
+    if (page === "modules" || location.hostname === "modules") return "modules";
+    if (page === "data") { const tab=new URLSearchParams(location.search).get("tab"); return tab === "bookmarks" ? "bookmarks" : "history"; }
+    if (body?.dataset.page === "design" || location.hostname === "design") return "design";
+    if (body?.dataset.page === "settings" || location.hostname === "settings") return "settings";
+    if (body?.dataset.page === "shields" || location.hostname === "shields") return "shields";
+    if (body?.dataset.page === "downloads" || location.hostname === "downloads") return "downloads";
+    if (body?.dataset.page === "data") return "data";
+    if (body?.dataset.page === "providers") return "providers";
+    if (/newtab/.test(path) || document.getElementById("greetingTitle")) return "newtab";
+    return "internal";
+  }
+  function effective(value, forcedScope = "") {
+    const scope = forcedScope || detectScope();
+    const base = clone(value); base.scopes = {};
+    let out = base;
+    const errorSurface = scope.startsWith("error");
+    const internalSurface = !errorSurface && scope !== "chrome" && scope !== "newtab" && scope !== "ai" && scope !== "popup";
+    if (internalSurface && value.scopes?.newtab?.background && !value.scopes?.internal?.background)
+      out = merge(out, { background: value.scopes.newtab.background });
+    if (internalSurface) out = merge(out, value.scopes?.internal);
+    if (scope.startsWith("error") && scope !== "error") out = merge(out, value.scopes?.error);
+    // A page-level choice is also the intuitive default for its compact
+    // toolbar popup. A popup can still override it explicitly.
+    if (scope === "shieldsPopup" && !value.scopes?.shieldsPopup?.background)
+      out = merge(out, value.scopes?.shields);
+    if (scope === "downloadsPopup" && !value.scopes?.downloadsPopup?.background)
+      out = merge(out, value.scopes?.downloads);
+    out = merge(out, value.scopes?.[scope]);
+    out.scopes = {};
+    return { value: normalize(out), scope };
+  }
+
+  function family(value) {
+    if (value.family === "serif") return 'Georgia,"Times New Roman",serif';
+    if (value.family === "mono") return '"Cascadia Code","SFMono-Regular",Consolas,monospace';
+    if (value.family === "custom" && value.customFamily) return value.customFamily;
+    return 'Inter,"Segoe UI",Arial,sans-serif';
+  }
+  function fontCss(value) {
+    const source = value.fontUrl, kind = fontSourceKind(source);
+    if (!source || !kind) return "";
+    if (kind === "stylesheet") return `@import url("${safeCssUrl(source)}");`;
+    const format = value.fontFormat === "auto" ? (/\.woff2(?:$|[?#])/i.test(source) || /^data:font\/woff2/i.test(source) ? "woff2" : /\.woff(?:$|[?#])/i.test(source) || /^data:font\/woff/i.test(source) ? "woff" : /\.(?:ttf)(?:$|[?#])/i.test(source) || /^data:font\/(?:ttf|truetype)/i.test(source) ? "truetype" : "opentype") : value.fontFormat;
+    return `@font-face{font-family:"${primaryFamily(value.customFamily)}";src:url("${safeCssUrl(source)}") format("${format}");font-display:${value.fontDisplay};font-style:normal;font-weight:100 900}`;
+  }
+  function declaration(style) {
+    const out = [];
+    for (const [property, value] of Object.entries(ownObject(style))) {
+      if (cssUnsafe(value)) continue;
+      out.push(`${property}:${String(value).replace(/[;}]/g, "")}`);
+    }
+    return out.join(";");
+  }
+  function preprocess(css) {
+    if (!css || cssUnsafe(css)) return "";
+    return String(css).replace(/@rooted\s+([a-zA-Z0-9._-]+)\s*\{/g, (_, id) => ELEMENTS[id] ? `${ELEMENTS[id]}{` : `:not(*){`);
+  }
+  function cssFor(value) {
+    const css = [], t = value.typography, m = value.metrics, s = value.shape, motion = value.motion;
+    // Negative isolated layer keeps the backdrop behind surfaces without changing fixed/sticky/absolute controls.
+    css.push('#rooted-design-background{position:fixed;inset:-42px;z-index:-1;pointer-events:none}html[data-rooted-background]:not([data-rooted-background="default"]) body{background:transparent!important;isolation:isolate}');
+    const fontRule = fontCss(t); if (fontRule) css.unshift(fontRule);
+    if (motion.enabled) for (const [name, body] of Object.entries(motion.keyframes)) css.push(`@keyframes ${name}{${body}}`);
+    const vars = {
+      "--rooted-font": family(t), "--rooted-font-scale": `${t.scale / 100}`,
+      "--rooted-font-weight": t.weight, "--rooted-line-height": t.lineHeight,
+      "--rooted-radius": `${s.radius}px`, "--rooted-control-radius": `${s.controlRadius}px`,
+      "--rooted-tab-radius": `${s.tabRadius}px`, "--rooted-border-width": `${s.borderWidth}px`,
+      "--rooted-tabs-height": `${m.tabHeight}px`, "--rooted-toolbar-height": `${m.toolbarHeight}px`,
+      "--rooted-bookmarks-height": `${m.bookmarksHeight}px`, "--rooted-chrome-width": `${m.chromeWidth}px`,
+      "--rooted-tab-min": `${m.tabMinWidth}px`, "--rooted-tab-max": `${m.tabMaxWidth}px`,
+      "--rooted-icon-size": `${m.iconSize}px`, "--rooted-control-height": `${m.controlHeight}px`,
+      "--rooted-sidebar-width": `${m.sidebarWidth}px`, "--rooted-page-width": `${m.pageWidth}px`,
+      "--rooted-motion-duration": `${motion.defaultDuration}ms`, "--rooted-motion-easing": motion.defaultEasing,
+      "--rooted-shadow": s.shadow === "none" ? "none" : s.shadow === "strong" ? "0 20px 60px #0008" : "0 12px 36px #0004",
+    };
+    for (const [token, raw] of Object.entries(value.tokens)) {
+      const variable = TOKEN_VARS[token] || `--rooted-${token.replace(/[A-Z]/g, (x) => "-" + x.toLowerCase())}`;
+      vars[variable] = raw;
+    }
+    // Borders follow a custom accent unless the theme explicitly pins controlLine.
+    if (!Object.prototype.hasOwnProperty.call(value.tokens, "controlLine"))
+      vars["--control-line"] = "color-mix(in srgb,var(--accent) 52%,var(--line))";
+    css.push(`:root[data-rooted-design="v1"][data-theme][data-accent]{${Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(";")}}`);
+    css.push(`body{font-family:var(--rooted-font)!important;font-size:calc(100% * var(--rooted-font-scale));line-height:var(--rooted-line-height)}`);
+    css.push(`.panel,.popup-body,dialog{border-radius:var(--rooted-radius)}button,input,select,textarea,.button{border-radius:var(--rooted-control-radius)}`);
+    css.push(`body.chrome .tab{border-radius:var(--rooted-tab-radius);min-width:var(--rooted-tab-min);max-width:var(--rooted-tab-max)}`);
+    css.push(`.sidebar{width:var(--rooted-sidebar-width);flex-basis:var(--rooted-sidebar-width)}.page-inner{max-width:var(--rooted-page-width)}`);
+    css.push(`html[data-rooted-density="compact"]{--rooted-density-space:.78}html[data-rooted-density="comfortable"]{--rooted-density-space:1}html[data-rooted-density="spacious"]{--rooted-density-space:1.22}`);
+    for (const [id, item] of Object.entries(value.elements)) {
+      const rules = declaration(item.style);
+      const motionRules = item.motion === "none" ? "transition:none!important;animation:none!important;" : motion.enabled ? `${item.transition ? `transition:${String(item.transition).replace(/[;}]/g, "")};` : ""}${item.animation ? `animation:${String(item.animation).replace(/[;}]/g, "")};` : ""}` : "";
+      const extra = `${item.hidden ? "display:none!important;" : ""}${Number.isFinite(item.order) ? `order:${item.order};` : ""}${motionRules}`;
+      if (rules || extra) css.push(`${ELEMENTS[id]}{${rules}${rules && extra ? ";" : ""}${extra}}`);
+    }
+    value.layout.toolbarOrder.forEach((part, order) => {
+      const id = TOOLBAR_PARTS[part]; if (id) css.push(`${ELEMENTS[id]}{order:${order}!important}`);
+    });
+    value.layout.tabOrder.forEach((part, order) => {
+      const id = TAB_PARTS[part]; if (id) css.push(`${ELEMENTS[id]}{order:${order}!important}`);
+    });
+    if (value.layout.compactLabels) css.push("body.chrome .tab .title{display:none}body.chrome .tab{max-width:52px}");
+    const reduced = 'html[data-rooted-design="v1"] *,html[data-rooted-design="v1"] *::before,html[data-rooted-design="v1"] *::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:0s!important;scroll-behavior:auto!important}';
+    if (!motion.enabled || motion.reducedMotion === "reduce") css.push(reduced);
+    else if (motion.reducedMotion === "respect") css.push(`@media(prefers-reduced-motion:reduce){${reduced}}`);
+    css.push(preprocess(value.customCSS));
+    return css.join("\n");
+  }
+
+  function safeImageUrl(url) { return safeCssUrl(url); }
+  const backgroundRasterCache = new Map();
+  let backgroundGeneration = 0;
+  function rasterBackground(source, blur, brightness) {
+    if (!/^data:image\//i.test(source) || /^data:image\/gif/i.test(source) || (!blur && brightness === 100)) return Promise.resolve("");
+    const key = `${source.length}:${source.slice(0,96)}:${blur}:${brightness}`;
+    if (backgroundRasterCache.has(key)) return Promise.resolve(backgroundRasterCache.get(key));
+    return new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => {
+        try {
+          const scale = Math.min(1, 2048 / Math.max(image.naturalWidth || 1, image.naturalHeight || 1));
+          const width = Math.max(1, Math.round(image.naturalWidth * scale));
+          const height = Math.max(1, Math.round(image.naturalHeight * scale));
+          const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
+          const context = canvas.getContext("2d", { alpha: false });
+          if (!context) return resolve("");
+          const overscan = Math.ceil(Math.max(0, blur) * scale * 3);
+          context.filter = `blur(${Math.max(0, blur) * scale}px) brightness(${brightness}%)`;
+          context.drawImage(image, -overscan, -overscan, width + overscan * 2, height + overscan * 2);
+          const result = canvas.toDataURL("image/jpeg", .9);
+          backgroundRasterCache.set(key, result);
+          if (backgroundRasterCache.size > 2) backgroundRasterCache.delete(backgroundRasterCache.keys().next().value);
+          resolve(result);
+        } catch (_) { resolve(""); }
+      };
+      image.onerror = () => resolve(""); image.src = source;
+    });
+  }
+  function remoteMedia(source){return /^https?:/i.test(String(source||""));}
+  let onlineHookInstalled=false;
+  function installOnlineHook(){
+    if(onlineHookInstalled)return;onlineHookInstalled=true;
+    addEventListener("online",()=>{try{apply(state,{source:"online",cache:false});}catch(_){}});
+  }
+  function updateBackground(value, geometry = {}) {
+    const run = () => {
+      let bg = document.getElementById(BG_ID);
+      if (!bg) { bg = document.createElement("div"); bg.id = BG_ID; bg.setAttribute("aria-hidden", "true"); document.body?.prepend(bg); }
+      if (!bg) return;
+      let video=bg.querySelector(":scope > video");
+      if(!video){video=document.createElement("video");video.id="rooted-design-background-video";video.muted=true;video.loop=true;video.autoplay=true;video.playsInline=true;video.setAttribute("aria-hidden","true");bg.prepend(video);}
+      const b=value.background,generation=++backgroundGeneration;
+      bg.hidden=b.type==="default";
+      bg.style.backgroundColor=b.color||"var(--bg)";bg.style.opacity=String((Number.isFinite(Number(b.opacity))?Number(b.opacity):100)/100);
+      bg.style.backgroundImage="none";bg.style.filter="none";bg.style.transform="translateZ(0)";
+      const hideVideo=()=>{if(!video.hidden){video.pause();video.removeAttribute("src");video.load();}video.hidden=true;video.style.filter="none";};
+      if(b.type!=="video")hideVideo();
+      if(b.type==="gradient"){
+        bg.style.backgroundImage=gradientCss(b)||"none";
+        if(b.blur||b.brightness!==100)bg.style.filter=`blur(${b.blur}px) brightness(${b.brightness}%)`;
+      }
+      // navigator.onLine на внутренних страницах CEF почти всегда false, поэтому
+      // раньше любой удалённый фон (фото, GIF, видео по ссылке) пря��ался ещё до
+      // попытки загрузки. Теперь ссылку всегда отдаём движку, а реальную ошибку
+      // помечаем в data-media-error и повторяем попытку по событию online.
+      if(remoteMedia(b.image)||remoteMedia(b.video))installOnlineHook();
+      if(b.type==="image"&&b.image){
+        const source=safeImageUrl(b.image),overlay=`linear-gradient(rgb(0 0 0 / ${b.overlay}%),rgb(0 0 0 / ${b.overlay}%))`;
+        const remote=remoteMedia(source);
+        // Удалённую картинку не перерисовываем через canvas: cross-origin canvas
+        // всё равно недоступен, а GIF потерял бы анимацию.
+        const animated=remote||/^data:image\/gif/i.test(source)||/\.gif(?:$|[?#])/i.test(source);
+        bg.style.backgroundImage=`${overlay},url("${source}")`;
+        bg.dataset.mediaError="";
+        if(remote){const probe=new Image();probe.onerror=()=>{if(generation===backgroundGeneration)bg.dataset.mediaError="image";};probe.onload=()=>{if(generation===backgroundGeneration)bg.dataset.mediaError="";};probe.src=source;}
+        if(!animated)rasterBackground(source,b.blur,b.brightness).then(prepared=>{if(generation!==backgroundGeneration||!prepared)return;bg.style.backgroundImage=`${overlay},url("${prepared}")`;bg.style.filter="none";bg.style.transform="translateZ(0)";});
+        if((animated||!/^data:image\//i.test(source))&&(b.blur||b.brightness!==100))bg.style.filter=`blur(${b.blur}px) brightness(${b.brightness}%)`;
+      }
+      if(b.type==="video"&&b.video){
+        const source=safeMediaUrl(b.video),overlay=`linear-gradient(rgb(0 0 0 / ${b.overlay}%),rgb(0 0 0 / ${b.overlay}%))`;
+        bg.style.backgroundImage=overlay;
+        if(source){
+          video.hidden=false;video.preload="auto";video.muted=true;video.loop=true;video.autoplay=true;
+          video.onerror=()=>{if(generation===backgroundGeneration)bg.dataset.mediaError="video";};
+          video.onplaying=()=>{if(generation===backgroundGeneration)bg.dataset.mediaError="";};
+          if(video.src!==source){video.src=source;try{video.load();}catch(_){}}
+          video.style.objectFit=b.fit==="100% 100%"?"fill":b.fit==="auto"?"none":b.fit;video.style.objectPosition=b.position||"center";video.style.filter=`blur(${b.blur}px) brightness(${b.brightness}%)`;video.play().catch(()=>{});
+        }else hideVideo();
+      }
+      const continuous=geometry.shared&&(b.type==="image"||b.type==="video")&&geometry.scope!=="ai"&&geometry.scope!=="popup";
+      bg.dataset.continuous=continuous?"true":"false";
+      if(continuous){bg.style.inset="auto";bg.style.left="calc(-1 * var(--rooted-surface-x, 0px))";bg.style.top="calc(-1 * var(--rooted-surface-y, 0px))";bg.style.width="var(--rooted-window-width, 100vw)";bg.style.height="var(--rooted-window-height, 100vh)";}
+      else{const overscan=(b.type==="image"||b.type==="video")&&b.blur?Math.max(12,Math.ceil(b.blur*3)):0;bg.style.inset=overscan?`-${overscan}px`:"0";bg.style.left=bg.style.top=bg.style.width=bg.style.height="";}
+      bg.style.backgroundSize=b.fit;bg.style.backgroundPosition=b.position;bg.style.backgroundRepeat=b.repeat;
+    };
+    if(document.body)run();else addEventListener("DOMContentLoaded",run,{once:true});
+  }
+
+  function tagElements(scope = document) {
+    if (!document.body || !scope) return;
+    for (const [id, selector] of Object.entries(ELEMENTS)) {
+      try {
+        const nodes = [];
+        if (scope.nodeType === 1 && scope.matches(selector)) nodes.push(scope);
+        if (scope.querySelectorAll) nodes.push(...scope.querySelectorAll(selector));
+        for (const node of nodes) {
+          const ids = new Set((node.dataset.rootedElement || "").split(/\s+/).filter(Boolean));
+          ids.add(id); node.dataset.rootedElement = [...ids].join(" ");
+        }
+      } catch (_) {}
+    }
+  }
+
+  let state = normalize(DEFAULT), loaded = false, applying = false, observer = null;
+  const listeners = new Set();
+  // Separate ephemeral channel: never merge module overlays into `state`,
+  // cached design, profile exports, save() or optimistic revisions.
+  let moduleOverlays = [];
+  function renderModuleDesign() {
+    if (window.RootedScopedDesign) window.RootedScopedDesign.render(
+      document, moduleOverlays, document.documentElement.dataset.rootedScope || "", ELEMENTS);
+  }
+  window.__rootedApplyModuleDesign = function(overlays) {
+    moduleOverlays = Array.isArray(overlays) ? overlays : [];
+    renderModuleDesign();
+  };
+  function cache(value) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(value)); } catch (_) {} }
+  function readCache() { try { return JSON.parse(localStorage.getItem(CACHE_KEY) || "null"); } catch (_) { return null; } }
+  let nativeRevision = -1;
+  let loadPending = null;
+  function apply(input, options = {}) {
+    const report = validate(input);
+    if (!report.valid) throw new Error(report.errors.join("\n"));
+    const authority = R.native && ['native','native-event','save','reset','profile-save','profile-activate'].includes(options.source);
+    if (authority && report.value.revision < nativeRevision) return clone(state);
+    if (authority && ['native','native-event'].includes(options.source) && report.value.revision === nativeRevision) return clone(state);
+    if (authority) nativeRevision = report.value.revision;
+    state = report.value;
+    const resolved = effective(state), value = resolved.value;
+    applying = true;
+    R.applyAppearance(value.appearance, options.cache !== false);
+    applying = false;
+    const root = document.documentElement;
+    root.dataset.rootedDesign = "v1";
+    writtenScope = resolved.scope;
+    root.dataset.rootedScope = resolved.scope;
+    if (!document.body && !bodyRetryScheduled) {
+      bodyRetryScheduled = true;
+      addEventListener("DOMContentLoaded", () => { bodyRetryScheduled = false; try { apply(state, { source: "body", cache: false }); } catch (_) {} }, { once: true });
+    }
+    root.dataset.rootedTabs = value.layout.tabsPosition;
+    root.dataset.rootedDensity = value.density;
+    root.dataset.rootedBackground = value.background.type;
+    let style = document.getElementById(STYLE_ID);
+    if (!style) { style = document.createElement("style"); style.id = STYLE_ID; (document.head || root).append(style); }
+    style.textContent = cssFor(value) + `
+/* Tab viewport scrolls, but never paints a scrollbar (including hover/animation). */
+html:has(body.chrome){overflow:hidden!important}
+body.chrome #tabs,body.chrome #tabs:hover{scrollbar-width:none!important}
+body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+`;
+    // The native pre-paint copy must not outlive the compiled theme: its
+    // !important tokens would freeze live theme switches until a reload.
+    document.getElementById("rooted-boot")?.remove();
+    renderModuleDesign();
+    const sharedBackground = !state.scopes?.chrome?.background && !state.scopes?.newtab?.background;
+    updateBackground(value, { scope: resolved.scope, shared: sharedBackground });
+    tagElements();
+    if (!observer && document.documentElement) {
+      let pending = false; const added = new Set();
+      observer = new MutationObserver((records) => {
+        for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1 || node.nodeType === 11) added.add(node);
+        if (!pending && added.size) { pending = true; requestAnimationFrame(() => { pending = false; const batch = [...added]; added.clear(); batch.forEach(tagElements); }); }
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    }
+    if (!R.native && options.cache !== false) cache(state);
+    if (authority || options.source === 'fallback') document.documentElement.style.removeProperty('visibility');
+    const detail = { design: clone(state), scope: resolved.scope, warnings: report.warnings, source: options.source || "apply" };
+    dispatchEvent(new CustomEvent("rooted-design", { detail }));
+    listeners.forEach((fn) => { try { fn(detail); } catch (_) {} });
+    return clone(state);
+  }
+
+  function load() {
+    if (loadPending) return loadPending;
+    loadPending = (async () => {
+      try {
+        if (R.native) apply(await R.json({ cmd: "designGet" }), { source: "native" });
+        else { const cached = readCache(); if (cached) apply(cached, { source: "cache" }); }
+      } catch (error) {
+        console.warn("ROOTED Design load:", error);
+        if (nativeRevision < 0) apply(R.native ? DEFAULT : readCache() || DEFAULT, { source: "fallback" });
+      }
+      loaded = true;
+      return clone(state);
+    })().finally(() => { loadPending = null; });
+    return loadPending;
+  }
+
+  async function save(input = state, options = {}) {
+    const report = validate(input);
+    if (!report.valid) throw new Error(report.errors.join("\n"));
+    let next = report.value;
+    if (R.native) {
+      try {
+        next = await R.json({ cmd: "designSet", design: next, expectedRevision: state.revision });
+      } catch (error) {
+        if (/revision/i.test(error.message || "")) await load();
+        throw error;
+      }
+    } else {
+      next.revision = state.revision + 1;
+    }
+    return apply(next, { source: R.native ? "save" : (options.source || "save") });
+  }
+
+  async function reset() {
+    if (R.native) return apply(await R.json({ cmd: "designReset", expectedRevision: state.revision }), { source: "reset" });
+    const next = clone(DEFAULT); next.revision = state.revision + 1; return apply(next, { source: "reset" });
+  }
+  let profileState = null;
+  function fallbackProfiles() {
+    try { return JSON.parse(localStorage.getItem(PROFILE_CACHE_KEY) || "null") || { revision: 0, active: "", profiles: [] }; }
+    catch (_) { return { revision: 0, active: "", profiles: [] }; }
+  }
+  function writeFallbackProfiles(value) { try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(value)); } catch (_) {} return value; }
+  async function profiles() {
+    profileState = R.native ? await R.json({ cmd: "designProfilesGet" }) : fallbackProfiles();
+    return clone(profileState);
+  }
+  async function saveProfile(name, id = "") {
+    if (R.native) { const response=await R.json({cmd:"designProfileSave",id,name:cleanString(name||state.meta.name,120),design:state,expectedRevision:state.revision});profileState=response.profiles;apply(response.design,{source:"profile-save"}); }
+    else {
+      const store = fallbackProfiles(), profileId = id || crypto.randomUUID(), now = Math.floor(Date.now() / 1000);
+      const entry = { id: profileId, name: cleanString(name || state.meta.name, 120), updatedAt: now, design: clone(state) };
+      const index = store.profiles.findIndex((x) => x.id === profileId); if (index < 0) store.profiles.push(entry); else store.profiles[index] = entry;
+      store.active = profileId; store.revision++; profileState = writeFallbackProfiles(store);
+    }
+    return clone(profileState);
+  }
+  async function activateProfile(id) {
+    if (R.native) {
+      const result = await R.json({ cmd: "designProfileActivate", id, expectedRevision: state.revision });
+      profileState = result.profiles; apply(result.design, { source: "profile-activate" });
+    } else {
+      const store = fallbackProfiles(), entry = store.profiles.find((x) => x.id === id); if (!entry) throw new Error("Профиль не найден");
+      const next = clone(entry.design); next.revision = state.revision + 1; apply(next, { source: "profile-activate" }); store.active = id; store.revision++; profileState = writeFallbackProfiles(store);
+    }
+    return { design: clone(state), profiles: clone(profileState) };
+  }
+  async function renameProfile(id, name) {
+    if (R.native) profileState = await R.json({ cmd: "designProfileRename", id, name: cleanString(name, 120) });
+    else { const store = fallbackProfiles(), entry = store.profiles.find((x) => x.id === id); if (!entry) throw new Error("Профиль не найден"); entry.name = cleanString(name, 120); entry.updatedAt = Math.floor(Date.now() / 1000); store.revision++; profileState = writeFallbackProfiles(store); }
+    return clone(profileState);
+  }
+  async function deleteProfile(id) {
+    if (R.native) profileState = await R.json({ cmd: "designProfileDelete", id });
+    else { const store = fallbackProfiles(); store.profiles = store.profiles.filter((x) => x.id !== id); if (store.active === id) store.active = ""; store.revision++; profileState = writeFallbackProfiles(store); }
+    return clone(profileState);
+  }
+  function patch(partial, options = {}) {
+    const next = merge(state, partial); return options.save ? save(next, options) : apply(next, { source: options.source || "patch" });
+  }
+  function replace(input, options = {}) { return options.save ? save(input, options) : apply(input, { source: options.source || "replace" }); }
+  function preview(input) { return apply(input, { source: "preview", cache: false }); }
+  function exportTheme(options = {}) {
+    const out = clone(state); delete out.revision;
+    if (options.withoutImage && out.background) { out.background.image = ""; out.background.video = ""; }
+    return JSON.stringify(out, null, 2);
+  }
+  function downloadTheme(filename) {
+    const safe = (filename || state.meta.name || "rooted-theme").replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "") || "rooted-theme";
+    const blob = new Blob([exportTheme()], { type: "application/json" });
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = safe.endsWith(".rooted-theme.json") ? safe : safe + ".rooted-theme.json";
+    a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function importTheme(text) {
+    let parsed; try { parsed = JSON.parse(String(text)); } catch (e) { throw new Error("Theme JSON: " + e.message); }
+    const report = validate(parsed); if (!report.valid) throw new Error(report.errors.join("\n")); return report;
+  }
+  function selector(id) { if (!ELEMENTS[id]) throw new Error("Unknown Rooted element: " + id); return ELEMENTS[id]; }
+  function compile(input = state, scope = "") { const normalized=normalize(input);return cssFor(effective(normalized,scope).value); }
+
+  function inspect(target) {
+    const node = target instanceof Element ? target : document.elementFromPoint(Number(target?.x) || 0, Number(target?.y) || 0);
+    if (!node) return null;
+    const ids = [];
+    for (const [id, sel] of Object.entries(ELEMENTS)) { try { if (node.matches(sel) || node.closest(sel)) ids.push(id); } catch (_) {} }
+    return { tag: node.tagName.toLowerCase(), id: node.id || "", classes: [...node.classList], rooted: ids, box: node.getBoundingClientRect().toJSON() };
+  }
+  function subscribe(callback) { if (typeof callback !== "function") throw new TypeError("callback must be a function"); listeners.add(callback); return () => listeners.delete(callback); }
+  let appearanceSync = Promise.resolve();
+  function setAppearance(appearance) {
+    if (applying) return appearanceSync;
+    const desired = clone(appearance), next = merge(state, { appearance: desired });
+    apply(next, { source: "appearance" });
+    // Serialize rapid clicks so two controls never write the same revision.
+    appearanceSync = appearanceSync.catch(() => {}).then(() =>
+      save(merge(state, { appearance: desired }), { source: "appearance" })
+    ).catch((e) => console.warn("Design appearance sync:", e));
+    return appearanceSync;
+  }
+
+  window.RootedDesign = Object.freeze({
+    api: API, version: 1, defaults: () => clone(DEFAULT), get: () => clone(state),
+    loaded: () => loaded, load, validate, normalize, apply, preview, patch, replace,
+    save, commit: save, reset, import: importTheme, export: exportTheme,
+    download: downloadTheme, selector, elements: () => clone(ELEMENTS), inspect,
+    subscribe, setAppearance, scopes: () => clone(SCOPES), gradientCss, compile,
+    profiles, saveProfile, activateProfile, renameProfile, deleteProfile,
+  });
+
+  const cached = R.native ? null : readCache();
+  if (cached) { try { apply(cached, { source: "startup-cache" }); } catch (_) {} }
+  if (R.native) document.documentElement.style.visibility = 'hidden';
+  addEventListener("rooted-native", (e) => {
+    if (e.detail?.type !== "settingsChanged") return;
+    window.__rootedApplyModuleDesign(e.detail.moduleDesignOverrides);
+    if (e.detail.design && typeof e.detail.design === "object") {
+      try { apply(e.detail.design, { source: "native-event" }); loaded = true; return; } catch (_) {}
+    }
+    load();
+  });
+  addEventListener("storage", (e) => { if (!R.native && e.key === CACHE_KEY && e.newValue) { try { apply(JSON.parse(e.newValue), { source: "storage", cache: false }); } catch (_) {} } });
+  addEventListener('pageshow', () => { if (R.native) load(); });
+  document.addEventListener('visibilitychange', () => { if (R.native && document.visibilityState === 'visible') load(); });
+  // Begin in <head>, before the first body paint, rather than after DOMContentLoaded.
+  load();
+})();

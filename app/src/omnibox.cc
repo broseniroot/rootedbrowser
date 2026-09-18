@@ -1,0 +1,239 @@
+#include "omnibox.h"
+#include "omnibox_policy.h"
+#include "storage.h"
+#include "design.h"
+#include "desktop_services.h"
+#include "include/cef_parser.h"
+#include "include/cef_urlrequest.h"
+#include <algorithm>
+#include <cmath>
+#include <deque>
+#include <memory>
+#include <map>
+#include <set>
+
+namespace {
+using Callback=CefMessageRouterBrowserSide::Callback;
+constexpr UINT_PTR kMotionTimer=0x5250;
+constexpr char kPage[]="rooted://app/omnibox-popup.html";
+struct CacheEntry {std::string key,json;ULONGLONG at;};
+// A press inside the suggestion window blurs the omnibox, so the hide request
+// and the press race each other. The dismissed model stays resolvable for this
+// long, which is far below any human double-click follow-up.
+constexpr ULONGLONG kChooseGraceMs=700;
+struct State {
+  RootedShell* shell=nullptr;
+  CefRefPtr<CefBrowser> chrome,popup;
+  CefRefPtr<CefDictionaryValue> model;
+  CefRefPtr<CefURLRequest> network;
+  CefRefPtr<Callback> network_callback;
+  std::deque<CacheEntry> cache;
+  bool closed=false,creating=false,page_ready=false,visible=false,measured=false,opening=false,closing=false;
+  int model_id=0,network_id=0,anchor_x=0,anchor_bottom=0,anchor_width=320;
+  int duration=180,radius=12,motion=180;
+  int64_t tab_id=0,pending_tab=0;
+  CefRefPtr<CefDictionaryValue> pending;
+  int pending_id=0;
+  ULONGLONG pending_at=0,gesture_at=0;
+  double height=0,from=0,to=0;
+  ULONGLONG started=0;
+  rooted::OmniboxBounds bounds;
+};
+std::map<RootedShell*,std::shared_ptr<State>> states;
+std::shared_ptr<State> Find(RootedShell* shell){auto i=states.find(shell);return i==states.end()?nullptr:i->second;}
+std::string Json(CefRefPtr<CefDictionaryValue> d){auto v=CefValue::Create();v->SetDictionary(d);return CefWriteJSON(v,JSON_WRITER_DEFAULT);}
+std::string Encode(const std::string& s){std::string out;static const char hex[]="0123456789ABCDEF";for(unsigned char c:s){if(std::isalnum(c)&&c<128)out+=static_cast<char>(c);else{out+='%';out+=hex[c>>4];out+=hex[c&15];}}return out;}
+int Number(CefRefPtr<CefDictionaryValue> d,const char* key,int lo,int hi,int fallback=0){double n=d->GetType(key)==VTYPE_INT?d->GetInt(key):d->GetType(key)==VTYPE_DOUBLE?d->GetDouble(key):fallback;return std::isfinite(n)?static_cast<int>(std::clamp(n,static_cast<double>(lo),static_cast<double>(hi))):fallback;}
+bool ChromeFocused(const std::shared_ptr<State>& s){if(!s->chrome)return false;HWND child=s->chrome->GetHost()->GetWindowHandle(),focus=GetFocus();return (focus==child||IsChild(child,focus))&&GetAncestor(GetForegroundWindow(),GA_ROOT)==s->shell->NativeWindow();}
+void CancelNetwork(const std::shared_ptr<State>& s){
+  ++s->network_id;auto request=s->network;s->network=nullptr;
+  auto cb=s->network_callback;s->network_callback=nullptr;
+  if(request)request->Cancel();if(cb)cb->Success("{\"items\":[],\"status\":\"cancelled\"}");
+}
+void Position(const std::shared_ptr<State>& s){
+  if(!s->popup||s->closed)return;
+  HWND owner=s->shell->NativeWindow(),child=s->popup->GetHost()->GetWindowHandle();
+  RECT r{};GetClientRect(owner,&r);const int dpi=GetDpiForWindow(owner);auto chrome=s->shell->NativeChromeRect();
+  s->bounds=rooted::PlaceOmnibox(r.right,r.bottom,chrome.x+MulDiv(s->anchor_x,dpi,96),chrome.y+MulDiv(s->anchor_bottom,dpi,96),MulDiv(s->anchor_width,dpi,96),dpi);
+  const auto& b=s->bounds;
+  // Capacity stays fixed while opening/closing/re-ranking. Only the HWND region
+  // changes on each tick: no Chromium viewport resize and no gray backing trail.
+  SetWindowPos(child,HWND_TOP,b.x,b.y,b.width,b.height,SWP_NOACTIVATE);
+  const int visible=std::clamp(static_cast<int>(std::lround(s->height)),0,b.height);
+  const int radius=MulDiv(s->radius,dpi,96);
+  HRGN region=CreateRoundRectRgn(0,0,b.width+1,visible+1,radius*2,radius*2);
+  if(region&&!SetWindowRgn(child,region,TRUE))DeleteObject(region);
+  ShowWindow(child,visible>0&&s->measured&&!s->shell->IsFullscreen()?SW_SHOWNOACTIVATE:SW_HIDE);
+}
+void Animate(const std::shared_ptr<State>& s,double target,bool immediate=false){
+  // Opening unfolds a little slower than closing folds: same CSS duration, two
+  // curves (see OmniboxMotionDuration / OmniboxEaseDirected).
+  s->opening=target>s->height;if(s->opening)s->closing=false;s->motion=rooted::OmniboxMotionDuration(s->duration,s->opening);
+  s->from=s->height;s->to=target;s->started=GetTickCount64();
+  BOOL system_motion=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&system_motion,0);
+  if(immediate||!system_motion||RootedStorage::Setting("motion")=="none"||s->motion==0||std::abs(target-s->height)<0.5||!SetTimer(s->shell->NativeWindow(),kMotionTimer,16,nullptr)){
+    s->height=target;if(s->height<=0.5)s->closing=false;KillTimer(s->shell->NativeWindow(),kMotionTimer);
+  }
+  Position(s);
+}
+void Hide(const std::shared_ptr<State>& s,bool immediate){
+  // Фокус, ушедший в веб-контент, приходил сюда вторым — уже мгновенным — hide
+  // и обрывал начатый fold на первом же кадре (BUGS-after-r8946 §3).
+  if(immediate&&s->closing&&!s->visible&&s->height>0.5&&!s->shell->IsFullscreen())immediate=false;
+  const int dismissed=s->model_id;
+  // Hand the rows to the grace slot before dropping them: a pointer press that
+  // caused this hide is still on its way from the suggestion window.
+  if(s->visible&&s->model){s->pending=s->model;s->pending_id=dismissed;s->pending_tab=s->tab_id;s->pending_at=GetTickCount64();}
+  s->visible=false;s->model=nullptr;++s->model_id;CancelNetwork(s);
+  // The card fades its rows out over exactly the window the native clip uses,
+  // so a lost focus reads as one fold instead of a page that blinks away.
+  const int fold=immediate?0:rooted::OmniboxMotionDuration(s->duration,false);
+  s->closing=fold>0&&s->height>0.5;
+  if(s->popup&&fold>0&&s->height>0.5)
+    s->shell->PushEventTo(s->popup,"{\"type\":\"omniboxClosing\",\"duration\":"+std::to_string(fold)+"}");
+  Animate(s,0,immediate);
+  // Keep the painted rows while clipping shut; clearing now would flash an
+  // empty card during the closing animation. Immediate hides clear at once.
+  if(s->popup&&s->height==0)s->shell->PushEventTo(s->popup,"{\"type\":\"omniboxHidden\"}");
+  s->shell->ChromeEvent("{\"type\":\"omniboxDismiss\",\"model\":"+std::to_string(dismissed)+"}");
+}
+void DeliverModel(const std::shared_ptr<State>& s){if(s->page_ready&&s->visible&&s->model)s->shell->PushEventTo(s->popup,Json(s->model));}
+class PopupClient : public CefClient,public CefLifeSpanHandler,public CefFocusHandler {
+ public:
+  explicit PopupClient(std::shared_ptr<State> s):s_(std::move(s)){}
+  CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler()override{return this;}
+  CefRefPtr<CefFocusHandler> GetFocusHandler()override{return this;}
+  bool OnSetFocus(CefRefPtr<CefBrowser>,FocusSource)override{return true;}
+  void OnAfterCreated(CefRefPtr<CefBrowser> b)override{
+    s_->creating=false;s_->popup=b;if(s_->closed){b->GetHost()->CloseBrowser(true);return;}ShowWindow(b->GetHost()->GetWindowHandle(),SW_HIDE);Position(s_);
+  }
+  bool DoClose(CefRefPtr<CefBrowser> b)override{
+    CefPostTask(TID_UI,base::BindOnce([](CefRefPtr<CefBrowser> browser){if(browser&&browser->IsValid()){HWND child=browser->GetHost()->GetWindowHandle();if(child&&IsWindow(child)&&(GetWindowLongPtrW(child,GWL_STYLE)&WS_CHILD))DestroyWindow(child);}},b));return true;
+  }
+  void OnBeforeClose(CefRefPtr<CefBrowser> b)override{s_->shell->BeforeAuxiliaryClose(b);s_->popup=nullptr;s_->page_ready=false;RootedShell::NoteBrowserClosed();}
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame> f,CefProcessId p,CefRefPtr<CefProcessMessage> m)override{return s_->shell->HandleUiMessage(b,f,p,m);}
+ private:
+  std::shared_ptr<State> s_;
+  IMPLEMENT_REFCOUNTING(PopupClient);
+};
+void EnsurePopup(const std::shared_ptr<State>& s){
+  if(s->popup||s->creating||s->closed)return;s->creating=true;
+  CefWindowInfo wi;wi.SetAsChild(s->shell->NativeWindow(),CefRect(0,0,320,540));wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;
+  CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb();
+  if(CefBrowserHost::CreateBrowser(wi,new PopupClient(s),kPage,bs,nullptr,nullptr))RootedShell::NoteBrowserCreated();
+  else{s->creating=false;s->visible=false;s->shell->ChromeEvent("{\"type\":\"omniboxUnavailable\"}");}
+}
+std::string ParseSuggestions(const std::string& body){
+  auto value=CefParseJSON(body,JSON_PARSER_RFC);auto result=CefDictionaryValue::Create();auto items=CefListValue::Create();
+  auto list=value&&value->GetType()==VTYPE_LIST?value->GetList():nullptr;
+  if(list&&list->GetSize()>1&&list->GetType(1)==VTYPE_LIST)list=list->GetList(1);
+  std::set<std::string> seen;size_t n=0;
+  for(size_t i=0;list&&i<list->GetSize()&&i<32&&n<12;i++){
+    std::string text;if(list->GetType(i)==VTYPE_STRING)text=list->GetString(i);else if(list->GetType(i)==VTYPE_DICTIONARY){auto d=list->GetDictionary(i);if(d)text=d->GetString("phrase");}
+    if(text.empty()||text.size()>960||text.find_first_of("\r\n\t")!=std::string::npos||!seen.insert(text).second)continue;
+    items->SetString(n++,text);
+  }
+  result->SetList("items",items);result->SetString("status",n?"ok":"empty");return Json(result);
+}
+class SuggestClient : public CefURLRequestClient {
+ public:
+  SuggestClient(std::weak_ptr<State> s,int id,std::string key):s_(std::move(s)),id_(id),key_(std::move(key)){}
+  void OnRequestComplete(CefRefPtr<CefURLRequest> request)override{
+    auto s=s_.lock();if(!s||s->closed||id_!=s->network_id)return;
+    auto cb=s->network_callback;s->network_callback=nullptr;s->network=nullptr;
+    auto response=request->GetResponse();
+    std::string json="{\"items\":[],\"status\":\"unavailable\"}";
+    if(!too_large_&&request->GetRequestStatus()==UR_SUCCESS&&response&&response->GetStatus()==200){json=ParseSuggestions(body_);s->cache.push_front({key_,json,GetTickCount64()});while(s->cache.size()>64)s->cache.pop_back();}
+    if(cb)cb->Success(json);
+  }
+  void OnUploadProgress(CefRefPtr<CefURLRequest>,int64_t,int64_t)override{}
+  void OnDownloadProgress(CefRefPtr<CefURLRequest>,int64_t,int64_t)override{}
+  void OnDownloadData(CefRefPtr<CefURLRequest> r,const void* data,size_t size)override{if(size>65536-body_.size()){too_large_=true;r->Cancel();return;}body_.append(static_cast<const char*>(data),size);}
+  bool GetAuthCredentials(bool,const CefString&,int,const CefString&,const CefString&,CefRefPtr<CefAuthCallback>)override{return false;}
+ private:
+  std::weak_ptr<State> s_;int id_;std::string key_,body_;bool too_large_=false;
+  IMPLEMENT_REFCOUNTING(SuggestClient);
+};
+void Timeout(std::shared_ptr<State> s,int id){if(!s->closed&&s->network_id==id&&s->network_callback)CancelNetwork(s);}
+void Remote(const std::shared_ptr<State>& s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<Callback> cb){
+  CancelNetwork(s);const std::string q=d->GetString("text"),engine=RootedStorage::Setting("search");
+  if(!ChromeFocused(s)||!rooted::OmniboxSuggestionsEnabled(RootedStorage::Setting("searchSuggestions"))||!rooted::OmniboxRemoteAllowed(q)){cb->Success("{\"items\":[],\"status\":\"local\"}");return;}
+  const bool fallback=d->GetBool("fallback");
+  const std::string base=fallback?rooted::OmniboxSuggestFallbackEndpoint(engine):rooted::OmniboxSuggestEndpoint(engine);
+  if(base.empty()){cb->Success("{\"items\":[],\"status\":\"unsupported\"}");return;}
+  const std::string key=engine+(fallback?"\nfallback\n":"\n")+q;const auto now=GetTickCount64();
+  for(const auto& entry:s->cache)if(entry.key==key&&now-entry.at<300000){cb->Success(entry.json);return;}
+  auto request=CefRequest::Create();request->SetURL(base+Encode(q));request->SetMethod("GET");
+  // ALLOW_STORED_CREDENTIALS is deliberately absent: no cookies or auth. Do not
+  // follow redirects or retry: completions must never become a tracking channel.
+  request->SetFlags(UR_FLAG_DISABLE_CACHE|UR_FLAG_STOP_ON_REDIRECT|UR_FLAG_NO_RETRY_ON_5XX);
+  s->network_callback=cb;const int id=s->network_id;
+  s->network=CefURLRequest::Create(request,new SuggestClient(s,id,key),nullptr);
+  if(!s->network){s->network_callback=nullptr;cb->Success("{\"items\":[],\"status\":\"unavailable\"}");return;}
+  CefPostDelayedTask(TID_UI,base::BindOnce(&Timeout,s,id),1800);
+}
+}
+
+bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,CefRefPtr<CefDictionaryValue> d,CefRefPtr<Callback> cb){
+  CEF_REQUIRE_UI_THREAD();const std::string command=d->GetString("cmd");
+  const bool chrome=shell->IsChrome(browser)&&frame&&frame->IsMain()&&frame->GetURL()=="rooted://app/index.html";
+  auto s=Find(shell);const bool popup=s&&s->popup&&browser->IsSame(s->popup)&&frame&&frame->IsMain()&&frame->GetURL()==kPage;
+  if(!chrome&&!popup){cb->Failure(-3,"Omnibox surface only");return true;}
+  if(!s){s=std::make_shared<State>();s->shell=shell;s->chrome=browser;states[shell]=s;}
+  if(s->closed){cb->Failure(-2,"Window closed");return true;}
+  if(popup){
+    if(command=="omniboxReady"){s->page_ready=true;DeliverModel(s);}
+    else if(command=="omniboxMeasure"){
+      if(s->visible&&d->GetInt("model")==s->model_id){
+        s->duration=Number(d,"duration",0,1500,180);s->radius=Number(d,"radius",0,80,12);s->measured=true;Position(s);
+        const int target=std::min(s->bounds.height,MulDiv(Number(d,"height",1,392,1),GetDpiForWindow(shell->NativeWindow()),96));
+        if(std::abs(s->to-target)>0.5)Animate(s,target);
+      }
+    }else if(command=="omniboxChoose"||command=="omniboxHover"){
+      const int index=d->GetInt("index"),wanted=d->GetInt("model");
+      const bool live=s->visible&&wanted==s->model_id;
+      // Only a choose may use the grace slot; hovering a closing card is noise.
+      const bool graced=!live&&command=="omniboxChoose"&&s->pending&&wanted==s->pending_id&&GetTickCount64()-s->pending_at<=kChooseGraceMs;
+      auto model=live?s->model:(graced?s->pending:nullptr);
+      auto rows=model?model->GetList("rows"):nullptr;
+      if(!rows||(live?s->tab_id:s->pending_tab)!=shell->ActiveId()||index<0||static_cast<size_t>(index)>=rows->GetSize()||GetAncestor(GetForegroundWindow(),GA_ROOT)!=shell->NativeWindow()){cb->Success("{}");return true;}
+      if(graced)s->pending=nullptr;
+      // A pointer pick is an explicit gesture: remember it so the AI request
+      // that follows the click-induced blur is still accepted.
+      if(command=="omniboxChoose")s->gesture_at=GetTickCount64();
+      auto e=CefDictionaryValue::Create();e->SetString("type",command=="omniboxChoose"?"omniboxChoose":"omniboxHover");e->SetInt("model",wanted);e->SetInt("index",index);e->SetBool("newTab",d->GetBool("newTab"));shell->ChromeEvent(Json(e));
+    }else{cb->Failure(-3,"Read-only suggestion surface");return true;}
+    cb->Success("{}");return true;
+  }
+  if(command=="omniboxSources"){
+    auto v=CefParseJSON(RootedStorage::OmniboxSourcesJson(),JSON_PARSER_RFC);auto out=v->GetDictionary();
+    out->SetString("engine",RootedStorage::Setting("search"));out->SetBool("online",rooted::OmniboxSuggestionsEnabled(RootedStorage::Setting("searchSuggestions")));
+    cb->Success(Json(out));return true;
+  }
+  if(command=="omniboxRemote"){Remote(s,d,cb);return true;}
+  if(command=="omniboxCancel"){CancelNetwork(s);cb->Success("{}");return true;}
+  if(command=="omniboxHide"){Hide(s,d->GetBool("immediate"));cb->Success("{}");return true;}
+  if(command=="omniboxPresent"){
+    auto rows=d->GetList("rows");
+    if(!ChromeFocused(s)||shell->IsFullscreen()||!rows||!rows->GetSize()||rows->GetSize()>12||Json(d).size()>65536){cb->Success("{\"shown\":false}");return true;}
+    s->anchor_x=Number(d,"x",-10000,10000);s->anchor_bottom=Number(d,"bottom",0,10000);s->anchor_width=Number(d,"width",1,10000,320);
+    s->tab_id=shell->ActiveId();s->model_id=d->GetInt("model");s->model=d->Copy(false);s->model->SetString("type","omniboxModel");s->visible=true;
+    shell->HideMenu();shell->HideDownloads();shell->HideShields();
+    EnsurePopup(s);Position(s);DeliverModel(s);cb->Success("{\"shown\":true}");return true;
+  }
+  if(command=="omniboxAsk"){
+    const std::string text=d->GetString("text"),id=d->GetString("requestId");
+    const bool foreground=GetAncestor(GetForegroundWindow(),GA_ROOT)==shell->NativeWindow();
+    const unsigned long long since=s->gesture_at?static_cast<unsigned long long>(GetTickCount64()-s->gesture_at):~0ull;
+    const bool allowed=rooted::OmniboxAskAllowed(ChromeFocused(s),foreground,since,kChooseGraceMs);
+    s->gesture_at=0;
+    if(text.empty()||text.size()>16000||id.empty()||id.size()>100||!allowed){cb->Failure(-2,"Invalid AI request");return true;}
+    Hide(s,true);if(!shell->AskFromOmnibox(text,id)){cb->Failure(-2,"Could not open assistant");return true;}cb->Success("{\"accepted\":true}");return true;
+  }
+  cb->Failure(-2,"Unknown omnibox command");return true;
+}
+void RootedOmniboxHide(RootedShell* shell,bool immediate){auto s=Find(shell);if(s&&!s->closed&&(s->visible||s->height>0||s->network))Hide(s,immediate);}
+void RootedOmniboxLayout(RootedShell* shell){auto s=Find(shell);if(!s||s->closed)return;if(shell->IsFullscreen()){RootedOmniboxHide(shell);return;}if(s->visible||s->height>0)Position(s);}
+void RootedOmniboxTick(RootedShell* shell){auto s=Find(shell);if(!s||s->closed)return;const double t=(GetTickCount64()-s->started)/static_cast<double>(std::max(1,s->motion));s->height=s->from+(s->to-s->from)*rooted::OmniboxEaseDirected(t,s->opening);if(t>=1){s->height=s->to;s->closing=false;KillTimer(shell->NativeWindow(),kMotionTimer);if(s->height==0&&s->popup)shell->PushEventTo(s->popup,"{\"type\":\"omniboxHidden\"}");}Position(s);}
+void RootedOmniboxShutdown(RootedShell* shell){auto s=Find(shell);if(!s)return;s->closed=true;KillTimer(shell->NativeWindow(),kMotionTimer);CancelNetwork(s);s->cache.clear();if(s->popup)s->popup->GetHost()->CloseBrowser(true);states.erase(shell);}
+void RootedOmniboxSettingsChanged(RootedShell* shell,const std::string& e){auto s=Find(shell);if(!s)return;CancelNetwork(s);s->cache.clear();if(s->popup)shell->PushEventTo(s->popup,e);}

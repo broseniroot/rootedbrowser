@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Rapid open/close: top tabs stay scrollable without visible scrollbars",
+    "ok": true
+  },
+  {
+    "name": "Rapid open/close: left tabs stay scrollable without visible scrollbars",
+    "ok": true
+  },
+  {
+    "name": "Rapid open/close: right tabs stay scrollable without visible scrollbars",
+    "ok": true
+  },
+  {
+    "name": "Native AI events never start a second body/detail animation; stale completion is ignored",
+    "ok": true
+  },
+  {
+    "name": "40% overlap, hysteresis and reverse: top, reduced=false",
+    "ok": true
+  },
+  {
+    "name": "40% overlap, hysteresis and reverse: top, reduced=true",
+    "ok": true
+  },
+  {
+    "name": "40% overlap, hysteresis and reverse: left, reduced=false",
+    "ok": true
+  },
+  {
+    "name": "40% overlap, hysteresis and reverse: left, reduced=true",
+    "ok": true
+  },
+  {
+    "name": "40% overlap, hysteresis and reverse: right, reduced=false",
+    "ok": true
+  },
+  {
+    "name": "40% overlap, hysteresis and reverse: right, reduced=true",
+    "ok": true
+  }
+]

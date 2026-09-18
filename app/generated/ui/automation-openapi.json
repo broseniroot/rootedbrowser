@@ -1,0 +1,1843 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "ROOTED JSON-RPC API",
+    "version": "api-e0171d02879832304dc6",
+    "description": "WebSocket JSON-RPC; x-rooted-methods is the method schema, not HTTP routes."
+  },
+  "paths": {},
+  "x-rooted-methods": [
+    {
+      "name": "ai.chat",
+      "permission": "ai",
+      "permissions": [
+        "ai"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 16000
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Открыть ROOTED AI и подставить текст без автоматической отправки.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "ai.status",
+      "permission": "ai",
+      "permissions": [
+        "ai"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Получить состояние панели/задачи AI без содержимого диалога.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "app.apiSchema",
+      "permission": "",
+      "permissions": [],
+      "params": {
+        "type": "object",
+        "properties": {
+          "surface": {
+            "type": "string",
+            "enum": [
+              "automation",
+              "module",
+              "ai"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Self-description from the compiled contract; defaults to the automation surface.",
+      "transport": "rpc",
+      "minApi": 2
+    },
+    {
+      "name": "app.info",
+      "permission": "",
+      "permissions": [],
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Получить версию приложения, API и активные порты.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "auth",
+      "permission": "",
+      "permissions": [],
+      "params": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Authenticate an external WebSocket connection.",
+      "transport": "rpc",
+      "minApi": 2
+    },
+    {
+      "name": "browser.chrome.getConfig",
+      "permission": "chrome",
+      "permissions": [
+        "chrome"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Current chrome layout (windowControls, tabsPosition, omniboxWidth) read from the design document.",
+      "transport": "rpc",
+      "minApi": 2,
+      "externalGuard": "advanced-external-rights"
+    },
+    {
+      "name": "browser.window.getState",
+      "permission": "chrome",
+      "permissions": [
+        "chrome"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Live window state (normal/minimized/maximized/fullscreen), focus flag and outer size.",
+      "transport": "rpc",
+      "minApi": 2,
+      "externalGuard": "advanced-external-rights"
+    },
+    {
+      "name": "cookies.delete",
+      "permission": "cookies",
+      "permissions": [
+        "cookies"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Удалить cookie текущего URL.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "cookies.list",
+      "permission": "cookies",
+      "permissions": [
+        "cookies"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Прочитать cookies текущего URL, включая HttpOnly.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "cookies.set",
+      "permission": "cookies",
+      "permissions": [
+        "cookies"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "secure": {
+            "type": "boolean"
+          },
+          "httpOnly": {
+            "type": "boolean"
+          },
+          "sameSite": {
+            "type": "string",
+            "enum": [
+              "Strict",
+              "Lax",
+              "None"
+            ]
+          }
+        },
+        "required": [
+          "tabId",
+          "name",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Установить cookie в области текущего URL.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "design.scopedList",
+      "permission": "design.scoped",
+      "permissions": [
+        "design.scoped"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "List only the caller's design overlays (external clients have none).",
+      "transport": "rpc",
+      "minApi": 2,
+      "externalGuard": "advanced-external-rights"
+    },
+    {
+      "name": "dom.click",
+      "permission": "dom",
+      "permissions": [
+        "dom"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Нажать существующий элемент.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "dom.fill",
+      "permission": "dom",
+      "permissions": [
+        "dom"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id": {
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId",
+          "id",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Заполнить обычное текстовое поле; password/file запрещены.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "dom.findText",
+      "permission": "dom",
+      "permissions": [
+        "dom"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "text": {
+            "type": "string"
+          },
+          "caseSensitive": {
+            "type": "boolean"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Найти буквальный текст в документе.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "dom.inspect",
+      "permission": "dom",
+      "permissions": [
+        "dom"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id": {
+            "type": "integer"
+          },
+          "includeValue": {
+            "type": "boolean"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Прочитать один элемент и его безопасное состояние.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "dom.query",
+      "permission": "dom",
+      "permissions": [
+        "dom"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "selector": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId",
+          "selector"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Найти элементы CSS-селектором с пагинацией.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "dom.scroll",
+      "permission": "dom",
+      "permissions": [
+        "dom"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId",
+          "y"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Прокрутить документ или элемент не более чем на 3000 px за вызов.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "dom.select",
+      "permission": "dom",
+      "permissions": [
+        "dom"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id": {
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId",
+          "id",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Выбрать значение native select.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "dom.snapshot",
+      "permission": "dom",
+      "permissions": [
+        "dom"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "elementOffset": {
+            "type": "integer"
+          },
+          "elementsLimit": {
+            "type": "integer"
+          },
+          "includeHTML": {
+            "type": "boolean"
+          },
+          "htmlOffset": {
+            "type": "integer"
+          },
+          "htmlLimit": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Получить безопасный снимок DOM, текста и ID элементов.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "dom.waitFor",
+      "permission": "dom",
+      "permissions": [
+        "dom"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "selector": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "visible",
+              "hidden",
+              "present",
+              "absent",
+              "ready"
+            ]
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6000
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Ждать selector/text/state локально до 6000 мс.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "downloads.cancel",
+      "permission": "downloads",
+      "permissions": [
+        "downloads"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "downloads.cancel",
+      "transport": "rpc",
+      "minApi": 2
+    },
+    {
+      "name": "downloads.list",
+      "permission": "downloads",
+      "permissions": [
+        "downloads"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "downloads.list",
+      "transport": "rpc",
+      "minApi": 2
+    },
+    {
+      "name": "downloads.open",
+      "permission": "downloads",
+      "permissions": [
+        "downloads"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "downloads.open",
+      "transport": "rpc",
+      "minApi": 2
+    },
+    {
+      "name": "downloads.remove",
+      "permission": "downloads",
+      "permissions": [
+        "downloads"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "deleteFile": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "downloads.remove",
+      "transport": "rpc",
+      "minApi": 2
+    },
+    {
+      "name": "events.subscribe",
+      "permission": "events",
+      "permissions": [
+        "events"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "string"
+            }
+          },
+          "filters": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Replace this connection's subscription set; module SDK maintains the union for the host.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "events.unsubscribe",
+      "permission": "events",
+      "permissions": [
+        "events"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Отменить подписку текущего WebSocket.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "hotkeys.add",
+      "permission": "hotkeys.write",
+      "permissions": [
+        "hotkeys.write"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "keys": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "hotkeys.add",
+      "transport": "rpc",
+      "minApi": 2
+    },
+    {
+      "name": "hotkeys.list",
+      "permission": "hotkeys.write",
+      "permissions": [
+        "hotkeys.write"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "hotkeys.list",
+      "transport": "rpc",
+      "minApi": 2
+    },
+    {
+      "name": "hotkeys.rebind",
+      "permission": "hotkeys.write",
+      "permissions": [
+        "hotkeys.write"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "keys": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "hotkeys.rebind",
+      "transport": "rpc",
+      "minApi": 2
+    },
+    {
+      "name": "hotkeys.reset",
+      "permission": "hotkeys.write",
+      "permissions": [
+        "hotkeys.write"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "hotkeys.reset",
+      "transport": "rpc",
+      "minApi": 2
+    },
+    {
+      "name": "hotkeys.trigger",
+      "permission": "hotkeys.write",
+      "permissions": [
+        "hotkeys.write"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "hotkeys.trigger",
+      "transport": "rpc",
+      "minApi": 2
+    },
+    {
+      "name": "media.get",
+      "permission": "media",
+      "permissions": [
+        "media"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer"
+          },
+          "index": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Read a reported audio/video item; no tab-level mute control.",
+      "transport": "rpc",
+      "minApi": 2,
+      "externalGuard": "advanced-external-rights"
+    },
+    {
+      "name": "media.list",
+      "permission": "media",
+      "permissions": [
+        "media"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Last reported media snapshot. Defaults to attached tab for modules.",
+      "transport": "rpc",
+      "minApi": 2,
+      "externalGuard": "advanced-external-rights"
+    },
+    {
+      "name": "nav.back",
+      "permission": "nav",
+      "permissions": [
+        "nav"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Перейти назад.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "nav.forward",
+      "permission": "nav",
+      "permissions": [
+        "nav"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Перейти вперёд.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "nav.navigate",
+      "permission": "nav",
+      "permissions": [
+        "nav"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https?://"
+          }
+        },
+        "required": [
+          "tabId",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Перейти на HTTP(S)-адрес в указанной вкладке.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "nav.reload",
+      "permission": "nav",
+      "permissions": [
+        "nav"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Перезагрузить вкладку.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "net.log",
+      "permission": "net.read",
+      "permissions": [
+        "net.read"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Прочитать события сети, полученные после net.start.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "net.responseBody",
+      "permission": "net.read",
+      "permissions": [
+        "net.read"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tabId",
+          "requestId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Прочитать тело уже захваченного ответа.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "net.start",
+      "permission": "net.read",
+      "permissions": [
+        "net.read"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Начать ограниченный мониторинг сети/console/scripts.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "page.extract",
+      "permission": "page.read",
+      "permissions": [
+        "page.read"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Извлечь текст элемента с пагинацией.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "page.screenshot",
+      "permission": "page.read",
+      "permissions": [
+        "page.read"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Снять редактированный viewport; поля и iframe замаскированы.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "page.source",
+      "permission": "page.read",
+      "permissions": [
+        "page.read"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "id": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Прочитать live HTML без password-значений.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "ping",
+      "permission": "",
+      "permissions": [],
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Проверить доступность API.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "system.get",
+      "permission": "",
+      "permissions": [],
+      "params": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Read a public allowlisted system variable.",
+      "transport": "rpc",
+      "minApi": 2,
+      "externalGuard": "advanced-external-rights"
+    },
+    {
+      "name": "system.list",
+      "permission": "",
+      "permissions": [],
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Complete module method, permission, parameter and event schema, plus legacy vars.",
+      "transport": "rpc",
+      "minApi": 2,
+      "externalGuard": "advanced-external-rights"
+    },
+    {
+      "name": "tabs.activate",
+      "permission": "tabs",
+      "permissions": [
+        "tabs"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Активировать вкладку и её окно.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "tabs.close",
+      "permission": "tabs",
+      "permissions": [
+        "tabs"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Закрыть вкладку по устойчивому tabId.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "tabs.list",
+      "permission": "tabs",
+      "permissions": [
+        "tabs"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Получить HTTP(S)-вкладки всех окон без внутренних страниц.",
+      "transport": "rpc",
+      "minApi": 1
+    },
+    {
+      "name": "tabs.open",
+      "permission": "tabs",
+      "permissions": [
+        "tabs"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "pattern": "^https?://"
+          },
+          "background": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "status": "available",
+      "summary": "Открыть HTTP(S)-вкладку; по умолчанию в фоне.",
+      "transport": "rpc",
+      "minApi": 1
+    }
+  ],
+  "x-rooted-events": [
+    {
+      "name": "tabs.changed",
+      "summary": "Состав, порядок или активность вкладок изменились.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "tabs.changed",
+          "payload": {
+            "active": 17,
+            "windowId": 1,
+            "reason": "activated"
+          }
+        }
+      }
+    },
+    {
+      "name": "tab.opened",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "tab.opened",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "tab.closed",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "tab.closed",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "tab.activated",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "tab.activated",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "tab.moved",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "tab.moved",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "nav.started",
+      "summary": "Началась main-frame навигация.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "nav.started",
+          "payload": {
+            "tabId": 17,
+            "url": "https://example.com/docs",
+            "host": "example.com",
+            "mainFrame": true
+          }
+        }
+      }
+    },
+    {
+      "name": "nav.completed",
+      "summary": "Навигация завершилась или завершилась ошибкой.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "nav.completed",
+          "payload": {
+            "tabId": 17,
+            "url": "https://example.com/docs",
+            "host": "example.com",
+            "httpStatus": 200,
+            "errorCode": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "download.started",
+      "summary": "Началась загрузка файла.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "download.started",
+          "payload": {
+            "id": 9,
+            "url": "https://example.com/file.zip",
+            "suggestedName": "file.zip"
+          }
+        }
+      }
+    },
+    {
+      "name": "download.progress",
+      "summary": "Обновился ограниченный прогресс загрузки.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "download.progress",
+          "payload": {
+            "id": 9,
+            "receivedBytes": 524288,
+            "totalBytes": 1048576,
+            "percent": 50
+          }
+        }
+      }
+    },
+    {
+      "name": "download.finished",
+      "summary": "Загрузка завершена/отменена/прервана.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "download.finished",
+          "payload": {
+            "id": 9,
+            "state": "complete",
+            "fullPath": "C:\\Users\\…\\Downloads\\RootedBrowser\\file.zip"
+          }
+        }
+      }
+    },
+    {
+      "name": "shields.blocked",
+      "summary": "Shields заблокировал запрос; событие содержит категорию и счётчик.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "shields.blocked",
+          "payload": {
+            "tabId": 17,
+            "url": "https://tracker.example/pixel",
+            "host": "tracker.example",
+            "category": "tracker",
+            "siteCount": 4
+          }
+        }
+      }
+    },
+    {
+      "name": "chrome.layout.changed",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "chrome.layout.changed",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "chrome.window.state",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "chrome.window.state",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "chrome.focus",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "chrome.focus",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "system.changed",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "system.changed",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.request.started",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.request.started",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.request.user",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.request.user",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.thinking.delta",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.thinking.delta",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.thinking.final",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.thinking.final",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.tool.call",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.tool.call",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.tool.result",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.tool.result",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.answer.delta",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.answer.delta",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.answer.final",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.answer.final",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.error",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.error",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.summary.started",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.summary.started",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.summary.completed",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.summary.completed",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.subagent.started",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.subagent.started",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.subagent.finished",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.subagent.finished",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "ai.state",
+      "summary": "Изменилась готовность, видимость, ожидание или unread AI.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "ai.state",
+          "payload": {
+            "visible": true,
+            "ready": true,
+            "running": false,
+            "waiting": false,
+            "unread": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "media.play",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "media.play",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "media.pause",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "media.pause",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "media.ended",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "media.ended",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "media.seeked",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "media.seeked",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "widget.event",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "widget.event",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "design.changed",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "design.changed",
+          "payload": {},
+          "ts": 0
+        }
+      }
+    },
+    {
+      "name": "modules.changed",
+      "summary": "Изменился реестр, статус, badge или настройки модулей.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "modules.changed",
+          "payload": {
+            "revision": 12,
+            "reason": "settings",
+            "moduleId": "example.counter"
+          }
+        }
+      }
+    },
+    {
+      "name": "module.crashed",
+      "summary": "Worker модуля завершился или превысил init timeout.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "module.crashed",
+          "payload": {
+            "moduleId": "example.counter",
+            "reason": "init-timeout",
+            "timeoutMs": 5000
+          }
+        }
+      }
+    }
+  ],
+  "x-rooted-apiRevision": "api-e0171d02879832304dc6"
+}

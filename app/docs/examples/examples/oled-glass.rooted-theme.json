@@ -1,0 +1,9 @@
+{
+  "api": "rooted.design/v1",
+  "meta": { "name": "OLED Glass", "author": "ROOTED example", "description": "Чёрный фон и полупрозрачные панели" },
+  "appearance": { "theme": "dark", "accent": "mint" },
+  "tokens": { "bg": "#000000", "surface": "#0a0d0bbb", "raised": "#171c19cc", "dialog": "#090c0add", "text": "#f4faf6", "muted": "#a7b6ac", "line": "#ffffff20", "controlLine": "#ffffff38", "accent": "#78f2aa", "accentInk": "#06130b" },
+  "background": { "type": "gradient", "color": "#000000", "gradient": "radial-gradient(circle at 50% -10%,#173a28 0,transparent 44%),linear-gradient(#000,#050806)", "image": "", "fit": "cover", "position": "center", "repeat": "no-repeat", "blur": 0, "brightness": 100, "overlay": 0 },
+  "shape": { "radius": 16, "controlRadius": 12, "tabRadius": 12, "borderWidth": 1, "shadow": "strong" },
+  "elements": { "internal.panel": { "style": { "background": "color-mix(in srgb,var(--surface) 72%,transparent)", "backdrop-filter": "blur(18px) saturate(125%)", "border": "1px solid color-mix(in srgb,var(--text) 14%,transparent)" } }, "chrome.omnibox": { "style": { "background": "#000a", "backdrop-filter": "blur(16px)" } } }
+}

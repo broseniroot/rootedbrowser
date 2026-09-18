@@ -1,0 +1,200 @@
+#include "scheme.h"
+
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <set>
+#include <string>
+
+#include "desktop_services.h"
+#include "include/cef_parser.h"
+
+#include "include/cef_stream.h"
+#include "include/base/cef_logging.h"
+#include "include/wrapper/cef_stream_resource_handler.h"
+
+namespace {
+
+std::wstring Utf8ToWide(const std::string& s) {
+  if (s.empty()) {
+    return L"";
+  }
+  int n = ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()),
+                                nullptr, 0);
+  std::wstring w(n, L'\0');
+  ::MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()),
+                        w.data(), n);
+  return w;
+}
+
+std::string ReadFileUtf8(const std::wstring& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) return std::string();
+  return std::string((std::istreambuf_iterator<char>(in)),
+                     std::istreambuf_iterator<char>());
+}
+
+// Internal pages ship with the dark default baked into <html data-theme=...>
+// and into their own <style>, so a light theme or custom tokens used to arrive
+// one frame late. The live theme is written into the document before it is
+// parsed; the injected sheet removes itself once design-api.js applies the
+// compiled theme.
+bool InjectThemeBoot(std::string* body, const std::string& scope) {
+  if (!body || body->size() > 4u * 1024u * 1024u) return false;
+  const size_t html = body->find("<html");
+  if (html == std::string::npos || html > 2048u) return false;
+  const size_t tag_end = body->find('>', html);
+  if (tag_end == std::string::npos) return false;
+  std::string tag = body->substr(html, tag_end - html + 1);
+  for (const char* attr : {"data-theme", "data-accent"}) {
+    for (size_t at = tag.find(attr); at != std::string::npos; at = tag.find(attr)) {
+      const size_t open = tag.find('"', at);
+      const size_t close =
+          open == std::string::npos ? std::string::npos : tag.find('"', open + 1);
+      if (close == std::string::npos) break;
+      tag.erase(at, close - at + 1);
+    }
+  }
+  const size_t insert_at = tag.rfind('>');
+  if (insert_at == std::string::npos) return false;
+  tag.insert(insert_at, " " + RootedThemeBootAttributes());
+  body->replace(html, tag_end - html + 1, tag);
+  // Last in <head>: the page's own defaults must not win the cascade.
+  const size_t head_end = body->find("</head>");
+  if (head_end != std::string::npos)
+    body->insert(head_end, RootedThemeBootStyle(scope) + "\n");
+  return true;
+}
+
+// Same mapping as RootedDesign.detectScope(): the boot sheet and the first
+// script apply must pick the same scope, otherwise the frames differ.
+std::string BootScopeFor(const std::string& path) {
+  struct Entry { const char* path; const char* scope; };
+  static const Entry pages[] = {
+      {"/index.html", "chrome"},
+      {"/omnibox-popup.html", "chrome"},
+      {"/ai.html", "ai"},
+      {"/menu.html", "menu"},
+      {"/confirm.html", "confirm"},
+      {"/session.html", "session"},
+      {"/downloads-popup.html", "downloadsPopup"},
+      {"/shields-popup.html", "shieldsPopup"},
+      {"/password-manager.html", "passwords"},
+      {"/import.html", "import"},
+      {"/hotkeys.html", "hotkeys"},
+      {"/automation.html", "automation"},
+      {"/modules.html", "modules"},
+      {"/design.html", "design"},
+      {"/settings.html", "settings"},
+      {"/shields.html", "shields"},
+      {"/downloads.html", "downloads"},
+      {"/providers.html", "providers"},
+      {"/data.html", "history"},
+      {"/newtab.html", "newtab"},
+  };
+  for (const auto& entry : pages)
+    if (path == entry.path) return entry.scope;
+  const std::string suffix = ".html";
+  return path.size() > suffix.size() &&
+                 path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0
+             ? std::string("internal")
+             : std::string();
+}
+
+std::string MimeFor(const std::string& path) {
+  auto ends = [&path](const char* ext) {
+    const size_t len = ::strlen(ext);
+    return path.size() >= len &&
+           path.compare(path.size() - len, len, ext) == 0;
+  };
+  if (ends(".html") || ends(".htm")) return "text/html";
+  if (ends(".css")) return "text/css";
+  if (ends(".js")) return "text/javascript";
+  if (ends(".svg")) return "image/svg+xml";
+  if (ends(".png")) return "image/png";
+  if (ends(".jpg") || ends(".jpeg")) return "image/jpeg";
+  if (ends(".ico")) return "image/x-icon";
+  if (ends(".json")) return "application/json";
+  if (ends(".md")) return "text/markdown";
+  if (ends(".zip")) return "application/zip";
+  return "application/octet-stream";
+}
+
+}  // namespace
+
+std::wstring ExeDirW() {
+  wchar_t path[MAX_PATH] = {};
+  ::GetModuleFileNameW(nullptr, path, MAX_PATH);
+  std::wstring dir(path);
+  const size_t slash = dir.find_last_of(L"\\/");
+  if (slash != std::wstring::npos) {
+    dir.resize(slash);
+  }
+  return dir;
+}
+
+CefRefPtr<CefResourceHandler> UiSchemeFactory::Create(
+    CefRefPtr<CefBrowser>,
+    CefRefPtr<CefFrame>,
+    const CefString&,
+    CefRefPtr<CefRequest> request) {
+  const std::string url = request->GetURL();
+  const std::string prefix = "rooted://";
+  if (url.rfind(prefix, 0) != 0) {
+    return nullptr;
+  }
+  // Parse "rooted://<host>/<path>". Pretty hosts (rooted://history,
+  // rooted://bookmarks, rooted://settings) map to their pages so the address
+  // bar shows short URLs like brave://history.
+  CefURLParts parts;
+  if(!CefParseURL(url,parts)) return nullptr;
+  const std::string host=CefString(&parts.host);
+  std::string path=CefString(&parts.path);
+  // Pretty hosts rewrite only their root document. Any other path is served
+  // as requested so a page opened inside rooted://<host> stays same-origin:
+  // the design CSS inspector reads computed styles through an iframe, and a
+  // cross-origin frame throws SecurityError instead of returning styles.
+  static const std::set<std::string> ui_hosts={"app","history","bookmarks","settings","downloads","shields","design","automation","modules","import","hotkeys","passwords"};
+  if(!ui_hosts.count(host))return nullptr;
+  if(path.empty()||path=="/"){
+    if(host=="app")path="/index.html";
+    else if(host=="history"||host=="bookmarks")path="/data.html";
+    else if(host=="passwords")path="/password-manager.html";
+    else path="/"+host+".html";
+  }
+  static const std::set<std::string> files={"/omnibox-core.js","/omnibox-worker.js","/omnibox.js","/omnibox-popup.html","/omnibox-popup.js","/omnibox.css","/downloads.js","/rooted-transfer-extension.zip","/password-manager.html","/password-manager.css","/password-manager.js","/password-fill.js","/index.html","/app.css","/app.js","/newtab.html","/data.html","/history.html","/bookmarks.html","/settings.html","/downloads.html","/menu.html","/session.html","/confirm.html","/error.html","/logo-round.png","/logo-strip.png","/common.js","/ai.html","/ai.css","/ai.js","/api-contract.generated.js","/rooted-api.catalog.json","/ai-core.js","/ai-runtime.js","/agent-runtime.js","/downloads-popup.html","/providers.html","/providers.js","/providers.css","/ai-state.js","/greeting.js","/markdown-it.min.js","/model-catalog.js","/model-picker.js","/chat-view.js","/markdown-worker.js","/drilldown.js","/lightbox.js","/shields.html","/shields-popup.html","/design.html","/design-page.js","/automation.html","/modules.html","/import.html","/hotkeys.html","/automation-openapi.json","/rooted-automation-api.md","/rooted-module-api.md","/rooted-module-manifest.schema.json","/phase6-docs.zip","/rooted-design-api.md","/rooted-design-docs.zip","/rooted-design-theme.schema.json"};
+  if(!files.count(path))return nullptr;
+
+  const std::wstring file = root_ + Utf8ToWide(path);
+  CefRefPtr<CefStreamReader> stream = CefStreamReader::CreateForFile(file);
+  if (!stream) {
+    LOG(ERROR) << "rooted ui: cannot open " << path;
+    return nullptr;
+  }
+  const std::string mime = MimeFor(path);
+  LOG(INFO) << "rooted ui: " << url << " -> mime " << mime;
+  // Pre-paint theme. CefStreamReader::CreateForData copies the buffer, so the
+  // local string may go out of scope right after this block.
+  std::string themed_body;
+  if (mime == "text/html") {
+    themed_body = ReadFileUtf8(file);
+    if (!themed_body.empty() && InjectThemeBoot(&themed_body, BootScopeFor(path))) {
+      CefRefPtr<CefStreamReader> themed = CefStreamReader::CreateForData(
+          const_cast<char*>(themed_body.data()), themed_body.size());
+      if (themed) stream = themed;
+    }
+  }
+  // No-Cache for internal pages: otherwise Chromium serves stale chrome HTML
+  // across rebuilds (UI "does not change" after a fresh build).
+  CefResponse::HeaderMap headers;
+  headers.insert(std::make_pair("Cache-Control", "no-store, no-cache, must-revalidate"));
+  headers.insert(std::make_pair("Pragma", "no-cache"));
+  headers.insert(std::make_pair("Expires", "0"));
+  headers.insert({"X-Content-Type-Options","nosniff"});
+  const std::string connect=path=="/automation.html"?"ws://127.0.0.1:*":"'none'";
+  headers.insert({"Content-Security-Policy","default-src 'self' rooted:; script-src 'self' rooted://app 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' rooted: data: https:; img-src 'self' rooted: data: blob: https: http:; media-src 'self' rooted: data: blob: https: http:; worker-src 'self' rooted://app; connect-src "+connect+"; object-src 'none'; base-uri 'none'; frame-src 'self' rooted://app; frame-ancestors rooted://app rooted://history rooted://bookmarks rooted://settings rooted://downloads rooted://shields rooted://design rooted://automation rooted://modules rooted://import rooted://hotkeys rooted://passwords"});
+  headers.insert({"Permissions-Policy","camera=(), microphone=(), geolocation=()"});
+  if(path=="/rooted-transfer-extension.zip"||path=="/rooted-design-api.md"||path=="/rooted-design-docs.zip"||path=="/rooted-design-theme.schema.json"||path=="/automation-openapi.json"||path=="/rooted-module-manifest.schema.json"||path=="/phase6-docs.zip")
+    headers.insert({"Content-Disposition","attachment; filename=\""+path.substr(1)+"\""});
+  return new CefStreamResourceHandler(200, "OK", mime, headers, stream);
+}

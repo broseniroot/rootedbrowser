@@ -1,0 +1,26 @@
+[
+  {
+    "name": "HTTP 400 + same provider, another model sends a fresh request to the selected model",
+    "ok": true
+  },
+  {
+    "name": "HTTP 400 + another provider sends a fresh request to the selected model",
+    "ok": true
+  },
+  {
+    "name": "Recovery retains completed side-effect tool result without executing it twice",
+    "ok": true
+  },
+  {
+    "name": "Error objects normalize HTTP status; billing errors do not auto-retry even as 429",
+    "ok": true
+  },
+  {
+    "name": "Telegram media tool dispatches through AI once and receipt survives recovery",
+    "ok": true
+  },
+  {
+    "name": "Unadvertised side-effect tool is rejected before native dispatch and recovery keeps the error",
+    "ok": true
+  }
+]

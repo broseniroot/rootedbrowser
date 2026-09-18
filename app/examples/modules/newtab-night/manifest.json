@@ -1,0 +1,9 @@
+{
+  "id": "newtab-night",
+  "name": "Newtab night (scoped only)",
+  "version": "1.0.0",
+  "minApi": 2,
+  "entry": "main.js",
+  "description": "Temporary newtab colors. Disable to restore your unchanged theme.",
+  "permissions": ["design.scoped"]
+}

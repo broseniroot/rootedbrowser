@@ -1,0 +1,427 @@
+{
+  "group": "offline",
+  "inputCheckpoint": null,
+  "sourceTreeSha256": "4dabaed98cab9ac19074b1a81aa4566c9e3a806d0dde91ce84f4de2ce89ce1e9",
+  "sourceFileCount": 428,
+  "sourceHashScope": "app/ excluding verification, dependencies, caches and build/",
+  "nativeWindowsBuildPerformed": false,
+  "realProfileOrProviderTestPerformed": false,
+  "complete": true,
+  "results": [
+    {
+      "name": "ai_panel_geometry_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\ai_panel_geometry_offline.py"
+      ],
+      "exitCode": 1,
+      "seconds": 0.33,
+      "log": "ai_panel_geometry_offline.py.log"
+    },
+    {
+      "name": "bookmark_html_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\bookmark_html_offline.py"
+      ],
+      "exitCode": 1,
+      "seconds": 0.37,
+      "log": "bookmark_html_offline.py.log"
+    },
+    {
+      "name": "bugfix_r8948_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\bugfix_r8948_offline.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.21,
+      "log": "bugfix_r8948_offline.py.log"
+    },
+    {
+      "name": "generated_resources_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\generated_resources_offline.py"
+      ],
+      "exitCode": 0,
+      "seconds": 7.09,
+      "log": "generated_resources_offline.py.log"
+    },
+    {
+      "name": "import_cookies_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\import_cookies_offline.py"
+      ],
+      "exitCode": 1,
+      "seconds": 0.83,
+      "log": "import_cookies_offline.py.log"
+    },
+    {
+      "name": "import_metadata_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\import_metadata_offline.py"
+      ],
+      "exitCode": 1,
+      "seconds": 0.27,
+      "log": "import_metadata_offline.py.log"
+    },
+    {
+      "name": "lifecycle_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\lifecycle_offline.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.31,
+      "log": "lifecycle_offline.py.log"
+    },
+    {
+      "name": "omnibox_policy_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\omnibox_policy_offline.py"
+      ],
+      "exitCode": 1,
+      "seconds": 0.32,
+      "log": "omnibox_policy_offline.py.log"
+    },
+    {
+      "name": "password_native_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\password_native_offline.py"
+      ],
+      "exitCode": 1,
+      "seconds": 0.25,
+      "log": "password_native_offline.py.log"
+    },
+    {
+      "name": "password_registration_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\password_registration_offline.py"
+      ],
+      "exitCode": 1,
+      "seconds": 0.4,
+      "log": "password_registration_offline.py.log"
+    },
+    {
+      "name": "password_target_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\password_target_offline.py"
+      ],
+      "exitCode": 1,
+      "seconds": 0.51,
+      "log": "password_target_offline.py.log"
+    },
+    {
+      "name": "phase6_deep_static.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\phase6_deep_static.py"
+      ],
+      "exitCode": 0,
+      "seconds": 5.2,
+      "log": "phase6_deep_static.py.log"
+    },
+    {
+      "name": "phase6_release_audit.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\phase6_release_audit.py"
+      ],
+      "exitCode": 0,
+      "seconds": 4.65,
+      "log": "phase6_release_audit.py.log"
+    },
+    {
+      "name": "phase6_static.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\phase6_static.py"
+      ],
+      "exitCode": 1,
+      "seconds": 2.04,
+      "log": "phase6_static.py.log"
+    },
+    {
+      "name": "phase6_v2_real_static.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\phase6_v2_real_static.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.11,
+      "log": "phase6_v2_real_static.py.log"
+    },
+    {
+      "name": "phase7_round3_static.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\phase7_round3_static.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "phase7_round3_static.py.log"
+    },
+    {
+      "name": "phase7_round4_static.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\phase7_round4_static.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.12,
+      "log": "phase7_round4_static.py.log"
+    },
+    {
+      "name": "phase7_round5_static.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\phase7_round5_static.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.12,
+      "log": "phase7_round5_static.py.log"
+    },
+    {
+      "name": "phase7_round6_performance.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\phase7_round6_performance.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.18,
+      "log": "phase7_round6_performance.py.log"
+    },
+    {
+      "name": "phase7_round7_ui.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\phase7_round7_ui.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.18,
+      "log": "phase7_round7_ui.py.log"
+    },
+    {
+      "name": "phase7_static.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\phase7_static.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.17,
+      "log": "phase7_static.py.log"
+    },
+    {
+      "name": "regression_api_contract.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\regression_api_contract.py"
+      ],
+      "exitCode": 0,
+      "seconds": 5.65,
+      "log": "regression_api_contract.py.log"
+    },
+    {
+      "name": "regression_background_ai.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\regression_background_ai.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.88,
+      "log": "regression_background_ai.py.log"
+    },
+    {
+      "name": "regression_close_modules.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\regression_close_modules.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.14,
+      "log": "regression_close_modules.py.log"
+    },
+    {
+      "name": "regression_menu_navigation.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\regression_menu_navigation.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.13,
+      "log": "regression_menu_navigation.py.log"
+    },
+    {
+      "name": "regression_v68.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\regression_v68.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.4,
+      "log": "regression_v68.py.log"
+    },
+    {
+      "name": "run_api_checks.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\run_api_checks.py"
+      ],
+      "exitCode": 0,
+      "seconds": 7.47,
+      "log": "run_api_checks.py.log"
+    },
+    {
+      "name": "telegram_media_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\telegram_media_offline.py"
+      ],
+      "exitCode": 1,
+      "seconds": 0.18,
+      "log": "telegram_media_offline.py.log"
+    },
+    {
+      "name": "telegram_native_offline.py",
+      "command": [
+        "C:\\Users\\tobol\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\telegram_native_offline.py"
+      ],
+      "exitCode": 1,
+      "seconds": 0.22,
+      "log": "telegram_native_offline.py.log"
+    },
+    {
+      "name": "agent_summary_offline.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\agent_summary_offline.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "agent_summary_offline.mjs.log"
+    },
+    {
+      "name": "ai_clarification_media_offline.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\ai_clarification_media_offline.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 0.24,
+      "log": "ai_clarification_media_offline.mjs.log"
+    },
+    {
+      "name": "ai_dsml_offline.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\ai_dsml_offline.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 0.17,
+      "log": "ai_dsml_offline.mjs.log"
+    },
+    {
+      "name": "cookie_transfer_offline.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\cookie_transfer_offline.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 0.99,
+      "log": "cookie_transfer_offline.mjs.log"
+    },
+    {
+      "name": "frame_and_navigation_contract_offline.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\frame_and_navigation_contract_offline.mjs"
+      ],
+      "exitCode": 1,
+      "seconds": 0.18,
+      "log": "frame_and_navigation_contract_offline.mjs.log"
+    },
+    {
+      "name": "omnibox_core_offline.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\omnibox_core_offline.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 0.69,
+      "log": "omnibox_core_offline.mjs.log"
+    },
+    {
+      "name": "password_manager_offline.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\password_manager_offline.mjs"
+      ],
+      "exitCode": 1,
+      "seconds": 0.22,
+      "log": "password_manager_offline.mjs.log"
+    },
+    {
+      "name": "password_save_offline.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\password_save_offline.mjs"
+      ],
+      "exitCode": 1,
+      "seconds": 0.16,
+      "log": "password_save_offline.mjs.log"
+    },
+    {
+      "name": "regression_api_contract.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\regression_api_contract.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 0.14,
+      "log": "regression_api_contract.mjs.log"
+    },
+    {
+      "name": "regression_jscript_runtime.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\regression_jscript_runtime.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "regression_jscript_runtime.mjs.log"
+    },
+    {
+      "name": "telegram_offline.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\telegram_offline.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 0.57,
+      "log": "telegram_offline.mjs.log"
+    },
+    {
+      "name": "theme_tabs_offline.mjs",
+      "command": [
+        "node",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\tests\\theme_tabs_offline.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 0.92,
+      "log": "theme_tabs_offline.mjs.log"
+    }
+  ],
+  "timestampUtc": "2026-09-18T13:00:24.608406+00:00",
+  "passedCommands": 27,
+  "totalCommands": 41,
+  "sourceTreeSha256After": "4dabaed98cab9ac19074b1a81aa4566c9e3a806d0dde91ce84f4de2ce89ce1e9",
+  "sourceTreeUnchanged": true
+}

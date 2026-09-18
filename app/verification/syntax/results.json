@@ -1,0 +1,677 @@
+{
+  "group": "syntax",
+  "inputCheckpoint": null,
+  "sourceTreeSha256": "4dabaed98cab9ac19074b1a81aa4566c9e3a806d0dde91ce84f4de2ce89ce1e9",
+  "sourceFileCount": 428,
+  "sourceHashScope": "app/ excluding verification, dependencies, caches and build/",
+  "nativeWindowsBuildPerformed": false,
+  "realProfileOrProviderTestPerformed": false,
+  "complete": true,
+  "results": [
+    {
+      "name": "ui-source-agent-runtime.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\agent-runtime.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.37,
+      "log": "ui-source-agent-runtime.js.log"
+    },
+    {
+      "name": "ui-source-ai-core.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\ai-core.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-source-ai-core.js.log"
+    },
+    {
+      "name": "ui-source-ai-runtime.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\ai-runtime.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-source-ai-runtime.js.log"
+    },
+    {
+      "name": "ui-source-ai-state.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\ai-state.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-source-ai-state.js.log"
+    },
+    {
+      "name": "ui-source-ai.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\ai.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-source-ai.js.log"
+    },
+    {
+      "name": "ui-source-api-contract.generated.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\api-contract.generated.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-api-contract.generated.js.log"
+    },
+    {
+      "name": "ui-source-app.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\app.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-app.js.log"
+    },
+    {
+      "name": "ui-source-chat-view.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\chat-view.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.15,
+      "log": "ui-source-chat-view.js.log"
+    },
+    {
+      "name": "ui-source-common.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\common.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.12,
+      "log": "ui-source-common.js.log"
+    },
+    {
+      "name": "ui-source-design-api.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\design-api.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.16,
+      "log": "ui-source-design-api.js.log"
+    },
+    {
+      "name": "ui-source-design-page.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\design-page.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.12,
+      "log": "ui-source-design-page.js.log"
+    },
+    {
+      "name": "ui-source-dom-tools.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\dom-tools.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.12,
+      "log": "ui-source-dom-tools.js.log"
+    },
+    {
+      "name": "ui-source-downloads.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\downloads.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-downloads.js.log"
+    },
+    {
+      "name": "ui-source-drilldown.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\drilldown.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-drilldown.js.log"
+    },
+    {
+      "name": "ui-source-greeting.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\greeting.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-greeting.js.log"
+    },
+    {
+      "name": "ui-source-lightbox.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\lightbox.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.11,
+      "log": "ui-source-lightbox.js.log"
+    },
+    {
+      "name": "ui-source-markdown-worker.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\markdown-worker.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-markdown-worker.js.log"
+    },
+    {
+      "name": "ui-source-model-catalog.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\model-catalog.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-model-catalog.js.log"
+    },
+    {
+      "name": "ui-source-model-picker.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\model-picker.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-source-model-picker.js.log"
+    },
+    {
+      "name": "ui-source-module-design.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\module-design.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-module-design.js.log"
+    },
+    {
+      "name": "ui-source-notifications.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\notifications.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-notifications.js.log"
+    },
+    {
+      "name": "ui-source-omnibox-core.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\omnibox-core.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-omnibox-core.js.log"
+    },
+    {
+      "name": "ui-source-omnibox-popup.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\omnibox-popup.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-source-omnibox-popup.js.log"
+    },
+    {
+      "name": "ui-source-omnibox-worker.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\omnibox-worker.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-omnibox-worker.js.log"
+    },
+    {
+      "name": "ui-source-omnibox.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\omnibox.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.08,
+      "log": "ui-source-omnibox.js.log"
+    },
+    {
+      "name": "ui-source-pages.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\pages.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-pages.js.log"
+    },
+    {
+      "name": "ui-source-password-fill.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\password-fill.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-source-password-fill.js.log"
+    },
+    {
+      "name": "ui-source-password-manager.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\password-manager.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.13,
+      "log": "ui-source-password-manager.js.log"
+    },
+    {
+      "name": "ui-source-password-page-agent.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\password-page-agent.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.12,
+      "log": "ui-source-password-page-agent.js.log"
+    },
+    {
+      "name": "ui-source-phase6.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\phase6.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-source-phase6.js.log"
+    },
+    {
+      "name": "ui-source-preview.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\preview.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-source-preview.js.log"
+    },
+    {
+      "name": "ui-source-providers.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\providers.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.11,
+      "log": "ui-source-providers.js.log"
+    },
+    {
+      "name": "ui-source-shields.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui-source\\shields.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.08,
+      "log": "ui-source-shields.js.log"
+    },
+    {
+      "name": "ui-agent-runtime.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\agent-runtime.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-agent-runtime.js.log"
+    },
+    {
+      "name": "ui-ai-core.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\ai-core.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.12,
+      "log": "ui-ai-core.js.log"
+    },
+    {
+      "name": "ui-ai-runtime.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\ai-runtime.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.11,
+      "log": "ui-ai-runtime.js.log"
+    },
+    {
+      "name": "ui-ai-state.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\ai-state.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-ai-state.js.log"
+    },
+    {
+      "name": "ui-ai.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\ai.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-ai.js.log"
+    },
+    {
+      "name": "ui-api-contract.generated.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\api-contract.generated.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.11,
+      "log": "ui-api-contract.generated.js.log"
+    },
+    {
+      "name": "ui-app.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\app.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-app.js.log"
+    },
+    {
+      "name": "ui-chat-view.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\chat-view.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-chat-view.js.log"
+    },
+    {
+      "name": "ui-common.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\common.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.11,
+      "log": "ui-common.js.log"
+    },
+    {
+      "name": "ui-design-page.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\design-page.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-design-page.js.log"
+    },
+    {
+      "name": "ui-downloads.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\downloads.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-downloads.js.log"
+    },
+    {
+      "name": "ui-drilldown.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\drilldown.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-drilldown.js.log"
+    },
+    {
+      "name": "ui-greeting.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\greeting.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.08,
+      "log": "ui-greeting.js.log"
+    },
+    {
+      "name": "ui-lightbox.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\lightbox.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-lightbox.js.log"
+    },
+    {
+      "name": "ui-markdown-it.min.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\markdown-it.min.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-markdown-it.min.js.log"
+    },
+    {
+      "name": "ui-markdown-worker.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\markdown-worker.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-markdown-worker.js.log"
+    },
+    {
+      "name": "ui-model-catalog.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\model-catalog.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-model-catalog.js.log"
+    },
+    {
+      "name": "ui-model-picker.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\model-picker.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "ui-model-picker.js.log"
+    },
+    {
+      "name": "ui-omnibox-core.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\omnibox-core.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.08,
+      "log": "ui-omnibox-core.js.log"
+    },
+    {
+      "name": "ui-omnibox-popup.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\omnibox-popup.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.08,
+      "log": "ui-omnibox-popup.js.log"
+    },
+    {
+      "name": "ui-omnibox-worker.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\omnibox-worker.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.08,
+      "log": "ui-omnibox-worker.js.log"
+    },
+    {
+      "name": "ui-omnibox.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\omnibox.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.08,
+      "log": "ui-omnibox.js.log"
+    },
+    {
+      "name": "ui-password-fill.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\password-fill.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-password-fill.js.log"
+    },
+    {
+      "name": "ui-password-manager.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\password-manager.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.08,
+      "log": "ui-password-manager.js.log"
+    },
+    {
+      "name": "ui-providers.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\ui\\providers.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.09,
+      "log": "ui-providers.js.log"
+    },
+    {
+      "name": "transfer-extension-open.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\transfer-extension\\open.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.1,
+      "log": "transfer-extension-open.js.log"
+    },
+    {
+      "name": "transfer-extension-transfer.js",
+      "command": [
+        "node",
+        "--check",
+        "C:\\Users\\tobol\\Desktop\\SenoOS\\app\\transfer-extension\\transfer.js"
+      ],
+      "exitCode": 0,
+      "seconds": 0.13,
+      "log": "transfer-extension-transfer.js.log"
+    }
+  ],
+  "timestampUtc": "2026-09-18T12:59:40.651509+00:00",
+  "passedCommands": 60,
+  "totalCommands": 60,
+  "sourceTreeSha256After": "4dabaed98cab9ac19074b1a81aa4566c9e3a806d0dde91ce84f4de2ce89ce1e9",
+  "sourceTreeUnchanged": true
+}

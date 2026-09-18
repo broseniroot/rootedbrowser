@@ -1,0 +1,40 @@
+<h2 class="section-title">Уведомления ИИ</h2>
+<section id="notificationSettings" class="notification-settings">
+  <div class="notify-intro"><div><h3>Задача готова. Вы в курсе.</h3><p>Узнавайте о результатах и уточнениях, даже когда панель ИИ закрыта.</p></div><span class="notify-private">Локальные настройки</span></div>
+  <div class="panel notify-preferences">
+    <label class="notify-toggle-row" for="notify-desktop"><span><strong>Уведомления Windows</strong><small>Когда окно неактивно или панель ИИ скрыта</small></span><input id="notify-desktop" type="checkbox" checked><span class="notify-switch" aria-hidden="true"></span></label>
+    <label class="notify-toggle-row" for="notify-always"><span><strong>Уведомлять всегда</strong><small>Telegram и Discord — даже при открытой панели</small></span><input id="notify-always" type="checkbox"><span class="notify-switch" aria-hidden="true"></span></label>
+  </div>
+  <h3 class="notify-section-heading">Что отправлять</h3>
+  <div class="panel notify-preferences">
+    <label class="notify-toggle-row" for="notify-includeSummary"><span><strong>Краткий итог задачи</strong><small>До 480 символов из видимого ответа. Без отдельного запроса к модели.</small></span><input id="notify-includeSummary" type="checkbox"><span class="notify-switch" aria-hidden="true"></span></label>
+    <label class="notify-toggle-row" for="notify-includeTitle"><span><strong>Название диалога</strong><small>В раскрывающемся разделе «О задаче» в Telegram</small></span><input id="notify-includeTitle" type="checkbox"><span class="notify-switch" aria-hidden="true"></span></label>
+  </div>
+  <p class="notify-privacy-note"><span data-icon="lock" aria-hidden="true"></span><span>По умолчанию — только статус, без содержимого переписки. Итог и название могут содержать личные данные: включайте их только для доверенного получателя.</span></p>
+  <h3 class="notify-section-heading">Куда доставлять</h3>
+  <details class="notification-service" open>
+    <summary><span class="notify-service-mark telegram-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m3 11 18-7-4 16-6-5-4 2 1-6 9-4-7 7"/></svg></span><span class="notify-service-title"><strong>Telegram</strong><small>Rich Messages · Bot API 10.3</small></span><span class="notify-service-state" id="notify-telegram-state">Не подключён</span><span class="notify-chevron" aria-hidden="true"></span></summary>
+    <div class="notify-service-body">
+      <label class="notify-toggle-row" for="notify-telegram"><span><strong>Доставка в Telegram</strong><small>Готовые ответы и запросы на уточнение</small></span><input id="notify-telegram" type="checkbox"><span class="notify-switch" aria-hidden="true"></span></label>
+      <div class="notify-field-grid"><label class="notification-field">Chat ID<input id="notify-telegram-target" autocomplete="off" spellcheck="false" maxlength="70" placeholder="Например, -1001234567890"><small>Личный чат, группа или канал</small></label><label class="notification-field">Токен бота<input id="notify-telegram-token" type="password" autocomplete="new-password" spellcheck="false" placeholder="Вставьте новый или оставьте пустым"><small id="notify-telegram-saved">Токен не задан</small></label></div>
+      <label class="notify-toggle-row" for="notify-telegram-feedback"><span><strong>Ответы из личного Telegram</strong><small>Разрешить отправку текста уточнения боту и продолжение задачи по вашему Reply. По умолчанию выключено.</small></span><input id="notify-telegram-feedback" type="checkbox"><span class="notify-switch" aria-hidden="true"></span></label>
+      <label class="notify-toggle-row" for="notify-telegram-control"><span><strong>Управление ИИ из Telegram</strong><small>Команды /ask, /model, /provider, /think, /mode, /queue, /stop и ответы на уточнения прямо из личного чата. Нужна включённая доставка и числовой Chat ID. По умолчанию выключено.</small></span><input id="notify-telegram-control" type="checkbox"><span class="notify-switch" aria-hidden="true"></span></label>
+      <p class="notification-note">Только личный числовой Chat ID. Ответ принимается от владельца этого ID, на конкретное сообщение-вопрос, в течение 30 минут. Группы, новые команды и работа при закрытом браузере не поддерживаются. Нужен отдельный бот без webhook и других getUpdates-клиентов. Подтверждения режима Confirm остаются в ROOTED.</p>
+      <details class="notify-preview"><summary>Предпросмотр структуры сообщения</summary><div class="notify-message-preview"><span class="notify-preview-label">ROOTED AI</span><h4>Задача завершена</h4><blockquote id="notify-preview-summary">Краткий итог выключен. Передаётся только факт готовности.</blockquote><details id="notify-preview-title" hidden><summary>О задаче</summary><p>Название вашего диалога</p></details><footer>Полный результат — в ROOTED</footer></div><small>Схема Rich Message. Точный вид зависит от клиента Telegram.</small></details>
+      <div class="notify-service-bottom"><button type="button" class="button" id="notify-telegram-test">Отправить тест</button><details class="notify-remove"><summary>Управление токеном</summary><label><input id="notify-telegram-clear" type="checkbox"> Удалить токен и отключить при сохранении</label></details></div>
+      <p class="notification-note">Напишите боту /start в личном чате. Для группы или канала дайте боту право отправлять сообщения. Обычные уведомления используют sendRichMessage; уточнения с обратной связью — sendMessage с Reply.</p>
+    </div>
+  </details>
+  <details class="notification-service">
+    <summary><span class="notify-service-mark discord-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 6 3 17l4 2 2-2h6l2 2 4-2-3-11-4-1-1 2h-2L10 5Z"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/></svg></span><span class="notify-service-title"><strong>Discord</strong><small>Карточка результата · Bot API</small></span><span class="notify-service-state" id="notify-discord-state">Не подключён</span><span class="notify-chevron" aria-hidden="true"></span></summary>
+    <div class="notify-service-body">
+      <label class="notify-toggle-row" for="notify-discord"><span><strong>Доставка в Discord</strong><small>Канал сервера или личный чат</small></span><input id="notify-discord" type="checkbox"><span class="notify-switch" aria-hidden="true"></span></label>
+      <div class="notify-field-grid"><label class="notification-field">Получатель<select id="notify-discord-type"><option value="channel">Канал сервера</option><option value="user">Личный чат</option></select></label><label class="notification-field">ID получателя<input id="notify-discord-target" autocomplete="off" spellcheck="false" maxlength="70" placeholder="123456789012345678"></label></div>
+      <label class="notification-field">Токен бота<input id="notify-discord-token" type="password" autocomplete="new-password" spellcheck="false" placeholder="Вставьте новый или оставьте пустым"><small id="notify-discord-saved">Токен не задан</small></label>
+      <div class="notify-service-bottom"><button type="button" class="button" id="notify-discord-test">Отправить тест</button><details class="notify-remove"><summary>Управление токеном</summary><label><input id="notify-discord-clear" type="checkbox"> Удалить токен и отключить при сохранении</label></details></div>
+      <p class="notification-note">Используйте токен бота, не аккаунта. Нужны View Channel, Send Messages и Embed Links. Доставка в личный чат зависит от настроек получателя.</p>
+    </div>
+  </details>
+  <div class="notify-save-bar"><p id="notificationStatus" role="status" aria-live="polite">Изменения сохраняются отдельно от настроек браузера.</p><button type="button" class="button primary" id="notificationSave">Сохранить</button></div>
+  <p class="notification-note notify-footnote">Ключи защищены Windows DPAPI и не доступны модели. Тест отправляет пример только по сохранённым настройкам. Для доставки браузер должен работать; Windows может подавлять уведомления в режиме «Не беспокоить».</p>
+</section>

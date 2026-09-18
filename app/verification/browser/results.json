@@ -1,0 +1,127 @@
+{
+  "group": "browser",
+  "inputCheckpoint": null,
+  "sourceTreeSha256": "04216973f359545e9bdc22c61582d32fa8d27acde3da9796514f46a45d71b756",
+  "sourceFileCount": 333,
+  "sourceHashScope": "app/ excluding verification, dependencies, caches and build/",
+  "nativeWindowsBuildPerformed": false,
+  "realProfileOrProviderTestPerformed": false,
+  "complete": true,
+  "results": [
+    {
+      "name": "ai_menu_browser.mjs",
+      "command": [
+        "node",
+        "/vercel/sandbox/data/proj/app/tests/ai_menu_browser.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 8.84,
+      "log": "ai_menu_browser.mjs.log"
+    },
+    {
+      "name": "ai_recovery_browser.mjs",
+      "command": [
+        "node",
+        "/vercel/sandbox/data/proj/app/tests/ai_recovery_browser.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 8.04,
+      "log": "ai_recovery_browser.mjs.log"
+    },
+    {
+      "name": "downloads_browser.mjs",
+      "command": [
+        "node",
+        "/vercel/sandbox/data/proj/app/tests/downloads_browser.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 8.26,
+      "log": "downloads_browser.mjs.log"
+    },
+    {
+      "name": "import_browser.mjs",
+      "command": [
+        "node",
+        "/vercel/sandbox/data/proj/app/tests/import_browser.mjs"
+      ],
+      "exitCode": 1,
+      "seconds": 1.92,
+      "log": "import_browser.mjs.log"
+    },
+    {
+      "name": "omnibox_browser.mjs",
+      "command": [
+        "node",
+        "/vercel/sandbox/data/proj/app/tests/omnibox_browser.mjs"
+      ],
+      "exitCode": 1,
+      "seconds": 32.67,
+      "log": "omnibox_browser.mjs.log"
+    },
+    {
+      "name": "password_browser.mjs",
+      "command": [
+        "node",
+        "/vercel/sandbox/data/proj/app/tests/password_browser.mjs"
+      ],
+      "exitCode": 124,
+      "seconds": 90.11,
+      "log": "password_browser.mjs.log"
+    },
+    {
+      "name": "password_frames_browser.mjs",
+      "command": [
+        "node",
+        "/vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs"
+      ],
+      "exitCode": 1,
+      "seconds": 15.58,
+      "log": "password_frames_browser.mjs.log"
+    },
+    {
+      "name": "password_integration_browser.mjs",
+      "command": [
+        "node",
+        "/vercel/sandbox/data/proj/app/tests/password_integration_browser.mjs"
+      ],
+      "exitCode": 1,
+      "seconds": 10.45,
+      "log": "password_integration_browser.mjs.log"
+    },
+    {
+      "name": "password_robustness_browser.mjs",
+      "command": [
+        "node",
+        "/vercel/sandbox/data/proj/app/tests/password_robustness_browser.mjs"
+      ],
+      "exitCode": 1,
+      "seconds": 9.61,
+      "log": "password_robustness_browser.mjs.log"
+    },
+    {
+      "name": "ui_motion_browser.mjs",
+      "command": [
+        "node",
+        "/vercel/sandbox/data/proj/app/tests/ui_motion_browser.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 16.43,
+      "log": "ui_motion_browser.mjs.log"
+    },
+    {
+      "name": "phase6_visual_qa.mjs",
+      "command": [
+        "node",
+        "/vercel/sandbox/data/proj/app/tests/phase6_visual_qa.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 12.79,
+      "log": "phase6_visual_qa.mjs.log"
+    }
+  ],
+  "timestampUtc": "2026-09-16T11:22:43.762034+00:00",
+  "passedCommands": 5,
+  "totalCommands": 11,
+  "sourceTreeSha256After": "04216973f359545e9bdc22c61582d32fa8d27acde3da9796514f46a45d71b756",
+  "sourceTreeUnchanged": true
+}

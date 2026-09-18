@@ -1,0 +1,31 @@
+html:has(body.omnibox-popup){overflow:hidden;background:var(--surface)}
+body.omnibox-popup{margin:0;min-height:0;height:100vh;overflow:hidden;background:var(--surface);color:var(--text);font-family:var(--rooted-font,system-ui);-webkit-app-region:no-drag}
+#suggestion-card{box-sizing:border-box;width:100%;padding:4px;border:var(--rooted-border-width,1px) solid var(--line);border-radius:var(--rooted-radius,12px);background:var(--surface);box-shadow:none;overflow:hidden}
+/* Нативное окно смыкает высоту, а карточка гаснет за тот же интервал:
+   потеря фокуса читается одним сворачиванием, а не обрезанным кадром. */
+#suggestion-card.folding{opacity:0;transform:translateY(-5px) scale(.99);pointer-events:none;transition:opacity var(--rooted-fold-duration,140ms) var(--rooted-motion-easing,ease-in),transform var(--rooted-fold-duration,140ms) var(--rooted-motion-easing,ease-in)}
+#suggestion-card.opening .suggestion-row{animation:rooted-suggestion-in calc(var(--rooted-motion-duration,180ms) * 1.05) var(--rooted-motion-easing,ease-out) both;animation-delay:calc(var(--row,0) * 16ms)}
+#suggestion-card.opening #suggestion-footer{animation:rooted-suggestion-fade var(--rooted-motion-duration,180ms) var(--rooted-motion-easing,ease-out) both;animation-delay:50ms}
+@keyframes rooted-suggestion-in{from{opacity:0;transform:translateY(-5px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes rooted-suggestion-fade{from{opacity:0}to{opacity:1}}
+#suggestions{max-height:calc(100vh - 36px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.suggestion-row{display:flex;align-items:center;gap:9px;box-sizing:border-box;min-height:38px;padding:5px 9px;margin:1px 0;cursor:default;border:0;border-radius:var(--rooted-control-radius,7px);color:var(--text);background:transparent;user-select:none;transition:background-color var(--rooted-motion-duration,180ms) var(--rooted-motion-easing,ease-out)}
+.suggestion-row[aria-selected="true"]{background:var(--accent-soft);outline:1px solid color-mix(in srgb,var(--accent) 26%,transparent);outline-offset:-1px}
+.suggestion-icon{flex:0 0 20px;width:20px;height:20px;display:grid;place-items:center;color:var(--muted)}
+.suggestion-icon .icon{width:15px;height:15px}
+.suggestion-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:2px}
+.suggestion-title,.suggestion-detail{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext}
+.suggestion-title{font-size:calc(12px * var(--rooted-font-scale,1));font-weight:500;line-height:1.3}
+.suggestion-detail{font-size:calc(10px * var(--rooted-font-scale,1));color:var(--muted);line-height:1.3}
+.suggestion-title mark{font-weight:700;color:inherit;background:transparent}
+.suggestion-kind{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0;font-size:10px;color:var(--muted)}
+.suggestion-row[data-kind="ai"]{border-top:1px solid var(--line);margin-top:4px;padding-top:7px}
+.suggestion-row[data-kind="ai"] .suggestion-icon{color:var(--accent);font-size:11px;font-weight:700;border:1px solid var(--line);border-radius:8px}
+.suggestion-row[data-kind="ai"] .suggestion-title{color:var(--accent)}
+#suggestion-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:22px;padding:3px 8px 0;color:var(--subtle,var(--muted));font-size:10px;line-height:1.3;box-sizing:border-box}
+#suggestion-status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.suggestion-keys{flex-shrink:0;white-space:nowrap}
+html[data-rooted-density="compact"] .suggestion-row{min-height:32px;padding-top:3px;padding-bottom:3px}
+html[data-rooted-density="spacious"] .suggestion-row{min-height:46px;padding-top:8px;padding-bottom:8px}
+@media(max-width:420px){.suggestion-kind{display:none}.suggestion-keys span{display:none}.suggestion-row{gap:7px;padding-left:7px;padding-right:7px}}
+@media(prefers-reduced-motion:reduce){.suggestion-row{transition:none}#suggestion-card.opening .suggestion-row,#suggestion-card.opening #suggestion-footer{animation:none}#suggestion-card.folding{transition:none;transform:none}}
