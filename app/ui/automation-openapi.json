@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ROOTED JSON-RPC API",
-    "version": "api-e0171d02879832304dc6",
+    "version": "api-71ba460da7cd210d7662",
     "description": "WebSocket JSON-RPC; x-rooted-methods is the method schema, not HTTP routes."
   },
   "paths": {},
@@ -1839,5 +1839,5 @@
       }
     }
   ],
-  "x-rooted-apiRevision": "api-e0171d02879832304dc6"
+  "x-rooted-apiRevision": "api-71ba460da7cd210d7662"
 }

@@ -1320,3 +1320,41 @@ body.error-page{background:var(--bg);color:var(--text)}
 .setting-row .rooted-select-trigger{width:100%;min-width:0}
 .setting-row .rooted-select-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .setting-row.switch-row{flex-wrap:nowrap}
+
+/* Variant C — настройки: под-сайдбар с категориями + поиск.
+   Группы остаются в одном скролле (якорная навигация + scrollspy),
+   поэтому тесты на видимость секций и все id продолжают работать. */
+.settings-layout{display:grid;grid-template-columns:236px minmax(0,1fr);gap:28px;align-items:start}
+.settings-subnav{position:sticky;top:24px;display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.settings-subnav-search .search-field{min-height:44px;padding:0 12px}
+.settings-subnav-search input{height:42px;font-size:14px}
+.settings-subnav-list{display:flex;flex-direction:column;gap:2px}
+.settings-subnav-link{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border-radius:8px;font-size:14px;color:var(--muted)}
+.settings-subnav-link .icon{width:18px;height:18px}
+.settings-subnav-link:hover{background:var(--raised);color:var(--text)}
+.settings-subnav-link[aria-current="true"]{background:var(--accent-soft);color:var(--accent)}
+.settings-subnav-link.is-dim{opacity:.38}
+.settings-subnote{margin:4px 4px 0;color:var(--muted);font-size:12px;line-height:1.55}
+.settings-subempty{margin:4px 4px 0;color:var(--accent);font-size:12px;line-height:1.55}
+.settings-content{min-width:0;display:flex;flex-direction:column;gap:4px}
+.settings-group{scroll-margin-top:16px;min-width:0}
+.settings-group-head{display:flex;align-items:baseline;gap:12px;margin:26px 0 12px}
+.settings-group-head:first-child{margin-top:0}
+.settings-group-kicker{margin:0;font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+/* Длинные пояснения свернуты в details, короткий смысл виден сразу */
+.setting-more{margin:6px 0 0;font-size:13px;color:var(--muted)}
+.setting-more summary{min-height:32px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--accent);font-size:13px}
+.setting-more p{margin:6px 0 0;line-height:1.65;max-width:62ch}
+/* Мимолётная отметка взаимодействия на строке (подтверждение сохранения — тосты/статусы) */
+.setting-row.flash{box-shadow:inset 2px 0 0 var(--accent)}
+.row-tick{margin-left:auto;flex:none;font-size:12px;color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:3px 8px;background:var(--accent-soft)}
+/* Опасная зона visibly отделена */
+#s-danger .panel{border-color:color-mix(in srgb,var(--danger) 38%,var(--line))}
+#s-danger .section-title{color:var(--danger)}
+@media(max-width:900px){
+  .settings-layout{grid-template-columns:1fr}
+  .settings-subnav{position:static;padding:12px}
+  .settings-subnav-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:4px}
+  .settings-subnav-link{min-height:40px;font-size:13px}
+  .settings-subnote{display:none}
+}

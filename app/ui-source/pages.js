@@ -335,6 +335,152 @@
         ? "Chromium " + (navigator.userAgent.match(/(?:Chrome|Chromium)\/([\d.]+)/)?.[1] || "")
         : "Для браузера ROOTED";
     load();
+    // Variant C: под-сайдбар (scrollspy + поиск) и табы каналов уведомлений.
+    // Только навигация/фильтр: значения настроек этот код не меняет.
+    try {
+      const subnav = document.querySelector(".settings-subnav");
+      if (subnav) {
+        const links = [...subnav.querySelectorAll("[data-snav]")];
+        const groups = links
+          .map((a) => document.getElementById(a.dataset.snav))
+          .filter(Boolean);
+        const mark = (id) =>
+          links.forEach((a) =>
+            a.setAttribute("aria-current", String(a.dataset.snav === id)),
+          );
+        links.forEach((a) =>
+          a.addEventListener("click", (e) => {
+            e.preventDefault();
+            const t = document.getElementById(a.dataset.snav);
+            if (!t) return;
+            mark(a.dataset.snav);
+            try {
+              history.replaceState(null, "", "#" + a.dataset.snav);
+            } catch (_) {}
+            t.scrollIntoView({ behavior: "smooth", block: "start" });
+          }),
+        );
+        if ("IntersectionObserver" in window && groups.length) {
+          const spy = new IntersectionObserver(
+            (entries) => {
+              for (const en of entries)
+                if (en.isIntersecting) mark(en.target.id);
+            },
+            { rootMargin: "-30% 0px -55% 0px" },
+          );
+          groups.forEach((g) => spy.observe(g));
+        }
+        // Поиск-фильтр по строкам настроек.
+        const input = $("settingsSearch"), empty = $("settingsEmpty");
+        const rows = () => [
+          ...document.querySelectorAll(
+            ".settings-content .setting-row, .settings-content .p6-settings-link, #notificationSettings .notify-toggle-row, #notificationSettings .notification-field, #settingsModuleSections .settings-module-card",
+          ),
+        ];
+        const norm = (s) =>
+          String(s || "").toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
+        if (input) {
+          let timer = 0;
+          input.addEventListener("input", () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              const q = norm(input.value).trim();
+              let visibleGroups = 0;
+              for (const g of groups) {
+                let shown = 0;
+                for (const r of rows().filter((x) => g.contains(x))) {
+                  const hit = !q || norm(r.textContent).includes(q);
+                  r.hidden = !hit;
+                  if (hit) shown++;
+                }
+                // Панели без видимых строк скрываем целиком.
+                for (const p of g.querySelectorAll(".panel")) {
+                  const items = [...p.querySelectorAll(".setting-row, .notify-toggle-row, .notification-field, .p6-settings-link")];
+                  if (items.length) p.hidden = items.every((x) => x.hidden);
+                }
+                const any = shown > 0;
+                g.hidden = !any;
+                if (any) visibleGroups++;
+                const link = links.find((a) => a.dataset.snav === g.id);
+                if (link) link.classList.toggle("is-dim", !any);
+              }
+              if (empty) empty.hidden = visibleGroups > 0;
+              if (!q) mark(groups[0]?.id || "");
+            }, 160);
+          });
+        }
+        // Глубокие ссылки: #s-main … #s-danger, #notifications(-telegram/-discord).
+        const hash = String(location.hash || "").replace(/^#/, "");
+        const tabFor = (name) =>
+          name === "discord" ? "discord" : "telegram";
+        if (/^s-/.test(hash) || hash.startsWith("notifications")) {
+          const target =
+            document.getElementById(hash.split("-")[0] === "notifications" ? "notifications-title" : hash) ||
+            document.getElementById("notifications-title");
+          if (target && /^s-/.test(hash)) {
+            mark(hash);
+            setTimeout(() => target.scrollIntoView({ block: "start" }), 60);
+          } else if (target) {
+            setTimeout(() => target.scrollIntoView({ block: "start" }), 60);
+          }
+          if (hash.includes("discord")) selectNotifyTab("discord");
+          else if (hash.includes("telegram")) selectNotifyTab("telegram");
+        } else if (groups.length) mark(groups[0].id);
+      }
+      // Табы Telegram/Discord: стрелки + клик, выбор запоминается локально.
+      const tabs = [...document.querySelectorAll('.notify-tabs [role="tab"]')];
+      if (tabs.length) {
+        const panels = tabs
+          .map((t) => document.getElementById(t.getAttribute("aria-controls")))
+          .filter(Boolean);
+        window.selectNotifyTab = selectNotifyTab;
+        function selectNotifyTab(name) {
+          for (const t of tabs) {
+            const on = t.id === "notify-tab-" + name;
+            t.setAttribute("aria-selected", String(on));
+            t.tabIndex = on ? 0 : -1;
+            const p = document.getElementById(t.getAttribute("aria-controls"));
+            if (p) p.hidden = !on;
+          }
+          try {
+            localStorage.setItem("rooted.notify.tab.v1", name);
+          } catch (_) {}
+        }
+        tabs.forEach((t, i) => {
+          t.addEventListener("click", () =>
+            selectNotifyTab(t.id === "notify-tab-discord" ? "discord" : "telegram"),
+          );
+          t.addEventListener("keydown", (e) => {
+            if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+            e.preventDefault();
+            const next = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+            selectNotifyTab(next.id === "notify-tab-discord" ? "discord" : "telegram");
+            next.focus();
+          });
+        });
+        let saved = "";
+        try {
+          saved = localStorage.getItem("rooted.notify.tab.v1") || "";
+        } catch (_) {}
+        selectNotifyTab(saved === "discord" ? "discord" : "telegram");
+        void panels;
+      }
+      // Мимолётная отметка взаимодействия на строке (тосты/статусы как были).
+      document.querySelector(".settings-content")?.addEventListener("change", (e) => {
+        const row = e.target?.closest?.(".setting-row, .notify-toggle-row");
+        if (!row || row.querySelector(".row-tick")) return;
+        const tick = document.createElement("span");
+        tick.className = "row-tick";
+        tick.textContent = "✓";
+        tick.title = "Изменение принято";
+        row.classList.add("flash");
+        row.appendChild(tick);
+        setTimeout(() => {
+          tick.remove();
+          row.classList.remove("flash");
+        }, 1800);
+      });
+    } catch (_) {}
   }
   if (page === "menu") {
     let busy = false;

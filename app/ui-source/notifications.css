@@ -10,3 +10,14 @@
 @media(max-width:700px){.notify-private{display:none}.notify-field-grid{grid-template-columns:minmax(0,1fr);gap:0}.notify-service-state{font-size:10px}.notification-service>summary{padding:14px;gap:10px}.notify-service-body{padding-inline:14px}.notification-settings .notify-toggle-row{padding-inline:14px}.notify-service-body .notify-toggle-row{padding-inline:0}.notify-intro h3{font-size:21px}.notify-save-bar{align-items:flex-start}.notify-save-bar #notificationStatus{max-width:none;flex:1}}
 @media(max-width:390px){.notify-service-state{display:none}.notify-service-bottom{flex-direction:column}.notify-remove{width:100%}.notify-remove summary{justify-content:flex-start}.notify-save-bar{flex-direction:column}.notify-save-bar .button{width:100%}}
 @media(prefers-reduced-motion:reduce){.notify-switch,.notify-switch:after,.notify-chevron{transition:none}}html[data-motion=none] .notify-switch,html[data-motion=none] .notify-switch:after,html[data-motion=none] .notify-chevron{transition:none}
+/* Variant C — каналы доставки как табы вместо двух длинных details. */
+.notify-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+.notify-tabs [role=tab]{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);text-align:left;font-size:14px}
+.notify-tabs [role=tab]:hover{border-color:var(--control-line)}
+.notify-tabs [role=tab][aria-selected=true]{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent) inset}
+.notify-tab-text{flex:1;min-width:0}
+.notify-tab-text strong{display:block;font-size:14px;font-weight:550}
+.notify-tab-text small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.notify-panel{margin-bottom:12px}
+.notify-panel .notify-service-body{border-top:0;border-radius:12px}
+@media(max-width:560px){.notify-tabs{grid-template-columns:1fr}}
