@@ -348,27 +348,65 @@
           links.forEach((a) =>
             a.setAttribute("aria-current", String(a.dataset.snav === id)),
           );
+        // r8949-spy-pick-start: чистая функция выбора активной группы.
+        // Активна та группа, чей верх ближе всего ВЫШЕ линии-анкера (верх вьюпорта
+        // + запас). Не зависит от DOM — тестируется в settings_spy_offline.mjs.
+        const rootedSettingsPick = (tops, y) => {
+          let active = tops.length ? tops[0].id : "";
+          for (const g of tops) {
+            if (g.top <= y) active = g.id;
+            else break;
+          }
+          return active;
+        };
+        // r8949-spy-pick-end
+        let spyLockUntil = 0;
+        const spyAnchor = 120;
+        const spyUpdate = () => {
+          if (!groups.length) return;
+          const y =
+            (window.scrollY || document.documentElement.scrollTop || 0) +
+            spyAnchor;
+          const tops = groups
+            .filter((g) => !g.hidden)
+            .map((g) => ({ id: g.id, top: g.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) }));
+          if (tops.length) mark(rootedSettingsPick(tops, y));
+        };
+        let spyQueued = false;
+        const spySchedule = () => {
+          if (spyQueued) return;
+          spyQueued = true;
+          requestAnimationFrame(() => {
+            spyQueued = false;
+            // Клик уже подсветил цель и ведёт плавный скролл: не перебиваем,
+            // пока скролл не успокоится или не истечёт таймаут.
+            if (Date.now() < spyLockUntil) return;
+            try {
+              spyUpdate();
+            } catch (_) {}
+          });
+        };
         links.forEach((a) =>
           a.addEventListener("click", (e) => {
             e.preventDefault();
             const t = document.getElementById(a.dataset.snav);
             if (!t) return;
             mark(a.dataset.snav);
+            spyLockUntil = Date.now() + 900;
             try {
               history.replaceState(null, "", "#" + a.dataset.snav);
             } catch (_) {}
-            t.scrollIntoView({ behavior: "smooth", block: "start" });
+            try {
+              t.scrollIntoView({ behavior: "smooth", block: "start" });
+            } catch (_) {
+              t.scrollIntoView();
+            }
           }),
         );
-        if ("IntersectionObserver" in window && groups.length) {
-          const spy = new IntersectionObserver(
-            (entries) => {
-              for (const en of entries)
-                if (en.isIntersecting) mark(en.target.id);
-            },
-            { rootMargin: "-30% 0px -55% 0px" },
-          );
-          groups.forEach((g) => spy.observe(g));
+        if (groups.length) {
+          addEventListener("scroll", spySchedule, { passive: true });
+          addEventListener("resize", spySchedule);
+          spySchedule();
         }
         // Поиск-фильтр по строкам настроек.
         const input = $("settingsSearch"), empty = $("settingsEmpty");

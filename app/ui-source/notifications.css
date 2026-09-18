@@ -20,4 +20,8 @@
 .notify-tab-text small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
 .notify-panel{margin-bottom:12px}
 .notify-panel .notify-service-body{border-top:0;border-radius:12px}
+/* r8949: микроанимации табов (§3) — индикатор подложкой + фейд панели 140–150 мс. */
+.notify-tabs [role=tab]{transition:border-color .14s cubic-bezier(.22,1,.36,1),background-color .14s cubic-bezier(.22,1,.36,1),box-shadow .14s cubic-bezier(.22,1,.36,1),transform .14s cubic-bezier(.22,1,.36,1)}
+.notify-tabs [role=tab]:active{transform:scale(.985)}
+.notify-panel:not([hidden]){animation:r8949-fade-in .15s cubic-bezier(.22,1,.36,1)}
 @media(max-width:560px){.notify-tabs{grid-template-columns:1fr}}

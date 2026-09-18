@@ -1358,3 +1358,18 @@ body.error-page{background:var(--bg);color:var(--text)}
   .settings-subnav-link{min-height:40px;font-size:13px}
   .settings-subnote{display:none}
 }
+
+/* r8949: микроанимации настроек (баг-репорт §3). Только transform/opacity для
+   появления и paint-only background для ховеров — без layout-thrash. Длительности
+   120–160 мс, кривая easeOutCubic как OmniboxEase (1-(1-t)^3 ≈ cubic-bezier(.22,1,.36,1));
+   длительности >200 мс не трогаем. */
+.settings-subnav-link{transition:background-color .14s cubic-bezier(.22,1,.36,1),color .14s cubic-bezier(.22,1,.36,1)}
+.settings-content .setting-row{transition:background-color .14s cubic-bezier(.22,1,.36,1),box-shadow .14s cubic-bezier(.22,1,.36,1)}
+.settings-content .setting-row:hover{background:color-mix(in srgb,var(--surface) 72%,var(--raised))}
+@keyframes r8949-fade-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes r8949-target-flash{from{opacity:.4}to{opacity:1}}
+#settingsEmpty:not([hidden]){animation:r8949-fade-in .15s cubic-bezier(.22,1,.36,1)}
+.settings-group:target{animation:r8949-target-flash .16s cubic-bezier(.22,1,.36,1)}
+@media(prefers-reduced-motion:reduce){.settings-subnav-link,.settings-content .setting-row,.notify-tabs [role=tab]{transition:none}#settingsEmpty:not([hidden]),.settings-group:target,.notify-panel:not([hidden]){animation:none}}
+html[data-motion=none] .settings-subnav-link,html[data-motion=none] .settings-content .setting-row,html[data-motion=none] .notify-tabs [role=tab]{transition:none}
+html[data-motion=none] #settingsEmpty:not([hidden]),html[data-motion=none] .settings-group:target,html[data-motion=none] .notify-panel:not([hidden]){animation:none}

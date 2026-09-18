@@ -1360,6 +1360,21 @@ body.error-page{background:var(--bg);color:var(--text)}
   .settings-subnote{display:none}
 }
 
+/* r8949: микроанимации настроек (баг-репорт §3). Только transform/opacity для
+   появления и paint-only background для ховеров — без layout-thrash. Длительности
+   120–160 мс, кривая easeOutCubic как OmniboxEase (1-(1-t)^3 ≈ cubic-bezier(.22,1,.36,1));
+   длительности >200 мс не трогаем. */
+.settings-subnav-link{transition:background-color .14s cubic-bezier(.22,1,.36,1),color .14s cubic-bezier(.22,1,.36,1)}
+.settings-content .setting-row{transition:background-color .14s cubic-bezier(.22,1,.36,1),box-shadow .14s cubic-bezier(.22,1,.36,1)}
+.settings-content .setting-row:hover{background:color-mix(in srgb,var(--surface) 72%,var(--raised))}
+@keyframes r8949-fade-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes r8949-target-flash{from{opacity:.4}to{opacity:1}}
+#settingsEmpty:not([hidden]){animation:r8949-fade-in .15s cubic-bezier(.22,1,.36,1)}
+.settings-group:target{animation:r8949-target-flash .16s cubic-bezier(.22,1,.36,1)}
+@media(prefers-reduced-motion:reduce){.settings-subnav-link,.settings-content .setting-row,.notify-tabs [role=tab]{transition:none}#settingsEmpty:not([hidden]),.settings-group:target,.notify-panel:not([hidden]){animation:none}}
+html[data-motion=none] .settings-subnav-link,html[data-motion=none] .settings-content .setting-row,html[data-motion=none] .notify-tabs [role=tab]{transition:none}
+html[data-motion=none] #settingsEmpty:not([hidden]),html[data-motion=none] .settings-group:target,html[data-motion=none] .notify-panel:not([hidden]){animation:none}
+
 /* V6.1 notifications: same palette and geometry as the rest of Settings. */
 .notification-settings{padding:0}.notify-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin:0 0 20px}.notify-intro h3{font-size:22px;font-weight:550;line-height:1.35;letter-spacing:-.025em;margin:0 0 8px}.notify-intro p{font-size:14px;line-height:1.65;margin:0;color:var(--muted);max-width:520px}.notify-private{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;white-space:nowrap;padding:6px 8px;flex:none}
 .notify-section-heading{font-size:14px;font-weight:550;margin:24px 0 12px;color:var(--text)}.notification-settings .notify-toggle-row{display:flex;align-items:center;gap:16px;margin:0;padding:16px 20px;cursor:pointer;position:relative;font-size:14px}.notify-toggle-row+.notify-toggle-row{border-top:1px solid var(--line)}.notify-toggle-row>span:first-child{flex:1;min-width:0}.notify-toggle-row strong{font-size:14px;font-weight:500;display:block;line-height:1.5}.notify-toggle-row small{display:block;color:var(--muted);font-size:12px;line-height:1.6;margin-top:4px}.notification-settings .notify-toggle-row>input{position:absolute;right:20px;width:40px;height:24px;opacity:0;margin:0;cursor:pointer;z-index:1}.notify-switch{display:block;width:36px;height:21px;flex:none;border:1px solid var(--control-line);border-radius:12px;background:var(--raised);position:relative;transition:background .2s}.notify-switch:after{content:'';position:absolute;left:3px;top:3px;width:13px;height:13px;background:var(--muted);border-radius:50%;transition:transform .2s,background .2s}.notify-toggle-row input:checked+.notify-switch{background:var(--accent);border-color:var(--accent)}.notify-toggle-row input:checked+.notify-switch:after{transform:translateX(15px);background:var(--accent-ink,var(--bg))}.notify-toggle-row input:focus-visible+.notify-switch{outline:2px solid var(--accent);outline-offset:4px}.notify-toggle-row input:disabled+.notify-switch{opacity:.45}
@@ -1382,6 +1397,10 @@ body.error-page{background:var(--bg);color:var(--text)}
 .notify-tab-text small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
 .notify-panel{margin-bottom:12px}
 .notify-panel .notify-service-body{border-top:0;border-radius:12px}
+/* r8949: микроанимации табов (§3) — индикатор подложкой + фейд панели 140–150 мс. */
+.notify-tabs [role=tab]{transition:border-color .14s cubic-bezier(.22,1,.36,1),background-color .14s cubic-bezier(.22,1,.36,1),box-shadow .14s cubic-bezier(.22,1,.36,1),transform .14s cubic-bezier(.22,1,.36,1)}
+.notify-tabs [role=tab]:active{transform:scale(.985)}
+.notify-panel:not([hidden]){animation:r8949-fade-in .15s cubic-bezier(.22,1,.36,1)}
 @media(max-width:560px){.notify-tabs{grid-template-columns:1fr}}
 
 /* Rooted Design API runtime */
@@ -1486,6 +1505,22 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
 .surface-media-url{display:block;flex:1 0 100%;min-width:0}
 .surface-media-url input{width:100%}
 @media(max-width:680px){#errorDesignControls .design-control.range-stack{grid-template-columns:1fr}.design-range.labelled{grid-template-columns:minmax(72px,auto) minmax(60px,1fr) 48px}}
+
+/* r8949: контролы не шире своей ячейки (баг-репорт §1).
+   Кастомный селект (.rooted-select, common.js) ставит триггеру инлайн min-width
+   до 360px (measure) и сам inline-flex с min-width:auto — в узкой ячейке триггер
+   вылезал за неё и накрывал соседей в ЗАКРЫТОМ состоянии. Лечим тремя слоями:
+   1) flex/grid-элементы сжимаются (min-width:0), 2) инлайн-ширина гасится
+   !important (авторское правило бьёт инлайн), подпись обрезается эллипсисом
+   (класс .rooted-select-label уже умеет), 3) ряды переносятся раньше. */
+.design-page .rooted-select,.profile-controls .rooted-select,.design-control .rooted-select,.motion-fields .rooted-select,.surface-motion-editor .rooted-select{min-width:0;max-width:100%}
+.design-page .rooted-select-trigger,.profile-controls .rooted-select-trigger{min-width:0!important;max-width:100%}
+.design-page .design-control>*,.profile-controls>*,.motion-fields>*,.gradient-stop>*,.surface-motion-editor>label>*,.token-item>*{min-width:0;max-width:100%}
+.design-page .design-control{flex-wrap:wrap}
+.design-page .file-button{max-width:100%}
+.design-page .file-button>span,.design-page .file-button{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1100px){.design-page .design-row{grid-template-columns:minmax(0,1fr);gap:8px}.design-profile-bar{grid-template-columns:minmax(0,1fr)}.surface-motion-editor>label{grid-template-columns:minmax(0,1fr)}.surface-motion-editor output{text-align:left}}
+@media(max-width:1100px) and (min-width:781px){.design-page .preset-grid{grid-template-columns:repeat(3,1fr)}}
 
 .p6-hero{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(260px,.8fr);gap:16px;align-items:stretch;margin-bottom:28px}.p6-hero-card{position:relative;overflow:hidden;min-height:184px;padding:26px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 12%,var(--surface)) 0,var(--surface) 58%)}.p6-hero-card:after{content:"";position:absolute;width:220px;height:220px;right:-90px;top:-100px;border:1px solid color-mix(in srgb,var(--accent) 25%,transparent);border-radius:50%;box-shadow:0 0 0 28px color-mix(in srgb,var(--accent) 4%,transparent),0 0 0 58px color-mix(in srgb,var(--accent) 3%,transparent)}.p6-kicker{display:flex;align-items:center;gap:8px;margin:0 0 18px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}.p6-kicker .dot,.status-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 3px color-mix(in srgb,var(--muted) 14%,transparent)}.p6-kicker .dot.on,.status-dot.on{background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}.p6-hero-card h2{position:relative;z-index:1;margin:0 0 9px;font-size:25px;line-height:1.18}.p6-hero-card>p{position:relative;z-index:1;max-width:560px;margin:0;color:var(--muted);line-height:1.65}.p6-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.p6-stat{padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.p6-stat span{display:block;color:var(--muted);font-size:12px;margin-bottom:8px}.p6-stat strong{display:block;font-size:17px;overflow-wrap:anywhere}.p6-stat.wide{grid-column:1/-1}.p6-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.p6-actions .button{min-height:38px}.p6-stack{display:flex;flex-direction:column;gap:14px}.p6-note{margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:13px;line-height:1.65;background:color-mix(in srgb,var(--surface) 86%,transparent)}.p6-note.warning{border-color:color-mix(in srgb,#ed9b71 42%,var(--line));background:color-mix(in srgb,#ed9b71 7%,var(--surface));color:var(--text)}.p6-note strong{color:var(--text)}.p6-token{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;width:min(100%,640px)}.p6-token input,.p6-field,.p6-console-input{width:100%;min-width:0;border:1px solid var(--control-line);border-radius:8px;background:var(--bg);color:var(--text);padding:10px 12px;font:inherit}.p6-token input{font-family:Consolas,"Courier New",monospace;font-size:13px}.p6-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,.9fr);gap:16px}.p6-console{min-height:420px;display:flex;flex-direction:column}.p6-console-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}.p6-console-head strong{margin-right:auto}.p6-console-log{flex:1;min-height:260px;max-height:460px;overflow:auto;margin:0;padding:16px;background:#0b100d;color:#bce0c8;font:12px/1.65 Consolas,"Courier New",monospace;white-space:pre-wrap;overflow-wrap:anywhere}.p6-console-form{display:grid;grid-template-columns:170px minmax(0,1fr) auto;gap:8px;padding:12px;border-top:1px solid var(--line)}.p6-console-input{font-family:Consolas,"Courier New",monospace;font-size:12px}.p6-methods{max-height:590px;overflow:auto}.p6-method{padding:13px 16px;border-bottom:1px solid var(--line)}.p6-method:last-child{border-bottom:0}.p6-method code{font:600 13px/1.3 Consolas,"Courier New",monospace;color:var(--accent)}.p6-method p{margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.5}.p6-method-group{padding:12px 16px 7px;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}.p6-modules-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin-bottom:18px}.p6-modules-toolbar .host-state{display:flex;align-items:center;gap:9px;margin-right:auto;color:var(--muted);font-size:13px}.module-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.module-card{position:relative;min-width:0;border:1px solid var(--line);border-radius:13px;background:var(--surface);overflow:hidden}.module-card.is-error{border-color:color-mix(in srgb,#ed8674 45%,var(--line))}.module-card-head{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:12px;align-items:center;padding:17px}.module-glyph{display:grid;place-items:center;width:42px;height:42px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:11px;background:color-mix(in srgb,var(--accent) 9%,var(--bg));font-weight:800;color:var(--accent)}.module-title{min-width:0}.module-title h3{margin:0;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.module-title p{margin:5px 0 0;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.p6-chip{display:inline-flex;align-items:center;min-height:24px;padding:3px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:11px;line-height:1}.p6-chip.on{border-color:color-mix(in srgb,var(--accent) 40%,var(--line));background:color-mix(in srgb,var(--accent) 9%,transparent);color:var(--accent)}.p6-chip.error{border-color:color-mix(in srgb,#ed8674 45%,var(--line));color:#ed9b8d}.module-body{padding:0 17px 17px}.module-description{min-height:38px;margin:0 0 13px;color:var(--muted);font-size:13px;line-height:1.55}.module-meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:13px}.module-error{margin:0 0 13px;padding:10px;border-radius:8px;background:color-mix(in srgb,#ed8674 9%,var(--bg));color:#eaa79c;font-size:12px;line-height:1.5;overflow-wrap:anywhere}.module-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:13px;border-top:1px solid var(--line)}.module-settings{margin-top:14px;padding-top:4px;border-top:1px solid var(--line)}.module-settings summary{cursor:pointer;padding:12px 0 5px;font-size:13px;font-weight:650}.module-setting{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,190px);gap:12px;align-items:center;padding:9px 0}.module-setting label span{display:block;font-size:13px;font-weight:600}.module-setting label small{display:block;margin-top:3px;color:var(--muted);font-size:11px;line-height:1.35}.module-setting input[type=checkbox]{justify-self:end;width:18px;height:18px;accent-color:var(--accent)}.module-setting input[type=color]{justify-self:end;width:52px;height:34px;padding:3px}.p6-log{min-height:160px;max-height:360px;overflow:auto;margin:0;padding:16px;border-radius:10px;background:#0b100d;color:#bce0c8;font:12px/1.65 Consolas,"Courier New",monospace;white-space:pre-wrap;overflow-wrap:anywhere}.p6-empty{grid-column:1/-1;padding:44px 24px;border:1px dashed var(--line);border-radius:13px;text-align:center;color:var(--muted)}.p6-empty strong{display:block;margin-bottom:7px;color:var(--text);font-size:17px}.p6-settings-links{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px}.p6-settings-link{display:flex;align-items:center;gap:10px;padding:13px;border:1px solid var(--line);border-radius:10px;color:var(--text);text-decoration:none;background:var(--bg)}.p6-settings-link:hover{border-color:var(--control-line);background:var(--hover)}.p6-settings-link .icon{color:var(--accent)}@media(max-width:1000px){.p6-hero,.p6-grid{grid-template-columns:1fr}.module-grid{grid-template-columns:1fr}.p6-console-log{max-height:360px}}@media(max-width:700px){.p6-hero-card{padding:20px;min-height:165px}.p6-token{grid-template-columns:1fr 1fr}.p6-token input{grid-column:1/-1}.p6-console-form{grid-template-columns:1fr}.module-card-head{grid-template-columns:38px minmax(0,1fr)}.module-card-head>.p6-chip{grid-column:2}.module-setting{grid-template-columns:1fr}.module-setting input,.module-setting select{width:100%}.module-setting input[type=checkbox]{justify-self:start}.p6-settings-links{grid-template-columns:1fr}.p6-actions>.button{flex:1 1 auto}}
 
@@ -4039,27 +4074,65 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
           links.forEach((a) =>
             a.setAttribute("aria-current", String(a.dataset.snav === id)),
           );
+        // r8949-spy-pick-start: чистая функция выбора активной группы.
+        // Активна та группа, чей верх ближе всего ВЫШЕ линии-анкера (верх вьюпорта
+        // + запас). Не зависит от DOM — тестируется в settings_spy_offline.mjs.
+        const rootedSettingsPick = (tops, y) => {
+          let active = tops.length ? tops[0].id : "";
+          for (const g of tops) {
+            if (g.top <= y) active = g.id;
+            else break;
+          }
+          return active;
+        };
+        // r8949-spy-pick-end
+        let spyLockUntil = 0;
+        const spyAnchor = 120;
+        const spyUpdate = () => {
+          if (!groups.length) return;
+          const y =
+            (window.scrollY || document.documentElement.scrollTop || 0) +
+            spyAnchor;
+          const tops = groups
+            .filter((g) => !g.hidden)
+            .map((g) => ({ id: g.id, top: g.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0) }));
+          if (tops.length) mark(rootedSettingsPick(tops, y));
+        };
+        let spyQueued = false;
+        const spySchedule = () => {
+          if (spyQueued) return;
+          spyQueued = true;
+          requestAnimationFrame(() => {
+            spyQueued = false;
+            // Клик уже подсветил цель и ведёт плавный скролл: не перебиваем,
+            // пока скролл не успокоится или не истечёт таймаут.
+            if (Date.now() < spyLockUntil) return;
+            try {
+              spyUpdate();
+            } catch (_) {}
+          });
+        };
         links.forEach((a) =>
           a.addEventListener("click", (e) => {
             e.preventDefault();
             const t = document.getElementById(a.dataset.snav);
             if (!t) return;
             mark(a.dataset.snav);
+            spyLockUntil = Date.now() + 900;
             try {
               history.replaceState(null, "", "#" + a.dataset.snav);
             } catch (_) {}
-            t.scrollIntoView({ behavior: "smooth", block: "start" });
+            try {
+              t.scrollIntoView({ behavior: "smooth", block: "start" });
+            } catch (_) {
+              t.scrollIntoView();
+            }
           }),
         );
-        if ("IntersectionObserver" in window && groups.length) {
-          const spy = new IntersectionObserver(
-            (entries) => {
-              for (const en of entries)
-                if (en.isIntersecting) mark(en.target.id);
-            },
-            { rootMargin: "-30% 0px -55% 0px" },
-          );
-          groups.forEach((g) => spy.observe(g));
+        if (groups.length) {
+          addEventListener("scroll", spySchedule, { passive: true });
+          addEventListener("resize", spySchedule);
+          spySchedule();
         }
         // Поиск-фильтр по строкам настроек.
         const input = $("settingsSearch"), empty = $("settingsEmpty");
