@@ -531,6 +531,13 @@ button[hidden],
   align-items: center;
   margin: 32px 0 24px;
 }
+/* r8952: фильтр истории по дню и часу (только вкладка истории). */
+.date-filter-row{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:-8px 0 20px}
+.date-field{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+.date-field input{height:44px;padding:8px 12px;border:1px solid var(--control-line);border-radius:8px;background:var(--surface);color:var(--text);color-scheme:dark;font-size:14px}
+.date-field input:focus{border-color:var(--accent);outline:2px solid var(--accent-soft);outline-offset:2px}
+:root[data-theme="light"] .date-field input{color-scheme:light}
+.date-filter-row .quiet-button{min-height:44px}
 .search-field {
   display: flex;
   align-items: center;
@@ -1377,7 +1384,7 @@ body.error-page{background:var(--bg);color:var(--text)}
 .settings-group:target{animation:r8949-target-flash .16s cubic-bezier(.22,1,.36,1)}
 /* r8951 §3: крестик очистки поиска — собственный отклик (нативный × виден только
    при непустом вводе). Рисуем × градиентами, переходы opacity/transform 130 мс. */
-#settingsSearch::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;width:18px;height:18px;flex:none;margin:0 2px 0 6px;border-radius:50%;cursor:pointer;opacity:.55;background:linear-gradient(45deg,transparent 44%,var(--muted) 44%,var(--muted) 56%,transparent 56%),linear-gradient(-45deg,transparent 44%,var(--muted) 44%,var(--muted) 56%,transparent 56%);transition:opacity .13s cubic-bezier(.22,1,.36,1),transform .13s cubic-bezier(.22,1,.36,1)}
+#settingsSearch::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;width:14px;height:14px;flex:none;margin:0 2px 0 6px;border-radius:50%;cursor:pointer;opacity:.55;background:linear-gradient(45deg,transparent 46%,var(--muted) 46%,var(--muted) 54%,transparent 54%),linear-gradient(-45deg,transparent 46%,var(--muted) 46%,var(--muted) 54%,transparent 54%);transition:opacity .13s cubic-bezier(.22,1,.36,1),transform .13s cubic-bezier(.22,1,.36,1)}
 #settingsSearch::-webkit-search-cancel-button:hover{opacity:.95}
 #settingsSearch::-webkit-search-cancel-button:active{opacity:1;transform:scale(.85)}
 /* Мягкий возврат строк после очистки: группы коротко проявляются opacity-only. */

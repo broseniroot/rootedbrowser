@@ -38,7 +38,7 @@
           return;
         }
         this.close();
-        this.popup.hidden = false;
+        this.reveal(this.popup);
         modelButton.setAttribute("aria-expanded", "true");
         this.refresh();
         this.position();
@@ -54,7 +54,7 @@
         const was = this.effort.hidden;
         this.close();
         if (!was) return;
-        this.effort.hidden = false;
+        this.reveal(this.effort);
         effortButton.setAttribute("aria-expanded", "true");
         this.effort.replaceChildren();
         const label = document.createElement("p");
@@ -126,11 +126,42 @@
         if(popup===this.popup)popup.style.height=Math.min(390,room)+"px";
       }
     }
+    motionOff() {
+      try {
+        if (document.documentElement.dataset.motion === "none") return true;
+        return matchMedia("(prefers-reduced-motion: reduce)").matches;
+      } catch {
+        return false;
+      }
+    }
+    reveal(popup) {
+      // Открытие заново: гасит отложенное закрытие и перезапускает enter-анимацию.
+      popup.dataset.closeSeq = String(Number(popup.dataset.closeSeq || 0) + 1);
+      popup.classList.remove("popover-closing");
+      popup.hidden = false;
+    }
     close() {
-      this.popup.hidden = true;
-      this.effort.hidden = true;
       this.modelButton.setAttribute("aria-expanded", "false");
       this.effortButton.setAttribute("aria-expanded", "false");
+      for (const popup of [this.popup, this.effort]) {
+        popup.dataset.closeSeq = String(Number(popup.dataset.closeSeq || 0) + 1);
+        if (popup.hidden) {
+          popup.classList.remove("popover-closing");
+          continue;
+        }
+        if (this.motionOff()) {
+          popup.hidden = true;
+          continue;
+        }
+        // Быстрый fade 100 мс; seq защищает от hide поверх повторного открытия.
+        const seq = popup.dataset.closeSeq;
+        popup.classList.add("popover-closing");
+        setTimeout(() => {
+          if (popup.dataset.closeSeq !== seq || popup.hidden) return;
+          popup.hidden = true;
+          popup.classList.remove("popover-closing");
+        }, 110);
+      }
     }
     refresh() {
       let chosen;

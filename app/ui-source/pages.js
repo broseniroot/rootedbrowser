@@ -43,6 +43,29 @@
     $("q").placeholder = history ? "Поиск по истории" : "Поиск по закладкам";
     $("q").setAttribute("aria-label", $("q").placeholder);
     $("clearbtn").hidden = !history;
+    // r8952-history-filter-start: чистая проверка даты/часа визита.
+    // dateStr "YYYY-MM-DD" — тот же календарный день (локальное время);
+    // timeStr "HH:MM" — тот же час. Пустые строки — без фильтра.
+    // Тестируется в history_filter_offline.mjs, DOM не нужен.
+    const rootedHistoryMatch = (atSec, dateStr, timeStr) => {
+      if (!dateStr && !timeStr) return true;
+      const d = new Date(Number(atSec) * 1000);
+      if (Number.isNaN(d.getTime())) return false;
+      if (dateStr) {
+        const parts = String(dateStr).split("-").map(Number);
+        if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return false;
+        if (d.getFullYear() !== parts[0] || d.getMonth() + 1 !== parts[1] || d.getDate() !== parts[2]) return false;
+      }
+      if (timeStr) {
+        const h = Number(String(timeStr).split(":")[0]);
+        if (!Number.isFinite(h) || d.getHours() !== h) return false;
+      }
+      return true;
+    };
+    // r8952-history-filter-end
+    const dateRow = $("dateFilterRow"), fdate = $("fdate"), ftime = $("ftime"), fclear = $("fdateClear");
+    const dateActive = () => history && dateRow && ((fdate && fdate.value) || (ftime && ftime.value));
+    if (dateRow) dateRow.hidden = !history;
     let sequence = 0,
       timer,
       clearing = false,
@@ -61,7 +84,12 @@
         let items = data[history ? "v" : "b"];
         if (!Array.isArray(items)) throw new Error("Браузер вернул некорректный список.");
         items = items.filter((x) => x && typeof x.u === "string");
-        if (history) items.sort((a, b) => Number(b.at || 0) - Number(a.at || 0));
+        if (history) {
+          items.sort((a, b) => Number(b.at || 0) - Number(a.at || 0));
+          const ds = fdate ? fdate.value : "", ts = ftime ? ftime.value : "";
+          if (ds || ts) items = items.filter((x) => rootedHistoryMatch(x.at, ds, ts));
+          if (fclear) fclear.hidden = !(ds || ts);
+        }
         const stars = new Set((marked?.b || []).map((x) => x.u));
         list.className = history ? "history-list" : "bookmark-grid";
         list.replaceChildren();
@@ -70,14 +98,17 @@
         $("listCount").textContent = "Показано: " + renderItems.length + (totalItems > renderItems.length ? " из " + totalItems : "");
         if (!items.length) {
           list.className = "";
+          const dated = history && !term && dateActive();
           R.empty(
             list,
-            term ? "Ничего не найдено" : history ? "История пока пуста" : "Закладок пока нет",
+            term ? "Ничего не найдено" : dated ? "За этот период ничего нет" : history ? "История пока пуста" : "Закладок пока нет",
             term
               ? "Попробуйте другой запрос."
-              : history
-                ? "Посещённые сайты появятся здесь."
-                : "Сохраните страницу с помощью звезды в адресной строке.",
+              : dated
+                ? "Измените день или час либо сбросьте фильтр крестиком."
+                : history
+                  ? "Посещённые сайты появятся здесь."
+                  : "Сохраните страницу с помощью звезды в адресной строке.",
             history ? "history" : "bookmark",
           );
           return;
@@ -189,6 +220,23 @@
       clearTimeout(timer);
       pageSize=200;timer = setTimeout(refresh, 220);
     });
+    // Фильтр по дню и часу (только история; у закладок нет меток времени).
+    for (const el of [fdate, ftime]) {
+      el?.addEventListener("input", () => {
+        clearTimeout(timer);
+        pageSize = 200;
+        timer = setTimeout(refresh, 220);
+      });
+    }
+    if (fclear) {
+      fclear.onclick = () => {
+        if (fdate) fdate.value = "";
+        if (ftime) ftime.value = "";
+        fclear.hidden = true;
+        pageSize = 200;
+        refresh();
+      };
+    }
     $("clearbtn").onclick = async () => {
       if (clearing) return;
       clearing = true;

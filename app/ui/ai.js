@@ -223,7 +223,19 @@
     $("reasoning").disabled = !meta?.efforts?.length;
     if ([...$("reasoning").options].some((o) => o.value === old))
       $("reasoning").value = old;
-    $("modelLabel").textContent = meta?.name || id || "Выбрать модель";
+    const nextLabel = meta?.name || id || "Выбрать модель";
+    if ($("modelLabel").textContent !== nextLabel) {
+      $("modelLabel").textContent = nextLabel;
+      // r8952 §3: смена модели — короткая подсветка чипа (только если видно).
+      try {
+        const chip = $("modelChip");
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          chip.classList.remove("chip-flash");
+          void chip.offsetWidth;
+          chip.classList.add("chip-flash");
+        }
+      } catch (_) {}
+    }
     $("modelChip").title = (p?.name || "") + " · " + (meta?.source || "");
     $("effortLabel").textContent =
       $("reasoning").selectedOptions[0]?.text || "Default";

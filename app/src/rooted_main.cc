@@ -117,7 +117,14 @@ void EnsureWindowClass(HINSTANCE hInstance) {
                                 32, 32, LR_DEFAULTSIZE);
   wc.hIconSm = (HICON)::LoadImageW(hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON,
                                    16, 16, LR_DEFAULTSIZE);
-  wc.hbrBackground = ::CreateSolidBrush(RGB(20, 27, 23));  // --bg
+  // Фон окна под тему (BUGS-r8952 §1): захардкоженная тёмная кисть давала вспышку
+  // до первого кадра CEF при светлой теме/кастомных токенах. RootedThemeSurfaceArgb()
+  // уже учитывает тему, системный режим и Design-токены; вызывается после
+  // CefInitialize, libcef загружен. Регистрируется один раз — стартового кадра
+  // достаточно: дальше клиентскую область полностью перекрывает CEF.
+  const unsigned int boot_bg = RootedThemeSurfaceArgb();
+  wc.hbrBackground = ::CreateSolidBrush(
+      RGB((boot_bg >> 16) & 255, (boot_bg >> 8) & 255, boot_bg & 255));
   wc.lpszClassName = L"RootedMainWindow";
   ::RegisterClassExW(&wc);
   registered = true;
