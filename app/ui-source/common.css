@@ -1225,7 +1225,7 @@ html[data-motion=none] *,html[data-motion=none] *:before,html[data-motion=none] 
 
 .module-memory-grant{display:flex;gap:10px;align-items:center;margin:12px 0;padding:10px 12px;border:1px solid #ff5a67;background:#5b111b;color:#fff;border-radius:10px;font-weight:700}.module-memory-grant input{accent-color:#ff3347}
 
-.page-main{min-width:0;contain:layout paint}.page-inner{min-width:0;max-width:100%;overflow-x:hidden}.history-list,.bookmark-grid{min-width:0;contain:layout style}.history-item,.bookmark-card{min-width:0;max-width:100%;content-visibility:auto;contain-intrinsic-size:auto 82px}.bookmark-grid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}.bookmark-card .row-link{min-width:0;overflow:hidden}.history-more{display:block;margin:18px auto}.page-main *{box-sizing:border-box}
+.page-main{min-width:0;contain:layout paint}.page-inner{min-width:0;max-width:100%;overflow-x:clip}.history-list,.bookmark-grid{min-width:0;contain:layout style}.history-item,.bookmark-card{min-width:0;max-width:100%;content-visibility:auto;contain-intrinsic-size:auto 82px}.bookmark-grid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}.bookmark-card .row-link{min-width:0;overflow:hidden}.history-more{display:block;margin:18px auto}.page-main *{box-sizing:border-box}
 
 body[data-page="confirm"]{border-radius:16px;overflow:hidden;background:transparent}
 /* Round 8.9.4: the restore sheet fills its clipped window and paints the same

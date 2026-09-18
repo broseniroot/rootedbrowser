@@ -168,6 +168,35 @@ check(
     'id="notify-tab-telegram"' in built and 'id="notify-panel-discord"' in built,
 )
 
+# ------------------------------------------- BUGS-r8950: sticky subnav (§1)
+# overflow-x:hidden на .page-inner создаёт скролл-контейнер и ломает
+# position:sticky сабнава; overflow-x:clip режет так же, но контейнер не создаёт.
+inner_rule = re.search(r"\.page-inner\{[^}]*\}", common_css)
+check("sticky: .page-inner rule found", inner_rule is not None)
+if inner_rule:
+    rule = inner_rule.group(0)
+    check(
+        "sticky: no overflow-x:hidden on .page-inner (breaks sticky)",
+        "overflow-x:hidden" not in rule.replace(" ", ""),
+        rule,
+    )
+    check(
+        "sticky: .page-inner clips horizontally without a scroll container",
+        "overflow-x:clip" in rule.replace(" ", ""),
+        rule,
+    )
+check(
+    "sticky: .settings-subnav stays position:sticky",
+    re.search(r"\.settings-subnav\{[^}]*position:sticky", common_css.replace(" ", ""))
+    is not None,
+    ".settings-subnav lost position:sticky",
+)
+check(
+    "sticky: subnav is static below 900px (no sticking on mobile)",
+    ".settings-subnav{position:static" in common_css.replace(" ", ""),
+    "mobile static override missing",
+)
+
 print(f"{len(PASSES)}/{len(PASSES) + len(FAILURES)} checks passed")
 for failure in FAILURES:
     print("FAIL:", failure)
