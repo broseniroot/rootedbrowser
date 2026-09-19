@@ -693,8 +693,7 @@ class RootedShell {
   bool overlay_creating_=false, menu_creating_=false, session_creating_=false;
   CefRefPtr<CefBrowser> session_browser_;
   bool session_visible_=false,session_ready_=false,session_motion_active_=false;
-  // BUGS-r8953 §3: window region — только в покое (см. shell.cc).
-  bool session_region_applied_=false;
+  // BUGS-r8954 DO-NOT: никакого региона/флага на session HWND (см. shell.cc).
   double session_motion_progress_=0.0,session_motion_from_=0.0,session_motion_to_=0.0;
   ULONGLONG session_motion_started_=0;
   int session_motion_duration_=560;

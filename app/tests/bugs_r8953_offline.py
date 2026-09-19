@@ -135,33 +135,44 @@ check(
 )
 
 # ------------------------------------------------------- §3 session sheet
+# NOTE: variant (a) (region-at-rest) was REJECTED by the owner in
+# reports/BUGS-r8954-session-corners-2026-09-19.md (hard pixel arc, confirmed
+# twice). The checks below assert the SUPERSEDING state: rectangular window,
+# no region in any state; geometry lives in CSS. The strict falling invariant
+# lives in tests/bugs_r8954_offline.py.
 check(
-    "§3 region state tracked (applied flag)",
-    "session_region_applied_" in shell_h and "session_region_applied_" in shell_cc,
-    "flag missing",
+    "§3 [superseded by r8954] no region state (flag deleted)",
+    "session_region_applied_" not in shell_h
+    and "session_region_applied_" not in shell_cc,
+    "region flag still present",
 )
 check(
-    "§3 motion starts regionless (smooth slide, no hard clip)",
-    "RootedSyncSessionRegion" in shell_cc
-    and "RootedClipPopupWindow(hwnd);::ShowWindow(hwnd,session_ready_"
+    "§3 [superseded by r8954] no region helper on session path",
+    "RootedSyncSessionRegion" not in shell_cc,
+    "region helper still present",
+)
+check(
+    "§3 [superseded by r8954] no unconditional session region",
+    "RootedClipPopupWindow(hwnd);::ShowWindow(hwnd,session_ready_"
     not in shell_cc.replace(" ", ""),
     "unconditional session region still present",
 )
 check(
-    "§3 matching-radius region applied only at rest",
-    "session_motion_progress_>=1.0" in shell_cc.replace(" ", "")
-    and "session_motion_to_>0" in shell_cc.replace(" ", ""),
-    "at-rest gating missing",
+    "§3 [superseded by r8954] no at-rest region gating",
+    "session_motion_progress_>=1.0" not in shell_cc.replace(" ", "")
+    or "RootedSyncSessionRegion" not in shell_cc,
+    "at-rest region gating still present",
 )
 check(
-    "§3 flag reset on attach/close (no stale region on a new browser)",
-    shell_cc.count("session_region_applied_=false") >= 2,
-    "lifecycle reset missing",
+    "§3 [superseded by r8954] no lifecycle region reset needed",
+    "session_region_applied_=false" not in shell_cc,
+    "stale region flag reset still present",
 )
 check(
     "§3 profile background is clipped by the sheet radius, not the card",
     'body[data-page="session"] #rooted-design-background' in common_css
-    and "position:absolute;inset:0" in common_css.replace(" ", ""),
+    and "position:absolute" in common_css.replace(" ", "")
+    and "inset:0" in common_css.replace(" ", ""),
     "session bg override missing",
 )
 check(

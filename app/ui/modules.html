@@ -1236,16 +1236,20 @@ html[data-motion=none] *,html[data-motion=none] *:before,html[data-motion=none] 
 .page-main{min-width:0;contain:layout paint}.page-inner{min-width:0;max-width:100%;overflow-x:clip}.history-list,.bookmark-grid{min-width:0;contain:layout style}.history-item,.bookmark-card{min-width:0;max-width:100%;content-visibility:auto;contain-intrinsic-size:auto 82px}.bookmark-grid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}.bookmark-card .row-link{min-width:0;overflow:hidden}.history-more{display:block;margin:18px auto}.page-main *{box-sizing:border-box}
 
 body[data-page="confirm"]{border-radius:16px;overflow:hidden;background:transparent}
-/* Round 8.9.4: the restore sheet fills its clipped window and paints the same
-   16px radius, so no square backdrop shows and the edges stay smooth. */
-body[data-page="session"]{border-radius:16px;overflow:hidden;background:var(--dialog);border:1px solid var(--line);padding:0;box-sizing:border-box}
+/* BUGS-r8954 вариант 2 (вариант (а) с регионом ОТМЕНЁН): окно прямоугольное без
+   региона; ВЕСЬ лист скругляется в CSS. body — корневой контейнер уровня окна:
+   border-radius 16px + overflow:hidden + isolation:isolate, фон профиля вписан
+   внутрь и обрезан тем же радиусом. Углы окна за скруглением заливает
+   bs.background_color (RootedThemeSurfaceArgb, уже тематизирован) через
+   boot-style html{background-color} — они растворяются на фоне браузера. */
+body[data-page="session"]{border-radius:16px;overflow:hidden;background:var(--dialog);border:1px solid var(--line);padding:0;box-sizing:border-box;margin:0;min-height:100vh;isolation:isolate}
 body[data-page="confirm"] .popup-body{border-radius:15px;overflow:hidden}
-body[data-page="session"] .popup-body{border-radius:inherit;overflow:hidden;background:transparent;border:0;box-shadow:none}
-/* BUGS-r8953 §3: слой фона профиля — fixed на весь вьюпорт и потому сбегает
-   из-под border-radius листа (квадратные уши с фоновым изображением). На листе
-   он становится absolute внутри скруглённого body и обрезается тем же
-   радиусом; нативное окно в покое дополнительно режется регионом (shell.cc). */
-body[data-page="session"] #rooted-design-background{position:absolute;inset:0;border-radius:inherit;overflow:hidden}
+body[data-page="session"] .popup-body{border-radius:inherit;overflow:hidden;background:transparent;border:0;box-shadow:none;position:relative;z-index:1}
+/* Слой фона профиля: design-api.js ставит position:fixed + инлайн inset/left/top
+   (continuous-режим наследует newtab-фон), поэтому держим его внутри листа
+   только через !important. Видео-фон обрезается тем же радиусом. */
+body[data-page="session"] #rooted-design-background{position:absolute!important;inset:0!important;left:0!important;top:0!important;width:100%!important;height:100%!important;border-radius:inherit!important;overflow:hidden!important}
+body[data-page="session"] #rooted-design-background-video{border-radius:inherit!important}
 body[data-page="menu"],body[data-page="downloadsPopup"],body[data-page="shieldsPopup"]{border-radius:16px!important;overflow:hidden!important;background:var(--bg)!important}
 body[data-page="menu"] .popup-body,body[data-page="downloadsPopup"]>*,body[data-page="shieldsPopup"]>*{overflow-clip-margin:0}
 body[data-page="menu"] #rooted-design-background,body[data-page="downloadsPopup"] #rooted-design-background,body[data-page="shieldsPopup"] #rooted-design-background,body[data-page="confirm"] #rooted-design-background,body[data-page="session"] #rooted-design-background{border-radius:inherit;overflow:hidden}
