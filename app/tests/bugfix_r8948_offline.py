@@ -76,7 +76,13 @@ check(
 )
 check(
     "§1 scheme resolves the scope per request",
-    "InjectThemeBoot(&themed_body, BootScopeFor(path))" in scheme,
+    "InjectThemeBoot(&themed_body, BootScopeFor(path, query))" in scheme,
+)
+check(
+    "§1 data.html scope follows ?tab= (history vs bookmarks)",
+    'query.find("tab=bookmarks")' in scheme
+    and 'CefString(&parts.query)' in scheme,
+    "query-aware data.html scope missing",
 )
 check("§1 unknown internal pages fall back to internal", 'std::string("internal")' in scheme)
 
@@ -100,8 +106,12 @@ expected_scopes = {
     "/shields.html": "shields",
     "/downloads.html": "downloads",
     "/providers.html": "providers",
-    "/data.html": "history",
+    # BUGS-r8953 §2: /data.html is query-aware (special case above, not in the
+    # table); error page and redirect stubs got their own scopes.
     "/newtab.html": "newtab",
+    "/error.html": "error",
+    "/history.html": "history",
+    "/bookmarks.html": "bookmarks",
 }
 for path, scope in expected_scopes.items():
     check(

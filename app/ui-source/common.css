@@ -1240,7 +1240,11 @@ body[data-page="confirm"]{border-radius:16px;overflow:hidden;background:transpar
 body[data-page="session"]{border-radius:16px;overflow:hidden;background:var(--dialog);border:1px solid var(--line);padding:0;box-sizing:border-box}
 body[data-page="confirm"] .popup-body{border-radius:15px;overflow:hidden}
 body[data-page="session"] .popup-body{border-radius:inherit;overflow:hidden;background:transparent;border:0;box-shadow:none}
-body[data-page="session"] #rooted-design-background{top:0;right:0;bottom:0;left:0;border-radius:inherit;overflow:hidden}
+/* BUGS-r8953 §3: слой фона профиля — fixed на весь вьюпорт и потому сбегает
+   из-под border-radius листа (квадратные уши с фоновым изображением). На листе
+   он становится absolute внутри скруглённого body и обрезается тем же
+   радиусом; нативное окно в покое дополнительно режется регионом (shell.cc). */
+body[data-page="session"] #rooted-design-background{position:absolute;inset:0;border-radius:inherit;overflow:hidden}
 body[data-page="menu"],body[data-page="downloadsPopup"],body[data-page="shieldsPopup"]{border-radius:16px!important;overflow:hidden!important;background:var(--bg)!important}
 body[data-page="menu"] .popup-body,body[data-page="downloadsPopup"]>*,body[data-page="shieldsPopup"]>*{overflow-clip-margin:0}
 body[data-page="menu"] #rooted-design-background,body[data-page="downloadsPopup"] #rooted-design-background,body[data-page="shieldsPopup"] #rooted-design-background,body[data-page="confirm"] #rooted-design-background,body[data-page="session"] #rooted-design-background{border-radius:inherit;overflow:hidden}
@@ -1377,13 +1381,18 @@ body.error-page{background:var(--bg);color:var(--text)}
 @keyframes r8949-target-flash{from{opacity:.4}to{opacity:1}}
 #settingsEmpty:not([hidden]){animation:r8949-fade-in .15s cubic-bezier(.22,1,.36,1)}
 .settings-group:target{animation:r8949-target-flash .16s cubic-bezier(.22,1,.36,1)}
-/* r8951 §3: крестик очистки поиска — собственный отклик (нативный × виден только
-   при непустом вводе). Рисуем × градиентами, переходы opacity/transform 130 мс. */
-#settingsSearch::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;width:14px;height:14px;flex:none;margin:0 2px 0 6px;border-radius:50%;cursor:pointer;opacity:.55;background:linear-gradient(45deg,transparent 46%,var(--muted) 46%,var(--muted) 54%,transparent 54%),linear-gradient(-45deg,transparent 46%,var(--muted) 46%,var(--muted) 54%,transparent 54%);transition:opacity .13s cubic-bezier(.22,1,.36,1),transform .13s cubic-bezier(.22,1,.36,1)}
-#settingsSearch::-webkit-search-cancel-button:hover{opacity:.95}
-#settingsSearch::-webkit-search-cancel-button:active{opacity:1;transform:scale(.85)}
+/* BUGS-r8953 §4: крестик очистки поиска — один компактный отклик везде, где есть
+   type=search: настройки (#settingsSearch), история/загрузки (#q), горячие
+   клавиши (#hotkeySearch) и drawer диалогов ИИ (#chatSearch, app.css включает
+   common.css). r8951–r8952 правили только #settingsSearch — остальные места
+   остались с дефолтным крупным крестом без анимации. Нативный × виден только
+   при непустом вводе; появление/исчезновение — нативное, hover/active —
+   opacity/transform 130 мс. newtab свой стиль не меняет (там нет common.css). */
+#settingsSearch::-webkit-search-cancel-button,#q::-webkit-search-cancel-button,#hotkeySearch::-webkit-search-cancel-button,#chatSearch::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;width:12px;height:12px;flex:none;margin:0 2px 0 6px;padding:0;border:0;border-radius:50%;cursor:pointer;opacity:.55;background:linear-gradient(45deg,transparent 42%,var(--muted) 42%,var(--muted) 58%,transparent 58%),linear-gradient(-45deg,transparent 42%,var(--muted) 42%,var(--muted) 58%,transparent 58%);transition:opacity .13s cubic-bezier(.22,1,.36,1),transform .13s cubic-bezier(.22,1,.36,1)}
+#settingsSearch::-webkit-search-cancel-button:hover,#q::-webkit-search-cancel-button:hover,#hotkeySearch::-webkit-search-cancel-button:hover,#chatSearch::-webkit-search-cancel-button:hover{opacity:.95}
+#settingsSearch::-webkit-search-cancel-button:active,#q::-webkit-search-cancel-button:active,#hotkeySearch::-webkit-search-cancel-button:active,#chatSearch::-webkit-search-cancel-button:active{opacity:1;transform:scale(.85)}
 /* Мягкий возврат строк после очистки: группы коротко проявляются opacity-only. */
 .settings-content.filter-restore .settings-group{animation:r8949-fade-in .14s cubic-bezier(.22,1,.36,1)}
-@media(prefers-reduced-motion:reduce){.settings-subnav-link,.settings-content .setting-row,.notify-tabs [role=tab],#settingsSearch::-webkit-search-cancel-button{transition:none}#settingsEmpty:not([hidden]),.settings-group:target,.notify-panel:not([hidden]),.settings-content.filter-restore .settings-group{animation:none}}
-html[data-motion=none] .settings-subnav-link,html[data-motion=none] .settings-content .setting-row,html[data-motion=none] .notify-tabs [role=tab],html[data-motion=none] #settingsSearch::-webkit-search-cancel-button{transition:none}
+@media(prefers-reduced-motion:reduce){.settings-subnav-link,.settings-content .setting-row,.notify-tabs [role=tab],#settingsSearch::-webkit-search-cancel-button,#q::-webkit-search-cancel-button,#hotkeySearch::-webkit-search-cancel-button,#chatSearch::-webkit-search-cancel-button{transition:none}#settingsEmpty:not([hidden]),.settings-group:target,.notify-panel:not([hidden]),.settings-content.filter-restore .settings-group{animation:none}}
+html[data-motion=none] .settings-subnav-link,html[data-motion=none] .settings-content .setting-row,html[data-motion=none] .notify-tabs [role=tab],html[data-motion=none] #settingsSearch::-webkit-search-cancel-button,html[data-motion=none] #q::-webkit-search-cancel-button,html[data-motion=none] #hotkeySearch::-webkit-search-cancel-button,html[data-motion=none] #chatSearch::-webkit-search-cancel-button{transition:none}
 html[data-motion=none] #settingsEmpty:not([hidden]),html[data-motion=none] .settings-group:target,html[data-motion=none] .notify-panel:not([hidden]),html[data-motion=none] .settings-content.filter-restore .settings-group{animation:none}

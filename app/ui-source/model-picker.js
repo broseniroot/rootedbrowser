@@ -33,7 +33,7 @@
         onManage();
       };
       modelButton.onclick = () => {
-        if (!this.popup.hidden) {
+        if (this.isOpen(this.popup)) {
           this.close();
           return;
         }
@@ -51,9 +51,9 @@
       this.effort.setAttribute("aria-label", "Effort");
       document.body.append(this.effort);
       effortButton.onclick = () => {
-        const was = this.effort.hidden;
+        const was = this.isOpen(this.effort);
         this.close();
-        if (!was) return;
+        if (was) return;
         this.reveal(this.effort);
         effortButton.setAttribute("aria-expanded", "true");
         this.effort.replaceChildren();
@@ -90,11 +90,13 @@
           this.close();
       });
       document.addEventListener("keydown", (e) => {
-        const menu = this.popup.hidden ? this.effort : this.popup;
-        if (menu.hidden) return;
+        const menu = this.isOpen(this.popup)
+          ? this.popup
+          : this.isOpen(this.effort) ? this.effort : null;
+        if (!menu) return;
         if (e.key === "Escape") {
           e.preventDefault();
-          const focus = this.effort.hidden ? modelButton : effortButton;
+          const focus = this.isOpen(this.effort) ? effortButton : modelButton;
           this.close();
           focus.focus();
         }
@@ -115,7 +117,7 @@
     }
     position() {
       for(const [popup,anchor,width] of [[this.popup,this.modelButton,460],[this.effort,this.effortButton,180]]) {
-        if(popup.hidden)continue;
+        if(!this.isOpen(popup))continue;
         const r=anchor.getBoundingClientRect(),gap=8,pad=12;
         const w=Math.max(0,Math.min(width,innerWidth-pad*2));
         const above=Math.max(0,r.top-gap-pad),below=Math.max(0,innerHeight-r.bottom-gap-pad);
@@ -134,33 +136,58 @@
         return false;
       }
     }
+    // BUGS-r8953 §1: единственный источник истины — класс popover-open
+    // (логическое состояние), а не атрибут hidden. Тоггл во время fade-out
+    // раньше читал hidden=false как «открыт» и перезапускал закрытие —
+    // отсюда «исчезает, появляется, снова пропадает». Открытие делает reflow
+    // между unhide и классом — иначе transition не стартует и входы не видно.
+    isOpen(popup) {
+      return !!popup && popup.classList.contains("popover-open");
+    }
     reveal(popup) {
-      // Открытие заново: гасит отложенное закрытие и перезапускает enter-анимацию.
-      popup.dataset.closeSeq = String(Number(popup.dataset.closeSeq || 0) + 1);
-      popup.classList.remove("popover-closing");
+      if (popup._closeTimer) {
+        clearTimeout(popup._closeTimer);
+        popup._closeTimer = 0;
+      }
+      popup.classList.remove("popover-open");
       popup.hidden = false;
+      if (this.motionOff()) {
+        popup.classList.add("popover-open");
+        return;
+      }
+      void popup.offsetWidth;
+      popup.classList.add("popover-open");
     }
     close() {
       this.modelButton.setAttribute("aria-expanded", "false");
       this.effortButton.setAttribute("aria-expanded", "false");
       for (const popup of [this.popup, this.effort]) {
-        popup.dataset.closeSeq = String(Number(popup.dataset.closeSeq || 0) + 1);
-        if (popup.hidden) {
-          popup.classList.remove("popover-closing");
+        if (popup._closeTimer) {
+          clearTimeout(popup._closeTimer);
+          popup._closeTimer = 0;
+        }
+        if (!this.isOpen(popup)) {
+          // Уже закрыт или догорает: класс снят, анимация не перезапускается.
+          // Осталось только отложить hidden до конца fade-out.
+          if (popup.hidden) continue;
+          popup._closeTimer = setTimeout(() => {
+            popup._closeTimer = 0;
+            if (this.isOpen(popup)) return;
+            popup.hidden = true;
+          }, this.motionOff() ? 0 : 150);
           continue;
         }
+        popup.classList.remove("popover-open");
         if (this.motionOff()) {
           popup.hidden = true;
           continue;
         }
-        // Быстрый fade 100 мс; seq защищает от hide поверх повторного открытия.
-        const seq = popup.dataset.closeSeq;
-        popup.classList.add("popover-closing");
-        setTimeout(() => {
-          if (popup.dataset.closeSeq !== seq || popup.hidden) return;
+        // [hidden] — ТОЛЬКО после fade-out (150 мс покрывает transition .14s).
+        popup._closeTimer = setTimeout(() => {
+          popup._closeTimer = 0;
+          if (this.isOpen(popup)) return;
           popup.hidden = true;
-          popup.classList.remove("popover-closing");
-        }, 110);
+        }, 150);
       }
     }
     refresh() {

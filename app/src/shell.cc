@@ -50,6 +50,17 @@ void RootedClipPopupWindow(HWND hwnd) {
   if(!hwnd||!::IsWindow(hwnd))return;RECT r{};::GetClientRect(hwnd,&r);const int radius=::MulDiv(16,::GetDpiForWindow(hwnd),96);HRGN region=::CreateRoundRectRgn(0,0,r.right+1,r.bottom+1,radius*2,radius*2);if(!::SetWindowRgn(hwnd,region,TRUE))::DeleteObject(region);
 }
 
+// BUGS-r8953 §3: лист восстановления красит собственный радиус 16px.
+// Постоянный регион даёт жёсткие пиксели по дуге (и конфликтует со слайдом),
+// без региона — квадратные уши с фоновым изображением профиля. Компромисс:
+// окно прямоугольное во время слайда, регион совпадающего радиуса — только
+// в покое, после анимации появления. Вызовы идемпотентны через *applied.
+void RootedSyncSessionRegion(HWND hwnd, bool at_rest, bool* applied) {
+  if(!hwnd||!::IsWindow(hwnd)||!applied)return;
+  if(at_rest&&!*applied){RootedClipPopupWindow(hwnd);*applied=true;}
+  else if(!at_rest&&*applied){::SetWindowRgn(hwnd,nullptr,TRUE);*applied=false;}
+}
+
 // Closing a browser that was created moments ago crashes CEF internals
 // (observers_ CHECK while still initializing). Fresh closes are deferred
 // through the UI task queue via this helper.
@@ -1222,6 +1233,8 @@ void RootedShell::BeginSessionMotion(bool show){
   session_motion_from_=session_motion_progress_;session_motion_to_=show?1.0:0.0;
   session_motion_duration_=show?540:460;session_motion_started_=GetTickCount64();
   session_motion_active_=MotionDelay()>0;session_visible_=show;
+  // Слайд — прямоугольным окном; регион вернётся в покое (см. Tick/Layout).
+  RootedSyncSessionRegion(session_browser_->GetHost()->GetWindowHandle(),false,&session_region_applied_);
   if(!session_motion_active_){
     session_motion_progress_=session_motion_to_;KillTimer(main_window_,0x524F);PositionSessionWindow();
     ::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),show?SW_SHOWNOACTIVATE:SW_HIDE);return;
@@ -1242,7 +1255,10 @@ void RootedShell::TickSessionMotion(){
   const double e=opening?(1.0+1.10*std::pow(t-1.0,3.0)+1.10*std::pow(t-1.0,2.0)):(t*t*(3.0-2.0*t));
   session_motion_progress_=session_motion_from_+(session_motion_to_-session_motion_from_)*e;
   PositionSessionWindow();
-  if(t>=1){session_motion_progress_=session_motion_to_;session_motion_active_=false;KillTimer(main_window_,0x524F);PositionSessionWindow();}
+  if(t>=1){session_motion_progress_=session_motion_to_;session_motion_active_=false;KillTimer(main_window_,0x524F);PositionSessionWindow();
+    // Анимация settled: в покое — регион совпадающего радиуса, ушей нет.
+    if(session_motion_to_>0&&session_browser_)
+      RootedSyncSessionRegion(session_browser_->GetHost()->GetWindowHandle(),true,&session_region_applied_);}
   if(!session_motion_active_&&session_motion_to_<=0&&session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
 }
 void RootedShell::ShowSessionPrompt() {
@@ -1251,7 +1267,7 @@ void RootedShell::ShowSessionPrompt() {
   if(session_creating_)return;session_creating_=true;const CefRect rect=SessionRect();CefWindowInfo wi;wi.SetAsChild(main_window_,rect);wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb();std::string url="rooted://app/session.html?count="+std::to_string(pending_session_.size());if(CefBrowserHost::CreateBrowser(wi,new SessionClient(this),url,bs,nullptr,nullptr))NoteBrowserCreated();
 }
 void RootedShell::HideSessionPrompt(){if(!session_browser_)return;session_visible_=false;RootedRequestDevToolsLayout(this);BeginSessionMotion(false);FocusContent();}
-void RootedShell::AttachSession(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}session_browser_=browser;session_creating_=false;session_ready_=false;::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
+void RootedShell::AttachSession(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}session_browser_=browser;session_creating_=false;session_ready_=false;session_region_applied_=false;::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
 
 void RootedShell::OnSessionClosed(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
@@ -1259,7 +1275,7 @@ void RootedShell::OnSessionClosed(CefRefPtr<CefBrowser> browser) {
     ui_router_->OnBeforeClose(browser);
   }
   session_browser_ = nullptr;
-  session_visible_=false;session_ready_=false;session_motion_active_=false;RootedRequestDevToolsLayout(this);
+  session_visible_=false;session_ready_=false;session_motion_active_=false;session_region_applied_=false;RootedRequestDevToolsLayout(this);
   NoteBrowserClosed();
 }
 
@@ -1439,7 +1455,10 @@ void RootedShell::Layout() {
     auto r=CenteredRect(460,240);auto hwnd=overlay_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
   }
   if(session_browser_&&(session_visible_||session_motion_active_)){
-    auto r=SessionRect();auto hwnd=session_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,SessionMotionY(r),r.width,r.height,SWP_NOACTIVATE|SWP_NOSENDCHANGING);::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
+    auto r=SessionRect();auto hwnd=session_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,SessionMotionY(r),r.width,r.height,SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+    // Ресайз/DPI в покое: регион пересоздаётся под текущую геометрию.
+    RootedSyncSessionRegion(hwnd,!session_motion_active_&&session_motion_progress_>=1.0,&session_region_applied_);
+    ::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
 }
 

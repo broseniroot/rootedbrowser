@@ -70,8 +70,15 @@ check(
 check(
     "§1 window brush follows the theme, not a hardcoded dark color",
     "RootedThemeSurfaceArgb()" in main_cc
-    and "RGB(20, 27, 23)" not in main_cc,
+    and "RGB(20, 27, 23)" not in main_cc
+    and "RGB(20,27,23)" not in main_cc,
     "hardcoded dark brush still present",
+)
+check(
+    "§1 erase-background repaint is themed (BUGS-r8953: WM_ERASEBKGND hardcode)",
+    "WM_ERASEBKGND" in main_cc
+    and main_cc.count("RootedThemeSurfaceArgb()") >= 2,
+    "WM_ERASEBKGND still paints a hardcoded color",
 )
 check(
     "§1 boot scope covers chrome shell and AI panel",
@@ -92,20 +99,32 @@ for site in (
     )
 
 # ------------------------------------------------------------- §3 picker
+# BUGS-r8953 §1: схема заменена — один класс popover-open + transition вместо
+# :not([hidden])-анимаций и popover-closing (двойной путь закрытия давал
+# мерцание). Проверки ниже отражают новую схему намеренно.
 check(
-    "§3 popover open/close keyframes present",
-    "r8952-pop-in" in ai_css and "r8952-pop-out" in ai_css,
-    "pop-in/pop-out keyframes missing",
+    "§3 single open/close mechanism (popover-open + transition, no dual path)",
+    "popover-open" in ai_css
+    and "popover-closing" not in ai_css
+    and "popover-closing" not in picker_js
+    and "r8952-pop-in" not in ai_css
+    and "r8952-pop-out" not in ai_css,
+    "old dual-path animation scheme still present",
 )
 check(
-    "§3 close is a real fade, not an instant hide",
-    "popover-closing" in picker_js and "setTimeout" in picker_js,
+    "§3 close is a real fade, hidden only after fade-out",
+    "popover-open" in picker_js and "setTimeout" in picker_js,
     "close fade missing in model-picker.js",
 )
 check(
-    "§3 reopen wins over a pending close (seq guard)",
-    "closeSeq" in picker_js,
-    "close sequence guard missing",
+    "§3 toggle reads logical state, reopen cancels pending close",
+    "isOpen" in picker_js and "_closeTimer" in picker_js,
+    "state guard missing",
+)
+check(
+    "§3 enter transition is forced (reflow between unhide and class)",
+    "void popup.offsetWidth" in picker_js,
+    "reflow missing: open may look instant",
 )
 check(
     "§3 picker rows have hover transitions",
@@ -118,7 +137,7 @@ check(
     "chip-flash" in ai_js and "!== nextLabel" in ai_js,
     "chip flash missing or not change-gated",
 )
-def gate_covers(css: str, gate: str, token: str = "popover-closing") -> bool:
+def gate_covers(css: str, gate: str, token: str = ".model-popover") -> bool:
     idx = 0
     while True:
         idx = css.find(gate, idx)
@@ -137,11 +156,15 @@ for gate in ("@media(prefers-reduced-motion:reduce)", "html[data-motion=none]"):
     )
 
 # ------------------------------------------------- extra: small clear ×
+# BUGS-r8953 §4: правило обобщено на все type=search (12px, не только settings).
 check(
-    "extra: settings search clear button is compact (14px)",
+    "extra: search clear button is compact (12px) on all search inputs",
     "#settingsSearch::-webkit-search-cancel-button" in common_css
-    and "width:14px;height:14px" in common_css.replace(" ", ""),
-    "cancel button not resized",
+    and "#q::-webkit-search-cancel-button" in common_css
+    and "#hotkeySearch::-webkit-search-cancel-button" in common_css
+    and "#chatSearch::-webkit-search-cancel-button" in common_css
+    and "width:12px;height:12px" in common_css.replace(" ", ""),
+    "cancel button not generalized/resized",
 )
 
 # --------------------------------------- extra: history date/hour filter

@@ -261,18 +261,19 @@ html[data-motion=none] .ai-menu{transition:none;transform:none;}
 .ai-shell .composer-settings .model-bar .model-chip,.ai-shell .composer-settings .model-bar #effortChip{flex:0 1 auto;width:max-content;min-width:0;max-width:100%;gap:6px;padding-inline:8px;}
 .ai-shell .composer-settings .model-bar #effortLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 @media(max-width:480px){.ai-shell .composer-settings .model-bar .model-chip{max-width:calc(100% - 90px);}}
-/* r8952 §3: анимация выбора модели. Открытие fade+scale (.98→1) 140 мс, закрытие
-   fade 100 мс (класс .popover-closing ставит model-picker.js), строки hover 120 мс,
-   смена модели — подсветка чипа 150 мс. Только transform/opacity (+paint background). */
-.model-popover:not([hidden]),.effort-popover:not([hidden]){animation:r8952-pop-in .14s cubic-bezier(.22,1,.36,1)}
-.model-popover.popover-closing,.effort-popover.popover-closing{animation:r8952-pop-out .1s cubic-bezier(.22,1,.36,1);pointer-events:none}
-@keyframes r8952-pop-in{from{opacity:0;transform:scale(.98) translateY(4px)}to{opacity:1;transform:none}}
-@keyframes r8952-pop-out{from{opacity:1}to{opacity:0}}
+/* BUGS-r8953 §1: один механизм на открытие/закрытие — класс popover-open +
+   transition opacity/transform 140 мс. [hidden] ставит model-picker.js ТОЛЬКО
+   после fade-out, поэтому конфликта display:none с анимацией закрытия нет.
+   Строки hover 120 мс, смена модели — подсветка чипа 150 мс.
+   Только transform/opacity (+paint background). */
+.model-popover,.effort-popover{opacity:0;transform:scale(.98) translateY(4px);transition:opacity .14s cubic-bezier(.22,1,.36,1),transform .14s cubic-bezier(.22,1,.36,1);pointer-events:none}
+.model-popover.popover-open,.effort-popover.popover-open{opacity:1;transform:none;pointer-events:auto}
 .picker-provider,.picker-model,.effort-popover button{transition:background-color .12s cubic-bezier(.22,1,.36,1)}
 #modelChip.chip-flash{animation:r8952-chip-flash .15s cubic-bezier(.22,1,.36,1)}
 @keyframes r8952-chip-flash{0%{background:var(--accent-soft)}100%{background:transparent}}
-@media(prefers-reduced-motion:reduce){.model-popover:not([hidden]),.effort-popover:not([hidden]),.model-popover.popover-closing,.effort-popover.popover-closing,#modelChip.chip-flash{animation:none}.picker-provider,.picker-model,.effort-popover button{transition:none}}
-html[data-motion=none] .model-popover:not([hidden]),html[data-motion=none] .effort-popover:not([hidden]),html[data-motion=none] .model-popover.popover-closing,html[data-motion=none] .effort-popover.popover-closing,html[data-motion=none] #modelChip.chip-flash{animation:none}
+@media(prefers-reduced-motion:reduce){.model-popover,.effort-popover{transition:none;transform:none}#modelChip.chip-flash{animation:none}.picker-provider,.picker-model,.effort-popover button{transition:none}}
+html[data-motion=none] .model-popover,html[data-motion=none] .effort-popover{transition:none;transform:none}
+html[data-motion=none] #modelChip.chip-flash{animation:none}
 html[data-motion=none] .picker-provider,html[data-motion=none] .picker-model,html[data-motion=none] .effort-popover button{transition:none}
 
 /* r8952-fix: доступ-чип — жёсткая защёлка по всей цепочке (перебивает любые правила) */

@@ -59,7 +59,17 @@ bool InjectThemeBoot(std::string* body, const std::string& scope) {
   if (insert_at == std::string::npos) return false;
   tag.insert(insert_at, " " + RootedThemeBootAttributes());
   body->replace(html, tag_end - html + 1, tag);
-  // Last in <head>: the page's own defaults must not win the cascade.
+  // BUGS-r8953 §2: boot-стиль — ПЕРВЫМ в <head>, до инлайн-стилей, <link> и
+  // скриптов. Переменные boot всё равно побеждают каскад (!important), а
+  // первый кадр красится раньше: парсеру не нужно ждать конца head.
+  const size_t head = body->find("<head");
+  if (head != std::string::npos) {
+    const size_t head_tag_end = body->find('>', head);
+    if (head_tag_end != std::string::npos) {
+      body->insert(head_tag_end + 1, "\n" + RootedThemeBootStyle(scope));
+      return true;
+    }
+  }
   const size_t head_end = body->find("</head>");
   if (head_end != std::string::npos)
     body->insert(head_end, RootedThemeBootStyle(scope) + "\n");
@@ -68,7 +78,15 @@ bool InjectThemeBoot(std::string* body, const std::string& scope) {
 
 // Same mapping as RootedDesign.detectScope(): the boot sheet and the first
 // script apply must pick the same scope, otherwise the frames differ.
-std::string BootScopeFor(const std::string& path) {
+std::string BootScopeFor(const std::string& path, const std::string& query) {
+  // BUGS-r8953 §2: data.html serves both tabs; the query decides which one.
+  // The history.html/bookmarks.html redirect stubs land here with ?tab=...,
+  // and JS detectScope() picks "bookmarks" for ?tab=bookmarks. A boot sheet
+  // for the wrong tab is a first-frame theme mismatch (visible flash).
+  if (path == "/data.html") {
+    return query.find("tab=bookmarks") != std::string::npos ? "bookmarks"
+                                                            : "history";
+  }
   struct Entry { const char* path; const char* scope; };
   static const Entry pages[] = {
       {"/index.html", "chrome"},
@@ -89,8 +107,14 @@ std::string BootScopeFor(const std::string& path) {
       {"/shields.html", "shields"},
       {"/downloads.html", "downloads"},
       {"/providers.html", "providers"},
-      {"/data.html", "history"},
       {"/newtab.html", "newtab"},
+      // BUGS-r8953 §2: error.html used to fall through to "internal", so the
+      // error boot layer (appearance.cc, scope=="error") never applied and
+      // the overlay flashed the generic internal frame. The redirect stubs
+      // keep their tab scope even though they paint almost nothing.
+      {"/error.html", "error"},
+      {"/history.html", "history"},
+      {"/bookmarks.html", "bookmarks"},
   };
   for (const auto& entry : pages)
     if (path == entry.path) return entry.scope;
@@ -99,6 +123,9 @@ std::string BootScopeFor(const std::string& path) {
                  path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0
              ? std::string("internal")
              : std::string();
+}
+std::string BootScopeFor(const std::string& path) {
+  return BootScopeFor(path, "");
 }
 
 std::string MimeFor(const std::string& path) {
@@ -150,6 +177,9 @@ CefRefPtr<CefResourceHandler> UiSchemeFactory::Create(
   if(!CefParseURL(url,parts)) return nullptr;
   const std::string host=CefString(&parts.host);
   std::string path=CefString(&parts.path);
+  // BUGS-r8953 §2: data.html serves history/bookmarks tabs from one file;
+  // the boot scope follows ?tab= so the first frame matches design-api.js.
+  const std::string query=CefString(&parts.query);
   // Pretty hosts rewrite only their root document. Any other path is served
   // as requested so a page opened inside rooted://<host> stays same-origin:
   // the design CSS inspector reads computed styles through an iframe, and a
@@ -178,7 +208,7 @@ CefRefPtr<CefResourceHandler> UiSchemeFactory::Create(
   std::string themed_body;
   if (mime == "text/html") {
     themed_body = ReadFileUtf8(file);
-    if (!themed_body.empty() && InjectThemeBoot(&themed_body, BootScopeFor(path))) {
+    if (!themed_body.empty() && InjectThemeBoot(&themed_body, BootScopeFor(path, query))) {
       CefRefPtr<CefStreamReader> themed = CefStreamReader::CreateForData(
           const_cast<char*>(themed_body.data()), themed_body.size());
       if (themed) stream = themed;

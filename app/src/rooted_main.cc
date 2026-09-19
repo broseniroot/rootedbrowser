@@ -193,8 +193,14 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
 
   switch (msg) {
     case WM_ERASEBKGND: {
+      // BUGS-r8953 §2: фон перерисовки — из живой темы, а не захардкоженный
+      // тёмный. Класс окна красится один раз при регистрации, а ERASEBKGND
+      // прилетает на каждый ресайз/показ — хардкод давал вспышку тёмного при
+      // светлой теме и кастомных Design-токенах.
       RECT r; ::GetClientRect(hwnd,&r);
-      HBRUSH b=::CreateSolidBrush(RGB(20,27,23));
+      const unsigned int erase_bg = RootedThemeSurfaceArgb();
+      HBRUSH b=::CreateSolidBrush(
+          RGB((erase_bg >> 16) & 255, (erase_bg >> 8) & 255, erase_bg & 255));
       ::FillRect(reinterpret_cast<HDC>(wparam),&r,b); ::DeleteObject(b);
       return 1;
     }
