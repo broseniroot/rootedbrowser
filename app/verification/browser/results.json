@@ -1,8 +1,8 @@
 {
   "group": "browser",
   "inputCheckpoint": null,
-  "sourceTreeSha256": "04216973f359545e9bdc22c61582d32fa8d27acde3da9796514f46a45d71b756",
-  "sourceFileCount": 333,
+  "sourceTreeSha256": "819e3e099f2336655223156980bb24c350cf4ff154f096a75a79553358f34396",
+  "sourceFileCount": 344,
   "sourceHashScope": "app/ excluding verification, dependencies, caches and build/",
   "nativeWindowsBuildPerformed": false,
   "realProfileOrProviderTestPerformed": false,
@@ -12,116 +12,132 @@
       "name": "ai_menu_browser.mjs",
       "command": [
         "node",
-        "/vercel/sandbox/data/proj/app/tests/ai_menu_browser.mjs"
+        "/__modal/mounts/mount-eh3f4j/app/tests/ai_menu_browser.mjs"
       ],
       "exitCode": 0,
-      "seconds": 8.84,
+      "seconds": 19.4,
       "log": "ai_menu_browser.mjs.log"
     },
     {
       "name": "ai_recovery_browser.mjs",
       "command": [
         "node",
-        "/vercel/sandbox/data/proj/app/tests/ai_recovery_browser.mjs"
+        "/__modal/mounts/mount-eh3f4j/app/tests/ai_recovery_browser.mjs"
       ],
       "exitCode": 0,
-      "seconds": 8.04,
+      "seconds": 14.27,
       "log": "ai_recovery_browser.mjs.log"
     },
     {
       "name": "downloads_browser.mjs",
       "command": [
         "node",
-        "/vercel/sandbox/data/proj/app/tests/downloads_browser.mjs"
+        "/__modal/mounts/mount-eh3f4j/app/tests/downloads_browser.mjs"
       ],
       "exitCode": 0,
-      "seconds": 8.26,
+      "seconds": 17.09,
       "log": "downloads_browser.mjs.log"
     },
     {
       "name": "import_browser.mjs",
       "command": [
         "node",
-        "/vercel/sandbox/data/proj/app/tests/import_browser.mjs"
+        "/__modal/mounts/mount-eh3f4j/app/tests/import_browser.mjs"
       ],
       "exitCode": 1,
-      "seconds": 1.92,
-      "log": "import_browser.mjs.log"
+      "seconds": 3.29,
+      "log": "import_browser.mjs.log",
+      "knownFailure": "r8940 changed transfer error texts"
     },
     {
       "name": "omnibox_browser.mjs",
       "command": [
         "node",
-        "/vercel/sandbox/data/proj/app/tests/omnibox_browser.mjs"
+        "/__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs"
       ],
       "exitCode": 1,
-      "seconds": 32.67,
-      "log": "omnibox_browser.mjs.log"
+      "seconds": 142.15,
+      "log": "omnibox_browser.mjs.log",
+      "knownFailure": "[flaky] pointer-navigation checks hit the 5 s waitForFunction timeout intermittently; identical on pre-r8955 HEAD"
     },
     {
       "name": "password_browser.mjs",
       "command": [
         "node",
-        "/vercel/sandbox/data/proj/app/tests/password_browser.mjs"
+        "/__modal/mounts/mount-eh3f4j/app/tests/password_browser.mjs"
       ],
-      "exitCode": 124,
-      "seconds": 90.11,
-      "log": "password_browser.mjs.log"
+      "exitCode": 1,
+      "seconds": 68.1,
+      "log": "password_browser.mjs.log",
+      "knownFailure": "r8933–r8937 page-agent/toolbar fill architecture was replaced in r8938"
     },
     {
       "name": "password_frames_browser.mjs",
       "command": [
         "node",
-        "/vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs"
+        "/__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs"
       ],
       "exitCode": 1,
-      "seconds": 15.58,
-      "log": "password_frames_browser.mjs.log"
+      "seconds": 25.24,
+      "log": "password_frames_browser.mjs.log",
+      "knownFailure": "same: pre-r8938 frame fill contract"
     },
     {
       "name": "password_integration_browser.mjs",
       "command": [
         "node",
-        "/vercel/sandbox/data/proj/app/tests/password_integration_browser.mjs"
+        "/__modal/mounts/mount-eh3f4j/app/tests/password_integration_browser.mjs"
       ],
       "exitCode": 1,
-      "seconds": 10.45,
-      "log": "password_integration_browser.mjs.log"
+      "seconds": 22.53,
+      "log": "password_integration_browser.mjs.log",
+      "knownFailure": "same: toolbar fill removed in r8938"
     },
     {
       "name": "password_robustness_browser.mjs",
       "command": [
         "node",
-        "/vercel/sandbox/data/proj/app/tests/password_robustness_browser.mjs"
+        "/__modal/mounts/mount-eh3f4j/app/tests/password_robustness_browser.mjs"
       ],
       "exitCode": 1,
-      "seconds": 9.61,
-      "log": "password_robustness_browser.mjs.log"
+      "seconds": 18.86,
+      "log": "password_robustness_browser.mjs.log",
+      "knownFailure": "same: pre-r8938 saved-account offer flow"
+    },
+    {
+      "name": "theme_boot_browser.mjs",
+      "command": [
+        "node",
+        "/__modal/mounts/mount-eh3f4j/app/tests/theme_boot_browser.mjs"
+      ],
+      "exitCode": 0,
+      "seconds": 7.13,
+      "log": "theme_boot_browser.mjs.log"
     },
     {
       "name": "ui_motion_browser.mjs",
       "command": [
         "node",
-        "/vercel/sandbox/data/proj/app/tests/ui_motion_browser.mjs"
+        "/__modal/mounts/mount-eh3f4j/app/tests/ui_motion_browser.mjs"
       ],
       "exitCode": 0,
-      "seconds": 16.43,
+      "seconds": 27.46,
       "log": "ui_motion_browser.mjs.log"
     },
     {
       "name": "phase6_visual_qa.mjs",
       "command": [
         "node",
-        "/vercel/sandbox/data/proj/app/tests/phase6_visual_qa.mjs"
+        "/__modal/mounts/mount-eh3f4j/app/tests/phase6_visual_qa.mjs"
       ],
       "exitCode": 0,
-      "seconds": 12.79,
+      "seconds": 31.32,
       "log": "phase6_visual_qa.mjs.log"
     }
   ],
-  "timestampUtc": "2026-09-16T11:22:43.762034+00:00",
-  "passedCommands": 5,
-  "totalCommands": 11,
-  "sourceTreeSha256After": "04216973f359545e9bdc22c61582d32fa8d27acde3da9796514f46a45d71b756",
+  "timestampUtc": "2026-09-25T17:10:55.636916+00:00",
+  "passedCommands": 6,
+  "totalCommands": 12,
+  "sourceTreeSha256After": "819e3e099f2336655223156980bb24c350cf4ff154f096a75a79553358f34396",
   "sourceTreeUnchanged": true
 }

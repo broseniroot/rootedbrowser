@@ -1235,20 +1235,35 @@ html[data-motion=none] *,html[data-motion=none] *:before,html[data-motion=none] 
 .page-main{min-width:0;contain:layout paint}.page-inner{min-width:0;max-width:100%;overflow-x:clip}.history-list,.bookmark-grid{min-width:0;contain:layout style}.history-item,.bookmark-card{min-width:0;max-width:100%;content-visibility:auto;contain-intrinsic-size:auto 82px}.bookmark-grid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}.bookmark-card .row-link{min-width:0;overflow:hidden}.history-more{display:block;margin:18px auto}.page-main *{box-sizing:border-box}
 
 body[data-page="confirm"]{border-radius:16px;overflow:hidden;background:transparent}
-/* BUGS-r8954 вариант 2 (вариант (а) с регионом ОТМЕНЁН): окно прямоугольное без
-   региона; ВЕСЬ лист скругляется в CSS. body — корневой контейнер уровня окна:
-   border-radius 16px + overflow:hidden + isolation:isolate, фон профиля вписан
-   внутрь и обрезан тем же радиусом. Углы окна за скруглением заливает
-   bs.background_color (RootedThemeSurfaceArgb, уже тематизирован) через
-   boot-style html{background-color} — они растворяются на фоне браузера. */
-body[data-page="session"]{border-radius:16px;overflow:hidden;background:var(--dialog);border:1px solid var(--line);padding:0;box-sizing:border-box;margin:0;min-height:100vh;isolation:isolate}
-body[data-page="confirm"] .popup-body{border-radius:15px;overflow:hidden}
-body[data-page="session"] .popup-body{border-radius:inherit;overflow:hidden;background:transparent;border:0;box-shadow:none;position:relative;z-index:1}
-/* Слой фона профиля: design-api.js ставит position:fixed + инлайн inset/left/top
-   (continuous-режим наследует newtab-фон), поэтому держим его внутри листа
-   только через !important. Видео-фон обрезается тем же радиусом. */
-body[data-page="session"] #rooted-design-background{position:absolute!important;inset:0!important;left:0!important;top:0!important;width:100%!important;height:100%!important;border-radius:inherit!important;overflow:hidden!important}
-body[data-page="session"] #rooted-design-background-video{border-radius:inherit!important}
+/* r8955: восстановление сессии — полноширинная док-панель под тулбаром.
+   Окно прямоугольное и без региона (BUGS-r8954 DO-NOT в силе), но теперь у
+   него нет ни одного скругления: верх примыкает к тулбару, бока — к краям
+   окна, поэтому «углы фоном» (BUGS-r8953 §3) невозможны по построению. */
+body[data-page="session"]{margin:0;padding:0;min-height:100vh;box-sizing:border-box;border-radius:0;overflow:hidden;isolation:isolate;background:var(--surface);border-bottom:1px solid var(--line);font:13px/1.4 var(--font);color:var(--text)}
+body[data-page="session"] #rooted-design-background{display:none!important}
+.session-bar{display:flex;align-items:center;gap:14px;height:100vh;padding:0 12px 0 16px;box-sizing:border-box;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 7%,transparent),transparent 42%)}
+.session-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:11px;color:var(--accent);background:var(--accent-chip)}
+.session-icon [data-icon]{width:18px;height:18px}
+.session-copy{flex:1;min-width:0}
+.session-copy h1{margin:0;font-size:13.5px;font-weight:600;line-height:1.3;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.session-copy p{margin:2px 0 0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.session-copy #count{font-variant-numeric:tabular-nums;color:var(--text-soft);font-weight:600}
+.session-sites{display:flex;flex:none;padding-left:6px}
+.session-site{display:grid;place-items:center;width:26px;height:26px;margin-left:-7px;border-radius:50%;border:2px solid var(--surface);background:hsl(var(--site-hue,140) 42% 68%);color:#10160f;font:700 11px/1 var(--font);box-sizing:border-box}
+.session-actions{display:flex;flex:none;gap:8px}
+.session-actions .button{min-height:32px;height:32px;padding:0 14px;border-radius:9px;transition:background-color .15s,border-color .15s,color .15s,transform .12s}
+.session-actions .button:active{transform:scale(.97)}
+.session-actions .quiet-button{background:transparent;border:1px solid var(--line);color:var(--text-soft)}
+.session-actions .quiet-button:hover{background:var(--raised);color:var(--text)}
+body.session-banner.banner-in .session-bar>*{animation:session-item-in .42s cubic-bezier(.2,.8,.2,1) both}
+body.session-banner.banner-in .session-bar>:nth-child(2){animation-delay:.05s}
+body.session-banner.banner-in .session-bar>:nth-child(3){animation-delay:.1s}
+body.session-banner.banner-in .session-bar>:nth-child(4){animation-delay:.14s}
+@keyframes session-item-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@media(max-width:760px){.session-sites,.session-hint{display:none}}
+@media(max-width:520px){.session-copy p{display:none}.session-actions .button{padding:0 10px}}
+@media(prefers-reduced-motion:reduce){body.session-banner.banner-in .session-bar>*{animation:none}}
+html[data-motion=none] body.session-banner.banner-in .session-bar>*{animation:none}
 body[data-page="menu"],body[data-page="downloadsPopup"],body[data-page="shieldsPopup"]{border-radius:16px!important;overflow:hidden!important;background:var(--bg)!important}
 body[data-page="menu"] .popup-body,body[data-page="downloadsPopup"]>*,body[data-page="shieldsPopup"]>*{overflow-clip-margin:0}
 body[data-page="menu"] #rooted-design-background,body[data-page="downloadsPopup"] #rooted-design-background,body[data-page="shieldsPopup"] #rooted-design-background,body[data-page="confirm"] #rooted-design-background,body[data-page="session"] #rooted-design-background{border-radius:inherit;overflow:hidden}
@@ -1400,3 +1415,64 @@ body.error-page{background:var(--bg);color:var(--text)}
 @media(prefers-reduced-motion:reduce){.settings-subnav-link,.settings-content .setting-row,.notify-tabs [role=tab],#settingsSearch::-webkit-search-cancel-button,#q::-webkit-search-cancel-button,#hotkeySearch::-webkit-search-cancel-button,#chatSearch::-webkit-search-cancel-button{transition:none}#settingsEmpty:not([hidden]),.settings-group:target,.notify-panel:not([hidden]),.settings-content.filter-restore .settings-group{animation:none}}
 html[data-motion=none] .settings-subnav-link,html[data-motion=none] .settings-content .setting-row,html[data-motion=none] .notify-tabs [role=tab],html[data-motion=none] #settingsSearch::-webkit-search-cancel-button,html[data-motion=none] #q::-webkit-search-cancel-button,html[data-motion=none] #hotkeySearch::-webkit-search-cancel-button,html[data-motion=none] #chatSearch::-webkit-search-cancel-button{transition:none}
 html[data-motion=none] #settingsEmpty:not([hidden]),html[data-motion=none] .settings-group:target,html[data-motion=none] .notify-panel:not([hidden]),html[data-motion=none] .settings-content.filter-restore .settings-group{animation:none}
+
+/* ==========================================================================
+   r8955 · Motion & comfort layer for system pages and popups. Transform and
+   opacity only; the global reduced-motion / data-motion=none rules above
+   switch everything here off. The sidebar and the background never animate
+   on navigation, only the page content does, so a section switch reads as
+   "content changed" instead of "page reloaded".
+   ========================================================================== */
+.page-main .page-inner>*{animation:r8955-page-rise .38s cubic-bezier(.2,.8,.2,1) both}
+.page-main .page-inner>:nth-child(2){animation-delay:.035s}
+.page-main .page-inner>:nth-child(3){animation-delay:.07s}
+.page-main .page-inner>:nth-child(4){animation-delay:.1s}
+.page-main .page-inner>:nth-child(5){animation-delay:.13s}
+.page-main .page-inner>:nth-child(n+6){animation-delay:.16s}
+@keyframes r8955-page-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* Clicked another section: the link lights up at once and the old content
+   steps back while Chromium keeps it on screen until the next page is ready. */
+.page-main{transition:opacity .14s ease-out}
+body.is-leaving .page-main{opacity:.5}
+
+.nav-link{transition:background-color .16s,color .16s,transform .12s}
+.nav-link:active{transform:scale(.985)}
+.nav-link [data-icon]{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.nav-link:hover [data-icon]{transform:translateX(1px)}
+.nav-link[aria-current="page"]:before{border-radius:2px;animation:r8955-indicator .32s cubic-bezier(.2,.8,.2,1) both;transform-origin:center}
+@keyframes r8955-indicator{from{transform:scaleY(0);opacity:0}to{transform:none;opacity:1}}
+
+.button,.quiet-button,.icon-button,button.primary,.p6-settings-link,.suggestion-chip{transition:background-color .15s,border-color .15s,color .15s,box-shadow .18s,transform .12s}
+.button:active:not(:disabled),.quiet-button:active:not(:disabled),.icon-button:active:not(:disabled){transform:scale(.97)}
+.button:focus-visible,.quiet-button:focus-visible,.icon-button:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.select,input[type=search],input[type=text],input[type=number],input[type=date],input[type=time],textarea{transition:border-color .16s,box-shadow .2s,background-color .16s}
+.select:focus,.page-main input:focus,.page-main textarea:focus{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+
+/* Switch: colour eases, the knob travels with a little spring and stretches
+   while pressed. */
+.switch-track{transition:background-color .2s,border-color .2s,box-shadow .2s}
+.switch-track:after{transition:transform .28s cubic-bezier(.34,1.45,.64,1),width .16s,background-color .2s}
+.switch:hover .switch-track{box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 9%,transparent)}
+.switch:active .switch-track:after{width:20px}
+.switch[aria-checked="true"]:active .switch-track:after{transform:translateX(15px)}
+
+.history-item,.bookmark-card,.setting-row,.hotkey-row,.import-card,.module-card,.design-card{transition:background-color .16s,border-color .16s,box-shadow .2s}
+.panel{transition:border-color .2s}
+
+/* Toast and dialogs enter instead of popping in. */
+.ui-toast{transition:opacity .2s,transform .26s cubic-bezier(.2,.8,.2,1)}
+@starting-style{.ui-toast{opacity:0;transform:translate(-50%,10px)}}
+dialog.ui-dialog[open]{animation:r8955-dialog-in .24s cubic-bezier(.2,.8,.2,1) both}
+dialog.ui-dialog[open]::backdrop{animation:r8955-fade .24s ease-out both}
+@keyframes r8955-dialog-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes r8955-fade{from{opacity:0}to{opacity:1}}
+
+/* Scroll-to-top pill for long lists (history, downloads, modules). */
+.scroll-top{position:fixed;right:24px;bottom:24px;z-index:900;display:grid;place-items:center;width:40px;height:40px;padding:0;border:1px solid var(--control-line);border-radius:50%;background:var(--dialog);color:var(--text);box-shadow:0 10px 28px -12px rgb(0 0 0 / .55);opacity:0;transform:translateY(10px) scale(.92);pointer-events:none;transition:opacity .2s,transform .26s cubic-bezier(.2,.8,.2,1),background-color .15s}
+.scroll-top.visible{opacity:1;transform:none;pointer-events:auto}
+.scroll-top:hover{background:var(--raised)}
+.scroll-top:active{transform:scale(.94)}
+kbd.search-shortcut{margin-left:auto;padding:1px 6px;border:1px solid var(--line);border-radius:5px;font:11px/1.5 var(--mono);color:var(--muted);background:var(--surface);pointer-events:none;transition:opacity .15s}
+.search-field:focus-within kbd.search-shortcut{opacity:0}
+
+@media (prefers-reduced-motion:reduce){.page-main .page-inner>*,.nav-link[aria-current="page"]:before,dialog.ui-dialog[open],dialog.ui-dialog[open]::backdrop{animation:none}.page-main,.scroll-top,.switch-track:after{transition:none}}

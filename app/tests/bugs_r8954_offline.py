@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Offline falling regression for reports/BUGS-r8954-session-corners-2026-09-19.md.
+"""Offline falling regression for docs/reports/BUGS-r8954-session-corners-2026-09-19.md.
 
 Owner rejected variant (a) (round window region at rest): a hard GDI region
 cuts renderer anti-aliasing on the 16px arc ("pixel corners", confirmed twice:
-r8940 and r8954). The session sheet window must stay rectangular in EVERY
-state; all geometry (16px rounding, profile background, shadow) lives in CSS
-session.html (variant 2).
+r8940 and r8954). The session window must stay rectangular in EVERY state. Since r8955 it is a
+docked full-width bar with straight edges (no rounding to fake at all).
 
 The test MUST FAIL if a region/clip returns on the session path under any
 name or wrapper — that is the explicit DO-NOT in the report.
@@ -98,7 +97,8 @@ for i, line in enumerate(lines):
         block_lines = []
         for tail in lines[i:i + 12]:
             block_lines.append(_code(tail))
-            if "else if(session_browser_)" in tail.replace(" ", ""):
+            # Needle without spaces: the haystack has them stripped.
+            if "elseif(session_browser_)" in tail.replace(" ", ""):
                 break
         layout_session = "\n".join(block_lines)
         break
@@ -129,45 +129,52 @@ check(
     "shared helper deleted — other popups regress",
 )
 
-# ------------------------------------------- variant 2: CSS rounded sheet
+# ------------------------------------ r8955: docked bar replaces the sheet
+# The owner asked for a new restore UI. The prompt is now a full-width bar
+# flush under the toolbar: straight edges only, so the square-corner problem
+# of variant 2 cannot occur and the DO-NOT above still holds (no region).
 flat = common_css.replace(" ", "")
+rect = shell_cc[shell_cc.index("CefRect RootedShell::SessionRect() const {"):]
+rect = rect[:rect.index("\n}\n")]
 check(
-    "variant2 sheet root keeps 16px radius + clip + isolate",
-    'body[data-page="session"]{border-radius:16px' in flat
-    and "overflow:hidden" in common_css
-    and "isolation:isolate" in common_css,
-    "sheet root radius/clip missing",
+    "r8955 bar spans the page area and docks at ToolbarH()",
+    "returnCefRect(left,ToolbarH(),(std::max)(1,right-left),h);" in rect.replace(" ", ""),
+    "SessionRect is not the docked bar",
+)
+motion_y = shell_cc[shell_cc.index("int RootedShell::SessionMotionY"):]
+motion_y = motion_y[:motion_y.index("\n}\n")]
+check(
+    "r8955 bar slides from behind the toolbar without overshoot",
+    "std::min)(1.0,session_motion_progress_)" in motion_y.replace(" ", "")
+    and "closed=r.y-r.height" in motion_y.replace(" ", ""),
+    "motion can overshoot past the docked position",
 )
 check(
-    "variant2 profile bg pinned inside sheet (!important beats fixed/continuous inline)",
-    'body[data-page="session"]#rooted-design-background' in flat
-    and "position:absolute!important" in flat
-    and "inset:0!important" in flat
-    and "width:100%!important" in flat
-    and "height:100%!important" in flat,
-    "bg override not !important-pinned",
+    "r8955 stacking: bar below toolbar, raised before popups",
+    "void RootedShell::StackSessionWindow()" in shell_cc
+    and shell_cc.index("StackSessionWindow();") < shell_cc.index("if (downloads_browser_ && downloads_visible_) {"),
+    "session stacking missing or after popups",
 )
 check(
-    "variant2 bg video inherits the sheet radius",
-    '#rooted-design-background-video{border-radius:inherit!important' in flat,
-    "video radius missing",
+    "r8955 bar has no rounded corners and hides the profile layer",
+    'body[data-page="session"]{margin:0;padding:0;min-height:100vh;box-sizing:border-box;border-radius:0' in flat
+    and 'body[data-page="session"]#rooted-design-background{display:none!important}' in flat,
+    "session root still rounded / profile layer visible",
 )
 check(
-    "variant2 content sits above the bg layer (no transparency hole)",
-    "body[data-page=\"session\"].popup-body" in flat
-    and "position:relative" in common_css
-    and "z-index:1" in common_css,
-    "popup-body layering missing",
+    "r8955 no dimming shade for a docked bar",
+    "sessionShade" not in shell_cc.split("void RootedShell::BeginSessionMotion", 1)[1].split("void RootedShell::TickSessionMotion", 1)[0].replace("no sessionShade events", ""),
+    "BeginSessionMotion still pushes sessionShade",
 )
 check(
-    "variant2 corners dissolve via themed bs.background_color",
+    "r8955 session browser keeps themed background_color",
     "bs.background_color=RootedThemeSurfaceArgb()" in shell_cc.replace(" ", ""),
     "session browser lost themed background_color",
 )
 check(
-    "variant2 built artifacts carry the fix",
-    "position:absolute!important" in built_session.replace(" ", "")
-    and "position:absolute!important" in built_css.replace(" ", ""),
+    "r8955 built artifacts carry the bar",
+    'class="session-bar"' in built_session and "session-banner" in built_session
+    and ".session-bar{" in built_css,
     "app/ui not rebuilt (run python3 app/ui-source/build.py app)",
 )
 

@@ -108,6 +108,7 @@
     "error.actions": "body.error-page #errorActions",
     "error.retry": "body.error-page #errorRetry",
   });
+  const ALL_ELEMENTS = Object.values(ELEMENTS).join(",");
 
   const TOKEN_VARS = Object.freeze({
     bg: "--bg", surface: "--surface", raised: "--raised", dialog: "--dialog",
@@ -400,6 +401,7 @@
     if (page === "menu") return "menu";
     if (page === "confirm") return "confirm";
     if (page === "session") return "session";
+    if (page === "error") return "error";
     if (/downloads-popup/.test(path)) return "downloadsPopup";
     if (/shields-popup/.test(path)) return "shieldsPopup";
     if (body?.classList.contains("popup") || /popup/.test(path)) return "popup";
@@ -522,8 +524,10 @@
   function rasterBackground(source, blur, brightness) {
     if (!/^data:image\//i.test(source) || /^data:image\/gif/i.test(source) || (!blur && brightness === 100)) return Promise.resolve("");
     const key = `${source.length}:${source.slice(0,96)}:${blur}:${brightness}`;
-    if (backgroundRasterCache.has(key)) return Promise.resolve(backgroundRasterCache.get(key));
-    return new Promise((resolve) => {
+    // The job itself is cached: the head apply and the <body> re-apply ask for
+    // the same raster within milliseconds and must not decode/blur it twice.
+    if (backgroundRasterCache.has(key)) return backgroundRasterCache.get(key);
+    const job = new Promise((resolve) => {
       const image = new Image();
       image.onload = () => {
         try {
@@ -536,14 +540,22 @@
           const overscan = Math.ceil(Math.max(0, blur) * scale * 3);
           context.filter = `blur(${Math.max(0, blur) * scale}px) brightness(${brightness}%)`;
           context.drawImage(image, -overscan, -overscan, width + overscan * 2, height + overscan * 2);
-          const result = canvas.toDataURL("image/jpeg", .9);
-          backgroundRasterCache.set(key, result);
-          if (backgroundRasterCache.size > 2) backgroundRasterCache.delete(backgroundRasterCache.keys().next().value);
-          resolve(result);
+          // toBlob encodes off the main thread; toDataURL blocked it for
+          // ~100 ms per page on a 2048 px background.
+          if (typeof canvas.toBlob === "function" && typeof URL.createObjectURL === "function")
+            canvas.toBlob((blob) => { try { resolve(blob ? URL.createObjectURL(blob) : canvas.toDataURL("image/jpeg", .9)); } catch (_) { resolve(""); } }, "image/jpeg", .9);
+          else resolve(canvas.toDataURL("image/jpeg", .9));
         } catch (_) { resolve(""); }
       };
       image.onerror = () => resolve(""); image.src = source;
     });
+    backgroundRasterCache.set(key, job);
+    if (backgroundRasterCache.size > 2) {
+      const oldest = backgroundRasterCache.keys().next().value;
+      backgroundRasterCache.get(oldest)?.then((url) => { if (/^blob:/.test(url)) try { URL.revokeObjectURL(url); } catch (_) {} });
+      backgroundRasterCache.delete(oldest);
+    }
+    return job;
   }
   function remoteMedia(source){return /^https?:/i.test(String(source||""));}
   let onlineHookInstalled=false;
@@ -554,7 +566,21 @@
   function updateBackground(value, geometry = {}) {
     const run = () => {
       let bg = document.getElementById(BG_ID);
-      if (!bg) { bg = document.createElement("div"); bg.id = BG_ID; bg.setAttribute("aria-hidden", "true"); document.body?.prepend(bg); }
+      if (!bg) {
+        bg = document.createElement("div"); bg.id = BG_ID; bg.setAttribute("aria-hidden", "true");
+        if (document.body) document.body.prepend(bg);
+        else {
+          // r8955: the head apply builds the layer before <body> exists, so the
+          // first committed frame already has the background. It moves into
+          // <body> as soon as the parser inserts it (popup/session rules
+          // address it as a body descendant).
+          document.documentElement.append(bg);
+          const move = () => { if (document.body && bg.parentNode !== document.body) document.body.prepend(bg); };
+          const adopt = typeof MutationObserver === "function" ? new MutationObserver(() => { if (!document.body) return; adopt.disconnect?.(); move(); }) : null;
+          if (adopt?.observe) adopt.observe(document.documentElement, { childList: true });
+          else addEventListener("DOMContentLoaded", move, { once: true });
+        }
+      }
       if (!bg) return;
       let video=bg.querySelector(":scope > video");
       if(!video){video=document.createElement("video");video.id="rooted-design-background-video";video.muted=true;video.loop=true;video.autoplay=true;video.playsInline=true;video.setAttribute("aria-hidden","true");bg.prepend(video);}
@@ -583,7 +609,9 @@
         bg.dataset.mediaError="";
         if(remote){const probe=new Image();probe.onerror=()=>{if(generation===backgroundGeneration)bg.dataset.mediaError="image";};probe.onload=()=>{if(generation===backgroundGeneration)bg.dataset.mediaError="";};probe.src=source;}
         if(!animated)rasterBackground(source,b.blur,b.brightness).then(prepared=>{if(generation!==backgroundGeneration||!prepared)return;bg.style.backgroundImage=`${overlay},url("${prepared}")`;bg.style.filter="none";bg.style.transform="translateZ(0)";});
-        if((animated||!/^data:image\//i.test(source))&&(b.blur||b.brightness!==100))bg.style.filter=`blur(${b.blur}px) brightness(${b.brightness}%)`;
+        // r8955: the CSS filter covers the frames before the prepared raster
+        // exists; a sharp, undimmed photo used to flash on every navigation.
+        if(b.blur||b.brightness!==100)bg.style.filter=`blur(${b.blur}px) brightness(${b.brightness}%)`;
       }
       if(b.type==="video"&&b.video){
         const source=safeMediaUrl(b.video),overlay=`linear-gradient(rgb(0 0 0 / ${b.overlay}%),rgb(0 0 0 / ${b.overlay}%))`;
@@ -602,11 +630,19 @@
       else{const overscan=(b.type==="image"||b.type==="video")&&b.blur?Math.max(12,Math.ceil(b.blur*3)):0;bg.style.inset=overscan?`-${overscan}px`:"0";bg.style.left=bg.style.top=bg.style.width=bg.style.height="";}
       bg.style.backgroundSize=b.fit;bg.style.backgroundPosition=b.position;bg.style.backgroundRepeat=b.repeat;
     };
-    if(document.body)run();else addEventListener("DOMContentLoaded",run,{once:true});
+    if(document.body||document.documentElement)run();else addEventListener("DOMContentLoaded",run,{once:true});
   }
 
   function tagElements(scope = document) {
     if (!document.body || !scope) return;
+    // Fast path for streaming UIs (chat replies, lists): most inserted nodes
+    // contain no designable element, so one combined query skips the
+    // per-selector loop. An invalid combined selector falls back to it.
+    if (scope !== document && scope.nodeType === 1) {
+      try {
+        if (!scope.matches(ALL_ELEMENTS) && !scope.querySelector(ALL_ELEMENTS)) return;
+      } catch (_) {}
+    }
     for (const [id, selector] of Object.entries(ELEMENTS)) {
       try {
         const nodes = [];
@@ -675,11 +711,13 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
     const sharedBackground = !state.scopes?.chrome?.background && !state.scopes?.newtab?.background;
     updateBackground(value, { scope: resolved.scope, shared: sharedBackground });
     tagElements();
-    if (!observer && document.documentElement) {
+    // Observe only once <body> exists: a head-time observer would queue every
+    // node the parser inserts, although the <body> re-apply tags them anyway.
+    if (!observer && document.body) {
       let pending = false; const added = new Set();
       observer = new MutationObserver((records) => {
         for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1 || node.nodeType === 11) added.add(node);
-        if (!pending && added.size) { pending = true; requestAnimationFrame(() => { pending = false; const batch = [...added]; added.clear(); batch.forEach(tagElements); }); }
+        if (!pending && added.size) { pending = true; requestAnimationFrame(() => { pending = false; const batch = new Set(added); added.clear(); for (const node of batch) { let nested = false; for (let up = node.parentNode; up && !nested; up = up.parentNode) nested = batch.has(up); if (!nested && node.isConnected !== false) tagElements(node); } }); }
       });
       observer.observe(document.documentElement, { childList: true, subtree: true });
     }
@@ -823,7 +861,17 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
 
   const cached = R.native ? null : readCache();
   if (cached) { try { apply(cached, { source: "startup-cache" }); } catch (_) {} }
-  if (R.native) document.documentElement.style.visibility = 'hidden';
+  // r8955: the scheme handler inlines the current design (the designGet
+  // payload). Applying it here, before the first frame, removes the hidden
+  // wait for the IPC round-trip; without it the old path stays as fallback.
+  let booted = false;
+  if (R.native) {
+    try {
+      const boot = document.getElementById("rooted-design-boot");
+      if (boot) { const value = JSON.parse(boot.textContent || "null"); boot.remove(); if (value && typeof value === "object") { apply(value, { source: "native" }); booted = loaded = true; } }
+    } catch (_) { booted = false; }
+  }
+  if (R.native && !booted) document.documentElement.style.visibility = 'hidden';
   addEventListener("rooted-native", (e) => {
     if (e.detail?.type !== "settingsChanged") return;
     window.__rootedApplyModuleDesign(e.detail.moduleDesignOverrides);
@@ -833,8 +881,10 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
     load();
   });
   addEventListener("storage", (e) => { if (!R.native && e.key === CACHE_KEY && e.newValue) { try { apply(JSON.parse(e.newValue), { source: "storage", cache: false }); } catch (_) {} } });
-  addEventListener('pageshow', () => { if (R.native) load(); });
+  // A fresh load is already current (inline boot or the load() below); only a
+  // back/forward-cache restore can carry a stale design.
+  addEventListener('pageshow', (e) => { if (R.native && (!booted || e.persisted)) load(); });
   document.addEventListener('visibilitychange', () => { if (R.native && document.visibilityState === 'visible') load(); });
   // Begin in <head>, before the first body paint, rather than after DOMContentLoaded.
-  load();
+  if (!booted) load();
 })();

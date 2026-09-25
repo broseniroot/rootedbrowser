@@ -6,6 +6,7 @@
 #include <set>
 #include <string>
 
+#include "design.h"
 #include "desktop_services.h"
 #include "include/cef_parser.h"
 
@@ -34,6 +35,35 @@ std::string ReadFileUtf8(const std::wstring& path) {
                      std::istreambuf_iterator<char>());
 }
 
+// r8955: custom schemes get no Chromium paint holding (document_loader.cc
+// allows it for http(s) only), so every switch between system sections used
+// to show the gap while design-api.js waited for the async designGet reply
+// with <html> hidden. The page now receives the very same JSON inline and
+// applies it synchronously in <head>. Inert JSON (never executed): '<', '>'
+// and '&' are escaped, so no markup can close the element early.
+std::string DesignBootScript() {
+  const std::string json = RootedDesignJson();
+  if (json.empty() || json.front() != '{' || json.size() > 16u * 1024u * 1024u)
+    return std::string();
+  std::string out = "<script type=\"application/json\" id=\"rooted-design-boot\">";
+  out.reserve(out.size() + json.size() + 64u);
+  for (const char ch : json) {
+    if (ch == '<') out += "\\u003c";
+    else if (ch == '>') out += "\\u003e";
+    else if (ch == '&') out += "\\u0026";
+    else out += ch;
+  }
+  out += "</script>";
+  return out;
+}
+
+bool BootScopeSafe(const std::string& scope) {
+  if (scope.empty() || scope.size() > 40u) return false;
+  for (const char ch : scope)
+    if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))) return false;
+  return true;
+}
+
 // Internal pages ship with the dark default baked into <html data-theme=...>
 // and into their own <style>, so a light theme or custom tokens used to arrive
 // one frame late. The live theme is written into the document before it is
@@ -46,7 +76,7 @@ bool InjectThemeBoot(std::string* body, const std::string& scope) {
   const size_t tag_end = body->find('>', html);
   if (tag_end == std::string::npos) return false;
   std::string tag = body->substr(html, tag_end - html + 1);
-  for (const char* attr : {"data-theme", "data-accent"}) {
+  for (const char* attr : {"data-theme", "data-accent", "data-rooted-scope"}) {
     for (size_t at = tag.find(attr); at != std::string::npos; at = tag.find(attr)) {
       const size_t open = tag.find('"', at);
       const size_t close =
@@ -57,8 +87,21 @@ bool InjectThemeBoot(std::string* body, const std::string& scope) {
   }
   const size_t insert_at = tag.rfind('>');
   if (insert_at == std::string::npos) return false;
-  tag.insert(insert_at, " " + RootedThemeBootAttributes());
+  // The scope label lets the first (pre-<body>) apply pick the page layer
+  // that BootScopeFor chose; detectScope() takes over once <body> exists.
+  tag.insert(insert_at, " " + RootedThemeBootAttributes() +
+                            (BootScopeSafe(scope) ? " data-rooted-scope=\"" + scope + "\"" : std::string()));
   body->replace(html, tag_end - html + 1, tag);
+  // Render-blocking until the document is parsed: Chromium keeps showing the
+  // previous page instead of committing a half-built first frame.
+  bool block_render = false;
+  const size_t body_end = body->rfind("</body>");
+  if (body_end != std::string::npos && body_end > html) {
+    body->insert(body_end, "<i id=\"rooted-ready\" hidden></i>");
+    block_render = true;
+  }
+  std::string boot = RootedThemeBootStyle(scope) + DesignBootScript();
+  if (block_render) boot += "<link rel=\"expect\" href=\"#rooted-ready\" blocking=\"render\">";
   // BUGS-r8953 §2: boot-стиль — ПЕРВЫМ в <head>, до инлайн-стилей, <link> и
   // скриптов. Переменные boot всё равно побеждают каскад (!important), а
   // первый кадр красится раньше: парсеру не нужно ждать конца head.
@@ -66,13 +109,13 @@ bool InjectThemeBoot(std::string* body, const std::string& scope) {
   if (head != std::string::npos) {
     const size_t head_tag_end = body->find('>', head);
     if (head_tag_end != std::string::npos) {
-      body->insert(head_tag_end + 1, "\n" + RootedThemeBootStyle(scope));
+      body->insert(head_tag_end + 1, "\n" + boot);
       return true;
     }
   }
   const size_t head_end = body->find("</head>");
   if (head_end != std::string::npos)
-    body->insert(head_end, RootedThemeBootStyle(scope) + "\n");
+    body->insert(head_end, boot + "\n");
   return true;
 }
 

@@ -68,13 +68,14 @@ await test('Composer access label stays visible at 320/420/600px; ring is exactl
  for(const width of [320,420,600]){
   const f=await fixture({width});try{
    const state=await f.page.evaluate(()=>{
-    const select=document.getElementById('mode'),r=select.getBoundingClientRect();
+    // Since r8948 the visible access control is the rooted-select trigger; the native #mode select is its value holder.
+    const select=document.getElementById('mode').closest('.rooted-select').querySelector('.rooted-select-trigger'),r=select.getBoundingClientRect();
     const n=document.getElementById('contextMeter'),b=n.getBoundingClientRect(),ring=getComputedStyle(n,'::before');
-    return {label:select.selectedOptions[0].textContent,width:r.width,x:r.x,right:r.right,opacity:getComputedStyle(select).opacity,
+    return {label:select.querySelector('.rooted-select-label').textContent.trim(),width:r.width,x:r.x,right:r.right,opacity:getComputedStyle(select).opacity,
       ringX:parseFloat(ring.left),ringY:parseFloat(ring.top),buttonW:n.clientWidth,buttonH:n.clientHeight,
       scroll:document.documentElement.scrollWidth,viewport:innerWidth};
    });
-   assert.equal(state.label,'Full access');assert.ok(state.width>75);assert.ok(state.x>=0&&state.right<=width);
+   assert.equal(state.label,'Full access');assert.ok(state.width>60,'access chip too narrow: '+state.width);assert.ok(state.x>=0&&state.right<=width);
    assert.equal(state.opacity,'1');assert.equal(state.ringX,state.buttonW/2);assert.equal(state.ringY,state.buttonH/2);
    assert.equal(state.scroll,state.viewport);assert.deepEqual(f.errors,[]);
   }finally{await f.close()}

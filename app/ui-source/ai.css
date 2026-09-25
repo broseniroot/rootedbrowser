@@ -283,3 +283,168 @@ html[data-motion=none] .picker-provider,html[data-motion=none] .picker-model,htm
 .ai-shell .composer-settings .ai-foot .rooted-select-trigger{gap:5px !important;padding:0 6px !important;}
 .ai-shell .composer-settings .ai-foot .rooted-select-label{flex:0 1 auto !important;}
 .ai-shell .composer-settings .ai-foot select{width:max-content !important;max-width:140px !important;}
+
+/* ==========================================================================
+   r8955 · Chat polish layer. Loaded last on purpose: earlier revision blocks
+   stay in place (offline contracts pin them), this layer owns the look of
+   messages, agent steps, status and motion. Motion uses transform/opacity or
+   ::details-content only and is gated by reduced-motion / data-motion=none.
+   ========================================================================== */
+.ai-shell{interpolate-size:allow-keywords}
+.ai-shell #conversation{padding:18px 16px 12px;scroll-padding-bottom:24px}
+
+/* Accordions (steps, thinking, tool results) open and close smoothly. */
+.ai-shell details::details-content{block-size:0;overflow-y:clip;transition:block-size .26s cubic-bezier(.2,.8,.2,1),content-visibility .26s allow-discrete}
+.ai-shell details[open]::details-content{block-size:auto}
+
+/* --- Welcome ------------------------------------------------------------ */
+.ai-shell #welcome .hero-mark{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;color:var(--accent);background:radial-gradient(120% 120% at 30% 20%,color-mix(in srgb,var(--accent) 22%,transparent),transparent 70%),var(--surface);border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));box-shadow:0 10px 30px -12px color-mix(in srgb,var(--accent) 45%,transparent)}
+.ai-shell #welcome .hero-mark svg{animation:ai-hero-spin 18s linear infinite}
+.ai-shell #welcome>*{animation:ai-rise .52s cubic-bezier(.2,.8,.2,1) both}
+.ai-shell #welcome>:nth-child(2){animation-delay:.04s}
+.ai-shell #welcome>:nth-child(3){animation-delay:.08s}
+.ai-shell #welcome>:nth-child(4){animation-delay:.12s}
+.ai-shell #welcome .suggestions button{animation:ai-rise .5s cubic-bezier(.2,.8,.2,1) both;border-radius:12px;transition:background-color .18s,border-color .18s,transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s}
+.ai-shell #welcome .suggestions button:nth-child(1){animation-delay:.16s}
+.ai-shell #welcome .suggestions button:nth-child(2){animation-delay:.21s}
+.ai-shell #welcome .suggestions button:nth-child(3){animation-delay:.26s}
+.ai-shell #welcome .suggestions button:hover{transform:translateY(-1px);box-shadow:0 8px 22px -14px rgb(0 0 0 / .6)}
+.ai-shell #welcome .suggestions button:active{transform:scale(.99)}
+.ai-shell #welcome .suggestions button>span:last-child{transition:transform .18s,color .18s}
+.ai-shell #welcome .suggestions button:hover>span:last-child{transform:translate(2px,-2px);color:var(--accent)}
+
+/* --- Messages ----------------------------------------------------------- */
+.ai-shell .message{margin:0 0 22px}
+.ai-shell .message.user{margin-left:auto;width:fit-content;max-width:min(88%,620px);padding:10px 14px;border:1px solid color-mix(in srgb,var(--accent) 18%,transparent);border-radius:18px 18px 6px 18px;background:var(--accent-chip)}
+.ai-shell .message.user header{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ai-shell .message.user .reply{font-size:14px;line-height:1.55}
+.ai-shell .message.user .context-details{margin-top:6px}
+.ai-shell .message.assistant>header{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:12px;font-weight:600;letter-spacing:0;color:var(--text-soft)}
+.ai-shell .message.assistant>header::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.ai-shell .message.assistant.streaming>header::before{animation:ai-pulse 1.4s ease-in-out infinite}
+.ai-shell .message.error{border:1px solid color-mix(in srgb,var(--danger) 36%,var(--line));border-left-width:3px;border-radius:12px;padding:10px 12px;background:var(--danger-soft);color:var(--text)}
+.ai-shell .message.error>header{color:var(--danger);font-weight:600}
+.ai-shell .reply .md-in{animation:ai-block-in .26s cubic-bezier(.2,.8,.2,1) both}
+.ai-shell .message.streaming:not(.is-waiting) .reply>:is(p,h1,h2,h3,h4,h5,h6,blockquote):last-child::after,
+.ai-shell .message.streaming:not(.is-waiting) .reply>:is(ul,ol):last-child>li:last-child::after{content:"";display:inline-block;width:.46em;height:.46em;margin-left:.32em;border-radius:50%;background:var(--accent);vertical-align:.06em;animation:ai-caret 1.05s ease-in-out infinite}
+.ai-shell .code-block{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:14px 0;background:color-mix(in srgb,var(--surface) 78%,transparent)}
+.ai-shell .code-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid var(--line);font:11.5px/1.4 var(--mono);color:var(--muted)}
+.ai-shell .code-bar button{height:26px;padding:0 9px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted);font:12px var(--font);transition:background-color .15s,color .15s,border-color .15s}
+.ai-shell .code-bar button:hover{background:var(--accent-soft);color:var(--text);border-color:var(--line)}
+.ai-shell .table-scroll{border:1px solid var(--line);border-radius:12px;overflow:auto;margin:14px 0}
+.ai-shell .table-scroll table{border-collapse:collapse;border-style:hidden;margin:0}
+.ai-shell .reply blockquote{border-left-color:color-mix(in srgb,var(--accent) 50%,var(--line));border-radius:2px}
+
+/* Message actions: quiet until the reply is hovered or focused. */
+.ai-shell .message-actions{display:flex;gap:4px;margin-top:8px;opacity:0;transform:translateY(-2px);transition:opacity .18s,transform .18s}
+.ai-shell .message.assistant:hover .message-actions,.ai-shell .message-actions:focus-within,.ai-shell .message.assistant:last-of-type .message-actions{opacity:1;transform:none}
+.ai-shell .message-action{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font:12px/1 var(--font);transition:background-color .15s,color .15s,border-color .15s,transform .12s}
+.ai-shell .message-action:hover{background:var(--accent-soft);color:var(--text);border-color:var(--line)}
+.ai-shell .message-action:active{transform:scale(.96)}
+.ai-shell .message-action.done{color:var(--accent)}
+
+/* --- Thinking ----------------------------------------------------------- */
+.ai-shell .model-thinking{margin:0 0 10px;padding:0;border:0;border-radius:0;background:transparent;overflow:visible}
+.ai-shell .model-thinking>summary{display:inline-flex;align-items:center;gap:8px;min-height:30px;padding:4px 10px 4px 8px;border-radius:999px;font-size:12.5px;color:var(--muted);list-style:none;cursor:pointer;transition:background-color .15s,color .15s}
+.ai-shell .model-thinking>summary::-webkit-details-marker{display:none}
+.ai-shell .model-thinking>summary::before{content:none!important}
+.ai-shell .model-thinking>summary::after{content:"";width:6px;height:6px;margin-left:2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);opacity:.7;transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.ai-shell .model-thinking[open]>summary::after{transform:rotate(45deg) translate(-1px,-1px)}
+.ai-shell .model-thinking>summary:hover{background:var(--accent-soft);color:var(--text)}
+.ai-shell .thinking-icon{position:relative;width:14px;height:14px;flex:none;border-radius:4px;border:1.5px solid currentColor;transform:rotate(45deg);opacity:.75}
+.ai-shell .model-thinking[data-state=thinking] .thinking-icon,.ai-shell .model-thinking[data-state=waiting] .thinking-icon{color:var(--accent);animation:ai-orbit 1.8s cubic-bezier(.45,0,.55,1) infinite;opacity:1}
+.ai-shell .model-thinking[data-state=thinking] .thinking-label,.ai-shell .model-thinking[data-state=waiting] .thinking-label{background:linear-gradient(90deg,var(--muted) 0%,var(--muted) 38%,var(--text) 50%,var(--muted) 62%,var(--muted) 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ai-shimmer 1.9s linear infinite}
+.ai-shell .model-thinking .thinking-content{margin:6px 0 4px 15px;padding:2px 0 2px 14px;border-left:1.5px solid var(--line);color:var(--text-soft);font-size:13px;line-height:1.62;white-space:pre-wrap;max-height:320px;overflow:auto}
+
+/* --- Agent steps (activity turn) ---------------------------------------- */
+.ai-shell .activity-turn{margin:0 0 14px}
+.ai-shell .activity-turn>summary{display:inline-flex;align-items:center;gap:8px;min-height:30px;padding:4px 10px 4px 8px;border-radius:999px;font:12.5px/1.4 var(--font);color:var(--muted);list-style:none;transition:background-color .15s,color .15s}
+.ai-shell .activity-turn>summary::-webkit-details-marker{display:none}
+.ai-shell .activity-turn>summary:hover{background:var(--accent-soft);color:var(--text)}
+.ai-shell .activity-turn>summary::before{content:"";flex:none;width:14px;height:14px;border-radius:50%;box-sizing:border-box;border:1.6px solid color-mix(in srgb,var(--muted) 55%,transparent);transform:none;font-size:0;transition:border-color .2s,background-color .2s}
+.ai-shell .activity-turn[data-state=running]>summary::before{border-color:color-mix(in srgb,var(--accent) 28%,transparent);border-top-color:var(--accent);animation:ai-spin .8s linear infinite}
+.ai-shell .activity-turn[data-state=done]>summary::before{border-color:transparent;background:radial-gradient(circle,var(--accent) 0 3px,color-mix(in srgb,var(--accent) 22%,transparent) 3.5px)}
+.ai-shell .activity-turn[data-state=paused]>summary::before{border-color:color-mix(in srgb,var(--danger) 70%,transparent)}
+.ai-shell .activity-turn>summary::after{content:"";width:6px;height:6px;margin-left:2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);opacity:.7;transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.ai-shell .activity-turn[open]>summary::after{transform:rotate(45deg) translate(-1px,-1px)}
+.ai-shell .activity-turn[data-state=running]>summary{color:var(--text-soft)}
+.ai-shell .activity-content{margin:6px 0 0 14px;padding:2px 0 2px 16px;border-left:1.5px solid var(--line)}
+.ai-shell .activity-content>.message{margin:6px 0 10px}
+.ai-shell .activity-content>.message .reply{font-size:13.5px;line-height:1.6;color:var(--text-soft)}
+.ai-shell .activity-content .task-group{margin:2px 0 10px;border:0;border-radius:0;overflow:visible;background:transparent}
+.ai-shell .activity-content .task-group>summary{display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 0;font-size:12px;color:var(--muted);list-style:none}
+.ai-shell .activity-content .task-group>summary::before{content:none}
+.ai-shell .activity-content .task-heading{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-soft);font-weight:600}
+.ai-shell .activity-content .task-count{flex:none;font-variant-numeric:tabular-nums}
+
+/* Tool calls: one calm row per call, state is a morphing badge. */
+.ai-shell .activity-content .tool-row{margin:2px 0;padding:0;border:0;border-radius:10px;background:transparent;transition:background-color .2s}
+.ai-shell .activity-content .tool-row>summary{display:flex;align-items:center;gap:9px;min-height:34px;padding:5px 8px;border-radius:10px;font:12.5px/1.4 var(--font);color:var(--text-soft);white-space:nowrap;list-style:none;transition:background-color .15s,color .15s}
+.ai-shell .activity-content .tool-row>summary::-webkit-details-marker{display:none}
+.ai-shell .activity-content .tool-row>summary:hover{background:var(--accent-soft);color:var(--text)}
+.ai-shell .activity-content .tool-row.running>summary{background:transparent}
+.ai-shell .activity-content .tool-row[open]{background:color-mix(in srgb,var(--surface) 70%,transparent)}
+.ai-shell .tool-row .tool-icon{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:8px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent)}
+.ai-shell .tool-row .tool-icon svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7}
+.ai-shell .tool-row .tool-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ai-shell .tool-row.running .tool-title{background:linear-gradient(90deg,var(--text-soft) 0%,var(--text-soft) 38%,var(--text) 50%,var(--text-soft) 62%,var(--text-soft) 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ai-shimmer 1.9s linear infinite}
+.ai-shell .tool-row .tool-meta{flex:none;font:11.5px/1 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.ai-shell .tool-row .tool-state{position:relative;flex:none;width:16px;height:16px;border-radius:50%;box-sizing:border-box;border:1.6px solid color-mix(in srgb,var(--muted) 45%,transparent);background:transparent;animation:none;transition:border-color .2s,background-color .2s}
+.ai-shell .tool-row .tool-state::after{content:"";position:absolute;inset:0;margin:auto;opacity:0}
+.ai-shell .tool-row.running .tool-state{border-color:color-mix(in srgb,var(--accent) 26%,transparent);border-top-color:var(--accent);animation:ai-spin .75s linear infinite}
+.ai-shell .tool-row.done .tool-state{border-color:transparent;background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.ai-shell .tool-row.done .tool-state::after{width:4px;height:7px;border:solid var(--accent);border-width:0 1.6px 1.6px 0;transform:translateY(-1px) rotate(45deg);opacity:1;animation:ai-check .3s cubic-bezier(.2,.8,.2,1) both}
+.ai-shell .tool-row.failed .tool-state{border-color:transparent;background:color-mix(in srgb,var(--danger) 20%,transparent)}
+.ai-shell .tool-row.failed .tool-state::after{content:"!";width:auto;height:auto;inset:auto;left:0;right:0;top:0;bottom:0;display:grid;place-items:center;font:700 10px/1 var(--font);color:var(--danger);opacity:1}
+.ai-shell .tool-row.failed .tool-title{color:var(--danger)}
+.ai-shell .tool-row .tool-result{margin:0 8px 8px 41px;padding:8px 0 2px;font-size:12.5px;color:var(--text-soft);white-space:normal}
+
+/* --- Live status pill (between conversation and composer) --------------- */
+.ai-shell #activity.activity{display:flex!important;align-items:center;align-self:center;gap:9px;max-width:calc(100% - 24px);max-height:44px;margin:2px auto 4px;padding:4px 4px 4px 12px;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--surface) 94%,transparent);box-shadow:0 8px 24px -12px rgb(0 0 0 / .5);font-size:12px;color:var(--muted);overflow:hidden;opacity:1;transform:none;visibility:visible;transition:opacity .2s,transform .26s cubic-bezier(.2,.8,.2,1),max-height .26s cubic-bezier(.2,.8,.2,1),margin .26s,padding .26s,border-width .26s,visibility 0s}
+.ai-shell #activity.activity[hidden]{max-height:0;margin-block:0;padding-block:0;border-width:0;opacity:0;transform:translateY(6px) scale(.97);visibility:hidden;pointer-events:none;transition:opacity .16s,transform .2s,max-height .22s cubic-bezier(.4,0,.2,1),margin .22s,padding .22s,border-width .22s,visibility 0s linear .22s}
+.ai-shell #activity .thinking{gap:3px;align-items:center}
+.ai-shell #activity .thinking i{width:4px;height:4px;animation:ai-dot 1.1s ease-in-out infinite}
+.ai-shell #activity .thinking i:nth-child(2){animation-delay:.15s}
+.ai-shell #activity .thinking i:nth-child(3){animation-delay:.3s}
+.ai-shell #activity strong{font-weight:600;color:var(--text-soft)}
+.ai-shell #activity #activityText{color:var(--muted)}
+.ai-shell #activity #stop{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:var(--raised);color:transparent;font-size:0;position:relative;transition:background-color .15s,transform .12s}
+.ai-shell #activity #stop::before{content:"";width:9px;height:9px;border-radius:2.5px;background:var(--text)}
+.ai-shell #activity #stop:hover{background:color-mix(in srgb,var(--danger) 26%,var(--raised))}
+.ai-shell #activity #stop:active{transform:scale(.92)}
+.ai-shell #activity #stop:disabled{opacity:.5}
+
+/* --- Composer ----------------------------------------------------------- */
+.ai-shell #composer{transition:border-color .18s,box-shadow .24s,background-color .2s}
+.ai-shell #composer:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 13%,transparent),0 12px 30px -16px rgb(0 0 0 / .55)}
+.ai-shell #prompt{transition:height .12s}
+.ai-shell #prompt::placeholder{color:color-mix(in srgb,var(--muted) 82%,transparent)}
+.ai-shell #send,.ai-shell #stopAndSend,.ai-shell .composer-plus{transition:background-color .15s,color .15s,transform .12s,opacity .15s}
+.ai-shell #send:active,.ai-shell #stopAndSend:active,.ai-shell .composer-plus:active{transform:scale(.92)}
+.ai-shell .ai-head button{transition:background-color .15s,color .15s,transform .12s}
+.ai-shell .ai-head button:active{transform:scale(.94)}
+
+/* --- Jump to latest ----------------------------------------------------- */
+.ai-shell .chat-jump{position:sticky;bottom:4px;z-index:6;display:flex;justify-content:center;height:0;pointer-events:none}
+.ai-shell .chat-jump-button{display:grid;place-items:center;width:34px;height:34px;padding:0;border:1px solid var(--control-line);border-radius:50%;background:var(--dialog);color:var(--text);box-shadow:0 10px 26px -10px rgb(0 0 0 / .6);opacity:0;transform:translateY(calc(-100% + 10px)) scale(.9);pointer-events:none;transition:opacity .18s,transform .24s cubic-bezier(.2,.8,.2,1),background-color .15s}
+.ai-shell .chat-jump.visible .chat-jump-button{opacity:1;transform:translateY(-100%);pointer-events:auto}
+.ai-shell .chat-jump-button:hover{background:var(--raised)}
+
+@keyframes ai-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes ai-block-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes ai-caret{0%,100%{opacity:.25;transform:scale(.75)}50%{opacity:1;transform:scale(1)}}
+@keyframes ai-pulse{0%,100%{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 6%,transparent)}}
+@keyframes ai-shimmer{from{background-position:100% 0}to{background-position:-150% 0}}
+@keyframes ai-orbit{0%{transform:rotate(45deg);border-radius:4px}50%{transform:rotate(225deg);border-radius:50%}100%{transform:rotate(405deg);border-radius:4px}}
+@keyframes ai-spin{to{transform:rotate(360deg)}}
+@keyframes ai-check{from{opacity:0;transform:translateY(-1px) rotate(45deg) scale(.4)}to{opacity:1;transform:translateY(-1px) rotate(45deg) scale(1)}}
+@keyframes ai-dot{0%,100%{opacity:.35;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
+@keyframes ai-hero-spin{to{transform:rotate(360deg)}}
+
+@media (prefers-reduced-motion:reduce){
+  .ai-shell details::details-content{transition:none}
+  .ai-shell #welcome>*,.ai-shell #welcome .suggestions button,.ai-shell #welcome .hero-mark svg,.ai-shell .reply .md-in,.ai-shell .message.streaming .reply *::after,.ai-shell .message.assistant.streaming>header::before,.ai-shell .thinking-icon,.ai-shell .thinking-label,.ai-shell .tool-row .tool-title,.ai-shell .tool-row .tool-state,.ai-shell .tool-row .tool-state::after,.ai-shell .activity-turn>summary::before,.ai-shell #activity .thinking i{animation:none!important}
+  .ai-shell #activity.activity,.ai-shell #activity.activity[hidden],.ai-shell .chat-jump-button,.ai-shell .message-actions{transition:none}
+}
+html[data-motion=none] .ai-shell details::details-content{transition:none}
+html[data-motion=none] .ai-shell .thinking-label,html[data-motion=none] .ai-shell .tool-row .tool-title{animation:none;color:inherit;background:none}

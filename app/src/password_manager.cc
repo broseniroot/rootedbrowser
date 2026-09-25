@@ -1258,10 +1258,11 @@ void RootedPasswordManagerContextCreated(CefRefPtr<CefBrowser> browser,
     const bool declined = listener && listener->IsString() &&
         listener->GetStringValue().ToString().rfind("__rnm:", 0) == 0;
     if (!declined) {
-      std::string why = notifyOk ? "eval-returned-nothing" : "notify-publish-failed";
-      if (exception && exception->GetMessage().length())
-        why = "eval-exception: " + exception->GetMessage().ToString();
-      LOG(WARNING) << "rooted/password-manager: agent bootstrap failed: " << why;
+      // Fixed reason codes only (see PasswordReject): a V8 exception message
+      // can carry page-controlled text and must not reach debug.log.
+      if (!notifyOk) PasswordReject("registration-notify-failed");
+      else if (exception && exception->GetMessage().length()) PasswordReject("registration-eval-exception");
+      else PasswordReject("registration-eval-empty");
       PasswordReject("registration-bootstrap-failed");
     } else {
       PasswordReject("registration-page-not-fillable");

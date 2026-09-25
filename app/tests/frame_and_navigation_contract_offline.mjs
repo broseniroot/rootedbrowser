@@ -14,14 +14,16 @@ test('content lifecycle dispatch includes subframes without changing top-level t
  assert.ok(address.indexOf('RootedPasswordManagerAddressChanged(browser, frame')<address.indexOf('if (frame->IsMain())'));
  assert.match(address,/if \(frame->IsMain\(\)\) \{\s*shell_->OnUrl/);
  assert.match(shell,/RootedPasswordManagerLoadFinished\(browser, f, status/);
- assert.match(read('src/context_menu.cc'),/RootedPasswordManagerRequestSuggestion\(owner,browser,current->ActiveBrowser\(\),frame\)/);
+ // r8938 removed the context-menu password entry: suggestions come from the page agent only.
+ assert.doesNotMatch(read('src/context_menu.cc'),/RootedPasswordManagerRequestSuggestion/);
 });
 test('fill dispatch binds native target frame and per-document context',()=>{
  assert.match(native,/fill.target_frame = state->frame/);
  assert.match(native,/state.target_frame->GetIdentifier\(\)!=frame->GetIdentifier\(\)/);
  assert.match(native,/it->second.context->IsSame\(state.context\)/);
  assert.match(native,/target_frame->SendProcessMessage\(PID_RENDERER, message\)/);
- assert.match(shell,/fill->SetString\("targetFrame", target->GetIdentifier\(\)\)/);
+ // The fill reply is built by the password manager itself since r8938.
+ assert.match(native,/SetString\("targetFrame", target->GetIdentifier\(\)\)/);
 });
 test('sibling frame key events cannot choose another document popup',()=>{
  const keys=native.slice(native.indexOf('if (name==kSuggestKey)'),native.indexOf('if (name==kSuggestOpen)'));

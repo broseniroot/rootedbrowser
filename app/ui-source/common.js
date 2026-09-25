@@ -378,7 +378,7 @@
             ? "data.html?tab=" + section
             : section + ".html";
   }
-  let toastTimer;
+  let toastTimer, leavingTimer;
   function toast(text) {
     if (!document.body) return;
     let el = document.getElementById("uiToast");
@@ -563,9 +563,44 @@
     document.querySelectorAll("[data-go]").forEach((a) =>
       a.addEventListener("click", (e) => {
         e.preventDefault();
+        // r8955: immediate feedback; the page stays on screen (render-blocked
+        // next document) until the new section has its first full frame.
+        if (a.getAttribute("aria-current") !== "page" && document.querySelector(".page-main")) {
+          sectionActive(a.dataset.go);
+          document.body.classList.add("is-leaving");
+          clearTimeout(leavingTimer);
+          leavingTimer = setTimeout(() => document.body.classList.remove("is-leaving"), 1600);
+        }
         go(a.dataset.go);
       }),
     );
+    addEventListener("pageshow", () => document.body.classList.remove("is-leaving"));
+    if (document.querySelector(".page-main")) {
+      // Scroll-to-top pill for long sections.
+      const up = document.createElement("button");
+      up.type = "button"; up.className = "scroll-top"; up.title = "Наверх"; up.setAttribute("aria-label", "Наверх"); up.tabIndex = -1;
+      up.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
+      up.onclick = () => scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "none" ? "auto" : "smooth" });
+      document.body.append(up);
+      let ticking = false;
+      addEventListener("scroll", () => {
+        if (ticking) return; ticking = true;
+        requestAnimationFrame(() => { ticking = false; const on = scrollY > 640; if (up.classList.contains("visible") !== on) { up.classList.toggle("visible", on); up.tabIndex = on ? 0 : -1; } });
+      }, { passive: true });
+      // "/" jumps to the page search, like in most web apps.
+      const field = document.querySelector("#settingsSearch, .page-main #q");
+      if (field) {
+        const hint = document.createElement("kbd"); hint.className = "search-shortcut"; hint.textContent = "/"; hint.setAttribute("aria-hidden", "true");
+        field.closest(".search-field")?.append(hint);
+        addEventListener("keydown", (e) => {
+          if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+          const t = e.target;
+          if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+          if (!field.isConnected || field.offsetParent === null) return;
+          e.preventDefault(); field.focus(); field.select?.();
+        });
+      }
+    }
     const logo = document.getElementById("aboutLogo");
     if (logo)
       logo.src =
@@ -635,6 +670,9 @@
   }
   let nativeAiSerial = -1, nativeAiDone = false;
   function motion(show, state = null) {
+    // r8955: the restore bar is moved by the native window; the page only
+    // staggers its contents in (CSS on body.banner-in).
+    if (document.body?.classList.contains("session-banner")) { document.body.classList.toggle("banner-in", !!show); return Promise.resolve(); }
     const target = document.querySelector(".popup-body") || document.body;
     if (!target) return Promise.resolve();
     if (motionScope() === "ai" && typeof window.cefQuery === "function") {

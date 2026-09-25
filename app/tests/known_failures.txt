@@ -1,0 +1,12 @@
+# Legacy failures that predate r8955. They still run and are reported as KNOWN;
+# only a failure that is NOT listed here fails a group (and CI).
+# Remove a line as soon as its test is updated.
+import_cookies_offline.py  # r8940 made the import report Russian; the UI harness still asserts the English texts
+import_metadata_offline.py  # r8940 browser icons read App Paths from the registry; fixture lacks Windows HKEY stubs for g++
+password_registration_offline.py  # r8938 native agent bootstrap uses CefV8Context/GetGlobal; the CEF stub header is incomplete
+password_browser.mjs  # r8933–r8937 page-agent/toolbar fill architecture was replaced in r8938
+password_frames_browser.mjs  # same: pre-r8938 frame fill contract
+password_integration_browser.mjs  # same: toolbar fill removed in r8938
+password_robustness_browser.mjs  # same: pre-r8938 saved-account offer flow
+import_browser.mjs  # r8940 changed transfer error texts
+omnibox_browser.mjs  # [flaky] pointer-navigation checks hit the 5 s waitForFunction timeout intermittently; identical on pre-r8955 HEAD

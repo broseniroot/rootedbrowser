@@ -644,6 +644,28 @@
         v !== null && v !== undefined && Number.isFinite(n) && n >= 0 ? String(Math.floor(n)) : "?";
     }
     count(window.__ROOTED_PREVIEW_COUNT__ ?? new URLSearchParams(location.search).get("count"));
+    if (restoring) {
+      // r8955 restore bar: plural form, a short host list and letter avatars.
+      const n = Number($("count").textContent);
+      const word = !Number.isFinite(n) ? "вкладок" : n % 100 >= 11 && n % 100 <= 14 ? "вкладок" : n % 10 === 1 ? "вкладка" : n % 10 >= 2 && n % 10 <= 4 ? "вкладки" : "вкладок";
+      $("countWord").textContent = word;
+      const raw = String(window.__ROOTED_PREVIEW_HOSTS__ ?? new URLSearchParams(location.search).get("hosts") ?? "");
+      const hosts = raw.split(",").map((h) => h.trim()).filter((h) => h !== "app" && /^[\p{L}\p{N}.-]{1,80}$/u.test(h)).slice(0, 4);
+      if (hosts.length) {
+        const rest = Number.isFinite(n) ? Math.max(0, n - hosts.length) : 0;
+        $("sessionHosts").textContent = " · " + hosts.slice(0, 2).join(", ") + (rest + Math.max(0, hosts.length - 2) > 0 ? " и ещё " + (rest + Math.max(0, hosts.length - 2)) : "");
+        for (const host of hosts) {
+          const dot = document.createElement("span");
+          let hash = 0;
+          for (const ch of host) hash = (hash * 31 + ch.codePointAt(0)) % 360;
+          dot.className = "session-site";
+          dot.style.setProperty("--site-hue", String(hash));
+          dot.textContent = host.replace(/^(?:m|web)\./, "").charAt(0).toUpperCase();
+          dot.title = host;
+          $("sessionSites").append(dot);
+        }
+      }
+    }
     function unlock() {
       sent = false;
       $("yes").disabled = $("no").disabled = false;

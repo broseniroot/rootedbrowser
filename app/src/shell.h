@@ -485,7 +485,7 @@ class RootedShell {
   void MenuToggle();  // ≡ button: open if closed, close if open
   void PopupReady(CefRefPtr<CefBrowser> browser,const std::string& page);
   void BeginMenuMotion(bool show); void TickMenuMotion();
-  void BeginSessionMotion(bool show); void TickSessionMotion(); void PositionSessionWindow();
+  void BeginSessionMotion(bool show); void TickSessionMotion(); void PositionSessionWindow(); void StackSessionWindow();
   int SessionMotionY(const CefRect& r) const;
   bool MenuVisible() const { return menu_visible_; }
   bool DevToolsBlocked() const { return IsFullscreen() || menu_visible_ || downloads_visible_ || shields_visible_ || overlay_visible_ || session_visible_; }

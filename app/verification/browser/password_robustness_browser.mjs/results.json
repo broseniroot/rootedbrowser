@@ -80,6 +80,6 @@
   {
     "name": "about:blank bootstrap is dormant and cannot authorize HTTPS fill",
     "ok": false,
-    "error": "page.evaluate: TypeError: verify is not a function\n    at eval (eval at evaluate (:311:30), <anonymous>:1:152)\n    at UtilityScript.evaluate (<anonymous>:313:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)\n    at /vercel/sandbox/data/proj/app/tests/password_robustness_browser.mjs:53:26"
+    "error": "page.evaluate: TypeError: verify is not a function\n    at eval (eval at evaluate (:311:30), <anonymous>:1:152)\n    at UtilityScript.evaluate (<anonymous>:313:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)\n    at /__modal/mounts/mount-eh3f4j/app/tests/password_robustness_browser.mjs:53:26"
   }
 ]

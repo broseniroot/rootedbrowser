@@ -1,0 +1,18 @@
+[
+  {
+    "name": "settings.html: themed in the first frame, no hidden wait, no designGet",
+    "ok": true
+  },
+  {
+    "name": "data.html: themed in the first frame, no hidden wait, no designGet",
+    "ok": true
+  },
+  {
+    "name": "session.html: themed in the first frame, no hidden wait, no designGet",
+    "ok": true
+  },
+  {
+    "name": "without inline design the page keeps the old hidden-until-designGet fallback",
+    "ok": true
+  }
+]

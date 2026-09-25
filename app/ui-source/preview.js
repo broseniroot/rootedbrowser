@@ -85,6 +85,8 @@
       JSON.stringify(section) +
       ";window.__ROOTED_PREVIEW_COUNT__=" +
       JSON.stringify(tabs.length) +
+      ";window.__ROOTED_PREVIEW_HOSTS__=" +
+      JSON.stringify(tabs.map((t) => { try { return new URL(t.url).hostname.replace(/^www\./, ""); } catch (_) { return ""; } }).filter(Boolean).slice(0, 4).join(",")) +
       ";window.__ROOTED_PREVIEW_LOGO__=" +
       JSON.stringify(ROOTED_LOGO) +
       ";<\/script>"
@@ -178,8 +180,8 @@
     modal.classList.toggle("menu", name === "menu");
     modal.classList.toggle("downloads-popup", name === "downloads-popup");
     modal.classList.toggle("session", name === "session");
-    modal.style.width = name === "downloads-popup" ? "380px" : name === "menu" ? "320px" : name === "session" ? "430px" : "460px";
-    modal.style.height = name === "downloads-popup" ? "430px" : name === "menu" ? "404px" : name === "session" ? "230px" : "260px";
+    modal.style.width = name === "downloads-popup" ? "380px" : name === "menu" ? "320px" : name === "session" ? "100vw" : "460px";
+    modal.style.height = name === "downloads-popup" ? "430px" : name === "menu" ? "404px" : name === "session" ? "58px" : "260px";
     $("popupFrame").srcdoc = doc(name + ".html", name);
     modal.showModal();
     $("popupFrame").focus();

@@ -410,7 +410,7 @@ nodes.get('importProgress').children={progress:new Element(),span:new Element()}
 const profile=new Element();profile.dataset.id='scan1-p0';
 const type=new Element();type.dataset.importType='cookies';
 const unsupported=new Element();unsupported.dataset.importType='autofill';unsupported.disabled=true;unsupported.checked=false;
-const document={createElement:()=>new Element(),getElementById:id=>nodes.get(id),querySelectorAll:selector=>{
+const document={visibilityState:'visible',addEventListener(){},removeEventListener(){},createElement:()=>new Element(),getElementById:id=>nodes.get(id),querySelectorAll:selector=>{
   if(selector==='.import-profile,[data-import-type]')return[profile,type,unsupported];
   if(selector==='[data-import-type]')return[type,unsupported];
   if(selector==='.import-profile:checked')return[profile];
@@ -418,7 +418,7 @@ const document={createElement:()=>new Element(),getElementById:id=>nodes.get(id)
   throw new Error('Unexpected selector '+selector);
 }};
 const R={sectionActive:()=>{},toast:()=>{},json:(cmd,params,options)=>new Promise((resolve,reject)=>calls.push({cmd,params,options,resolve,reject}))};
-const context={R,document,$:id=>nodes.get(id),page:'import',esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))};
+const context={R,document,window:{addEventListener(){},removeEventListener(){}},$:id=>nodes.get(id),page:'import',esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))};
 vm.runInNewContext(source,context);
 const drain=()=>new Promise(setImmediate);
 const click=id=>nodes.get(id).onclick();

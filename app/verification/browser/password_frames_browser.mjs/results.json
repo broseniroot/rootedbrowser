@@ -2,52 +2,52 @@
   {
     "name": "same-origin iframe offers and fills only its own fields",
     "ok": false,
-    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:24:167\n    at async test (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:24:36"
+    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:24:167\n    at async test (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:24:36"
   },
   {
     "name": "cross-origin iframe offers and fills only its own fields",
     "ok": false,
-    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:24:167\n    at async test (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:24:36"
+    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:24:167\n    at async test (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:24:36"
   },
   {
     "name": "same-origin iframe captures its own submitted origin",
     "ok": false,
-    "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n0 !== 1\n\n    at file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:25:334\n    at async test (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:25:36"
+    "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n0 !== 1\n\n    at file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:25:334\n    at async test (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:25:36"
   },
   {
     "name": "cross-origin iframe captures its own submitted origin",
     "ok": false,
-    "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n0 !== 1\n\n    at file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:25:334\n    at async test (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:25:36"
+    "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n0 !== 1\n\n    at file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:25:334\n    at async test (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:25:36"
   },
   {
     "name": "two iframe selections do not overwrite the parent closure",
     "ok": false,
-    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:26:118\n    at async test (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:26:1"
+    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:26:118\n    at async test (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:26:1"
   },
   {
     "name": "cross-origin iframe context menu uses the selected field",
     "ok": false,
-    "error": "frame.evaluate: TypeError: __verify is not a function\n    at eval (eval at evaluate (:311:30), <anonymous>:1:5)\n    at UtilityScript.evaluate (<anonymous>:313:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)\n    at /vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:27:169\n    at async test (/vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:27:1"
+    "error": "frame.evaluate: TypeError: __verify is not a function\n    at eval (eval at evaluate (:311:30), <anonymous>:1:5)\n    at UtilityScript.evaluate (<anonymous>:313:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)\n    at /__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:27:169\n    at async test (/__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:27:1"
   },
   {
     "name": "iframe History API change invalidates an old field offer",
     "ok": false,
-    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:28:118\n    at async test (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:28:1"
+    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:28:118\n    at async test (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:28:1"
   },
   {
     "name": "iframe replacement receives a new unselected closure",
     "ok": false,
-    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:29:114\n    at async test (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:29:1"
+    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:29:114\n    at async test (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:29:1"
   },
   {
     "name": "removed iframe cannot redirect selection to its sibling",
     "ok": false,
-    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:30:108\n    at async test (file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:30:1"
+    "error": "AssertionError [ERR_ASSERTION]: frame offers an account\n    at choose (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:22:124)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:30:108\n    at async test (file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:30:1"
   },
   {
     "name": "opaque sandbox document cannot activate as its URL origin",
     "ok": false,
-    "error": "frame.evaluate: TypeError: __verify is not a function\n    at eval (eval at evaluate (:311:30), <anonymous>:1:5)\n    at UtilityScript.evaluate (<anonymous>:313:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)\n    at /vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:31:195\n    at async test (/vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/password_frames_browser.mjs:31:1"
+    "error": "frame.evaluate: TypeError: __verify is not a function\n    at eval (eval at evaluate (:311:30), <anonymous>:1:5)\n    at UtilityScript.evaluate (<anonymous>:313:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)\n    at /__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:31:195\n    at async test (/__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:12:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs:31:1"
   },
   {
     "name": "iframe cross-origin form action still fails closed",

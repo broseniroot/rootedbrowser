@@ -19,3 +19,14 @@ app/installer/dist/
 !app/ui-source/assets/*.png
 !app/rooted.ico
 nul
+# r8955: зависимости, служебные каталоги инструментов, объектные файлы фикстур
+node_modules/
+*.obj
+.context/
+.playwright-mcp/
+.zcode/
+.workbuddy-ai/
+# app/generated больше не используется: build.py пишет прямо в app/ (ui/, src/, preview.html)
+app/generated/
+# Логотипы, которые build.py кладёт в поставку app/ui (без них чистый клон неполон)
+!app/ui/*.png

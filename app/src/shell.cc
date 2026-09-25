@@ -15,7 +15,9 @@ void RootedRefreshTaskbarIcon(HWND hwnd);
 
 #include <filesystem>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <regex>
 #include "ai.h"
 
@@ -54,9 +56,9 @@ void RootedClipPopupWindow(HWND hwnd) {
 // round-регион режет антиалиасинг CSS-углов («пиксельная дуга», подтверждено
 // дважды: r8940 и r8954). Для session-браузера ЗАПРЕЩЁН любой SetWindowRgn /
 // round-регион в любом состоянии (показ, покой, после анимации). Окно всегда
-// прямоугольное; вся геометрия (скругление 16px, фон, тень) — только в CSS
-// session.html (вариант 2). Поэтому отдельной sync-функции для session нет
-// вообще — см. DO-NOT в reports/BUGS-r8954-session-corners-2026-09-19.md.
+// прямоугольное; с r8955 это док-панель на всю ширину под тулбаром, у которой
+// нет скруглений вовсе (см. SessionRect). Отдельной sync-функции для session
+// нет — см. DO-NOT в docs/reports/BUGS-r8954-session-corners-2026-09-19.md.
 
 // Closing a browser that was created moments ago crashes CEF internals
 // (observers_ CHECK while still initializing). Fresh closes are deferred
@@ -1189,6 +1191,37 @@ std::vector<std::string> RootedShell::LoadSavedSession() {
 // ---------------------------------------------------------------------------
 // Startup session prompt — ask the user before reopening the previous run.
 
+namespace {
+// Up to four distinct hosts for the restore bar ("github.com, habr.com и ещё 3").
+// Percent-encoded so the query stays a single, inert parameter.
+std::string SessionHostsParam(const std::vector<std::string>& urls) {
+  std::vector<std::string> hosts;
+  for (const auto& url : urls) {
+    CefURLParts parts;
+    if (!CefParseURL(url, parts)) continue;
+    std::string host = CefString(&parts.host).ToString();
+    // rooted://app/newtab.html is the placeholder tab, not a site.
+    if (CefString(&parts.scheme).ToString() == "rooted" && host == "app") continue;
+    if (host.rfind("www.", 0) == 0) host = host.substr(4);
+    if (host.empty() || host.size() > 80 ||
+        std::find(hosts.begin(), hosts.end(), host) != hosts.end()) continue;
+    hosts.push_back(host);
+    if (hosts.size() >= 4) break;
+  }
+  std::string out;
+  for (const auto& host : hosts) {
+    if (!out.empty()) out += ',';
+    for (const unsigned char ch : host) {
+      if (std::isalnum(ch) || ch == '.' || ch == '-') { out += static_cast<char>(ch); continue; }
+      char buf[4];
+      snprintf(buf, sizeof(buf), "%%%02X", ch);
+      out += buf;
+    }
+  }
+  return out;
+}
+}  // namespace
+
 void RootedShell::PromptRestoreSession(std::vector<std::string> urls) {
   if (closing_ || urls.empty()) {
     return;
@@ -1199,21 +1232,33 @@ void RootedShell::PromptRestoreSession(std::vector<std::string> urls) {
 }
 
 CefRect RootedShell::SessionRect() const {
-  const UINT dpi=main_window_?::GetDpiForWindow(main_window_):96;RECT rc{};::GetClientRect(main_window_,&rc);
-  // BUGS-r8954: окно прямоугольное без региона; страница session.html рисует
-  // весь лист внутри скруглённого контейнера 16px (вариант 2). Углы окна за
-  // скруглением залиты RootedThemeSurfaceArgb() через bs.background_color.
-  const int w=(std::min)(::MulDiv(430,dpi,96),(std::max)(280,static_cast<int>(rc.right)-24));
-  const int h=::MulDiv(230,dpi,96);const int margin=::MulDiv(14,dpi,96);
-  return CefRect((std::max)(0,static_cast<int>(rc.right)-w-margin),(std::max)(margin,ToolbarH()+margin),w,h);
+  // r8955: the restore prompt is a full-width bar docked flush under the
+  // toolbar (at the top of the page area with side tabs). Only straight edges
+  // touch other surfaces, so the window stays a plain rectangle and no corner
+  // can show the native surface (BUGS-r8953 §3, BUGS-r8954: still no region).
+  const UINT dpi=main_window_?::GetDpiForWindow(main_window_):96;RECT rc{};if(main_window_)::GetClientRect(main_window_,&rc);
+  const RootedDesignGeometry design=RootedDesignCurrentGeometry();
+  const CefRect chrome=ChromeRect();
+  const bool vertical=design.tabs_position!="top";
+  const int left=vertical&&design.tabs_position=="left"?chrome.width:0;
+  const int right=vertical&&design.tabs_position=="right"?chrome.x:static_cast<int>(rc.right);
+  const int h=::MulDiv(58,static_cast<int>(dpi),96);
+  return CefRect(left,ToolbarH(),(std::max)(1,right-left),h);
 }
 int RootedShell::SessionMotionY(const CefRect& r) const{
-  // 0 = tucked above the toolbar, 1 = docked at rest. Slightly past 1 is
-  // allowed so the sheet can settle with a soft overshoot.
-  const double p=(std::max)(0.0,(std::min)(1.06,session_motion_progress_));
-  const int dpi=main_window_?static_cast<int>(::GetDpiForWindow(main_window_)):96;
-  const int closed=-r.height-::MulDiv(12,dpi,96);
+  // 0 = tucked behind the toolbar, 1 = docked under it. No overshoot: moving
+  // past the rest position would open a gap under the toolbar.
+  const double p=(std::max)(0.0,(std::min)(1.0,session_motion_progress_));
+  const int closed=r.y-r.height;
   return closed+static_cast<int>(std::llround((r.y-closed)*p));
+}
+void RootedShell::StackSessionWindow(){
+  // Page < bar < toolbar: the bar slides out from under the toolbar instead
+  // of across it. Layout() raises popups (menu, omnibox, downloads) after
+  // this, so they stay above both.
+  if(!session_browser_)return;
+  ::SetWindowPos(session_browser_->GetHost()->GetWindowHandle(),HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+  if(ui_browser_)::SetWindowPos(ui_browser_->GetHost()->GetWindowHandle(),HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
 }
 void RootedShell::PositionSessionWindow(){
   if(!session_browser_||!main_window_)return;
@@ -1226,18 +1271,18 @@ void RootedShell::PositionSessionWindow(){
 }
 void RootedShell::BeginSessionMotion(bool show){
   if(!session_browser_||!session_ready_)return;
-  const std::string shade=show?"{\"type\":\"sessionShade\",\"show\":true}":"{\"type\":\"sessionShade\",\"show\":false}";
-  PushEventTo(ui_browser_,shade);if(auto content=ActiveBrowser())PushEventTo(content,shade);
+  // r8955: a docked bar does not dim the page, so no sessionShade events.
   session_motion_from_=session_motion_progress_;session_motion_to_=show?1.0:0.0;
-  session_motion_duration_=show?540:460;session_motion_started_=GetTickCount64();
+  session_motion_duration_=show?340:240;session_motion_started_=GetTickCount64();
   session_motion_active_=MotionDelay()>0;session_visible_=show;
   // BUGS-r8954: окно всегда прямоугольное, без региона (см. шапку файла).
   if(!session_motion_active_){
     session_motion_progress_=session_motion_to_;KillTimer(main_window_,0x524F);PositionSessionWindow();
+    if(show)Layout();
     ::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),show?SW_SHOWNOACTIVATE:SW_HIDE);return;
   }
   PositionSessionWindow();
-  if(show){::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_SHOWNOACTIVATE);}
+  if(show){Layout();::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_SHOWNOACTIVATE);}
   SetTimer(main_window_,0x524F,8,nullptr);
   PushEventTo(session_browser_,show?"{\"type\":\"panelMotion\",\"show\":true}":"{\"type\":\"panelMotion\",\"show\":false}");
 }
@@ -1247,9 +1292,9 @@ void RootedShell::TickSessionMotion(){
   const ULONGLONG now=GetTickCount64();double t=now<session_motion_started_?0.0:(now-session_motion_started_)/((double)session_motion_duration_*span);
   t=(std::max)(0.0,(std::min)(1.0,t));
   const bool opening=session_motion_to_>session_motion_from_;
-  // Opening settles like a macOS sheet (soft overshoot); closing uses a
-  // symmetric smoothstep so the last frames glide out instead of snapping.
-  const double e=opening?(1.0+1.10*std::pow(t-1.0,3.0)+1.10*std::pow(t-1.0,2.0)):(t*t*(3.0-2.0*t));
+  // Opening decelerates (ease-out cubic), closing accelerates back under the
+  // toolbar (ease-in cubic). No overshoot for a docked bar.
+  const double e=opening?(1.0-std::pow(1.0-t,3.0)):(t*t*t);
   session_motion_progress_=session_motion_from_+(session_motion_to_-session_motion_from_)*e;
   PositionSessionWindow();
   // BUGS-r8954: в покое окно тоже прямоугольное — никакого региона.
@@ -1259,7 +1304,7 @@ void RootedShell::TickSessionMotion(){
 void RootedShell::ShowSessionPrompt() {
   if(closing_||pending_session_.empty())return;session_visible_=true;
   if(session_browser_){BeginSessionMotion(true);session_browser_->GetHost()->SetFocus(true);return;}
-  if(session_creating_)return;session_creating_=true;const CefRect rect=SessionRect();CefWindowInfo wi;wi.SetAsChild(main_window_,rect);wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb();std::string url="rooted://app/session.html?count="+std::to_string(pending_session_.size());if(CefBrowserHost::CreateBrowser(wi,new SessionClient(this),url,bs,nullptr,nullptr))NoteBrowserCreated();
+  if(session_creating_)return;session_creating_=true;const CefRect rect=SessionRect();CefWindowInfo wi;wi.SetAsChild(main_window_,rect);wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb();std::string url="rooted://app/session.html?count="+std::to_string(pending_session_.size())+"&hosts="+SessionHostsParam(pending_session_);if(CefBrowserHost::CreateBrowser(wi,new SessionClient(this),url,bs,nullptr,nullptr))NoteBrowserCreated();
 }
 void RootedShell::HideSessionPrompt(){if(!session_browser_)return;session_visible_=false;RootedRequestDevToolsLayout(this);BeginSessionMotion(false);FocusContent();}
 void RootedShell::AttachSession(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}session_browser_=browser;session_creating_=false;session_ready_=false;::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
@@ -1435,6 +1480,14 @@ void RootedShell::Layout() {
     ::ShowWindow(hwnd,error_overlay_visible_&&error_overlay_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }
   if (active && active->GetMainFrame() && RootedTrustedPage(active->GetMainFrame()->GetURL().ToString())) set_surface_geometry(active, content.left, content.top);
+  // r8955: stacked before the popups below, which are raised above it.
+  if(session_browser_&&(session_visible_||session_motion_active_)){
+    auto r=SessionRect();auto hwnd=session_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,nullptr,r.x,SessionMotionY(r),r.width,r.height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+    StackSessionWindow();
+    // BUGS-r8954 DO-NOT: никакого SetWindowRgn/региона на session HWND ни в
+    // каком состоянии. Окно прямоугольное, углы прямые (док-панель r8955).
+    ::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
+  }else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (downloads_browser_ && downloads_visible_) {
     auto r=DownloadsRect();auto hwnd=downloads_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
   }
@@ -1449,12 +1502,6 @@ void RootedShell::Layout() {
   if (overlay_browser_ && overlay_visible_) {
     auto r=CenteredRect(460,240);auto hwnd=overlay_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
   }
-  if(session_browser_&&(session_visible_||session_motion_active_)){
-    auto r=SessionRect();auto hwnd=session_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,SessionMotionY(r),r.width,r.height,SWP_NOACTIVATE|SWP_NOSENDCHANGING);
-    // BUGS-r8954 DO-NOT: никакого SetWindowRgn/региона на session HWND ни в
-    // каком состоянии. Окно прямоугольное; скругление — только CSS session.html.
-    ::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
-  }else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
 }
 
 CefRect RootedShell::CenteredRect(int w_css, int h_css) const {

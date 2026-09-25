@@ -160,7 +160,8 @@ for path in ROOT.rglob("*"):
         secret_hits.append(str(path.relative_to(ROOT)))
 check(not secret_hits, "no known credential/private-key patterns" + (": " + ", ".join(secret_hits) if secret_hits else ""))
 
-symlinks = [str(path.relative_to(ROOT)) for path in ROOT.rglob("*") if path.is_symlink() and ".git" not in path.parts]
+# Installed test dependencies (npm .bin links) are not part of the source tree.
+symlinks = [str(path.relative_to(ROOT)) for path in ROOT.rglob("*") if path.is_symlink() and ".git" not in path.parts and "node_modules" not in path.parts]
 check(not symlinks, "source tree contains no symlinks" + (": " + ", ".join(symlinks) if symlinks else ""))
 
 zip_ok = True

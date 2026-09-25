@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline regression suite for reports/BUGS-r8953-owner-2026-09-18.md.
+"""Offline regression suite for docs/reports/BUGS-r8953-owner-2026-09-18.md.
 
 Covers all four sections of the owner bug report against r8953, plus the
 explicit do-not-break list. C++ changes are verified by source contract;
@@ -136,7 +136,7 @@ check(
 
 # ------------------------------------------------------- §3 session sheet
 # NOTE: variant (a) (region-at-rest) was REJECTED by the owner in
-# reports/BUGS-r8954-session-corners-2026-09-19.md (hard pixel arc, confirmed
+# docs/reports/BUGS-r8954-session-corners-2026-09-19.md (hard pixel arc, confirmed
 # twice). The checks below assert the SUPERSEDING state: rectangular window,
 # no region in any state; geometry lives in CSS. The strict falling invariant
 # lives in tests/bugs_r8954_offline.py.
@@ -168,17 +168,17 @@ check(
     "session_region_applied_=false" not in shell_cc,
     "stale region flag reset still present",
 )
+# §3 corners: superseded by r8955 — the restore prompt became a docked bar
+# with straight edges only (no radius to clip, no profile layer to pin).
 check(
-    "§3 profile background is clipped by the sheet radius, not the card",
-    'body[data-page="session"] #rooted-design-background' in common_css
-    and "position:absolute" in common_css.replace(" ", "")
-    and "inset:0" in common_css.replace(" ", ""),
-    "session bg override missing",
+    "§3 [superseded by r8955] docked bar has no rounded corners",
+    'body[data-page="session"]{margin:0;padding:0;min-height:100vh;box-sizing:border-box;border-radius:0' in common_css.replace(" ", ""),
+    "session root is rounded again (corner problem returns)",
 )
 check(
-    "§3 sheet keeps its own 16px radius in CSS",
-    'body[data-page="session"]{border-radius:16px' in common_css.replace(" ", ""),
-    "sheet radius regressed",
+    "§3 [superseded by r8955] profile layer is not painted in the bar",
+    'body[data-page="session"] #rooted-design-background{display:none!important}' in common_css,
+    "profile background visible inside the bar",
 )
 
 # ------------------------------------------------------- §4 clear buttons

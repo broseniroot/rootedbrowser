@@ -27,7 +27,8 @@ cd "C:/Users/tobol/Desktop/SenoOS"
 ## 1. Получение архива работника
 
 Архив приходит в `newdesign/senoos-rXXXX-*.zip`. Он содержит **весь** `app/` (не диф) и
-`app/REVISION-rXXXX.md` с описанием изменений.
+`app/REVISION-rXXXX.md` с описанием изменений. После установки перенести его в
+`docs/revisions/` (с r8955 история ревизий живёт там, а не в `app/`).
 
 Осмотреть до установки:
 ```bash
@@ -82,7 +83,7 @@ ls app/tests/ai_dsml_offline.mjs
 ## 5. Пересобрать UI (build.py = генератор ui-source → ui)
 
 ```bash
-python app/ui-source/build.py
+python app/ui-source/build.py        # без аргумента пишет в app/ (ui/, src/*.generated.h, preview.html)
 ```
 Ожидаемый хвост:
 ```
@@ -129,23 +130,19 @@ cmake --build build --config Release
 
 ```bash
 cd app/tests
-python run_revision_checks.py --group syntax   # ожидание: 59/59
-python run_revision_checks.py --group offline  # ожидание: 23/38 (см. известные падения ниже)
+python run_revision_checks.py --group syntax   # ожидание: 60/60
+python run_revision_checks.py --group offline  # ожидание: 0 FAIL (KNOWN — см. known_failures.txt)
+npm ci && python run_revision_checks.py --group browser  # Playwright; тот же принцип
 node ai_dsml_offline.mjs                        # AI-восстановление разметки: all checks passed
 node agent_summary_offline.mjs                  # summary: 13/13
 node omnibox_core_offline.mjs                   # омнибокс
 python telegram_offline.py                      # телеграм
 ```
 
-**Известные падения offline-группы (НЕ регрессии, пока не обновлены сами тесты):**
-- `password_manager_offline.mjs`, `frame_and_navigation_contract_offline.mjs` — проверяют контракт
-  тулбар/ПКМ-заполнения, удалённый в r8938 (passwordPicker/password-fill.js больше не существуют);
-- `generated_resources_offline.py` — ожидает `password-fill.js` в списке ресурсов;
-- `telegram_media_offline.py`, `telegram_native_offline.py`, `password_save_offline.mjs`,
-  `import_cookies_offline.py`, `import_metadata_offline.py`, `password_registration_offline.py` —
-  предсуществующие, совпадают с нетронутым присылаемым архивом.
-Правило: падение считать проблемой ТОЛЬКО если его нет в этом списке. Задача на будущее — обновить
-устаревшие тесты под текущую архитектуру.
+**Известные падения** (с r8955) ведутся в `app/tests/known_failures.txt`: такие тесты
+запускаются и помечаются `KNOWN`, группа падает только на **новых** ошибках (так же в CI,
+`.github/workflows/checks.yml`). Починили тест — удалите строку из списка (раннер подскажет:
+`PASS (listed in known_failures.txt — remove it)`).
 
 ---
 

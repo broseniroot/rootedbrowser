@@ -76,6 +76,10 @@
     "ok": true
   },
   {
+    "name": "Popup press commits once and survives the hide it triggers",
+    "ok": true
+  },
+  {
     "name": "Per-element Design API motion off and density survive repeated applies",
     "ok": true
   },
@@ -97,8 +101,7 @@
   },
   {
     "name": "Navigation pointer keeps URL and accepts JSON ACK",
-    "ok": false,
-    "error": "page.waitForFunction: Timeout 5000ms exceeded.\n    at /vercel/sandbox/data/proj/app/tests/omnibox_browser.mjs:78:498\n    at async test (/vercel/sandbox/data/proj/app/tests/omnibox_browser.mjs:11:35)\n    at async file:///vercel/sandbox/data/proj/app/tests/omnibox_browser.mjs:78:70"
+    "ok": true
   },
   {
     "name": "Navigation Enter keeps URL and accepts legacy empty ACK",
@@ -107,6 +110,16 @@
   {
     "name": "Navigation pointer keeps URL and accepts legacy empty ACK",
     "ok": true
+  },
+  {
+    "name": "Clicked Ask AI row reaches the assistant after the blur it causes",
+    "ok": false,
+    "error": "page.waitForFunction: Timeout 5000ms exceeded.\n    at /__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:80:538\n    at async test (/__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:11:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:80:1"
+  },
+  {
+    "name": "Choose after the click blur still navigates, stale model ignored",
+    "ok": false,
+    "error": "page.waitForFunction: Timeout 5000ms exceeded.\n    at /__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:81:675\n    at async test (/__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:11:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:81:1"
   },
   {
     "name": "Initial tabs event after focus populates a missing URL",

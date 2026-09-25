@@ -82,11 +82,25 @@
       bar.append(name,copy);wrap.append(bar,pre);
     }
   }
+  // r8955: blocks appended while a reply streams fade in once. A block that
+  // is re-rendered with more text inherits its birth time, so the animation
+  // continues instead of restarting (that restart was the old flicker).
+  const BLOCK_IN_MS=260;
+  function motionOff(){return matchMedia("(prefers-reduced-motion: reduce)").matches||document.documentElement.dataset.motion==="none";}
+  function blockIn(nodes,born){
+    const age=performance.now()-born;if(age>=BLOCK_IN_MS)return;
+    for(const n of nodes)if(n.nodeType===1){
+      n.classList.add("md-in");n.style.animationDelay=(-Math.round(age))+"ms";
+      // Drop the class afterwards: a later DOM move must not replay it.
+      n.addEventListener("animationend",()=>{n.classList.remove("md-in");n.style.animationDelay="";},{once:true});
+    }
+  }
   function applyHTML(el,html) {
     const template=document.createElement("template");template.innerHTML=html;
     const raw=[...template.content.childNodes];
     let cursor=el.firstChild;
     const signatures=[];
+    const animate=!!el._animateBlocks&&!motionOff(),now=performance.now();
     for(let i=0;i<raw.length;i++){
       const n=raw[i],signature=n.nodeType===3?"text:"+n.data:n.outerHTML||"";
       // Sanitization is required only for changed blocks. Unchanged blocks
@@ -100,10 +114,12 @@
       // a normal DocumentFragment can start loads and fire its event handler.
       const safe=clean({childNodes:[n]});decorate(safe);
       const nodes=[...safe.childNodes];
+      const born=old?old.born??0:(animate?now:0);
+      if(animate)blockIn(nodes,born);
       for(const child of nodes)el.insertBefore(child,cursor);
       // Remove the old block at this index, preserving later unchanged blocks.
       if(old)for(const child of old.nodes)if(child.parentNode===el){if(child===cursor)cursor=child.nextSibling;child.remove();}
-      signatures.push({signature,nodes});
+      signatures.push({signature,nodes,born});
     }
     while(cursor){const next=cursor.nextSibling;cursor.remove();cursor=next;}
     el._blocks=signatures;
@@ -146,8 +162,10 @@
     el._proseWanted=text;applyHTML(el,md.render(text));
   }
   function arrive(node){
-    if(matchMedia("(prefers-reduced-motion: reduce)").matches||document.documentElement.dataset.motion==="none")return;
-    requestAnimationFrame(()=>{if(node.isConnected)node.animate([{opacity:.35,transform:"translateY(4px)"},{opacity:1,transform:"none"}],{duration:180,easing:"ease-out"});});
+    // One soft entrance per node. Completion is a CSS state change, never a
+    // second entrance (tool rows used to blink when they finished).
+    if(motionOff()||node._arrived)return;node._arrived=true;
+    requestAnimationFrame(()=>{if(node.isConnected)node.animate([{opacity:0,transform:"translateY(6px)"},{opacity:1,transform:"none"}],{duration:240,easing:"cubic-bezier(.2,.8,.2,1)"});});
   }
   const names = {
     askUser:"Уточнение у пользователя",openTab:"Открываю вкладку",memoryList:"Файлы памяти",memoryRead:"Читаю память",memoryWrite:"Сохраняю память",
@@ -330,17 +348,54 @@
       this.timer = null;
       this.dirty = new Set();
       this.pinned = true;
-      this.el.addEventListener("scroll",()=>{this.pinned=this.el.scrollHeight-this.el.scrollTop-this.el.clientHeight<90;},{passive:true});
+      // r8955: "jump to latest" pill, shown only when the reader scrolled away.
+      this.jump=document.createElement("div");this.jump.className="chat-jump";
+      const jumpButton=document.createElement("button");jumpButton.type="button";jumpButton.className="chat-jump-button";
+      jumpButton.title="К последнему сообщению";jumpButton.setAttribute("aria-label",jumpButton.title);jumpButton.tabIndex=-1;
+      jumpButton.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
+      jumpButton.onclick=()=>{this.pinned=true;this.el.scrollTo({top:this.el.scrollHeight,behavior:motionOff()?"auto":"smooth"});this.syncJump();};
+      this.jump.append(jumpButton);this.el.append(this.jump);
+      this.el.addEventListener("scroll",()=>{this.pinned=this.el.scrollHeight-this.el.scrollTop-this.el.clientHeight<90;this.syncJump();},{passive:true});
       this.follow = () => {if(this.pinned)this.el.scrollTop=this.el.scrollHeight;};
+      // Growth of any message (streamed text, an expanding step) keeps a pinned
+      // reader at the bottom in the same frame instead of after the next chunk.
+      this.resize=root.ResizeObserver?new ResizeObserver(()=>{this.follow();this.syncJump();}):null;
+    }
+    syncJump(){
+      const away=!this.pinned&&this.el.scrollHeight-this.el.scrollTop-this.el.clientHeight>160;
+      if(this.jump.classList.contains("visible")!==away){this.jump.classList.toggle("visible",away);this.jump.firstChild.tabIndex=away?0:-1;}
+    }
+    track(node){if(this.resize&&!node._tracked){node._tracked=true;this.resize.observe(node);}}
+    streamState(node,m){
+      const streaming=m.role==="assistant"&&!!m.incomplete;
+      node.classList.toggle("streaming",streaming);
+      node.classList.toggle("is-waiting",streaming&&!m.text&&!m.reasoningText);
+      if(node.body)node.body._animateBlocks=streaming;
+      if(node.thinkingBox)node.thinkingBox.dataset.state=m.thinking&&m.incomplete?"thinking":m.reasoningText?"done":"waiting";
+    }
+    actions(node,m){
+      // Copy the final answer as written (markdown source), not the rendered DOM.
+      const final=m.role==="assistant"&&!m.incomplete&&!node.activity&&!!m.text;
+      let bar=node.querySelector(":scope > .message-actions");
+      if(!final){bar?.remove();return;}
+      if(!bar){
+        bar=document.createElement("div");bar.className="message-actions";
+        const copy=document.createElement("button");copy.type="button";copy.className="message-action";copy.title="Копировать ответ";copy.setAttribute("aria-label","Копировать ответ");
+        copy.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>Копировать</span>';
+        copy.onclick=async()=>{const label=copy.querySelector("span");try{await navigator.clipboard.writeText(node.target||"");label.textContent="Скопировано";copy.classList.add("done");}catch{label.textContent="Не удалось";}clearTimeout(copy._reset);copy._reset=setTimeout(()=>{label.textContent="Копировать";copy.classList.remove("done");},1600);};
+        bar.append(copy);node.append(bar);
+      }
     }
     updateStreaming(m,{display="smooth"}={}) {
       const node=this.nodes.get(m.uiId);if(!node)return;
       this.display=display;node.target=m.text||"";node.incomplete=!!m.incomplete;
       node.classList.toggle("is-thinking",!!m.thinking&&!!m.incomplete);
+      this.streamState(node,m);
       const box=node.thinkingBox;
       if(box){
         const label=m.thinking?"Thinking · модель размышляет":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
-        if(box.firstChild.textContent!==label)box.firstChild.textContent=label;
+        const labelNode=box.querySelector(".thinking-label")||box.firstChild;
+        if(labelNode.textContent!==label)labelNode.textContent=label;
         box._text=m.reasoningText||"Провайдер пока не передал открытый текст thinking.";
         const fill=()=>{if(box.open&&box.lastChild.textContent!==box._text)box.lastChild.textContent=box._text;};
         box.ontoggle=fill;fill();
@@ -397,7 +452,9 @@
             const sum = document.createElement("summary");
             const heading = document.createElement("span");
             heading.className = "task-heading";
-            heading.textContent = stage;
+            // Without an explicit task title the stage is the user's own prompt;
+            // repeating it above the steps read as noise.
+            heading.textContent = stage === turnTitle && !m.args?.task && !m.task ? "Действия в браузере" : stage;
             const count = document.createElement("span");
             count.className = "task-count";
             sum.append(heading, count);
@@ -428,6 +485,7 @@
           node = document.createElement("article");
           node.className = "message " + m.role;
           arrive(node);
+          this.track(node);
           node.append(document.createElement("header"));
           node.body = document.createElement("div");
           node.body.className = "reply";
@@ -443,16 +501,20 @@
         if(m.role==="assistant"){
           if(!node.thinkingBox){
             const box=document.createElement("details");box.className="model-thinking";
-            const sum=document.createElement("summary"),body=document.createElement("div");body.className="thinking-content";box.append(sum,body);node.insertBefore(box,node.body);node.thinkingBox=box;
+            const sum=document.createElement("summary"),body=document.createElement("div");body.className="thinking-content";
+            // Icon + label spans: the label shimmers while the model thinks.
+            const icon=document.createElement("span"),label=document.createElement("span");icon.className="thinking-icon";icon.setAttribute("aria-hidden","true");label.className="thinking-label";sum.append(icon,label);
+            box.append(sum,body);node.insertBefore(box,node.body);node.thinkingBox=box;
           }
           const box=node.thinkingBox;box.hidden=!m.reasoningText&&!m.incomplete;
-          box.firstChild.textContent=m.thinking?"Thinking · модель размышляет":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
+          (box.querySelector(".thinking-label")||box.firstChild).textContent=m.thinking?"Thinking · модель размышляет":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
           // Only provider-supplied visible text. Encrypted/redacted reasoning never enters the UI.
           box._text=m.reasoningText||"Провайдер пока не передал открытый текст thinking.";
           box.ontoggle=()=>{if(box.open)box.lastChild.textContent=box._text;};
           if(box.open)box.lastChild.textContent=box._text;
         }
         node.activity = interim.has(m.uiId);
+        this.streamState(node,m);
         node.querySelector("header").textContent =
           m.role === "event"
             ? ({summary:"Context",model_changed:"Model",model_selected:"Model",waiting:"Needs input",clarified:"Resumed"}[m.event]||"Agent")
@@ -483,6 +545,7 @@
           node.querySelector(".message-images")?.remove();const box=document.createElement("div");box.className="message-images";
           for(const x of m.images){if(!root.RootedAIRuntime.validImage(x))continue;const img=document.createElement("img");img.src=x.dataUrl;img.alt=x.name||"Прикреплённое изображение";img.loading="lazy";img.tabIndex=0;img.title="Открыть в полном размере";box.append(img);}node.append(box);node.images=m.images;
         }
+        this.actions(node,m);
         desired.push(node);
       }
       for (const group of desired.filter((n) => n.rows)) {
@@ -502,7 +565,7 @@
             .join("|");
           if (signature !== row.signature) {
             row.classList.toggle("running",records.some(m=>m.pending));
-            if(row.signature && !records.some(m=>m.pending))arrive(row);
+            row.classList.toggle("done",!records.some(m=>m.pending)&&!records.some(m=>m.error));
             row.signature = signature;
             row.records = records;
             toolHeading(row,name,records);
@@ -553,6 +616,7 @@
               wrap.userTouched = true;
             };
             this.nodes.set(key, wrap);
+            this.track(wrap);
             wrap.open = active;
           }
           wrap.turnKey = node.turnKey;
@@ -585,6 +649,7 @@
           " "+plural(tools.length,"вызов","вызова","вызовов") +
           (failures ? " · ошибок " + failures : "");
         if (done && !wrap.userTouched) wrap.open = false;
+        wrap.dataset.state = done ? (["error","stopped"].includes(info?.user.outcome) ? "paused" : "done") : active ? "running" : "stopped";
         let previous = null;
         for (const n of wrap.next) {
           if (previous) {
@@ -610,8 +675,16 @@
     }
     animate() {
       if (this.timer) return;
-      const tick = () => {
+      // r8955: frame-paced reveal. The old loop pasted max(24, backlog/4)
+      // characters every 70 ms, so replies arrived in visible lurches. Now the
+      // backlog drains at a rate proportional to its size (≈0.45 s while the
+      // model streams, faster once it finished), with a 90 chars/s floor and
+      // cuts snapped to the next word boundary.
+      const frame = root.requestAnimationFrame ? (fn) => requestAnimationFrame(fn) : (fn) => setTimeout(() => fn(performance.now()), 16);
+      let last = performance.now();
+      const tick = (now = performance.now()) => {
         this.timer = null;
+        const dt = Math.min(64, Math.max(4, now - last)); last = now;
         let more = false;
         for (const node of this.dirty) {
           if (
@@ -621,21 +694,28 @@
           ) {this.dirty.delete(node);continue;}
           let n = node.painted.length;
           if (!node.target.startsWith(node.painted)) {
-            n = 0;node.body._proseEpoch=(node.body._proseEpoch||0)+1;
+            n = 0;node.carry = 0;node.body._proseEpoch=(node.body._proseEpoch||0)+1;
           }
           const remain = node.target.length - n;
-          const count =
-            this.reduced || this.display === "instant"
-              ? remain
-              : Math.max(24, Math.ceil(remain / 4));
+          let count = remain;
+          if (!this.reduced && this.display !== "instant") {
+            const rate = Math.max(90, remain / (node.incomplete ? 0.45 : 0.22));
+            node.carry = (node.carry || 0) + rate * dt / 1000;
+            count = Math.floor(node.carry);
+            if (count < 1) { more = true; continue; }
+            node.carry -= count;
+            const end = n + count, space = node.target.indexOf(" ", end);
+            if (space !== -1 && space - end < 10) count = space + 1 - n;
+            count = Math.min(remain, count);
+          }
           node.painted = node.target.slice(0, n + count);
           proseAsync(node.body, node.painted, this.follow);
           if (node.painted !== node.target) more = true;
           else this.dirty.delete(node);
         }
-        if (more) this.timer = setTimeout(tick, 70);
+        if (more) this.timer = frame(tick);
       };
-      this.timer = setTimeout(tick, 35);
+      this.timer = frame(tick);
     }
   }
   root.RootedChatView = { View, prose, safeURL };
