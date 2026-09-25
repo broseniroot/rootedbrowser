@@ -123,7 +123,9 @@ def main():
                         'seconds': round(time.monotonic() - start, 2), 'log': name + '.log',
                         **({'knownFailure': known[base]} if known_failure else {})})
         label = 'PASS' if code == 0 else 'KNOWN' if known_failure else 'FAIL'
-        if code == 0 and base in known:
+        # A [flaky] entry is expected to pass most of the time; only a stable
+        # known failure that now passes should be removed from the list.
+        if code == 0 and base in known and '[flaky]' not in known[base]:
             label = 'PASS (listed in known_failures.txt — remove it)'
         print(label + ' ' + name, flush=True)
         save_report()
