@@ -3,8 +3,11 @@ name: checks
 # Linux-side gates for every push and pull request. The Windows/MSVC build and
 # live CEF checks stay manual (see BUILD-MANUAL.md); this catches the rest:
 # stale generated resources, JS syntax, offline contracts and Playwright UI tests.
+# Pull requests are checked on their own; direct pushes are checked on main
+# (this avoids a duplicate push+pull_request run for every PR commit).
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:

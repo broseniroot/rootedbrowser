@@ -121,7 +121,9 @@ check("background layer is created before <body> and adopted into it",
       "document.documentElement.append(bg);" in api and "document.body.prepend(bg);" in api)
 check("blur/brightness is applied before the prepared raster exists",
       "if(b.blur||b.brightness!==100)bg.style.filter" in api)
-check("detectScope knows the error page like BootScopeFor", 'if (page === "error") return "error";' in api)
+check("detectScope knows the error page like BootScopeFor (and keeps its kind)",
+      'if (page === "error") return /^error[A-Z]/.test(marked) ? marked : "error";' in api)
+check("identical compiled sheet is not rewritten", "if (style.textContent !== sheet) style.textContent = sheet;" in api)
 built = (ROOT / "ui/common.js").read_text(encoding="utf-8")
 check("built ui/common.js carries the boot path", "rooted-design-boot" in built and "if (!booted) load();" in built)
 for page in ("settings.html", "data.html", "session.html"):

@@ -1,7 +1,7 @@
 {
   "group": "offline",
   "inputCheckpoint": null,
-  "sourceTreeSha256": "3eea21aa9815f124173db4a6de2cf96e7e07c4ff78baa00a5dd49373d74148c9",
+  "sourceTreeSha256": "f4b253b9b1f14aa203489d922806278d08136ee80f36e8f47cec6fe56c01c24e",
   "sourceFileCount": 344,
   "sourceHashScope": "app/ excluding verification, dependencies, caches and build/",
   "nativeWindowsBuildPerformed": false,
@@ -15,7 +15,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/ai_panel_geometry_offline.py"
       ],
       "exitCode": 0,
-      "seconds": 0.34,
+      "seconds": 0.31,
       "log": "ai_panel_geometry_offline.py.log"
     },
     {
@@ -25,7 +25,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/bookmark_html_offline.py"
       ],
       "exitCode": 0,
-      "seconds": 0.8,
+      "seconds": 0.76,
       "log": "bookmark_html_offline.py.log"
     },
     {
@@ -75,7 +75,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/generated_resources_offline.py"
       ],
       "exitCode": 0,
-      "seconds": 1.03,
+      "seconds": 1.06,
       "log": "generated_resources_offline.py.log"
     },
     {
@@ -96,7 +96,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/import_metadata_offline.py"
       ],
       "exitCode": 1,
-      "seconds": 0.45,
+      "seconds": 0.43,
       "log": "import_metadata_offline.py.log",
       "knownFailure": "r8940 browser icons read App Paths from the registry; fixture lacks Windows HKEY stubs for g++"
     },
@@ -107,7 +107,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/lifecycle_offline.py"
       ],
       "exitCode": 0,
-      "seconds": 0.07,
+      "seconds": 0.06,
       "log": "lifecycle_offline.py.log"
     },
     {
@@ -117,7 +117,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/omnibox_policy_offline.py"
       ],
       "exitCode": 0,
-      "seconds": 1.79,
+      "seconds": 1.73,
       "log": "omnibox_policy_offline.py.log"
     },
     {
@@ -127,7 +127,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/password_native_offline.py"
       ],
       "exitCode": 0,
-      "seconds": 2.35,
+      "seconds": 2.24,
       "log": "password_native_offline.py.log"
     },
     {
@@ -137,7 +137,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/password_registration_offline.py"
       ],
       "exitCode": 1,
-      "seconds": 0.57,
+      "seconds": 0.52,
       "log": "password_registration_offline.py.log",
       "knownFailure": "r8938 native agent bootstrap uses CefV8Context/GetGlobal; the CEF stub header is incomplete"
     },
@@ -148,7 +148,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/password_target_offline.py"
       ],
       "exitCode": 0,
-      "seconds": 1.3,
+      "seconds": 1.22,
       "log": "password_target_offline.py.log"
     },
     {
@@ -158,7 +158,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/phase6_deep_static.py"
       ],
       "exitCode": 0,
-      "seconds": 2.23,
+      "seconds": 2.19,
       "log": "phase6_deep_static.py.log"
     },
     {
@@ -168,7 +168,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/phase6_release_audit.py"
       ],
       "exitCode": 0,
-      "seconds": 1.78,
+      "seconds": 1.83,
       "log": "phase6_release_audit.py.log"
     },
     {
@@ -178,7 +178,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/phase6_static.py"
       ],
       "exitCode": 0,
-      "seconds": 1.2,
+      "seconds": 1.16,
       "log": "phase6_static.py.log"
     },
     {
@@ -188,7 +188,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/phase6_v2_real_static.py"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "phase6_v2_real_static.py.log"
     },
     {
@@ -218,7 +218,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/phase7_round5_static.py"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "phase7_round5_static.py.log"
     },
     {
@@ -228,7 +228,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/phase7_round6_performance.py"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "phase7_round6_performance.py.log"
     },
     {
@@ -258,7 +258,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/regression_api_contract.py"
       ],
       "exitCode": 0,
-      "seconds": 2.7,
+      "seconds": 2.67,
       "log": "regression_api_contract.py.log"
     },
     {
@@ -298,7 +298,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/regression_v68.py"
       ],
       "exitCode": 0,
-      "seconds": 0.1,
+      "seconds": 0.09,
       "log": "regression_v68.py.log"
     },
     {
@@ -308,7 +308,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/run_api_checks.py"
       ],
       "exitCode": 0,
-      "seconds": 3.65,
+      "seconds": 3.57,
       "log": "run_api_checks.py.log"
     },
     {
@@ -318,7 +318,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/settings_design_r8949_offline.py"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "settings_design_r8949_offline.py.log"
     },
     {
@@ -328,7 +328,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/telegram_media_offline.py"
       ],
       "exitCode": 0,
-      "seconds": 0.6,
+      "seconds": 0.57,
       "log": "telegram_media_offline.py.log"
     },
     {
@@ -338,7 +338,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/telegram_native_offline.py"
       ],
       "exitCode": 0,
-      "seconds": 3.66,
+      "seconds": 3.49,
       "log": "telegram_native_offline.py.log"
     },
     {
@@ -348,7 +348,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/theme_boot_r8955_offline.py"
       ],
       "exitCode": 0,
-      "seconds": 0.37,
+      "seconds": 0.33,
       "log": "theme_boot_r8955_offline.py.log"
     },
     {
@@ -368,7 +368,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/ai_clarification_media_offline.mjs"
       ],
       "exitCode": 0,
-      "seconds": 0.1,
+      "seconds": 0.07,
       "log": "ai_clarification_media_offline.mjs.log"
     },
     {
@@ -388,7 +388,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/bugs_r8953_picker_offline.mjs"
       ],
       "exitCode": 0,
-      "seconds": 1.46,
+      "seconds": 1.55,
       "log": "bugs_r8953_picker_offline.mjs.log"
     },
     {
@@ -398,7 +398,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/cookie_transfer_offline.mjs"
       ],
       "exitCode": 0,
-      "seconds": 0.34,
+      "seconds": 0.32,
       "log": "cookie_transfer_offline.mjs.log"
     },
     {
@@ -408,7 +408,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/frame_and_navigation_contract_offline.mjs"
       ],
       "exitCode": 0,
-      "seconds": 0.06,
+      "seconds": 0.05,
       "log": "frame_and_navigation_contract_offline.mjs.log"
     },
     {
@@ -428,7 +428,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/omnibox_core_offline.mjs"
       ],
       "exitCode": 0,
-      "seconds": 0.43,
+      "seconds": 0.54,
       "log": "omnibox_core_offline.mjs.log"
     },
     {
@@ -438,7 +438,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/password_manager_offline.mjs"
       ],
       "exitCode": 0,
-      "seconds": 0.1,
+      "seconds": 0.08,
       "log": "password_manager_offline.mjs.log"
     },
     {
@@ -448,7 +448,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/password_save_offline.mjs"
       ],
       "exitCode": 0,
-      "seconds": 0.08,
+      "seconds": 0.06,
       "log": "password_save_offline.mjs.log"
     },
     {
@@ -458,7 +458,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/regression_api_contract.mjs"
       ],
       "exitCode": 0,
-      "seconds": 0.07,
+      "seconds": 0.06,
       "log": "regression_api_contract.mjs.log"
     },
     {
@@ -468,7 +468,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/regression_jscript_runtime.mjs"
       ],
       "exitCode": 0,
-      "seconds": 0.05,
+      "seconds": 0.04,
       "log": "regression_jscript_runtime.mjs.log"
     },
     {
@@ -478,7 +478,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/settings_spy_offline.mjs"
       ],
       "exitCode": 0,
-      "seconds": 0.06,
+      "seconds": 0.05,
       "log": "settings_spy_offline.mjs.log"
     },
     {
@@ -488,7 +488,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/telegram_offline.mjs"
       ],
       "exitCode": 0,
-      "seconds": 0.32,
+      "seconds": 0.34,
       "log": "telegram_offline.mjs.log"
     },
     {
@@ -498,13 +498,13 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/theme_tabs_offline.mjs"
       ],
       "exitCode": 0,
-      "seconds": 0.36,
+      "seconds": 0.37,
       "log": "theme_tabs_offline.mjs.log"
     }
   ],
-  "timestampUtc": "2026-09-25T16:52:39.867987+00:00",
+  "timestampUtc": "2026-09-25T17:25:40.722641+00:00",
   "passedCommands": 46,
   "totalCommands": 49,
-  "sourceTreeSha256After": "3eea21aa9815f124173db4a6de2cf96e7e07c4ff78baa00a5dd49373d74148c9",
+  "sourceTreeSha256After": "f4b253b9b1f14aa203489d922806278d08136ee80f36e8f47cec6fe56c01c24e",
   "sourceTreeUnchanged": true
 }

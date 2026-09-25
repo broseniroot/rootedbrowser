@@ -664,6 +664,8 @@
         if (!keep.has(node)) {
           node.remove();
           this.nodes.delete(k);this.dirty.delete(node);
+          // Chat switches drop whole node sets; keep the observer from pinning them.
+          if(node._tracked){this.resize?.unobserve(node);node._tracked=false;}
         }
       let prev = this.welcome;
       for (const node of top) {

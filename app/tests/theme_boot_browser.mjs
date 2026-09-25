@@ -46,5 +46,32 @@ await test('without inline design the page keeps the old hidden-until-designGet 
   assert.ok(state.calls.includes('designGet'));assert.equal(state.hidden,'hidden');
   await context.close();
 });
+await test('error overlay keeps its kind-specific scope when the theme is re-applied',async()=>{
+  const context=await browser.newContext();
+  const body=served(await fs.readFile(path.join(app,'ui','error.html'),'utf8'),'error');
+  await context.route('**/*',async route=>{const u=new URL(route.request().url());if(u.pathname==='/error.html')return route.fulfill({body,contentType:'text/html'});await route.fulfill({status:404,body:''})});
+  await context.addInitScript(()=>{window.cefQuery=q=>{setTimeout(()=>q.onSuccess('{}'),0);return 1};});
+  const page=await context.newPage();await page.goto('https://ui.test/error.html');await page.waitForTimeout(150);
+  const scopes=await page.evaluate(()=>{const seen=[document.documentElement.dataset.rootedScope];
+    document.documentElement.dataset.rootedScope='errorDns';RootedDesign.apply(RootedDesign.get());seen.push(document.documentElement.dataset.rootedScope);
+    RootedDesign.apply(RootedDesign.get());seen.push(document.documentElement.dataset.rootedScope);return seen;});
+  assert.deepEqual(scopes,['error','errorDns','errorDns']);
+  await context.close();
+});
+await test('a section switch that never replaces the page restores the highlighted section',async()=>{
+  const context=await browser.newContext({viewport:{width:1100,height:700}});
+  const body=served(await fs.readFile(path.join(app,'ui','settings.html'),'utf8'),'settings');
+  await context.route('**/*',async route=>{const u=new URL(route.request().url());if(u.pathname==='/settings.html')return route.fulfill({body,contentType:'text/html'});await route.fulfill({status:404,body:''})});
+  // Native bridge that acknowledges "navigate" but never navigates (refused URL).
+  await context.addInitScript(()=>{window.cefQuery=q=>{setTimeout(()=>q.onSuccess('{}'),0);return 1};});
+  const page=await context.newPage();await page.goto('https://ui.test/settings.html');await page.waitForTimeout(200);
+  const current=()=>page.evaluate(()=>({go:document.querySelector('.nav-list [aria-current="page"]')?.dataset.go,leaving:document.body.classList.contains('is-leaving')}));
+  assert.deepEqual(await current(),{go:'settings',leaving:false});
+  await page.click('.nav-list [data-go="history"]');
+  assert.deepEqual(await current(),{go:'history',leaving:true});
+  await page.waitForTimeout(1800);
+  assert.deepEqual(await current(),{go:'settings',leaving:false});
+  await context.close();
+});
 const output=process.env.ROOTED_TEST_OUTPUT;if(output){await fs.mkdir(output,{recursive:true});await fs.writeFile(path.join(output,'theme-boot-results.json'),JSON.stringify(results,null,2));}
 await browser.close();if(results.some(r=>!r.ok))process.exitCode=1;

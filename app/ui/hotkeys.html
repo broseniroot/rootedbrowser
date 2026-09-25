@@ -2034,7 +2034,7 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
             ? "data.html?tab=" + section
             : section + ".html";
   }
-  let toastTimer, leavingTimer;
+  let toastTimer, leavingTimer, leavingRestore = null;
   function toast(text) {
     if (!document.body) return;
     let el = document.getElementById("uiToast");
@@ -2222,15 +2222,20 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
         // r8955: immediate feedback; the page stays on screen (render-blocked
         // next document) until the new section has its first full frame.
         if (a.getAttribute("aria-current") !== "page" && document.querySelector(".page-main")) {
+          const previous = document.querySelector('.nav-list [aria-current="page"]')?.dataset.go || "";
           sectionActive(a.dataset.go);
           document.body.classList.add("is-leaving");
+          // A navigation that never replaces this page (refused URL, native
+          // error) must not leave the wrong section highlighted.
+          leavingRestore = () => { clearTimeout(leavingTimer); leavingRestore = null; document.body.classList.remove("is-leaving"); if (previous) sectionActive(previous); };
           clearTimeout(leavingTimer);
-          leavingTimer = setTimeout(() => document.body.classList.remove("is-leaving"), 1600);
+          leavingTimer = setTimeout(() => leavingRestore?.(), 1600);
         }
         go(a.dataset.go);
       }),
     );
-    addEventListener("pageshow", () => document.body.classList.remove("is-leaving"));
+    // Back/forward cache brings the page back exactly as it was left.
+    addEventListener("pageshow", (e) => { if (e.persisted) leavingRestore?.(); });
     if (document.querySelector(".page-main")) {
       // Scroll-to-top pill for long sections.
       const up = document.createElement("button");
@@ -3381,7 +3386,9 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
     if (page === "menu") return "menu";
     if (page === "confirm") return "confirm";
     if (page === "session") return "session";
-    if (page === "error") return "error";
+    // The error overlay labels itself errorOffline/errorDns/...; a later
+    // re-apply (theme change while it is shown) keeps that kind.
+    if (page === "error") return /^error[A-Z]/.test(marked) ? marked : "error";
     if (/downloads-popup/.test(path)) return "downloadsPopup";
     if (/shields-popup/.test(path)) return "shieldsPopup";
     if (body?.classList.contains("popup") || /popup/.test(path)) return "popup";
@@ -3678,12 +3685,15 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
     root.dataset.rootedBackground = value.background.type;
     let style = document.getElementById(STYLE_ID);
     if (!style) { style = document.createElement("style"); style.id = STYLE_ID; (document.head || root).append(style); }
-    style.textContent = cssFor(value) + `
+    // The <body> re-apply usually compiles the same sheet as the head apply;
+    // rewriting identical text would still force a full style recalc.
+    const sheet = cssFor(value) + `
 /* Tab viewport scrolls, but never paints a scrollbar (including hover/animation). */
 html:has(body.chrome){overflow:hidden!important}
 body.chrome #tabs,body.chrome #tabs:hover{scrollbar-width:none!important}
 body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
 `;
+    if (style.textContent !== sheet) style.textContent = sheet;
     // The native pre-paint copy must not outlive the compiled theme: its
     // !important tokens would freeze live theme switches until a reload.
     document.getElementById("rooted-boot")?.remove();

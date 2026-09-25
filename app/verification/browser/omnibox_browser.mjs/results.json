@@ -113,13 +113,11 @@
   },
   {
     "name": "Clicked Ask AI row reaches the assistant after the blur it causes",
-    "ok": false,
-    "error": "page.waitForFunction: Timeout 5000ms exceeded.\n    at /__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:80:538\n    at async test (/__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:11:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:80:1"
+    "ok": true
   },
   {
     "name": "Choose after the click blur still navigates, stale model ignored",
-    "ok": false,
-    "error": "page.waitForFunction: Timeout 5000ms exceeded.\n    at /__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:81:675\n    at async test (/__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:11:35)\n    at async file:///__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs:81:1"
+    "ok": true
   },
   {
     "name": "Initial tabs event after focus populates a missing URL",

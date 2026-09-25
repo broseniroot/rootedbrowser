@@ -1,7 +1,7 @@
 {
   "group": "syntax",
   "inputCheckpoint": null,
-  "sourceTreeSha256": "3eea21aa9815f124173db4a6de2cf96e7e07c4ff78baa00a5dd49373d74148c9",
+  "sourceTreeSha256": "f4b253b9b1f14aa203489d922806278d08136ee80f36e8f47cec6fe56c01c24e",
   "sourceFileCount": 344,
   "sourceHashScope": "app/ excluding verification, dependencies, caches and build/",
   "nativeWindowsBuildPerformed": false,
@@ -16,7 +16,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/agent-runtime.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-agent-runtime.js.log"
     },
     {
@@ -49,7 +49,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/ai-state.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-ai-state.js.log"
     },
     {
@@ -93,7 +93,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/chat-view.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-chat-view.js.log"
     },
     {
@@ -115,7 +115,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/design-api.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-design-api.js.log"
     },
     {
@@ -126,7 +126,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/design-page.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-design-page.js.log"
     },
     {
@@ -137,7 +137,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/dom-tools.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-dom-tools.js.log"
     },
     {
@@ -170,7 +170,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/greeting.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-greeting.js.log"
     },
     {
@@ -192,7 +192,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/markdown-worker.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-markdown-worker.js.log"
     },
     {
@@ -203,7 +203,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/model-catalog.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-model-catalog.js.log"
     },
     {
@@ -247,7 +247,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/omnibox-core.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.05,
       "log": "ui-source-omnibox-core.js.log"
     },
     {
@@ -258,7 +258,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/omnibox-popup.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.05,
       "log": "ui-source-omnibox-popup.js.log"
     },
     {
@@ -280,7 +280,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/omnibox.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-omnibox.js.log"
     },
     {
@@ -291,7 +291,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/pages.js"
       ],
       "exitCode": 0,
-      "seconds": 0.03,
+      "seconds": 0.04,
       "log": "ui-source-pages.js.log"
     },
     {
@@ -302,7 +302,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/password-fill.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-password-fill.js.log"
     },
     {
@@ -313,7 +313,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/password-manager.js"
       ],
       "exitCode": 0,
-      "seconds": 0.03,
+      "seconds": 0.04,
       "log": "ui-source-password-manager.js.log"
     },
     {
@@ -324,7 +324,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/password-page-agent.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-password-page-agent.js.log"
     },
     {
@@ -335,7 +335,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/phase6.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-phase6.js.log"
     },
     {
@@ -346,7 +346,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/preview.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-preview.js.log"
     },
     {
@@ -368,7 +368,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui-source/shields.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-source-shields.js.log"
     },
     {
@@ -379,7 +379,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/agent-runtime.js"
       ],
       "exitCode": 0,
-      "seconds": 0.03,
+      "seconds": 0.04,
       "log": "ui-agent-runtime.js.log"
     },
     {
@@ -401,7 +401,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/ai-runtime.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-ai-runtime.js.log"
     },
     {
@@ -412,7 +412,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/ai-state.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-ai-state.js.log"
     },
     {
@@ -434,7 +434,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/api-contract.generated.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-api-contract.generated.js.log"
     },
     {
@@ -445,7 +445,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/app.js"
       ],
       "exitCode": 0,
-      "seconds": 0.03,
+      "seconds": 0.04,
       "log": "ui-app.js.log"
     },
     {
@@ -456,7 +456,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/chat-view.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-chat-view.js.log"
     },
     {
@@ -467,7 +467,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/common.js"
       ],
       "exitCode": 0,
-      "seconds": 0.03,
+      "seconds": 0.04,
       "log": "ui-common.js.log"
     },
     {
@@ -489,7 +489,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/downloads.js"
       ],
       "exitCode": 0,
-      "seconds": 0.03,
+      "seconds": 0.04,
       "log": "ui-downloads.js.log"
     },
     {
@@ -500,7 +500,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/drilldown.js"
       ],
       "exitCode": 0,
-      "seconds": 0.03,
+      "seconds": 0.04,
       "log": "ui-drilldown.js.log"
     },
     {
@@ -610,7 +610,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/omnibox.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-omnibox.js.log"
     },
     {
@@ -621,7 +621,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/password-fill.js"
       ],
       "exitCode": 0,
-      "seconds": 0.03,
+      "seconds": 0.04,
       "log": "ui-password-fill.js.log"
     },
     {
@@ -632,7 +632,7 @@
         "/__modal/mounts/mount-eh3f4j/app/ui/password-manager.js"
       ],
       "exitCode": 0,
-      "seconds": 0.04,
+      "seconds": 0.03,
       "log": "ui-password-manager.js.log"
     },
     {
@@ -669,9 +669,9 @@
       "log": "transfer-extension-transfer.js.log"
     }
   ],
-  "timestampUtc": "2026-09-25T16:52:10.268134+00:00",
+  "timestampUtc": "2026-09-25T17:25:11.861057+00:00",
   "passedCommands": 60,
   "totalCommands": 60,
-  "sourceTreeSha256After": "3eea21aa9815f124173db4a6de2cf96e7e07c4ff78baa00a5dd49373d74148c9",
+  "sourceTreeSha256After": "f4b253b9b1f14aa203489d922806278d08136ee80f36e8f47cec6fe56c01c24e",
   "sourceTreeUnchanged": true
 }

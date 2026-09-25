@@ -378,7 +378,7 @@
             ? "data.html?tab=" + section
             : section + ".html";
   }
-  let toastTimer, leavingTimer;
+  let toastTimer, leavingTimer, leavingRestore = null;
   function toast(text) {
     if (!document.body) return;
     let el = document.getElementById("uiToast");
@@ -566,15 +566,20 @@
         // r8955: immediate feedback; the page stays on screen (render-blocked
         // next document) until the new section has its first full frame.
         if (a.getAttribute("aria-current") !== "page" && document.querySelector(".page-main")) {
+          const previous = document.querySelector('.nav-list [aria-current="page"]')?.dataset.go || "";
           sectionActive(a.dataset.go);
           document.body.classList.add("is-leaving");
+          // A navigation that never replaces this page (refused URL, native
+          // error) must not leave the wrong section highlighted.
+          leavingRestore = () => { clearTimeout(leavingTimer); leavingRestore = null; document.body.classList.remove("is-leaving"); if (previous) sectionActive(previous); };
           clearTimeout(leavingTimer);
-          leavingTimer = setTimeout(() => document.body.classList.remove("is-leaving"), 1600);
+          leavingTimer = setTimeout(() => leavingRestore?.(), 1600);
         }
         go(a.dataset.go);
       }),
     );
-    addEventListener("pageshow", () => document.body.classList.remove("is-leaving"));
+    // Back/forward cache brings the page back exactly as it was left.
+    addEventListener("pageshow", (e) => { if (e.persisted) leavingRestore?.(); });
     if (document.querySelector(".page-main")) {
       // Scroll-to-top pill for long sections.
       const up = document.createElement("button");

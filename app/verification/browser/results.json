@@ -1,7 +1,7 @@
 {
   "group": "browser",
   "inputCheckpoint": null,
-  "sourceTreeSha256": "819e3e099f2336655223156980bb24c350cf4ff154f096a75a79553358f34396",
+  "sourceTreeSha256": "f4b253b9b1f14aa203489d922806278d08136ee80f36e8f47cec6fe56c01c24e",
   "sourceFileCount": 344,
   "sourceHashScope": "app/ excluding verification, dependencies, caches and build/",
   "nativeWindowsBuildPerformed": false,
@@ -15,7 +15,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/ai_menu_browser.mjs"
       ],
       "exitCode": 0,
-      "seconds": 19.4,
+      "seconds": 17.87,
       "log": "ai_menu_browser.mjs.log"
     },
     {
@@ -25,7 +25,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/ai_recovery_browser.mjs"
       ],
       "exitCode": 0,
-      "seconds": 14.27,
+      "seconds": 15.31,
       "log": "ai_recovery_browser.mjs.log"
     },
     {
@@ -35,7 +35,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/downloads_browser.mjs"
       ],
       "exitCode": 0,
-      "seconds": 17.09,
+      "seconds": 17.0,
       "log": "downloads_browser.mjs.log"
     },
     {
@@ -45,7 +45,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/import_browser.mjs"
       ],
       "exitCode": 1,
-      "seconds": 3.29,
+      "seconds": 2.99,
       "log": "import_browser.mjs.log",
       "knownFailure": "r8940 changed transfer error texts"
     },
@@ -55,10 +55,9 @@
         "node",
         "/__modal/mounts/mount-eh3f4j/app/tests/omnibox_browser.mjs"
       ],
-      "exitCode": 1,
-      "seconds": 142.15,
-      "log": "omnibox_browser.mjs.log",
-      "knownFailure": "[flaky] pointer-navigation checks hit the 5 s waitForFunction timeout intermittently; identical on pre-r8955 HEAD"
+      "exitCode": 0,
+      "seconds": 60.84,
+      "log": "omnibox_browser.mjs.log"
     },
     {
       "name": "password_browser.mjs",
@@ -67,7 +66,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/password_browser.mjs"
       ],
       "exitCode": 1,
-      "seconds": 68.1,
+      "seconds": 61.87,
       "log": "password_browser.mjs.log",
       "knownFailure": "r8933–r8937 page-agent/toolbar fill architecture was replaced in r8938"
     },
@@ -78,7 +77,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/password_frames_browser.mjs"
       ],
       "exitCode": 1,
-      "seconds": 25.24,
+      "seconds": 20.5,
       "log": "password_frames_browser.mjs.log",
       "knownFailure": "same: pre-r8938 frame fill contract"
     },
@@ -89,7 +88,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/password_integration_browser.mjs"
       ],
       "exitCode": 1,
-      "seconds": 22.53,
+      "seconds": 20.66,
       "log": "password_integration_browser.mjs.log",
       "knownFailure": "same: toolbar fill removed in r8938"
     },
@@ -100,7 +99,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/password_robustness_browser.mjs"
       ],
       "exitCode": 1,
-      "seconds": 18.86,
+      "seconds": 15.47,
       "log": "password_robustness_browser.mjs.log",
       "knownFailure": "same: pre-r8938 saved-account offer flow"
     },
@@ -111,7 +110,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/theme_boot_browser.mjs"
       ],
       "exitCode": 0,
-      "seconds": 7.13,
+      "seconds": 11.28,
       "log": "theme_boot_browser.mjs.log"
     },
     {
@@ -121,7 +120,7 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/ui_motion_browser.mjs"
       ],
       "exitCode": 0,
-      "seconds": 27.46,
+      "seconds": 23.59,
       "log": "ui_motion_browser.mjs.log"
     },
     {
@@ -131,13 +130,13 @@
         "/__modal/mounts/mount-eh3f4j/app/tests/phase6_visual_qa.mjs"
       ],
       "exitCode": 0,
-      "seconds": 31.32,
+      "seconds": 29.36,
       "log": "phase6_visual_qa.mjs.log"
     }
   ],
-  "timestampUtc": "2026-09-25T17:10:55.636916+00:00",
-  "passedCommands": 6,
+  "timestampUtc": "2026-09-25T17:30:37.681470+00:00",
+  "passedCommands": 7,
   "totalCommands": 12,
-  "sourceTreeSha256After": "819e3e099f2336655223156980bb24c350cf4ff154f096a75a79553358f34396",
+  "sourceTreeSha256After": "f4b253b9b1f14aa203489d922806278d08136ee80f36e8f47cec6fe56c01c24e",
   "sourceTreeUnchanged": true
 }

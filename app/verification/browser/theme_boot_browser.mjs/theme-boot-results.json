@@ -14,5 +14,13 @@
   {
     "name": "without inline design the page keeps the old hidden-until-designGet fallback",
     "ok": true
+  },
+  {
+    "name": "error overlay keeps its kind-specific scope when the theme is re-applied",
+    "ok": true
+  },
+  {
+    "name": "a section switch that never replaces the page restores the highlighted section",
+    "ok": true
   }
 ]

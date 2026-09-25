@@ -401,7 +401,9 @@
     if (page === "menu") return "menu";
     if (page === "confirm") return "confirm";
     if (page === "session") return "session";
-    if (page === "error") return "error";
+    // The error overlay labels itself errorOffline/errorDns/...; a later
+    // re-apply (theme change while it is shown) keeps that kind.
+    if (page === "error") return /^error[A-Z]/.test(marked) ? marked : "error";
     if (/downloads-popup/.test(path)) return "downloadsPopup";
     if (/shields-popup/.test(path)) return "shieldsPopup";
     if (body?.classList.contains("popup") || /popup/.test(path)) return "popup";
@@ -698,12 +700,15 @@
     root.dataset.rootedBackground = value.background.type;
     let style = document.getElementById(STYLE_ID);
     if (!style) { style = document.createElement("style"); style.id = STYLE_ID; (document.head || root).append(style); }
-    style.textContent = cssFor(value) + `
+    // The <body> re-apply usually compiles the same sheet as the head apply;
+    // rewriting identical text would still force a full style recalc.
+    const sheet = cssFor(value) + `
 /* Tab viewport scrolls, but never paints a scrollbar (including hover/animation). */
 html:has(body.chrome){overflow:hidden!important}
 body.chrome #tabs,body.chrome #tabs:hover{scrollbar-width:none!important}
 body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
 `;
+    if (style.textContent !== sheet) style.textContent = sheet;
     // The native pre-paint copy must not outlive the compiled theme: its
     // !important tokens would freeze live theme switches until a reload.
     document.getElementById("rooted-boot")?.remove();
