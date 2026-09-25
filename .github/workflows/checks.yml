@@ -30,11 +30,13 @@ jobs:
           python -m pip install --quiet beautifulsoup4
           cd app/tests && npm ci --no-audit --no-fund
 
+      # Zip archives embed checkout mtimes, so they are compared by member
+      # content in generated_resources_offline.py instead of byte-for-byte here.
       - name: Generated resources are committed
         run: |
           python app/ui-source/build.py app
           git status --porcelain -- app
-          git diff --exit-code -- app
+          git diff --exit-code -- app ':(exclude)app/ui/*.zip'
 
       - name: Syntax
         run: python app/tests/run_revision_checks.py --group syntax
