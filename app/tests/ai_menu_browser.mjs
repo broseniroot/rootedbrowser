@@ -81,6 +81,27 @@ await test('Composer access label stays visible at 320/420/600px; ring is exactl
   }finally{await f.close()}
  }
 });
+await test('Status pill stop icon is centered in its button (pixel check)',async()=>{
+ // r8955 owner screenshot: the square sat 4.5px above centre. Measure what is painted.
+ for(const width of [320,420]){
+  const f=await fixture({width});try{
+   await f.page.evaluate(()=>{document.documentElement.dataset.motion='none';document.getElementById('activity').hidden=false;document.getElementById('activityText').textContent='Готовлю ответ';});
+   await f.page.waitForTimeout(120);
+   const shot=(await f.page.locator('#stop').screenshot()).toString('base64');
+   const box=await f.page.evaluate(async b64=>{
+    const img=new Image();img.src='data:image/png;base64,'+b64;await img.decode();
+    const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d');x.drawImage(img,0,0);
+    const d=x.getImageData(0,0,c.width,c.height).data;let l=1e9,r=-1,t=1e9,b=-1;
+    for(let y=0;y<c.height;y++)for(let i=0;i<c.width;i++){const k=(y*c.width+i)*4;if(d[k]+d[k+1]+d[k+2]>600){l=Math.min(l,i);r=Math.max(r,i);t=Math.min(t,y);b=Math.max(b,y);}}
+    return {w:c.width,h:c.height,cx:(l+r)/2,cy:(t+b)/2,size:r-l+1};
+   },shot);
+   assert.ok(box.size>=6,'stop icon not painted');
+   assert.ok(Math.abs(box.cx-(box.w-1)/2)<=1,`stop icon off-centre horizontally: ${JSON.stringify(box)}`);
+   assert.ok(Math.abs(box.cy-(box.h-1)/2)<=1,`stop icon off-centre vertically: ${JSON.stringify(box)}`);
+   assert.deepEqual(f.errors,[]);
+  }finally{await f.close()}
+ }
+});
 await test('Populated model picker supports hover, keyboard, search and viewport changes',async()=>{
  const f=await fixture({width:420,populated:true});try{
   await f.page.locator('#modelChip').click();await f.page.locator('[data-provider="two"]').hover();

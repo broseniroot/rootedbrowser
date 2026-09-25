@@ -409,7 +409,10 @@ html[data-motion=none] .picker-provider,html[data-motion=none] .picker-model,htm
 .ai-shell #activity strong{font-weight:600;color:var(--text-soft)}
 .ai-shell #activity #activityText{color:var(--muted)}
 .ai-shell #activity #stop{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:var(--raised);color:transparent;font-size:0;position:relative;transition:background-color .15s,transform .12s}
-.ai-shell #activity #stop::before{content:"";width:9px;height:9px;border-radius:2.5px;background:var(--text)}
+/* The button still holds the "■" text node (aria/legacy). As a grid item it
+   opened a second implicit row and pushed the icon 4.5px up; the icon is
+   therefore positioned absolutely and ignores the button content. */
+.ai-shell #activity #stop::before{content:"";position:absolute;inset:0;margin:auto;width:10px;height:10px;border-radius:2.5px;background:var(--text)}
 .ai-shell #activity #stop:hover{background:color-mix(in srgb,var(--danger) 26%,var(--raised))}
 .ai-shell #activity #stop:active{transform:scale(.92)}
 .ai-shell #activity #stop:disabled{opacity:.5}

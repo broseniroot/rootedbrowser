@@ -169,7 +169,8 @@ import zipfile, os, hashlib
 OUT='backups/senoos-rXXXX-integration-for-review-YYYY-MM-DD.zip'
 with zipfile.ZipFile(OUT,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as zf:
     for root,dirs,files in os.walk('app'):
-        if 'generated' in root.replace('app','').split(os.sep): continue
+        # зависимости тестов (npm ci), кэши Python и старая копия generated не нужны работнику
+        dirs[:]=[d for d in dirs if d not in ('node_modules','__pycache__','generated')]
         for f in files:
             if f=='preview.html': continue
             p=os.path.join(root,f); zf.write(p,p)
@@ -177,7 +178,7 @@ h=hashlib.sha256(open(OUT,'rb').read()).hexdigest()
 print(f"{OUT}  {os.path.getsize(OUT)/1e6:.2f} MB  sha256={h[:16]}…")
 EOF
 ```
-(исключить generated/ и preview.html; exe/dll внутрь не класть — работник всё равно не соберёт).
+(исключаются `node_modules/`, `__pycache__/`, `generated/` и `preview.html`; exe/dll внутрь не класть — работник всё равно не соберёт).
 Сопровождать отчётом: что ставилось, что проверено, что сломано, что передано работнику
 (шаблон — `newdesign/REPORT-*.md`, `ZCODE-*-INTEGRATION-REPORT*`).
 
