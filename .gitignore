@@ -30,3 +30,7 @@ node_modules/
 app/generated/
 # Логотипы, которые build.py кладёт в поставку app/ui (без них чистый клон неполон)
 !app/ui/*.png
+# Артефакты агентов — никогда не коммитить
+.playwright-mcp/
+.workbuddy-ai/
+.zcode/
