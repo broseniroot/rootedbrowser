@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <set>
 #include <string>
 
@@ -203,6 +204,33 @@ std::string RootedUiScopeForUrl(const std::string& url) {
     path = host == "app" ? "/index.html" : "/" + host + ".html";
   }
   return BootScopeFor(path, query);
+}
+
+// Every system section is opened on the one rooted://app origin, so switching
+// between sections is a same-origin navigation: no renderer swap (the old
+// frame stays on screen) and Chromium runs the cross-document view transition
+// declared in common.css. The chrome UI still shows the pretty form (app.js
+// prettyUrl) and every command gate already accepts rooted://app/<page>.html.
+std::string RootedCanonicalUiUrl(const std::string& url) {
+  CefURLParts parts;
+  if (!CefParseURL(url, parts) || CefString(&parts.scheme) != "rooted") return url;
+  const std::string host = CefString(&parts.host), path = CefString(&parts.path);
+  if (host == "app" || !(path.empty() || path == "/")) return url;
+  static const std::map<std::string, std::string> pages = {
+      {"settings", "settings.html"},   {"design", "design.html"},
+      {"automation", "automation.html"}, {"modules", "modules.html"},
+      {"import", "import.html"},       {"hotkeys", "hotkeys.html"},
+      {"downloads", "downloads.html"}, {"shields", "shields.html"},
+      {"passwords", "password-manager.html"},
+      {"history", "data.html?tab=history"},
+      {"bookmarks", "data.html?tab=bookmarks"}};
+  const auto page = pages.find(host);
+  if (page == pages.end()) return url;
+  std::string out = "rooted://app/" + page->second;
+  const std::string query = CefString(&parts.query), fragment = CefString(&parts.fragment);
+  if (!query.empty()) out += (page->second.find('?') == std::string::npos ? "?" : "&") + query;
+  if (!fragment.empty()) out += "#" + fragment;
+  return out;
 }
 
 std::wstring ExeDirW() {

@@ -126,7 +126,7 @@ std::string NormalizeUrl(const std::string& in) {
                                    "about:", "rooted://", "data:", "chrome://"};
   for (const char* scheme : kSchemes) {
     if (in.rfind(scheme, 0) == 0) {
-      return in;
+      return std::string(scheme) == "rooted://" ? RootedCanonicalUiUrl(in) : in;
     }
   }
   if (rooted::OmniboxLooksLikeHost(in)) {

@@ -9,6 +9,9 @@
 std::wstring ExeDirW();
 // Same scope for the native empty canvas and the document's boot theme.
 std::string RootedUiScopeForUrl(const std::string& url);
+// Pretty section URLs (rooted://settings, rooted://history…) → the shared
+// rooted://app/<page>.html form; any other URL is returned unchanged.
+std::string RootedCanonicalUiUrl(const std::string& url);
 
 // Serves the HTML chrome (tabs/omnibox UI) for rooted://app/* from disk.
 // Files live in <exe_dir>\ui (copied there by the build).

@@ -19,13 +19,18 @@ css=(WORK/'common.css').read_text(encoding='utf-8')+'\n'+(WORK/'notifications.cs
 def script(s):return '<script>'+s.replace('</script','<\\/script')+'</script>'
 def ic(name):return '<span data-icon="'+name+'" aria-hidden="true"></span>'
 def button(id,icon,label,hidden=False):return '<button type="button" id="'+id+'" title="'+html.escape(label,quote=True)+'" aria-label="'+html.escape(label,quote=True)+'"'+(' hidden' if hidden else '')+'>'+ic(icon)+'</button>'
-def brand():return '<div class="brand"><span class="brand-mark">R</span><span class="brand-word">Rooted</span></div>'
-def sidebar():
- links=''.join('<a class="nav-link" href="rooted://'+name+'" data-go="'+name+'">'+ic(icon)+'<span>'+label+'</span></a>' for name,label,icon in [('settings','Настройки','settings'),('import','Импорт данных','downloads'),('passwords','Пароли','shield'),('hotkeys','Горячие клавиши','automation'),('design','Дизайн','palette'),('automation','Automation API','automation'),('modules','Модули','modules'),('history','История','history'),('bookmarks','Закладки','bookmark'),('downloads','Загрузки','downloads'),('shields','Блокировщик','shield')])
- return '<aside class="sidebar">'+brand()+'<p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера">'+links+'</nav><div class="sidebar-bottom"><a class="button" href="rooted://app/newtab.html" data-go="newtab">'+ic('plus')+'Новая вкладка</a><p class="sidebar-note">Всё на своём месте.</p></div></aside>'
+def brand():return '<div class="brand"><span class="brand-word">Rooted</span></div>'
+SECTIONS=[('settings','Настройки','settings'),('import','Импорт данных','downloads'),('passwords','Пароли','shield'),('hotkeys','Горячие клавиши','automation'),('design','Дизайн','palette'),('automation','Automation API','automation'),('modules','Модули','modules'),('history','История','history'),('bookmarks','Закладки','bookmark'),('downloads','Загрузки','downloads'),('shields','Блокировщик','shield')]
+# The one sidebar source (design.html is patched with it too). The active item is
+# marked in the markup, so the first frame already shows it; .nav-glow is the
+# highlight that glides between sections during the cross-document transition.
+def sidebar(active=''):
+ links=''.join('<a class="nav-link" href="rooted://'+name+'" data-go="'+name+'"'+(' aria-current="page"' if name==active else '')+'><span class="nav-glow" aria-hidden="true"></span>'+ic(icon)+'<span class="nav-label">'+label+'</span></a>' for name,label,icon in SECTIONS)
+ tab='<script>(()=>{const t=new URLSearchParams(location.search).get("tab")||(location.hostname==="bookmarks"?"bookmarks":"history");document.querySelector(\'.nav-list [data-go="\'+(t==="bookmarks"?"bookmarks":"history")+\'"]\')?.setAttribute("aria-current","page")})()</script>' if active=='data' else ''
+ return '<aside class="sidebar">'+brand()+'<p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера">'+links+'</nav>'+tab+'<div class="sidebar-bottom"><a class="button" href="rooted://app/newtab.html" data-go="newtab">'+ic('plus')+'Новая вкладка</a><p class="sidebar-note">Всё на своём месте.</p></div></aside>'
 def document(title,body,page,cls=''):
  return '<!doctype html>\n<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+html.escape(title)+' — Rooted</title><style>'+css+'</style>'+script(common)+'</head><body class="'+cls+'" data-page="'+page+'">'+body+script(pages)+('<script src="rooted://app/downloads.js"></script>' if page=='downloads' else '')+script((WORK/'notifications.js').read_text(encoding='utf-8'))+'</body></html>'
-def section(title,subtitle,body,page):return document(title,sidebar()+'<main class="page-main"><div class="page-inner"><header class="page-header"><h1 id="pageTitle">'+title+'</h1><p id="pageSubtitle">'+subtitle+'</p></header>'+body+'</div></main>',page)
+def section(title,subtitle,body,page):return document(title,sidebar(page)+'<main class="page-main"><div class="page-inner"><header class="page-header"><h1 id="pageTitle">'+title+'</h1><p id="pageSubtitle">'+subtitle+'</p></header>'+body+'</div></main>',page)
 def search(label,clear=False,datefilter=False):return '<div class="search-row"><label class="search-field">'+ic('search')+'<span class="sr-only">'+label+'</span><input id="q" type="search" placeholder="'+label+'" autocomplete="off" spellcheck="false"></label>'+('<button type="button" class="icon-button danger" id="clearbtn" title="Очистить историю" aria-label="Очистить историю">'+ic('trash')+'</button>' if clear else '')+'</div>'+('<div class="date-filter-row" id="dateFilterRow" hidden><label class="date-field"><span>День</span><input id="fdate" type="date" title="Показать визиты за этот день"></label><label class="date-field"><span>Час</span><input id="ftime" type="time" title="Только этот час (00–23)"></label><button type="button" class="quiet-button" id="fdateClear" title="Сбросить дату и время" aria-label="Сбросить дату и время" hidden>×</button></div>' if datefilter else '')+'<div class="list-heading"><h2>Ваши '+('файлы' if 'загруз' in label else 'страницы')+'</h2><span class="list-count" id="listCount" role="status"></span></div><div id="list" aria-live="polite"></div>'
 (UI/'data.html').write_text(section('История','Вернуться к тому, что было важным.',search('Поиск по истории',True,True),'data'),encoding='utf-8')
 (UI/'downloads.html').write_text(section('Загрузки','Ваши файлы — всегда под рукой.',search('Поиск по загрузкам')+'<p class="downloads-note">Папка сохранения задаётся в настройках загрузок. Сеть — суммарная скорость загрузок ROOTED, не всего устройства.</p>','downloads'),encoding='utf-8')
@@ -171,13 +176,14 @@ pa_segments.append(';\n')
 # Same document/design pipeline as other internal pages, including pretty hosts.
 # Password data still bypasses preview, modules and the public automation API.
 password_body=(WORK/'password-manager.html').read_text(encoding='utf-8')
-password_page=document('Пароли',sidebar()+password_body,'passwords')
+password_page=document('Пароли',sidebar('passwords')+password_body,'passwords')
 password_page=password_page.replace('</head>','<link rel="stylesheet" href="/password-manager.css"><meta name="referrer" content="no-referrer"></head>')
 password_page=password_page.replace('</body>','<script src="/password-manager.js"></script></body>')
 (UI/'password-manager.html').write_text(password_page,encoding='utf-8')
 # Pretty hosts (rooted://design/) are separate origins from rooted://app.
 # Keep Design Center self-contained so CSS/runtime survive cross-host CSP.
 design=(WORK/'design.html').read_text(encoding='utf-8')
+design=re.sub(r'<aside class="sidebar">.*?</aside>',lambda m:sidebar('design'),design,count=1,flags=re.S)
 design=design.replace('<link rel="stylesheet" href="rooted://app/app.css">','<style>'+css+'</style>')
 design=design.replace('<script src="rooted://app/common.js"></script>',script(common))
 design=design.replace('<script src="rooted://app/design-page.js"></script>',script((WORK/'design-page.js').read_text(encoding='utf-8')))

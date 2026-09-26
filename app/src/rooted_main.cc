@@ -369,6 +369,10 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   CefString(&settings.cache_path) = GetRootedDataDir();
   CefString(&settings.log_file) = GetRootedDataDir() + L"\\debug.log";
   settings.log_severity = LOGSEVERITY_WARNING;
+  // Global fallback for any view CEF creates before a per-browser colour
+  // applies (the default is opaque white). Storage is not loaded yet, so this
+  // is the default dark surface; every browser still passes its themed colour.
+  settings.background_color = CefColorSetARGB(255, 19, 25, 22);
 
   if (!CefInitialize(main_args, settings, app.get(), nullptr)) {
     RootedFinishProcessLifecycle();
