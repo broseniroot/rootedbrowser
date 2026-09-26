@@ -127,6 +127,33 @@ function fitCheckpoint(chat,next,limit,estimate,before){
  let end=lo;if(end>0&&/[\uD800-\uDBFF]/.test(src[end-1]))end--;
  return Object.assign({},next,{text:src.slice(0,end)+notice,trimmed:true});
 }
-const api={defaults,options,loadOptions,saveOptions,effective,budget,shouldCompact,publicTranscript,splitText,SUMMARY_SYSTEM,summaryBody,validateQuestion,SUMMARY_ATTEMPTS,trimToTokens,sentenceCut,classifySummary,acceptSalvage,summaryHint,localDigest,localCheckpoint,fitCheckpoint};
+// Per-parent task pool: no nested spawning, no global polling, bounded retained reports.
+class SubagentPool {
+ constructor(onChange=()=>{}){this.jobs=new Map();this.limit=5;this.version=0;this.onChange=onChange;}
+ snapshot(id){const list=[...this.jobs.values()].filter(j=>!id||j.id===id);return list.map(({id,task,status,stage,steps,report,error})=>({id,task,status,stage,steps,report,error,untrusted:true}));}
+ get running(){return [...this.jobs.values()].filter(j=>j.status==='running');}
+ changed(){this.version++;this.onChange(this.snapshot());}
+ spawn(task,execute){
+  if(this.running.length>=this.limit)throw Error('Одновременно можно запустить не более 5 подагентов');
+  if(this.jobs.size>=40)throw Error('Лимит подзадач в одном запросе: 40');
+  const job={id:crypto.randomUUID(),task,status:'running',stage:'Подготовка',steps:0,controller:new AbortController()};
+  this.jobs.set(job.id,job);this.changed();
+  const update=(stage,steps)=>{if(job.status!=='running')return;job.stage=stage;if(steps!=null)job.steps=steps;this.changed();};
+  const signal=job.controller.signal;
+  let abort;
+  const cancelled=new Promise((_,reject)=>{abort=()=>reject(Error('Остановлено'));signal.addEventListener('abort',abort,{once:true});});
+  const work=Promise.resolve().then(()=>{if(signal.aborted)throw Error('Остановлено');return execute(signal,update);});
+  job.promise=Promise.race([work,cancelled]).then(result=>{
+   if(signal.aborted)throw Error('Остановлено');
+   if(!result||typeof result!=='object')throw Error('Подагент не вернул отчёт');
+   job.status=result.incomplete?'incomplete':'completed';job.stage=result.incomplete?'Достигнут лимит шагов':'Готово';job.report=String(result.report||'').slice(0,12000);
+  }).catch(error=>{job.status=signal.aborted?'cancelled':'failed';job.stage=job.status==='cancelled'?'Остановлен':'Ошибка';job.error=String(error?.message||error).slice(0,1000);}).finally(()=>{signal.removeEventListener('abort',abort);this.changed();});
+  return {id:job.id,status:job.status,background:true};
+ }
+ cancel(id){const job=this.jobs.get(id);if(!job)throw Error('Подагент не найден');if(job.status==='running'){job.controller.abort();job.status='cancelled';job.stage='Остановлен';this.changed();}return this.snapshot(id)[0];}
+ cancelAll(){for(const job of this.running)this.cancel(job.id);}
+ async waitNext(){const jobs=this.running;if(jobs.length)await Promise.race(jobs.map(j=>j.promise));}
+}
+const api={SubagentPool,defaults,options,loadOptions,saveOptions,effective,budget,shouldCompact,publicTranscript,splitText,SUMMARY_SYSTEM,summaryBody,validateQuestion,SUMMARY_ATTEMPTS,trimToTokens,sentenceCut,classifySummary,acceptSalvage,summaryHint,localDigest,localCheckpoint,fitCheckpoint};
 if(typeof module!=='undefined')module.exports=api;root.RootedAgent=api;
 })(globalThis);

@@ -7,6 +7,8 @@
 #include "include/cef_scheme.h"
 
 std::wstring ExeDirW();
+// Same scope for the native empty canvas and the document's boot theme.
+std::string RootedUiScopeForUrl(const std::string& url);
 
 // Serves the HTML chrome (tabs/omnibox UI) for rooted://app/* from disk.
 // Files live in <exe_dir>\ui (copied there by the build).

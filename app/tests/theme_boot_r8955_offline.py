@@ -93,22 +93,24 @@ int main() {
 functions = "\n".join(function_source(scheme, sig) for sig in (
     "std::string DesignBootScript()", "bool BootScopeSafe(const std::string& scope)",
     "bool InjectThemeBoot(std::string* body, const std::string& scope)"))
-compiler = shutil.which("g++") or shutil.which("clang++")
+compiler = shutil.which("g++") or shutil.which("clang++") or shutil.which("cl")
 if not compiler:
-    check("C++ fixture compiler available", False, "g++/clang++ not found")
+    check("C++ fixture compiler available", False, "g++/clang++/cl not found (use a VS Developer Command Prompt on Windows)")
 else:
     with tempfile.TemporaryDirectory(prefix="rooted-theme-boot-") as temp:
-        src, exe = Path(temp) / "fixture.cc", Path(temp) / "fixture"
+        src, exe = Path(temp) / "fixture.cc", Path(temp) / ("fixture.exe" if sys.platform == "win32" else "fixture")
         src.write_text(FIXTURE.replace("@@FUNCTIONS@@", functions), encoding="utf-8")
-        build = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", str(src), "-o", str(exe)],
-                               capture_output=True, text=True, timeout=120)
-        check("scheme.cc boot injection compiles (g++ -Werror)", build.returncode == 0, build.stderr[-1500:])
+        msvc = Path(compiler).stem.lower() == "cl"
+        args = ([compiler, '/nologo', '/std:c++17', '/EHsc', '/utf-8', '/W4', '/WX', str(src), '/Fe:'+str(exe)] if msvc else
+                [compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", str(src), "-o", str(exe)])
+        build = subprocess.run(args, cwd=temp, capture_output=True, text=True, timeout=120)
+        check("scheme.cc boot injection compiles (warnings are errors)", build.returncode == 0, (build.stdout+build.stderr)[-1500:])
         if build.returncode == 0:
             run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
             check("scheme.cc boot injection behaves", run.returncode == 0, run.stdout[-1500:])
 
 check("Create() still routes every HTML page through InjectThemeBoot",
-      "InjectThemeBoot(&themed_body, BootScopeFor(path, query))" in scheme)
+      "InjectThemeBoot(&themed_body, RootedUiScopeForUrl(url))" in scheme)
 
 api = (ROOT / "ui-source/design-api.js").read_text(encoding="utf-8")
 boot = api.index('getElementById("rooted-design-boot")')

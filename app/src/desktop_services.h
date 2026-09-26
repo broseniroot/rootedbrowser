@@ -30,7 +30,7 @@ RootedColors RootedCurrentColors();
 // Цвет подложки нативных окон (меню, попапы, оверлеи) в формате ARGB для CEF.
 // Берётся из активной Design-темы, чтобы по краям скруглений не просвечивал
 // зашитый в код зелёный фон.
-unsigned int RootedThemeSurfaceArgb();
+unsigned int RootedThemeSurfaceArgb(const std::string& scope = "chrome");
 
 // Pre-paint theme for internal pages. Served rooted:// HTML gets the resolved
 // theme/accent attributes and the user's design tokens before the document is

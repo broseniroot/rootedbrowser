@@ -1434,11 +1434,10 @@ html[data-motion=none] #settingsEmpty:not([hidden]),html[data-motion=none] .sett
 .page-main .page-inner>:nth-child(4){animation-delay:.1s}
 .page-main .page-inner>:nth-child(5){animation-delay:.13s}
 .page-main .page-inner>:nth-child(n+6){animation-delay:.16s}
-@keyframes r8955-page-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-/* Clicked another section: the link lights up at once and the old content
-   steps back while Chromium keeps it on screen until the next page is ready. */
-.page-main{transition:opacity .14s ease-out}
-body.is-leaving .page-main{opacity:.5}
+@keyframes r8955-page-rise{from{transform:translateY(8px)}to{transform:none}}
+/* rooted:// has no paint holding. Keep content opaque throughout navigation;
+   fading every panel out/in exposed the canvas as a bright flash. */
+.page-main{opacity:1}
 
 .nav-link{transition:background-color .16s,color .16s,transform .12s}
 .nav-link:active{transform:scale(.985)}
@@ -1658,6 +1657,89 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
 .import-count-notes span{max-width:100%}
 .import-count-notes strong{color:#e6a23c;font-weight:600}
 .import-browser-icon{width:38px;height:38px;border-radius:11px;flex:none;background:var(--bg);object-fit:contain}
+
+/* Shared workspace surfaces. Theme tokens remain the source of every colour. */
+body.menu .popup-body{padding:10px;border:1px solid var(--line);border-radius:16px;background:var(--dialog);box-shadow:0 16px 48px #0003}
+body.menu .menu-head{padding:8px 8px 14px;align-items:center}
+body.menu .menu-items{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:0}
+body.menu .menu-item{min-width:0;min-height:43px;padding:10px;gap:9px;border-radius:10px;font-size:12px;transition:background-color .16s,transform .16s}
+body.menu .menu-item span{min-width:0}
+body.menu .menu-item kbd{display:none}
+body.menu .menu-item:hover{background:var(--raised);transform:translateY(-1px)}
+body.menu .menu-item[data-act=settings],body.menu .menu-item[data-act=design]{background:var(--accent-soft)}
+body.menu .menu-sep{grid-column:1/-1;margin:5px 2px;border-color:var(--line)}
+body.menu .menu-footer{margin-top:10px;padding:8px 0 0;border-top:1px solid var(--line)}
+body.menu .menu-footer .menu-item{width:100%;color:var(--muted)}
+body[data-page=session].session-banner{background:transparent;border:0;border-radius:0}
+body.session-banner .session-bar{gap:16px;padding-inline:20px;background:color-mix(in srgb,var(--surface) 88%,transparent);border:1px solid var(--line);border-radius:12px;box-shadow:inset 0 1px color-mix(in srgb,var(--text) 4%,transparent)}
+body.session-banner .session-site img{width:18px;height:18px;object-fit:contain}
+body.session-banner .session-site [data-icon]{width:16px;height:16px}
+body.session-banner .session-icon{width:42px;height:42px;border-radius:14px;border:1px solid color-mix(in srgb,var(--accent) 25%,var(--line));background:var(--surface)}
+body.session-banner .session-copy h1{font-size:15px;font-weight:650;letter-spacing:-.02em}
+body.session-banner .session-copy p{font-size:12px;line-height:1.6}
+body.session-banner .session-actions{gap:8px}
+body.session-banner .session-actions .button{min-height:36px;padding-inline:16px;border-radius:10px}
+body.session-banner .session-site{border-radius:10px;background:var(--raised);color:var(--accent);box-shadow:none}
+body[data-page=downloadsPopup],body[data-page=shieldsPopup]{border-radius:14px;border-color:color-mix(in srgb,var(--accent) 18%,var(--line))}
+body[data-page=downloadsPopup] .dl-head{background:linear-gradient(120deg,var(--accent-soft),transparent);padding-block:16px}
+body[data-page=shieldsPopup]>header{background:none;padding-block:4px 14px;align-items:center}
+body[data-page=shieldsPopup]>header>div{min-width:0}
+body[data-page=shieldsPopup] #unavailable{padding:28px 8px;text-align:center}
+body[data-page=shieldsPopup] #unavailable>[data-icon]{display:inline-flex;width:32px;height:32px;color:var(--muted)}
+body[data-page=shieldsPopup] #unavailable h2{font-size:17px;line-height:1.4;font-weight:600;margin:18px 0 10px}
+body[data-page=shieldsPopup] #unavailable p{font-size:13px;line-height:1.65;color:var(--muted);margin:0}
+body[data-page=shieldsPopup] .hero{padding:10px 0}
+body[data-page=shieldsPopup] .master{border-radius:12px;background:var(--accent-soft)}
+body[data-page=downloadsPopup] .item{border:1px solid transparent;margin-block:3px}
+body[data-page=downloadsPopup] .item:hover{border-color:var(--line);background:var(--surface)}
+body[data-page=downloadsPopup] progress{height:5px;border-radius:6px}
+/* Navigation groups give service pages a quieter, predictable hierarchy. */
+.sidebar .nav-caption{font-size:10px;letter-spacing:.09em;text-transform:uppercase}
+.sidebar .nav-link{min-height:38px;border-radius:9px}
+.settings-subnav{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--surface)}
+.settings-group-head{padding:4px 0 12px}
+.settings-group-kicker{font-size:22px!important;font-weight:650;letter-spacing:-.025em;text-transform:none!important;color:var(--text)!important}
+.settings-content .section-title{font-size:13px;color:var(--muted);margin-top:22px}
+.settings-content .setting-row{padding-block:17px}
+.settings-content .setting-label p{max-width:48ch;line-height:1.6}
+.settings-content .panel{border-radius:14px;box-shadow:none}
+.settings-content .settings-group[hidden],.settings-content [data-search-hidden=true]{display:none!important}
+.settings-content .settings-group:not([hidden]){animation:workspace-enter .2s ease-out}
+.design-navigation{display:flex;gap:6px;flex-wrap:wrap;padding:10px 0 18px}
+.design-navigation button{background:var(--surface);color:var(--muted);border:1px solid var(--line);padding:9px 15px;border-radius:10px}
+.design-navigation button[aria-pressed=true]{color:var(--text);border-color:var(--accent);background:var(--accent-soft)}
+.design-grid>.design-card[hidden]{display:none!important}
+.design-grid>.design-card{border-radius:14px}
+.design-grid>.design-card>header{padding:20px 22px}
+.design-grid>.design-card>header h2{font-size:17px;letter-spacing:-.02em}
+.design-grid>.design-card>header p{max-width:65ch;line-height:1.6}
+.design-grid .design-row{padding-block:14px}
+.background-preview:before{content:'Общий фон / выбранная область';position:absolute;z-index:2;left:12px;top:10px;font-size:11px;background:var(--dialog);color:var(--text);padding:5px 9px;border-radius:6px}
+/* Picker uses WAAPI; CSS transitions must not compete with its open frames. */
+body.ai-shell .model-popover,body.ai-shell .effort-popover{transition:none;transform-origin:bottom right;border:1px solid var(--line);border-radius:16px;background:var(--dialog);box-shadow:0 18px 55px #0004}
+.picker-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:16px 16px 10px}
+.picker-heading>div{display:grid;gap:5px}.picker-heading small{font-size:9px;letter-spacing:.13em;color:var(--accent)}.picker-heading strong{font-size:16px;font-weight:650}.picker-heading>span{font-size:10px;color:var(--muted)}
+body.ai-shell .model-search{margin:4px 12px 12px;width:calc(100% - 24px);min-height:36px;border-radius:10px;background:var(--surface);border:1px solid var(--line)}
+body.ai-shell .picker-columns{min-height:0;flex:1;grid-template-columns:minmax(100px,.7fr) minmax(0,1.3fr)}
+body.ai-shell .picker-providers{padding:4px 6px;border-right:1px solid var(--line);background:transparent}
+body.ai-shell .picker-models{padding:4px 6px}
+body.ai-shell .picker-provider,body.ai-shell .picker-model{border-radius:9px;min-height:42px;margin-bottom:4px;padding:10px}
+body.ai-shell .picker-model{display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left}
+body.ai-shell .picker-model small{color:var(--muted);font-size:10px}
+body.ai-shell .picker-model[aria-pressed=true]{background:var(--accent-soft);box-shadow:inset 2px 0 var(--accent)}
+body.ai-shell .manage-models{padding:12px 16px;color:var(--accent);border-top:1px solid var(--line)}
+.subagent-tasks{flex:none;max-height:180px;overflow:auto;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--surface)}
+.subagent-tasks details{padding:9px 11px;margin:4px 0;border:1px solid var(--line);border-radius:10px;background:var(--dialog)}
+.subagent-tasks summary{font-size:12px;font-weight:600;cursor:pointer;overflow-wrap:anywhere}
+.subagent-status{display:block;font-size:11px;color:var(--muted);margin-top:5px}
+.subagent-tasks [data-status=running] .subagent-status{color:var(--accent)}
+.subagent-tasks [data-status=running] .subagent-status:before{content:'◌';display:inline-block;margin-right:6px;animation:workspace-spin 1.8s linear infinite}
+.subagent-tasks p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.6;max-height:160px;overflow:auto}
+@keyframes workspace-spin{to{transform:rotate(360deg)}}
+@keyframes workspace-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@media(max-width:700px){body.session-banner .session-bar{padding-inline:14px;gap:10px}body.session-banner .session-sites{display:none}.settings-subnav{position:static}.design-navigation{gap:4px}.design-navigation button{padding:8px 10px}}
+@media(prefers-reduced-motion:reduce){.subagent-tasks [data-status=running] .subagent-status:before,.settings-content .settings-group:not([hidden]){animation:none}}
+html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-content .settings-group{animation:none!important}
 </style>
 <script>(() => {
   "use strict";
@@ -2027,6 +2109,12 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
     else window.open(url, "_blank", "noopener,noreferrer");
   }
   function go(section) {
+    const nav = document.querySelector(".sidebar .nav-list");
+    if (nav) {
+      const scroll = Math.round(nav.scrollTop);
+      if (native) send({ cmd: "sidebarState", scroll });
+      else try { sessionStorage.setItem("rooted.sidebar.scroll", String(scroll)); } catch (_) {}
+    }
     const url = ["newtab", "providers"].includes(section)
       ? "rooted://app/" + section + ".html"
       : "rooted://" + section;
@@ -2221,6 +2309,28 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
   };
   addEventListener("DOMContentLoaded", () => {
     hydrate();
+    const nav = document.querySelector(".sidebar .nav-list");
+    if (nav) {
+      const page = document.body.dataset.page;
+      const section = page === "data"
+        ? window.__ROOTED_PREVIEW_TAB__ || new URLSearchParams(location.search).get("tab") || (location.hostname === "bookmarks" ? "bookmarks" : "history")
+        : page;
+      sectionActive(section);
+      let interacted = false;
+      for (const event of ["wheel", "pointerdown", "keydown"]) nav.addEventListener(event, () => { interacted = true; }, { once: true, passive: true });
+      const restore = (scroll) => {
+        if (interacted) return;
+        nav.scrollTop = Math.max(0, Number(scroll) || 0);
+        const active = nav.querySelector('[aria-current="page"]');
+        if (active) {
+          const a = active.getBoundingClientRect(), n = nav.getBoundingClientRect();
+          if (a.top < n.top) nav.scrollTop -= n.top - a.top;
+          else if (a.bottom > n.bottom) nav.scrollTop += a.bottom - n.bottom;
+        }
+      };
+      if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
+      else { try { restore(sessionStorage.getItem("rooted.sidebar.scroll")); } catch (_) { restore(0); } }
+    }
     document.querySelectorAll("[data-go]").forEach((a) =>
       a.addEventListener("click", (e) => {
         e.preventDefault();
@@ -2322,10 +2432,10 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
   function panelMotionConfig() {
     const scope = motionScope();
     let configured = null;
-    if (!["menu", "ai", "session"].includes(scope)) return { mode: "none", duration: 0, easing: "linear", keyframes: "" };
+    if (!["menu", "ai", "session", "downloadsPopup", "shieldsPopup"].includes(scope)) return { mode: "none", duration: 0, easing: "linear", keyframes: "" };
     try { configured = window.RootedDesign?.get?.().scopes?.[scope]?.panelMotion || null; } catch {}
     const mode = configured?.mode && configured.mode !== "inherit" ? configured.mode : prefs.motion;
-    const surfaceDefault = scope === "session" ? 560 : scope === "menu" ? 780 : null;
+    const surfaceDefault = scope === "session" ? 360 : scope === "menu" ? 240 : scope.endsWith("Popup") ? 220 : null;
     const defaults = { macos: 980, spring: 900, slide: 720, fade: 620, softScale: 820, drift: 900, elastic: 1050, none: 0, custom: 980 };
     return { mode: mode || "macos", duration: Math.max(0, Math.min(3000, Number(configured?.duration ?? surfaceDefault ?? defaults[mode] ?? 560))), easing: String(configured?.easing || "cubic-bezier(.22,1,.36,1)"), keyframes: String(configured?.keyframes || "") };
   }
@@ -2393,7 +2503,7 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
     const aiSurface = document.body?.classList.contains("ai-shell") || document.documentElement.dataset.rootedScope === "ai";
     let frames;
     const surfaceScope=motionScope();
-    if(surfaceScope === "menu" && mode !== "none") frames=[open,{offset:.62,opacity:.72,transform:"translate3d(66%,-20px,0) scale(.38,.48)",borderRadius:"18px"},{offset:1,opacity:0,transform:"translate3d(calc(100% - 22px),-30px,0) scale(.07,.05)",borderRadius:"24px"}];
+    if((surfaceScope === "menu" || surfaceScope.endsWith("Popup")) && mode === "macos") frames=[{...open,borderRadius:"14px"},{offset:1,opacity:0,transform:"translate3d(0,-8px,0) scale(.97)",borderRadius:"14px"}];
     else if (mode === "fade") frames = [open, { offset: 1, opacity: 0, transform: "translate3d(0,0,0)", borderRadius: "10px" }];
     else if (mode === "slide") frames = [open, { offset: 1, opacity: 0, transform: `translate3d(${aiSurface ? "7%" : "100%"},0,0)`, borderRadius: "18px" }];
     else if (mode === "softScale") frames = [open, { offset: 1, opacity: 0, transform: "translate3d(0,5px,0) scale(.88,.94)", borderRadius: "22px" }];
@@ -2421,6 +2531,10 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
   addEventListener("rooted-native", (e) => {
     if (e.detail?.type === "settingsChanged") refresh();
     if (e.detail?.type === "panelMotion") motion(!!e.detail.show, e.detail);
+    if (e.detail?.type === "toolbarMotion") {
+      const {show,serial}=e.detail;
+      motion(!!show).then(()=>{if(!show)R.send({cmd:"toolbarMotionDone",serial});});
+    }
     if (e.detail?.type === "sessionShade") sessionShade(!!e.detail.show);
   });
   addEventListener("storage", (e) => {
@@ -2432,6 +2546,10 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
   });
   addEventListener("DOMContentLoaded", async () => {
     await refresh();
+    if(["downloadsPopup","shieldsPopup"].includes(document.body?.dataset.page)){
+      if(R.native)R.send({cmd:"popupReady",page:document.body.dataset.page});
+      else motion(true);
+    }
     if (
       document.body.classList.contains("ai-shell") ||
       document.body.classList.contains("menu")
@@ -3485,6 +3603,9 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
     if (!Object.prototype.hasOwnProperty.call(value.tokens, "controlLine"))
       vars["--control-line"] = "color-mix(in srgb,var(--accent) 52%,var(--line))";
     css.push(`:root[data-rooted-design="v1"][data-theme][data-accent]{${Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(";")}}`);
+    // Keep the canvas themed after rooted-boot is removed, including while a
+    // remote image/video decodes or the background has partial opacity.
+    css.push(`html[data-rooted-design="v1"]{background-color:${value.background.type !== "default" ? value.background.color || "var(--bg)" : "var(--bg)"}}`);
     css.push(`body{font-family:var(--rooted-font)!important;font-size:calc(100% * var(--rooted-font-scale));line-height:var(--rooted-line-height)}`);
     css.push(`.panel,.popup-body,dialog{border-radius:var(--rooted-radius)}button,input,select,textarea,.button{border-radius:var(--rooted-control-radius)}`);
     css.push(`body.chrome .tab{border-radius:var(--rooted-tab-radius);min-width:var(--rooted-tab-min);max-width:var(--rooted-tab-max)}`);
@@ -3515,7 +3636,8 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
   let backgroundGeneration = 0;
   function rasterBackground(source, blur, brightness) {
     if (!/^data:image\//i.test(source) || /^data:image\/gif/i.test(source) || (!blur && brightness === 100)) return Promise.resolve("");
-    const key = `${source.length}:${source.slice(0,96)}:${blur}:${brightness}`;
+    // Equal lengths/headers do not identify an image: two themes can share them.
+    const key = `${blur}:${brightness}:${source}`;
     // The job itself is cached: the head apply and the <body> re-apply ask for
     // the same raster within milliseconds and must not decode/blur it twice.
     if (backgroundRasterCache.has(key)) return backgroundRasterCache.get(key);
@@ -3850,7 +3972,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
     loaded: () => loaded, load, validate, normalize, apply, preview, patch, replace,
     save, commit: save, reset, import: importTheme, export: exportTheme,
     download: downloadTheme, selector, elements: () => clone(ELEMENTS), inspect,
-    subscribe, setAppearance, scopes: () => clone(SCOPES), gradientCss, compile,
+    subscribe, setAppearance, scopes: () => clone(SCOPES), gradientCss, compile, effective,
     profiles, saveProfile, activateProfile, renameProfile, deleteProfile,
   });
 
@@ -4132,7 +4254,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   function surfaceBackground(create=true){draft.scopes ||= {};if(create)draft.scopes[surfaceBackgroundScope] ||= {};return draft.scopes[surfaceBackgroundScope]?.background;}
   function setSurfaceBackgroundMode(mode){draft.scopes ||= {};draft.scopes[surfaceBackgroundScope] ||= {};if(mode==="inherit"){delete draft.scopes[surfaceBackgroundScope].background;return;}const current=surfaceBackground(false)||clone(draft.background);current.type=mode;current.opacity ??= 100;if(mode==="color"){current.image="";current.video="";current.gradient="";}if(mode==="gradient"){current.image="";current.video="";current.gradientMode="stops";current.gradientSpec ||= {type:"linear",angle:135,position:"center",stops:[{color:current.color||"#131916",position:0},{color:draft.tokens.accent||"#b6e9c7",position:100}]};if(!Array.isArray(current.gradientSpec.stops)||current.gradientSpec.stops.length<2)current.gradientSpec.stops=[{color:"#131916",position:0},{color:"#b6e9c7",position:100}];}if(mode==="image")current.video="";if(mode==="video")current.image="";draft.scopes[surfaceBackgroundScope].background=current;}
   function surfaceMotion(create=true){draft.scopes ||= {};if(create)draft.scopes[surfaceBackgroundScope] ||= {};return draft.scopes[surfaceBackgroundScope]?.panelMotion;}
-  function renderSurfaceMotion(){const supported=["menu","ai","session"].includes(surfaceBackgroundScope);$("surfaceMotionEditor").hidden=!supported;if(!supported)return;const m=surfaceMotion(false)||{},mode=m.mode||"inherit";$("surfaceMotionMode").value=mode;$("surfaceMotionDuration").value=Number.isFinite(Number(m.duration))?Number(m.duration):980;$("surfaceMotionDurationOutput").textContent=`${$("surfaceMotionDuration").value} мс`;$("surfaceMotionEasing").value=m.easing||"cubic-bezier(.22,1,.36,1)";$("surfaceMotionKeyframes").value=m.keyframes||"";$("surfaceMotionCustomRow").hidden=mode!=="custom";$("surfaceMotionDurationRow").hidden=mode==="inherit"||mode==="none";$("surfaceMotionEasingRow").hidden=mode==="inherit"||mode==="none";}
+  function renderSurfaceMotion(){const supported=["menu","ai","session","downloadsPopup","shieldsPopup"].includes(surfaceBackgroundScope);$("surfaceMotionEditor").hidden=!supported;if(!supported)return;const m=surfaceMotion(false)||{},mode=m.mode||"inherit";$("surfaceMotionMode").value=mode;$("surfaceMotionDuration").value=Number.isFinite(Number(m.duration))?Number(m.duration):980;$("surfaceMotionDurationOutput").textContent=`${$("surfaceMotionDuration").value} мс`;$("surfaceMotionEasing").value=m.easing||"cubic-bezier(.22,1,.36,1)";$("surfaceMotionKeyframes").value=m.keyframes||"";$("surfaceMotionCustomRow").hidden=mode!=="custom";$("surfaceMotionDurationRow").hidden=mode==="inherit"||mode==="none";$("surfaceMotionEasingRow").hidden=mode==="inherit"||mode==="none";}
   const ERROR_PREVIEW={error:["!","Не удалось открыть страницу","Проверьте соединение и повторите попытку."],errorOffline:["↯","Нет подключения к интернету","Проверьте сеть и повторите попытку."],errorDns:["?","Не удалось найти сайт","Проверьте адрес или DNS-сервер."],errorTimeout:["◷","Сайт отвечает слишком долго","Попробуйте ещё раз через несколько секунд."],errorTls:["◇","Соединение не защищено","Сертификат сайта недействителен."],errorConnection:["↻","Не удалось подключиться","Сайт временно недоступен."],errorBlocked:["⊘","Загрузка заблокирована","Запрос остановлен политикой безопасности."],errorHttp:["503","Сервис временно недоступен","Сервер вер��ул HTTP 503."],errorOther:["!","Не удалось открыть страницу","Проверьте соединение и повторите попытку."]};
   function errorBackground(create=true){draft.scopes||={};if(create)draft.scopes[errorDesignScope]||={};return draft.scopes[errorDesignScope]?.background;}
   function inheritedErrorBackground(){if(errorDesignScope!=="error"&&draft.scopes?.error?.background)return draft.scopes.error.background;return draft.background;}
@@ -4153,7 +4275,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   function renderErrorDesign(){const custom=$("errorPageMode").value!=="chromium",b=errorBackground(false),effective=b||inheritedErrorBackground(),copy=ERROR_PREVIEW[errorDesignScope]||ERROR_PREVIEW.error;$("errorDesignControls").hidden=!custom;$("errorDesignScope").value=errorDesignScope;$("errorPreviewIcon").textContent=copy[0];$("errorPreviewTitle").textContent=copy[1];$("errorPreviewText").textContent=copy[2];$("errorDesignPreview").classList.toggle("disabled",!custom);$("errorBackgroundMode").value=b?.type||"inherit";const color=b?.color||draft.tokens.bg||"#131916";$("errorBackgroundColor").value=color;$("errorBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("errorGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("errorGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("errorGradientAngle").value=b?.gradientSpec?.angle??135;const errorMedia=String((b?.type==="video"?b.video:b?.image)||"");$("errorMediaUrl").value=errorMedia.startsWith("data:")?"":errorMedia;$("errorBackgroundFit").value=effective.fit||"cover";setRangeValue("errorBackgroundBlur",effective.blur||0,`${effective.blur||0} px`);setRangeValue("errorBackgroundOverlay",effective.overlay||0,`${effective.overlay||0}%`);$("errorColorControls").hidden=b?.type!=="color";$("errorGradientControls").hidden=b?.type!=="gradient";$("errorMediaControls").hidden=!['image','video'].includes(b?.type);previewStyle($("errorDesignPreview"),effective);}
   function openErrorElements(){selectedScope=errorDesignScope;$("scopeSelect").value=errorDesignScope;buildElementList();selectedElement="error.root";loadElement();document.querySelector(".element-editor")?.scrollIntoView({behavior:"smooth",block:"center"});}
   function openErrorCss(){$("cssScope").value=errorDesignScope;loadCssEditor();$("customCSS")?.scrollIntoView({behavior:"smooth",block:"center"});}
-  function renderSurfaceBackground(){const b=surfaceBackground(false),mode=b?.type||"inherit",effective=b||currentBackground();$("surfaceBackgroundScope").value=surfaceBackgroundScope;$("surfaceBackgroundMode").value=mode;const color=b?.color||draft.tokens.bg||"#131916";$("surfaceBackgroundColor").value=color;$("surfaceBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("surfaceGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("surfaceGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("surfaceGradientAngle").value=b?.gradientSpec?.angle??135;$("surfaceBackgroundOpacity").value=b?.opacity??100;$("surfaceBackgroundOpacityOutput").textContent=`${b?.opacity??100}%`;$("surfaceColorControls").hidden=mode!=="color";$("surfaceGradientControls").hidden=mode!=="gradient";$("surfacePhotoButton").hidden=!["image","video"].includes(mode);$("surfaceMediaRow").hidden=!["image","video"].includes(mode);const surfaceMedia=String((mode==="video"?b?.video:b?.image)||"");$("surfaceMediaUrl").value=surfaceMedia.startsWith("data:")?"":surfaceMedia;$("surfaceOpacityControls").hidden=mode==="inherit";const preview=$("surfaceBackgroundPreview"),ratios={menu:"320 / 404",downloadsPopup:"380 / 430",shieldsPopup:"360 / 470",confirm:"460 / 240",session:"430 / 230"};preview.style.aspectRatio=ratios[surfaceBackgroundScope]||"16 / 9";previewStyle(preview,effective);preview.dataset.previewLabel=`${surfaceBackgroundScope} · blur ${effective.blur||0}px · ${effective.fit||"cover"}`;renderSurfaceMotion();}
+  function renderSurfaceBackground(){const b=surfaceBackground(false),mode=b?.type||"inherit",effective=D.effective(draft,surfaceBackgroundScope).value.background;$("surfaceBackgroundScope").value=surfaceBackgroundScope;$("surfaceBackgroundMode").value=mode;const color=b?.color||draft.tokens.bg||"#131916";$("surfaceBackgroundColor").value=color;$("surfaceBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("surfaceGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("surfaceGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("surfaceGradientAngle").value=b?.gradientSpec?.angle??135;$("surfaceBackgroundOpacity").value=b?.opacity??100;$("surfaceBackgroundOpacityOutput").textContent=`${b?.opacity??100}%`;$("surfaceColorControls").hidden=mode!=="color";$("surfaceGradientControls").hidden=mode!=="gradient";$("surfacePhotoButton").hidden=!["image","video"].includes(mode);$("surfaceMediaRow").hidden=!["image","video"].includes(mode);const surfaceMedia=String((mode==="video"?b?.video:b?.image)||"");$("surfaceMediaUrl").value=surfaceMedia.startsWith("data:")?"":surfaceMedia;$("surfaceOpacityControls").hidden=mode==="inherit";const preview=$("surfaceBackgroundPreview"),ratios={menu:"320 / 404",downloadsPopup:"380 / 430",shieldsPopup:"360 / 470",confirm:"460 / 240",session:"430 / 230"};preview.style.aspectRatio=ratios[surfaceBackgroundScope]||"16 / 9";previewStyle(preview,effective);preview.dataset.previewLabel=`${surfaceBackgroundScope} · blur ${effective.blur||0}px · ${effective.fit||"cover"}`;renderSurfaceMotion();}
   function status(text, error = false, timeout = 0) {
     const el = $("designStatus"); el.textContent = text || ""; el.hidden = !text;
     el.className = "design-status " + (error ? "error" : "ok");
@@ -4320,7 +4442,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   const COMPUTED_PROPERTIES=["display","position","inset","z-index","box-sizing","width","min-width","max-width","height","min-height","max-height","margin","padding","gap","order","overflow","opacity","visibility","color","background","border","border-radius","box-shadow","backdrop-filter","filter","transform","transform-origin","transition","animation","font","font-size","font-weight","line-height","letter-spacing","text-align"];
   function inspectorPage(){const prefix=selectedElement.split(".")[0];if(prefix==="chrome")return"index.html";if(prefix==="error")return"error.html";if(prefix==="ai")return"ai.html";if(prefix==="newtab")return"newtab.html";if(prefix==="popup")return"menu.html";const byScope={settings:"settings.html",design:"design.html",newtab:"newtab.html",ai:"ai.html",error:"error.html",errorOffline:"error.html",errorDns:"error.html",errorTimeout:"error.html",errorTls:"error.html",errorConnection:"error.html",errorBlocked:"error.html",errorHttp:"error.html",errorOther:"error.html",popup:"menu.html"};return byScope[selectedScope]||"settings.html";}
   let inspectorSerial=0;
-  function refreshCurrentElementCss(){const output=$("elementCurrentCss"),frame=$("elementInspectorFrame"),serial=++inspectorSerial,selector=elements[selectedElement];output.value="Загружаем фактический CSS…";const file=inspectorPage(),url=location.protocol==="rooted:"?`${location.protocol}//${location.host}/${file}`:file;
+  function refreshCurrentElementCss(){if($("elementCurrentCss").closest('.design-card')?.hidden)return;const output=$("elementCurrentCss"),frame=$("elementInspectorFrame"),serial=++inspectorSerial,selector=elements[selectedElement];output.value="Загружаем фактический CSS…";const file=inspectorPage(),url=location.protocol==="rooted:"?`${location.protocol}//${location.host}/${file}`:file;
     const read=()=>setTimeout(()=>{if(serial!==inspectorSerial)return;try{const doc=frame.contentDocument,win=frame.contentWindow;win.RootedDesign?.preview?.(draft);const node=doc?.querySelector(selector);if(!node){output.value=`${selector} {\n  /* Элемент отсутствует на странице ${file} */\n}`;return;}const style=win.getComputedStyle(node),lines=COMPUTED_PROPERTIES.map(name=>[name,style.getPropertyValue(name).trim()]).filter(([,v])=>v&&v!=="none"&&v!=="normal"&&v!=="auto").map(([k,v])=>`  ${k}: ${v};`);output.value=`${selector} {\n${lines.join("\n")||"  /* Нет нестандартных computed-значений */"}\n}`;}catch(e){output.value=`${selector} {\n  /* Не удалось прочитать стили страницы ${file}: ${e.message} */\n}`;}},140);
     if(frame.getAttribute("src")===url&&frame.contentDocument?.readyState==="complete")read();else{frame.onload=read;frame.src=url;}}
   function loadElement() {
@@ -4342,6 +4464,9 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   function loadCssEditor() { const scope=$("cssScope").value;$("customCSS").value = customCssDoc(scope).customCSS || "";$("customCssEffective").value=D.compile(draft,scope==="global"?"design":scope); }
   function refreshJson() { $("jsonEditor").value = JSON.stringify(draft, null, 2); }
   function updatePreview() {
+    // The per-page preview previously stayed stale until a full renderAll().
+    renderSurfaceBackground();
+    updateSplitBackgroundUI();
     $("designName").textContent = draft.meta.name || "Без названия";
     const b = currentBackground(), p = $("backgroundPreview"); previewStyle(p, b); p.style.aspectRatio = "16 / 9"; p.dataset.previewLabel = `Окно 16:9 · blur ${b.blur || 0}px · ${b.fit || "cover"}`;
     for (const id of ["backgroundBlur", "backgroundBrightness", "backgroundOverlay", "fontScale", "fontWeight", "radius", "tabRadius", "motionDuration"]) {
@@ -4513,7 +4638,18 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
     }; reader.readAsText(file, "utf-8");
   }
 
+  function setupDesignNavigation(){
+    const grid=document.querySelector('.design-grid'),cards=[...grid.children];
+    const nav=document.createElement('nav');nav.className='design-navigation';nav.setAttribute('aria-label','Категории дизайна');
+    const categories=[['basics','Тема и цвета'],['background','Фоны'],['layout','Интерфейс'],['advanced','Для разработчиков']];
+    for(const card of cards){const title=card.querySelector('h2')?.textContent||'';card.dataset.category=/Фон|Экраны ошибок/.test(title)?'background':/Геометрия|Расположение|Типографика|Анимации/.test(title)?'layout':/API|customCSS|JSON/.test(title)?'advanced':'basics';}
+    const choose=key=>{cards.forEach(card=>card.hidden=card.dataset.category!==key);nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.category===key)));if(key==='advanced')refreshCurrentElementCss();};
+    for(const [key,label] of categories){const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.category=key;b.onclick=()=>choose(key);nav.append(b);}
+    grid.before(nav);choose('basics');
+    for(const id of ['errorEditElements','errorEditCss'])$(id).addEventListener('click',()=>choose('advanced'),true);
+  }
   async function init() {
+    setupDesignNavigation();
     R.hydrate(); R.sectionActive("design"); await D.load(); draft = D.get(); await refreshProfiles();
     try{const settings=await R.json({cmd:"settingsData"});$("errorPageMode").value=settings.errorPages||"custom";}catch(_){$("errorPageMode").value="custom";}
     $("elementCount").textContent = Object.keys(elements).length;

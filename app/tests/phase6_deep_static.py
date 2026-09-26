@@ -240,8 +240,9 @@ ai = read("ui-source/ai.js") + read("ui-source/ai-core.js")
 agent = read("ui-source/agent-runtime.js")
 for token in ["subagents:false", "subagentSteps:20", "clamp(v.subagentSteps,1,20,20)"]:
     check(token in agent, f"subagent safe default: {token}")
-for token in ["tools_allowlist", "max_steps", 'name!=="modulesCreate"', 'name!=="modulesWrite"', "controller.abort", "slice(0,20000)"]:
+for token in ["tools_allowlist", "max_steps", 'name!=="modulesCreate"', 'name!=="modulesWrite"', "controller.abort"]:
     check(token in ai, f"subagent isolation: {token}")
+check('slice(0,12000)' in agent and 'this.limit=5' in agent, 'bounded reports and five background tasks in task pool')
 for token in ["seen_skills", "seen_tools", "256 * 1024", "Trim(body).empty()"]:
     check(token in modules, f"skill parser bound: {token}")
 

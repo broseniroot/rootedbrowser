@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-const read=name=>fs.readFileSync(new URL('../'+name,import.meta.url),'utf8');
+// Compare source text, not checkout-specific Windows CRLF translation.
+const read=name=>fs.readFileSync(new URL('../'+name,import.meta.url),'utf8').replace(/\r\n/g,'\n');
 const native=read('src/password_manager.cc'),agent=read('ui-source/password-page-agent.js'),shell=read('src/shell.cc');
 test('STATIC: embedded closure exactly matches the maintained production source',()=>{
   const header=read('src/password_agent.generated.h');

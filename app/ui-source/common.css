@@ -1429,11 +1429,10 @@ html[data-motion=none] #settingsEmpty:not([hidden]),html[data-motion=none] .sett
 .page-main .page-inner>:nth-child(4){animation-delay:.1s}
 .page-main .page-inner>:nth-child(5){animation-delay:.13s}
 .page-main .page-inner>:nth-child(n+6){animation-delay:.16s}
-@keyframes r8955-page-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-/* Clicked another section: the link lights up at once and the old content
-   steps back while Chromium keeps it on screen until the next page is ready. */
-.page-main{transition:opacity .14s ease-out}
-body.is-leaving .page-main{opacity:.5}
+@keyframes r8955-page-rise{from{transform:translateY(8px)}to{transform:none}}
+/* rooted:// has no paint holding. Keep content opaque throughout navigation;
+   fading every panel out/in exposed the canvas as a bright flash. */
+.page-main{opacity:1}
 
 .nav-link{transition:background-color .16s,color .16s,transform .12s}
 .nav-link:active{transform:scale(.985)}

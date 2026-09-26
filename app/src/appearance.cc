@@ -23,11 +23,7 @@ RootedColors RootedCurrentColors(){
  // Rooted Design tokens override the preset palette for native surfaces too.
  TokenColor("bg",&c.bg);TokenColor("raised",&c.raised);TokenColor("text",&c.text);TokenColor("line",&c.line);TokenColor("accent",&c.accent);return c;
 }
-unsigned int RootedThemeSurfaceArgb(){
- auto c=RootedCurrentColors();
- return 0xff000000u|(static_cast<unsigned int>(GetRValue(c.bg))<<16)|
-        (static_cast<unsigned int>(GetGValue(c.bg))<<8)|static_cast<unsigned int>(GetBValue(c.bg));
-}
+// Defined below with the same scope inheritance as the HTML boot stylesheet.
 void RootedApplyPageScrollbars(CefRefPtr<CefFrame> frame){
  if(!frame)return;const std::string url=frame->GetURL();if(url.rfind("http://",0)!=0&&url.rfind("https://",0)!=0)return;
  auto c=RootedCurrentColors();char thumb[8],track[8];sprintf_s(thumb,"#%02x%02x%02x",GetRValue(c.line),GetGValue(c.line),GetBValue(c.line));sprintf_s(track,"#%02x%02x%02x",GetRValue(c.bg),GetGValue(c.bg),GetBValue(c.bg));
@@ -119,6 +115,31 @@ void BootLayerApply(CefRefPtr<CefDictionaryValue> layer,std::string* vars,std::s
 }
 }  // namespace
 
+unsigned int RootedThemeSurfaceArgb(const std::string& scope){
+ COLORREF color=RootedCurrentColors().bg;
+ auto parsed=CefParseJSON(RootedDesignJson(),JSON_PARSER_RFC);
+ auto design=parsed&&parsed->GetType()==VTYPE_DICTIONARY?parsed->GetDictionary():nullptr;
+ std::string vars,surface,css;BootLayer background;
+ if(design){
+  BootLayerApply(design,&vars,&surface,&background,&css);
+  auto scopes=design->GetDictionary("scopes");auto own=BootScope(scopes,scope);
+  const bool error=scope.rfind("error",0)==0;
+  const bool internal=!scope.empty()&&!error&&scope!="chrome"&&scope!="newtab"&&scope!="ai"&&scope!="popup";
+  auto shared=BootScope(scopes,"internal");
+  if(internal&&!BootHasBackground(shared))BootBackground(BootScope(scopes,"newtab"),&background);
+  if(internal)BootLayerApply(shared,&vars,&surface,&background,&css);
+  if(error&&scope!="error")BootLayerApply(BootScope(scopes,"error"),&vars,&surface,&background,&css);
+  if(scope=="shieldsPopup"&&!BootHasBackground(own))BootLayerApply(BootScope(scopes,"shields"),&vars,&surface,&background,&css);
+  if(scope=="downloadsPopup"&&!BootHasBackground(own))BootLayerApply(BootScope(scopes,"downloads"),&vars,&surface,&background,&css);
+  BootLayerApply(own,&vars,&surface,&background,&css);
+  HexColor(surface,&color);
+  // Images/videos have a configured backing color too; don't use mint while decoding.
+  if(!background.type.empty()&&background.type!="default")HexColor(background.color,&color);
+ }
+ return 0xff000000u|(static_cast<unsigned int>(GetRValue(color))<<16)|
+        (static_cast<unsigned int>(GetGValue(color))<<8)|static_cast<unsigned int>(GetBValue(color));
+}
+
 std::string RootedThemeBootAttributes(){
  std::string theme=RootedStorage::Setting("theme"),accent=RootedStorage::Setting("accent");
  if(theme=="system"){
@@ -157,7 +178,9 @@ std::string RootedThemeBootStyle(const std::string& scope){
  // color-scheme в первом кадре: нативные контролы и скроллбары не мигают светлым.
  const bool boot_light=RootedThemeBootAttributes().find("data-theme=\"light\"")!=std::string::npos;
  std::string style="<style id=\"rooted-boot\">html{background-color:";
- style+=BootValueSafe(surface)?surface:std::string(bg);
+ // Match the persistent HTML canvas while an image/video is still decoding.
+ style+=background.type!="default"&&BootValueSafe(background.color)?background.color:
+        (BootValueSafe(surface)?surface:std::string(bg));
  style+=";color-scheme:";style+=boot_light?"light":"dark";style+="}";
  if(!vars.empty())style+=":root{"+vars+"}";
  if(!page.empty())style+="html,body{"+page+"}";

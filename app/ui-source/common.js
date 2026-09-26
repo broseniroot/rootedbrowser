@@ -366,6 +366,12 @@
     else window.open(url, "_blank", "noopener,noreferrer");
   }
   function go(section) {
+    const nav = document.querySelector(".sidebar .nav-list");
+    if (nav) {
+      const scroll = Math.round(nav.scrollTop);
+      if (native) send({ cmd: "sidebarState", scroll });
+      else try { sessionStorage.setItem("rooted.sidebar.scroll", String(scroll)); } catch (_) {}
+    }
     const url = ["newtab", "providers"].includes(section)
       ? "rooted://app/" + section + ".html"
       : "rooted://" + section;
@@ -560,6 +566,28 @@
   };
   addEventListener("DOMContentLoaded", () => {
     hydrate();
+    const nav = document.querySelector(".sidebar .nav-list");
+    if (nav) {
+      const page = document.body.dataset.page;
+      const section = page === "data"
+        ? window.__ROOTED_PREVIEW_TAB__ || new URLSearchParams(location.search).get("tab") || (location.hostname === "bookmarks" ? "bookmarks" : "history")
+        : page;
+      sectionActive(section);
+      let interacted = false;
+      for (const event of ["wheel", "pointerdown", "keydown"]) nav.addEventListener(event, () => { interacted = true; }, { once: true, passive: true });
+      const restore = (scroll) => {
+        if (interacted) return;
+        nav.scrollTop = Math.max(0, Number(scroll) || 0);
+        const active = nav.querySelector('[aria-current="page"]');
+        if (active) {
+          const a = active.getBoundingClientRect(), n = nav.getBoundingClientRect();
+          if (a.top < n.top) nav.scrollTop -= n.top - a.top;
+          else if (a.bottom > n.bottom) nav.scrollTop += a.bottom - n.bottom;
+        }
+      };
+      if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
+      else { try { restore(sessionStorage.getItem("rooted.sidebar.scroll")); } catch (_) { restore(0); } }
+    }
     document.querySelectorAll("[data-go]").forEach((a) =>
       a.addEventListener("click", (e) => {
         e.preventDefault();
@@ -661,10 +689,10 @@
   function panelMotionConfig() {
     const scope = motionScope();
     let configured = null;
-    if (!["menu", "ai", "session"].includes(scope)) return { mode: "none", duration: 0, easing: "linear", keyframes: "" };
+    if (!["menu", "ai", "session", "downloadsPopup", "shieldsPopup"].includes(scope)) return { mode: "none", duration: 0, easing: "linear", keyframes: "" };
     try { configured = window.RootedDesign?.get?.().scopes?.[scope]?.panelMotion || null; } catch {}
     const mode = configured?.mode && configured.mode !== "inherit" ? configured.mode : prefs.motion;
-    const surfaceDefault = scope === "session" ? 560 : scope === "menu" ? 780 : null;
+    const surfaceDefault = scope === "session" ? 360 : scope === "menu" ? 240 : scope.endsWith("Popup") ? 220 : null;
     const defaults = { macos: 980, spring: 900, slide: 720, fade: 620, softScale: 820, drift: 900, elastic: 1050, none: 0, custom: 980 };
     return { mode: mode || "macos", duration: Math.max(0, Math.min(3000, Number(configured?.duration ?? surfaceDefault ?? defaults[mode] ?? 560))), easing: String(configured?.easing || "cubic-bezier(.22,1,.36,1)"), keyframes: String(configured?.keyframes || "") };
   }
@@ -732,7 +760,7 @@
     const aiSurface = document.body?.classList.contains("ai-shell") || document.documentElement.dataset.rootedScope === "ai";
     let frames;
     const surfaceScope=motionScope();
-    if(surfaceScope === "menu" && mode !== "none") frames=[open,{offset:.62,opacity:.72,transform:"translate3d(66%,-20px,0) scale(.38,.48)",borderRadius:"18px"},{offset:1,opacity:0,transform:"translate3d(calc(100% - 22px),-30px,0) scale(.07,.05)",borderRadius:"24px"}];
+    if((surfaceScope === "menu" || surfaceScope.endsWith("Popup")) && mode === "macos") frames=[{...open,borderRadius:"14px"},{offset:1,opacity:0,transform:"translate3d(0,-8px,0) scale(.97)",borderRadius:"14px"}];
     else if (mode === "fade") frames = [open, { offset: 1, opacity: 0, transform: "translate3d(0,0,0)", borderRadius: "10px" }];
     else if (mode === "slide") frames = [open, { offset: 1, opacity: 0, transform: `translate3d(${aiSurface ? "7%" : "100%"},0,0)`, borderRadius: "18px" }];
     else if (mode === "softScale") frames = [open, { offset: 1, opacity: 0, transform: "translate3d(0,5px,0) scale(.88,.94)", borderRadius: "22px" }];
@@ -760,6 +788,10 @@
   addEventListener("rooted-native", (e) => {
     if (e.detail?.type === "settingsChanged") refresh();
     if (e.detail?.type === "panelMotion") motion(!!e.detail.show, e.detail);
+    if (e.detail?.type === "toolbarMotion") {
+      const {show,serial}=e.detail;
+      motion(!!show).then(()=>{if(!show)R.send({cmd:"toolbarMotionDone",serial});});
+    }
     if (e.detail?.type === "sessionShade") sessionShade(!!e.detail.show);
   });
   addEventListener("storage", (e) => {
@@ -771,6 +803,10 @@
   });
   addEventListener("DOMContentLoaded", async () => {
     await refresh();
+    if(["downloadsPopup","shieldsPopup"].includes(document.body?.dataset.page)){
+      if(R.native)R.send({cmd:"popupReady",page:document.body.dataset.page});
+      else motion(true);
+    }
     if (
       document.body.classList.contains("ai-shell") ||
       document.body.classList.contains("menu")

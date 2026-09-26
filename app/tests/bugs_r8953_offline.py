@@ -67,9 +67,10 @@ check(
     "state/timer guard missing",
 )
 check(
-    "§1 enter transition is forced (reflow between unhide and class)",
-    "void popup.offsetWidth" in picker_js,
-    "reflow missing: open may look instant",
+    "§1 entry has explicit WAAPI frames and no competing CSS transition",
+    'popup._motion = popup.animate([' in picker_js and 'duration:240' in picker_js
+    and 'transition:none' in read('ui-source/workspace.css'),
+    "explicit entry animation or transition override missing",
 )
 check(
     "§1 [hidden] only after fade-out (150ms covers .14s transition)",

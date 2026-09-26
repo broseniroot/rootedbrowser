@@ -138,7 +138,7 @@ void RootedShell::ToggleAI() {
   const int right=vertical&&design.tabs_position=="right"?chrome.x:r.right;
   const int width=(std::min)((std::max)(1,right-left),::MulDiv(410,::GetDpiForWindow(main_window_),96));
   CefWindowInfo wi;wi.SetAsChild(main_window_,CefRect((std::max)(left,right-width),top,width,(std::max)(1,static_cast<int>(r.bottom)-top)));wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;
-  CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb();
+  CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("ai");
   if(!CefBrowserHost::CreateBrowser(wi,new PanelClient(this,PanelKind::Ai),"rooted://app/ai.html",bs,nullptr,nullptr)) {ai_creating_=false;ai_visible_=false;}
   else NoteBrowserCreated();
 }
@@ -157,14 +157,14 @@ void RootedShell::ToggleDownloads() {
   if(downloads_visible_){HideDownloads();return;}
   HideShields();  // две панели тулбара не висят одновременно
   downloads_visible_=true;RootedRequestDevToolsLayout(this);
-  if(downloads_browser_){::ShowWindow(downloads_browser_->GetHost()->GetWindowHandle(),SW_SHOW);Layout();PushEventTo(downloads_browser_,"{\"type\":\"download\"}");return;}
+  if(downloads_browser_){ToolbarMotion(PanelKind::Downloads,true);Layout();PushEventTo(downloads_browser_,"{\"type\":\"download\"}");return;}
   if(downloads_creating_)return;downloads_creating_=true;
-  CefWindowInfo wi;wi.SetAsChild(main_window_,DownloadsRect());wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
-  CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb();
+  CefWindowInfo wi;wi.SetAsChild(main_window_,DownloadsRect());wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;
+  CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("downloadsPopup");
   if(!CefBrowserHost::CreateBrowser(wi,new PanelClient(this,PanelKind::Downloads),"rooted://app/downloads-popup.html",bs,nullptr,nullptr)){downloads_visible_=false;RootedRequestDevToolsLayout(this);downloads_creating_=false;}
   else NoteBrowserCreated();
 }
-void RootedShell::HideDownloads(){if(!downloads_visible_)return;downloads_visible_=false;RootedRequestDevToolsLayout(this);if(downloads_browser_)::ShowWindow(downloads_browser_->GetHost()->GetWindowHandle(),SW_HIDE);}
+void RootedShell::HideDownloads(){if(!downloads_visible_)return;downloads_visible_=false;RootedRequestDevToolsLayout(this);ToolbarMotion(PanelKind::Downloads,false);}
 // V6.7 — меню щитов: карточка под кнопкой щита в тулбаре.
 // Ширина 360 CSS px, верх 64 = tabstrip 34 + toolbar 30.
 CefRect RootedShell::ShieldsRect() const {
@@ -182,21 +182,37 @@ void RootedShell::ToggleShields() {
   if(shields_visible_){HideShields();return;}
   HideDownloads();
   shields_visible_=true;RootedRequestDevToolsLayout(this);
-  if(shields_browser_){::ShowWindow(shields_browser_->GetHost()->GetWindowHandle(),SW_SHOW);Layout();PushEventTo(shields_browser_,"{\"type\":\"shieldsRefresh\"}");return;}
+  if(shields_browser_){ToolbarMotion(PanelKind::Shields,true);Layout();PushEventTo(shields_browser_,"{\"type\":\"shieldsRefresh\"}");return;}
   if(shields_creating_)return;shields_creating_=true;
-  CefWindowInfo wi;wi.SetAsChild(main_window_,ShieldsRect());wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
-  CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb();
+  CefWindowInfo wi;wi.SetAsChild(main_window_,ShieldsRect());wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;
+  CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("shieldsPopup");
   if(!CefBrowserHost::CreateBrowser(wi,new PanelClient(this,PanelKind::Shields),"rooted://app/shields-popup.html",bs,nullptr,nullptr)){shields_visible_=false;RootedRequestDevToolsLayout(this);shields_creating_=false;}
   else NoteBrowserCreated();
 }
-void RootedShell::HideShields(){if(!shields_visible_)return;shields_visible_=false;RootedRequestDevToolsLayout(this);if(shields_browser_)::ShowWindow(shields_browser_->GetHost()->GetWindowHandle(),SW_HIDE);}
+void RootedShell::HideShields(){if(!shields_visible_)return;shields_visible_=false;RootedRequestDevToolsLayout(this);ToolbarMotion(PanelKind::Shields,false);}
+void RootedShell::ToolbarMotion(PanelKind kind,bool show){
+  auto browser=kind==PanelKind::Downloads?downloads_browser_:shields_browser_;
+  const bool ready=kind==PanelKind::Downloads?downloads_ready_:shields_ready_;
+  if(!browser||!ready)return;
+  HWND hwnd=browser->GetHost()->GetWindowHandle();
+  const int serial=++toolbar_motion_serial_;
+  ::SetPropW(hwnd,L"RootedToolbarMotion",reinterpret_cast<HANDLE>(static_cast<INT_PTR>(serial)));
+  if(show){::RemovePropW(hwnd,L"RootedToolbarClosing");::ShowWindow(hwnd,SW_SHOWNOACTIVATE);}
+  else ::SetPropW(hwnd,L"RootedToolbarClosing",reinterpret_cast<HANDLE>(1));
+  auto event=CefDictionaryValue::Create();event->SetString("type","toolbarMotion");event->SetBool("show",show);event->SetInt("serial",serial);PushEventTo(browser,Json(event));
+  // Renderer acknowledges the finished exit. The bounded fallback handles a crashed renderer.
+  if(!show)CefPostDelayedTask(TID_UI,base::BindOnce([](CefRefPtr<CefBrowser> b,int token){
+    if(!b||!b->IsValid())return;auto hwnd=b->GetHost()->GetWindowHandle();
+    if(reinterpret_cast<INT_PTR>(::GetPropW(hwnd,L"RootedToolbarMotion"))==token){::RemovePropW(hwnd,L"RootedToolbarClosing");::ShowWindow(hwnd,SW_HIDE);}
+  },browser,serial),3100);
+}
 void RootedShell::AttachPanel(CefRefPtr<CefBrowser> b,PanelKind kind){
   if(closing_){b->GetHost()->CloseBrowser(true);return;}
   bool visible=false;
   switch(kind){
     case PanelKind::Ai:ai_browser_=b;ai_creating_=false;ai_clip_width_=-1;ai_clip_height_=-1;visible=ai_visible_;break;
-    case PanelKind::Downloads:downloads_browser_=b;downloads_creating_=false;visible=downloads_visible_;break;
-    case PanelKind::Shields:shields_browser_=b;shields_creating_=false;visible=shields_visible_;break;
+    case PanelKind::Downloads:downloads_browser_=b;downloads_creating_=false;downloads_ready_=false;break;
+    case PanelKind::Shields:shields_browser_=b;shields_creating_=false;shields_ready_=false;break;
   }
   ::ShowWindow(b->GetHost()->GetWindowHandle(),visible?SW_SHOW:SW_HIDE);if(kind==PanelKind::Ai&&visible)BeginAIMotion(true);else Layout();
 }
@@ -226,6 +242,32 @@ std::string RootedShell::TabsForAI(){
 }
 bool RootedShell::HandlePanelCommand(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame> f,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> cb){
   const std::string cmd=d->GetString("cmd");
+  if(cmd=="sidebarState"){
+    for(auto& tab:tabs_)if(tab.browser&&tab.browser->IsSame(b)){
+      if(d->GetType("scroll")==VTYPE_INT)tab.sidebar_scroll=(std::max)(0,(std::min)(100000,d->GetInt("scroll")));
+      auto state=CefDictionaryValue::Create();state->SetInt("scroll",tab.sidebar_scroll);cb->Success(Json(state));return true;
+    }
+    cb->Failure(-3,"Content tab only");return true;
+  }
+  if(cmd=="sessionInfo"){
+    if(!session_browser_||!session_browser_->IsSame(b)){cb->Failure(-3,"Session banner only");return true;}
+    auto info=CefDictionaryValue::Create();auto sites=CefListValue::Create();std::set<std::string> seen;
+    for(const auto& url:pending_session_){
+      CefURLParts parts;if(!CefParseURL(url,parts))continue;
+      const std::string scheme=CefString(&parts.scheme),host=CefString(&parts.host);
+      if((scheme!="http"&&scheme!="https")||host.empty()||!seen.insert(host).second)continue;
+      auto site=CefDictionaryValue::Create();site->SetString("host",host);site->SetString("fav",RootedStorage::CachedFavicon(url));
+      sites->SetDictionary(sites->GetSize(),site);if(sites->GetSize()==4)break;
+    }
+    info->SetList("sites",sites);cb->Success(Json(info));return true;
+  }
+  if(cmd=="toolbarMotionDone"){
+    const bool downloads=downloads_browser_&&b->IsSame(downloads_browser_),shields=shields_browser_&&b->IsSame(shields_browser_);
+    if(!downloads&&!shields){cb->Failure(-3,"Not a toolbar popup");return true;}
+    HWND hwnd=b->GetHost()->GetWindowHandle();
+    if(!(downloads?downloads_visible_:shields_visible_)&&reinterpret_cast<INT_PTR>(::GetPropW(hwnd,L"RootedToolbarMotion"))==d->GetInt("serial")){::RemovePropW(hwnd,L"RootedToolbarClosing");::ShowWindow(hwnd,SW_HIDE);}
+    cb->Success("{}");return true;
+  }
   if(cmd=="aiCompose"){
     pending_ai_prompt_=d->GetString("text");
     if(!ai_visible_)ToggleAI();

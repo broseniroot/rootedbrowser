@@ -192,6 +192,19 @@ std::string MimeFor(const std::string& path) {
 
 }  // namespace
 
+std::string RootedUiScopeForUrl(const std::string& url) {
+  CefURLParts parts;
+  if (!CefParseURL(url, parts) || CefString(&parts.scheme) != "rooted") return "";
+  const std::string host = CefString(&parts.host), query = CefString(&parts.query);
+  std::string path = CefString(&parts.path);
+  if (path.empty() || path == "/") {
+    if (host == "history" || host == "bookmarks") return host;
+    if (host == "passwords") return "passwords";
+    path = host == "app" ? "/index.html" : "/" + host + ".html";
+  }
+  return BootScopeFor(path, query);
+}
+
 std::wstring ExeDirW() {
   wchar_t path[MAX_PATH] = {};
   ::GetModuleFileNameW(nullptr, path, MAX_PATH);
@@ -251,7 +264,7 @@ CefRefPtr<CefResourceHandler> UiSchemeFactory::Create(
   std::string themed_body;
   if (mime == "text/html") {
     themed_body = ReadFileUtf8(file);
-    if (!themed_body.empty() && InjectThemeBoot(&themed_body, BootScopeFor(path, query))) {
+    if (!themed_body.empty() && InjectThemeBoot(&themed_body, RootedUiScopeForUrl(url))) {
       CefRefPtr<CefStreamReader> themed = CefStreamReader::CreateForData(
           const_cast<char*>(themed_body.data()), themed_body.size());
       if (themed) stream = themed;

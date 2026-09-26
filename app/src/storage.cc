@@ -781,6 +781,15 @@ std::string CachedBookmarkIcon(const std::string& url,const std::string& current
   return current;
 }
 }
+std::string RootedStorage::CachedFavicon(const std::string& url) {
+  LoadIfEmpty();
+  const auto cached = CachedBookmarkIcon(url, "");
+  if (!cached.empty()) return cached;
+  for (const auto& [saved, title, fav] : g().bookmarks)
+    if (saved == url && fav.rfind("data:image/", 0) == 0) return fav;
+  return "";
+}
+
 std::string RootedStorage::BookmarksJson(const std::string& query) {
   LoadIfEmpty();
   std::string json = "{\"b\":[";

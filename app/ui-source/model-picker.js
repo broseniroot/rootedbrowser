@@ -20,11 +20,14 @@
       this.provider = null;
       this.popup = document.createElement("section");
       this.popup.className = "model-popover";
+      this.popup.id = "rooted-model-picker";
+      modelButton.setAttribute("aria-controls", this.popup.id);
+      modelButton.setAttribute("aria-haspopup", "dialog");
       this.popup.hidden = true;
       this.popup.setAttribute("role", "dialog");
       this.popup.setAttribute("aria-label", "Выбор модели");
       this.popup.innerHTML =
-        '<input class="model-search" type="search" placeholder="Найти модель или провайдера…" aria-label="Поиск модели"><div class="picker-columns"><nav class="picker-providers" aria-label="Провайдеры"></nav><div class="picker-models" aria-label="Модели"></div></div><button type="button" class="manage-models">Manage models <span>↗</span></button>';
+        '<header class="picker-heading"><div><small>ИИ-ПОМОЩНИК</small><strong>Выберите модель</strong></div><span>Esc · закрыть</span></header><input class="model-search" type="search" placeholder="Найти модель или провайдера…" aria-label="Поиск модели"><div class="picker-columns"><nav class="picker-providers" aria-label="Провайдеры"></nav><div class="picker-models" aria-label="Модели"></div></div><button type="button" class="manage-models">Подключения и модели <span>↗</span></button>';
       document.body.append(this.popup);
       this.search = this.popup.querySelector("input");
       this.search.oninput = () => this.refresh();
@@ -139,8 +142,8 @@
     // BUGS-r8953 §1: единственный источник истины — класс popover-open
     // (логическое состояние), а не атрибут hidden. Тоггл во время fade-out
     // раньше читал hidden=false как «открыт» и перезапускал закрытие —
-    // отсюда «исчезает, появляется, снова пропадает». Открытие делает reflow
-    // между unhide и классом — иначе transition не стартует и входы не видно.
+    // отсюда «исчезает, появляется, снова пропадает». WAAPI запускает вход
+    // явно после unhide; CSS transition с ним не конкурирует.
     isOpen(popup) {
       return !!popup && popup.classList.contains("popover-open");
     }
@@ -149,14 +152,15 @@
         clearTimeout(popup._closeTimer);
         popup._closeTimer = 0;
       }
-      popup.classList.remove("popover-open");
+      popup._motion?.cancel();
       popup.hidden = false;
-      if (this.motionOff()) {
-        popup.classList.add("popover-open");
-        return;
-      }
-      void popup.offsetWidth;
+      popup.inert = false;
       popup.classList.add("popover-open");
+      this.position();
+      if (!this.motionOff()) popup._motion = popup.animate([
+        {opacity:0, transform:"translateY(10px) scale(.96)"},
+        {opacity:1, transform:"translateY(0) scale(1)"}
+      ], {duration:240, easing:"cubic-bezier(.2,.8,.2,1)"});
     }
     close() {
       this.modelButton.setAttribute("aria-expanded", "false");
@@ -177,12 +181,17 @@
           }, this.motionOff() ? 0 : 150);
           continue;
         }
+        const current=getComputedStyle(popup);
+        const from={opacity:current.opacity,transform:current.transform};
+        popup._motion?.cancel();
         popup.classList.remove("popover-open");
+        popup.inert=true;
         if (this.motionOff()) {
           popup.hidden = true;
           continue;
         }
-        // [hidden] — ТОЛЬКО после fade-out (150 мс покрывает transition .14s).
+        popup._motion=popup.animate([from,{opacity:0,transform:"translateY(6px) scale(.97)"}],{duration:150,easing:"ease-out"});
+        // Remove from layout only after the exit animation.
         popup._closeTimer = setTimeout(() => {
           popup._closeTimer = 0;
           if (this.isOpen(popup)) return;

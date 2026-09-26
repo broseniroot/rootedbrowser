@@ -5,7 +5,8 @@ import {webcrypto} from 'node:crypto';
 import test from 'node:test';
 
 const root = new URL('../', import.meta.url);
-const source = fs.readFileSync(new URL('ui-source/ai.js', root), 'utf8');
+// The IIFE extraction must work with either LF or Windows CRLF checkouts.
+const source = fs.readFileSync(new URL('ui-source/ai.js', root), 'utf8').replace(/\r\n/g, '\n');
 const stateSource = fs.readFileSync(new URL('ui-source/ai-state.js', root), 'utf8');
 const plain = value => JSON.parse(JSON.stringify(value));
 const deferred = () => {

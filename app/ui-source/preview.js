@@ -181,7 +181,7 @@
     modal.classList.toggle("downloads-popup", name === "downloads-popup");
     modal.classList.toggle("session", name === "session");
     modal.style.width = name === "downloads-popup" ? "380px" : name === "menu" ? "320px" : name === "session" ? "100vw" : "460px";
-    modal.style.height = name === "downloads-popup" ? "430px" : name === "menu" ? "404px" : name === "session" ? "58px" : "260px";
+    modal.style.height = name === "downloads-popup" ? "430px" : name === "menu" ? "404px" : name === "session" ? "68px" : "260px";
     $("popupFrame").srcdoc = doc(name + ".html", name);
     modal.showModal();
     $("popupFrame").focus();
@@ -386,6 +386,8 @@
         if (modal.open) modal.close();
         notice("В настоящем ROOTED браузер закроется. Предпросмотр оставлен открытым.");
         return {};
+      case "sessionInfo":
+        return { sites: [{ host: "example.com", fav: "" }, { host: "wikipedia.org", fav: "" }] };
       case "restoreSession":
       case "discardSession":
         if (modal.open) modal.close();

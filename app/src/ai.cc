@@ -32,7 +32,7 @@ std::string J(CefRefPtr<CefDictionaryValue> d){auto v=CefValue::Create();v->SetD
 CefRefPtr<CefDictionaryValue> D(const std::string& s){auto v=CefParseJSON(s,JSON_PARSER_RFC);return v&&v->GetType()==VTYPE_DICTIONARY?v->GetDictionary()->Copy(false):nullptr;}
 std::string Q(const std::string& s){auto v=CefValue::Create();v->SetString(s);return CefWriteJSON(v,JSON_WRITER_DEFAULT);}
 using Run=RootedHttpRun;
-struct State {std::shared_ptr<Run> run=std::make_shared<Run>();std::string mode="full",chatId,interaction="background";bool memory=true;};
+struct State {std::shared_ptr<Run> run=std::make_shared<Run>();std::map<std::string,std::shared_ptr<Run>> requests;std::string mode="full",chatId,interaction="background";bool memory=true;};
 std::map<RootedShell*,State> states;
 struct Worker{std::thread thread;std::shared_ptr<std::atomic<bool>> done;};
 std::vector<Worker> workers;
@@ -61,6 +61,13 @@ bool Endpoint(const std::string& u){CefURLParts p;if(!CefParseURL(u,p))return fa
 // free function and the captured state travels as bound arguments.
 void EmitOnUI(RootedShell* shell,std::shared_ptr<Run> run,std::string type,std::string req,std::string value){
   if(shuttingDown||run->cancel)return;
+  if(type=="aiDone"||type=="aiError"){
+    auto state=states.find(shell);
+    if(state==states.end())return;
+    auto request=state->second.requests.find(req);
+    if(request==state->second.requests.end()||request->second!=run)return;
+    state->second.requests.erase(request);
+  }
   auto d=CefDictionaryValue::Create();d->SetString("type",type);d->SetString("requestId",req);d->SetString("data",value);
   shell->AiEvent(J(d));
 }
@@ -365,7 +372,7 @@ void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> c
 }
 }
 void AiTabClosing(int browserId){CancelCdp(browserId);auto it=monitors.find(browserId);if(it!=monitors.end()){it->second->registration=nullptr;monitors.erase(it);}}
-void AiCancel(RootedShell* s){CancelChatSearch(s);auto& st=states[s];st.run->Cancel();CancelCdp(0,st.run);st.run=std::make_shared<Run>();}
+void AiCancel(RootedShell* s){CancelChatSearch(s);auto& st=states[s];st.run->Cancel();CancelCdp(0,st.run);for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();st.run=std::make_shared<Run>();}
 void AiWindowOpened(){shuttingDown=false;RootedNotificationsResume();}
 void AiRunWorker(std::function<void()> work){
  for(auto it=workers.begin();it!=workers.end();){if(it->done->load()){if(it->thread.joinable())it->thread.join();it=workers.erase(it);}else ++it;}
@@ -373,11 +380,16 @@ void AiRunWorker(std::function<void()> work){
  std::thread thread([done,work=std::move(work)]{try{work();}catch(...){LOG(ERROR)<<"rooted: background operation failed";}done->store(true);});
  workers.push_back({std::move(thread),done});
 }
-void AiBeginShutdown(){shuttingDown=true;CancelChatSearch(nullptr);RootedNotificationsCancel();CancelCdp();for(auto& [s,st]:states)st.run->Cancel();StopMonitors();}
-void AiShutdown(){shuttingDown=true;CancelCdp();StopMonitors();for(auto& [s,st]:states)st.run->Cancel();RootedNotificationsCancel();for(auto& w:workers)if(w.thread.joinable())w.thread.join();workers.clear();}
+void AiBeginShutdown(){shuttingDown=true;CancelChatSearch(nullptr);RootedNotificationsCancel();CancelCdp();for(auto& [s,st]:states){st.run->Cancel();for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();}StopMonitors();}
+void AiShutdown(){shuttingDown=true;CancelCdp();StopMonitors();for(auto& [s,st]:states){st.run->Cancel();for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();}RootedNotificationsCancel();for(auto& w:workers)if(w.thread.joinable())w.thread.join();workers.clear();}
 void AiDispatchImpl(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> cb){
   std::string cmd=d->GetString("cmd");
-  if(cmd=="aiCancel"){AiCancel(s);cb->Success("{}");return;}
+  if(cmd=="aiCancel"){
+    const std::string id=d->GetString("requestId");
+    if(id.empty())AiCancel(s);
+    else {auto& requests=states[s].requests;auto it=requests.find(id);if(it!=requests.end()){it->second->Cancel();requests.erase(it);}}
+    cb->Success("{}");return;
+  }
   if(cmd=="aiBindChat"){
     const std::string id=d->GetString("chatId");if(!RootedMemoryID(id)){cb->Failure(-2,"Invalid chat ID");return;}
     states[s].chatId=id;states[s].memory=d->GetBool("memory");cb->Success("{}");return;
@@ -439,7 +451,9 @@ void AiDispatchImpl(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiC
     auto p=ps->GetDictionary(index);if(p->HasKey("enabled")&&!p->GetBool("enabled")){cb->Failure(-3,"Подключение отключено");return;}std::string endpoint=p->GetString("baseURL");if(!Endpoint(endpoint)){cb->Failure(-3,"Invalid endpoint");return;}while(!endpoint.empty()&&endpoint.back()=='/')endpoint.pop_back();
     std::string kind=p->GetString("kind"),tail=p->GetString("endpointPath");endpoint+=tail.empty()?(kind=="anthropic"?"/messages":kind=="responses"?"/responses":"/chat/completions"):tail;
     std::string bytes=J(body);if(bytes.size()>8*1024*1024){cb->Failure(-2,"Context too large");return;}
-    auto run=states[s].run;std::string id=d->GetString("requestId");
+    auto& pending=states[s].requests;std::string id=d->GetString("requestId");
+    if(id.empty()||id.size()>128||pending.count(id)||pending.size()>=6){cb->Failure(-2,"Invalid, duplicate or excess concurrent AI request (max 6)");return;}
+    auto run=std::make_shared<Run>();pending[id]=run;
     std::string token=p->GetString("token"),auth=p->GetString("auth");AiRunWorker([=]{Stream(s,run,id,endpoint,token,kind,bytes,auth);});cb->Success("{}");return;
   }
   cb->Failure(-2,"Unknown assistant command");

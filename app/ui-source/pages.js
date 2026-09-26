@@ -392,10 +392,11 @@
         const groups = links
           .map((a) => document.getElementById(a.dataset.snav))
           .filter(Boolean);
-        const mark = (id) =>
-          links.forEach((a) =>
-            a.setAttribute("aria-current", String(a.dataset.snav === id)),
-          );
+        const mark = (id) => {
+          links.forEach(a=>a.setAttribute("aria-current",String(a.dataset.snav===id)));
+          // Category navigation is a single pane; search temporarily shows matches across all panes.
+          if(!$("settingsSearch")?.value.trim())groups.forEach(g=>g.hidden=g.id!==id);
+        };
         // r8949-spy-pick-start: чистая функция выбора активной группы.
         // Активна та группа, чей верх ближе всего ВЫШЕ линии-анкера (верх вьюпорта
         // + запас). Не зависит от DOM — тестируется в settings_spy_offline.mjs.
@@ -439,6 +440,12 @@
             e.preventDefault();
             const t = document.getElementById(a.dataset.snav);
             if (!t) return;
+            if($("settingsSearch")?.value.trim()){
+              $("settingsSearch").value="";
+              document.querySelectorAll('.settings-content [data-search-hidden]').forEach(n=>delete n.dataset.searchHidden);
+              links.forEach(link=>link.classList.remove('is-dim'));
+              if($("settingsEmpty"))$("settingsEmpty").hidden=true;
+            }
             mark(a.dataset.snav);
             spyLockUntil = Date.now() + 900;
             try {
@@ -479,13 +486,13 @@
                 let shown = 0;
                 for (const r of rows().filter((x) => g.contains(x))) {
                   const hit = !q || norm(r.textContent).includes(q);
-                  r.hidden = !hit;
-                  if (hit) shown++;
+                  r.dataset.searchHidden = String(!hit);
+                  if (hit && !r.hidden) shown++;
                 }
                 // Панели без видимых строк скрываем целиком.
                 for (const p of g.querySelectorAll(".panel")) {
                   const items = [...p.querySelectorAll(".setting-row, .notify-toggle-row, .notification-field, .p6-settings-link, .danger-row")];
-                  if (items.length) p.hidden = items.every((x) => x.hidden);
+                  if (items.length) p.dataset.searchHidden = String(items.every((x) => x.hidden || x.dataset.searchHidden === 'true'));
                 }
                 const any = shown > 0;
                 g.hidden = !any;
@@ -522,10 +529,9 @@
             mark(hash);
             setTimeout(() => target.scrollIntoView({ block: "start" }), 60);
           } else if (target) {
+            mark(target.closest('.settings-group')?.id || 's-ai');
             setTimeout(() => target.scrollIntoView({ block: "start" }), 60);
           }
-          if (hash.includes("discord")) selectNotifyTab("discord");
-          else if (hash.includes("telegram")) selectNotifyTab("telegram");
         } else if (groups.length) mark(groups[0].id);
       }
       // Табы Telegram/Discord: стрелки + клик, выбор запоминается локально.
@@ -563,7 +569,8 @@
         try {
           saved = localStorage.getItem("rooted.notify.tab.v1") || "";
         } catch (_) {}
-        selectNotifyTab(saved === "discord" ? "discord" : "telegram");
+        const requestedTab=location.hash.endsWith('-discord')?'discord':location.hash.endsWith('-telegram')?'telegram':saved;
+        selectNotifyTab(requestedTab === "discord" ? "discord" : "telegram");
         void panels;
       }
       // Мимолётная отметка взаимодействия на строке (тосты/статусы как были).
@@ -660,12 +667,34 @@
           for (const ch of host) hash = (hash * 31 + ch.codePointAt(0)) % 360;
           dot.className = "session-site";
           dot.style.setProperty("--site-hue", String(hash));
-          dot.textContent = host.replace(/^(?:m|web)\./, "").charAt(0).toUpperCase();
+          dot.innerHTML = R.icon("globe");
           dot.title = host;
           $("sessionSites").append(dot);
         }
       }
     }
+    if (restoring) R.json({ cmd: "sessionInfo" }).then(info => {
+      if (!Array.isArray(info.sites)) return;
+      const sites = $("sessionSites");
+      sites.replaceChildren();
+      for (const site of info.sites.slice(0, 4)) {
+        const dot = document.createElement("span");
+        dot.className = "session-site";
+        dot.title = site.host || "Сайт";
+        const fallback = () => { dot.innerHTML = R.icon("globe"); };
+        fallback();
+        // Only native cached raster icons: reopening the browser must not
+        // contact sites from the old session before the user restores it.
+        if (/^data:image\/(png|jpeg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,/i.test(site.fav || "")) {
+          const img = document.createElement("img");
+          img.alt = "";
+          img.onload = () => dot.replaceChildren(img);
+          img.onerror = fallback;
+          img.src = site.fav;
+        }
+        sites.append(dot);
+      }
+    }).catch(() => {});
     function unlock() {
       sent = false;
       $("yes").disabled = $("no").disabled = false;
@@ -688,9 +717,9 @@
         e.preventDefault();
         choose(false);
       }
-      if (e.key === "Enter" && !e.target.closest("button")) {
+      if (!restoring && e.key === "Enter" && !e.target.closest("button")) {
         e.preventDefault();
-        choose(restoring);
+        choose(false);
       }
     });
     window.__rootedEvent = (json) => {
@@ -699,7 +728,7 @@
         if (e?.type === "confirmClose") { count(e.count); unlock(); }
       } catch (_) {}
     };
-    requestAnimationFrame(() => $(restoring ? "yes" : "no").focus());
+    if (!restoring) requestAnimationFrame(() => $("no").focus());
     if(restoring)queueMicrotask(()=>R.send({cmd:"popupReady",page:"session"}));
   }
 })();

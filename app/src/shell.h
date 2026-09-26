@@ -301,11 +301,15 @@ class ErrorOverlayClient : public CefClient, public CefLifeSpanHandler, public C
 // SessionClient hosts the startup session-restore prompt
 // (rooted://app/session.html) — a full-window overlay that asks the user
 // whether to reopen tabs from the previous run.
-class SessionClient : public CefClient, public CefLifeSpanHandler {
+class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFocusHandler {
  public:
   explicit SessionClient(RootedShell* shell) : shell_(shell) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
+  bool OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) override {
+    return source == FOCUS_SOURCE_NAVIGATION;
+  }
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
@@ -444,6 +448,7 @@ class RootedShell {
   // as a real ROOTED tab. Letting CEF create it keeps window.open() returning a
   // live window, so sites stop reporting "your browser is blocking popups".
   bool AdoptPopupTab(bool foreground,
+                     int64_t opener_id,
                      const std::string& url,
                      CefWindowInfo& window_info,
                      CefRefPtr<CefClient>& client,
@@ -604,6 +609,7 @@ class RootedShell {
   static void FinishHideMenu(RootedShell* s,int serial); void ToggleDownloads(); void HideDownloads();
   // V6.7 — щиты открываются такой же дочерней панелью, как загрузки.
   void ToggleShields(); void HideShields();
+  void ToolbarMotion(PanelKind kind,bool show);
   bool ShieldsVisible() const { return shields_visible_; }
   CefRect DownloadsRect() const;
   CefRect ShieldsRect() const;
@@ -625,7 +631,8 @@ class RootedShell {
  private:
   CefRefPtr<CefBrowser> ai_browser_, downloads_browser_, shields_browser_;
   CefRefPtr<DownloadClient> download_client_;
-  bool ai_ready_=false;
+  bool ai_ready_=false,downloads_ready_=false,shields_ready_=false;
+  int toolbar_motion_serial_=0;
   std::vector<std::string> pending_ai_events_;
   int ai_width_=410;
   int ai_motion_serial_=0,menu_motion_serial_=0;
@@ -646,6 +653,8 @@ class RootedShell {
   struct Tab {
     int nav_version = 0;
     int64_t id = 0;
+    int64_t opener_id = 0;  // Stable tab id, not its position in the tab strip.
+    int sidebar_scroll = 0; // Survives rooted:// origin changes within this tab.
     CefRefPtr<CefBrowser> browser;
     CefRefPtr<ContentClient> client;
     std::string url;
@@ -702,6 +711,7 @@ class RootedShell {
   bool menu_visible_=false,menu_ready_=false,menu_motion_active_=false;
   double menu_motion_progress_=0.0,menu_motion_from_=0.0,menu_motion_to_=0.0;
   ULONGLONG menu_motion_started_=0;
+  int menu_motion_duration_=240;
   // Parked (hidden) tab browsers. CEF 144 crashes when destroying browsers
   // mid-session, so closed tabs are parked and reused for new tabs instead.
   std::vector<CefRefPtr<CefBrowser>> browser_pool_;

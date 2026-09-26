@@ -252,6 +252,15 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
       }
       return TRUE;
     }
+    // DefWindowProc enters a nested OS loop during border dragging. Tell CEF
+    // to keep dispatching browser/compositor tasks in that loop.
+    case WM_ENTERSIZEMOVE:
+      CefSetOSModalLoop(true);
+      return 0;
+    case WM_EXITSIZEMOVE:
+      CefSetOSModalLoop(false);
+      if(shell){shell->Layout();shell->PresentAfterResize();}
+      return 0;
     case WM_MOVE:
     case WM_SIZE:
       if (shell) {

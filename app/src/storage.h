@@ -75,6 +75,8 @@ class RootedStorage {
   // top = most visited (visit_count desc, recency tiebreak), excludes
   // rooted:// pages; feeds the new-tab tiles.
   static std::string NewtabJson(size_t top_limit);
+  // Local icon only; never contact saved sites just to draw the restore banner.
+  static std::string CachedFavicon(const std::string& url);
 
   // --- downloads (downloads.json): [{"id":N,"name":..,"path":..,"at":..}] ---
   static void AddDownload(int id, const std::string& name,

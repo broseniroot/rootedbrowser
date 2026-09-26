@@ -41,6 +41,14 @@ function makeEl(tag = 'div') {
     replaceChildren() { this.children = []; },
     querySelector(sel) { return (this._qs[sel] ??= makeEl(sel)); },
     querySelectorAll() { return []; },
+    // DOM adapter only; animation/layout is covered by workspace_edge_browser.mjs.
+    animate(frames, timing) {
+      assert.ok(frames.length >= 2);
+      assert.ok(timing.duration > 0);
+      const animation = {frames, timing, cancelled: false, cancel() { this.cancelled = true; }};
+      (this.animations ??= []).push(animation);
+      return animation;
+    },
     addEventListener() {},
     focus() { this.focused = true; },
     contains(t) { return t === this || this.children.includes(t); },
@@ -56,6 +64,7 @@ function makeEl(tag = 'div') {
 const docListeners = {};
 let matchReduced = false;
 
+globalThis.getComputedStyle = () => ({opacity: '1', transform: 'none'});
 globalThis.innerWidth = 1280;
 globalThis.innerHeight = 800;
 globalThis.matchMedia = () => ({matches: matchReduced});

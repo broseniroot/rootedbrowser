@@ -166,8 +166,9 @@ for alias in ["modulesList", "modulesReadCode", "modulesAnalyzeCode", "modulesWr
     check(f'"{alias}"' in ai_cc and any(t["name"] == alias for t in source_contract["aiTools"]) and "const tools = contract.aiTools" in ai_core, f"provider-safe native/tool alias: {alias}")
 for token in ["subagents:false", "subagentSteps:20", "clamp(v.subagentSteps,1,20,20)"]:
     check(token in agent_runtime, f"subagent safe default: {token}")
-for token in ["Максимальная глубина подагента: 1", "tools_allowlist", "max_steps", 'name!=="modulesCreate"', 'name!=="modulesWrite"', "run.children", "controller.abort", "slice(0,20000)"]:
+for token in ["Максимальная глубина подагента: 1", "tools_allowlist", "max_steps", 'name!=="modulesCreate"', 'name!=="modulesWrite"', "run.children", "controller.abort"]:
     check(token in ai_js or token in ai_core, f"subagent bound/allowlist guard: {token}")
+check('slice(0,12000)' in agent_runtime and 'this.limit=5' in agent_runtime, 'bounded reports and five background tasks in task pool')
 for token in ["skill:skill?{id:skill.id", "prompt:skill.prompt", "tools:Array.isArray(skill.tools)", "toolAllowlist:item.skill?.tools"]:
     check(token in ai_js, f"queued skill snapshot/allowlist: {token}")
 for token in ["seen_skills", "seen_tools", "256 * 1024", "Trim(body).empty()"]:

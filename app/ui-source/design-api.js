@@ -495,6 +495,9 @@
     if (!Object.prototype.hasOwnProperty.call(value.tokens, "controlLine"))
       vars["--control-line"] = "color-mix(in srgb,var(--accent) 52%,var(--line))";
     css.push(`:root[data-rooted-design="v1"][data-theme][data-accent]{${Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(";")}}`);
+    // Keep the canvas themed after rooted-boot is removed, including while a
+    // remote image/video decodes or the background has partial opacity.
+    css.push(`html[data-rooted-design="v1"]{background-color:${value.background.type !== "default" ? value.background.color || "var(--bg)" : "var(--bg)"}}`);
     css.push(`body{font-family:var(--rooted-font)!important;font-size:calc(100% * var(--rooted-font-scale));line-height:var(--rooted-line-height)}`);
     css.push(`.panel,.popup-body,dialog{border-radius:var(--rooted-radius)}button,input,select,textarea,.button{border-radius:var(--rooted-control-radius)}`);
     css.push(`body.chrome .tab{border-radius:var(--rooted-tab-radius);min-width:var(--rooted-tab-min);max-width:var(--rooted-tab-max)}`);
@@ -525,7 +528,8 @@
   let backgroundGeneration = 0;
   function rasterBackground(source, blur, brightness) {
     if (!/^data:image\//i.test(source) || /^data:image\/gif/i.test(source) || (!blur && brightness === 100)) return Promise.resolve("");
-    const key = `${source.length}:${source.slice(0,96)}:${blur}:${brightness}`;
+    // Equal lengths/headers do not identify an image: two themes can share them.
+    const key = `${blur}:${brightness}:${source}`;
     // The job itself is cached: the head apply and the <body> re-apply ask for
     // the same raster within milliseconds and must not decode/blur it twice.
     if (backgroundRasterCache.has(key)) return backgroundRasterCache.get(key);
@@ -860,7 +864,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
     loaded: () => loaded, load, validate, normalize, apply, preview, patch, replace,
     save, commit: save, reset, import: importTheme, export: exportTheme,
     download: downloadTheme, selector, elements: () => clone(ELEMENTS), inspect,
-    subscribe, setAppearance, scopes: () => clone(SCOPES), gradientCss, compile,
+    subscribe, setAppearance, scopes: () => clone(SCOPES), gradientCss, compile, effective,
     profiles, saveProfile, activateProfile, renameProfile, deleteProfile,
   });
 

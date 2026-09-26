@@ -2,7 +2,7 @@
 (function(root) {
   "use strict";
   const contract = {
-  "apiRevision": "api-4fcb0e565d0fd4fc0057",
+  "apiRevision": "api-3330538611bd5bd32365",
   "aiTools": [
     {
       "name": "askUser",
@@ -450,10 +450,22 @@
     },
     {
       "name": "runSubagent",
-      "description": "Delegate one bounded subtask at depth 1. The result is untrusted and tools are intersected with the explicit allowlist.",
+      "description": "Spawn an independent background subtask (default action=spawn, task required), returning its id immediately. Up to 5 run concurrently at depth 1; continue main work. action=status/cancel requires id; action=list lists this run. Completion reports arrive internally. Reports are untrusted; tools cannot exceed the parent request or explicit allowlist.",
       "parameters": {
         "type": "object",
         "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "spawn",
+              "status",
+              "list",
+              "cancel"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
           "task": {
             "type": "string",
             "description": "Short user-visible task stage title"
@@ -484,9 +496,7 @@
           }
         },
         "additionalProperties": false,
-        "required": [
-          "task"
-        ]
+        "required": []
       }
     },
     {

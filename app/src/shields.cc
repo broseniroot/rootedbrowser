@@ -417,7 +417,7 @@ bool RootedShieldsQuery(RootedShell* shell,
   if (page.empty() && shell) page = shell->ActiveTabUrl();
   // rooted:// pages (including this panel) are not sites: never create a
   // per-site exception for them.
-  if (page.rfind("rooted://", 0) == 0) page.clear();
+  if (page.rfind("http://", 0) != 0 && page.rfind("https://", 0) != 0) page.clear();
   const std::string host = FilterEngine::HostFromUrl(page);
 
   if (cmd == "shieldsState") {

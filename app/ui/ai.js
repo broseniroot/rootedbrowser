@@ -565,6 +565,8 @@
       active: !!active,
     });
     renderPlan();renderRecovery();renderUsage();renderWaiting();refreshContextMeter();
+    const tasks=$("subagentTasks");
+    if(tasks)tasks.hidden=tasks.dataset.chatId!==chat.id||!tasks.children.length;
   }
   function addError(text, target = chat) {
     target.messages.push({ role: "error", text });
@@ -588,6 +590,7 @@
     active.abort.abort();
     for(const controller of active.children||[])controller.abort();
     active.children?.clear();
+    active.pool?.cancelAll();
     rpc({cmd:"aiFeedbackEnd"}).catch(()=>{});
     if(waitingResolver){waitingResolver.reject(R.aborted ? R.aborted() : Error("Остановлено пользователем"));waitingResolver=null;}
     delete chat.waiting;for(const m of chat.messages)if(m.event==="waiting"&&m.status==="waiting"){m.status="cancelled";m.text="Уточнение отменено пользователем";}renderWaiting();
@@ -667,24 +670,29 @@
       if (p) {
         clearTimeout(p.timer);
         requests.delete(e.requestId);
-        error.usage=p.parser.usage;error.requestId=e.requestId;error.submitted=true;rpc({cmd:"aiCancel"}).catch(()=>{}).finally(()=>p.reject(error));
+        error.usage=p.parser.usage;error.requestId=e.requestId;error.submitted=true;rpc({cmd:"aiCancel",requestId:e.requestId}).catch(()=>{}).finally(()=>p.reject(error));
       }
     }
   };
-  function stream(providerId, body, kind, delta, status) {
+  function stream(providerId, body, kind, delta, status, signal=active?.abort.signal) {
     if(new TextEncoder().encode(JSON.stringify(body)).length>8*1024*1024)return Promise.reject(Error("Запрос с изображениями превышает 8 МБ. История сохранена: используйте новый диалог или меньше вложений."));
+    if(signal?.aborted)return Promise.reject(Error("Остановлено"));
     return new Promise((resolve, reject) => {
       const requestId = crypto.randomUUID(),
         timer = setTimeout(() => {
+          cleanup();
           const pending=requests.get(requestId); requests.delete(requestId);
-          rpc({ cmd: "aiCancel" }).catch(() => {});
+          rpc({ cmd: "aiCancel", requestId }).catch(() => {});
           reject(
             Object.assign(Error("Таймаут ответа модели. Диалог сохранён."),{code:"timeout",requestId,usage:pending?.parser?.usage,submitted:true}),
           );
         }, 960000);
+      const abort=()=>{requests.delete(requestId);clearTimeout(timer);rpc({cmd:"aiCancel",requestId}).catch(()=>{});reject(Error("Остановлено"));};
+      signal?.addEventListener("abort",abort,{once:true});
+      const cleanup=()=>signal?.removeEventListener("abort",abort);
       requests.set(requestId, {
-        resolve,
-        reject,
+        resolve:value=>{cleanup();resolve(value);},
+        reject:error=>{cleanup();reject(error);},
         timer,
         parser: new C.ResponseStream(kind, delta, status),
       });
@@ -696,69 +704,98 @@
         body,
         configRevision: active?.configRevision,
       }).catch((e) => {
+        cleanup();
         requests.delete(requestId);
         clearTimeout(timer);
         reject(e);
       });
     });
   }
+  function renderSubagents(run){
+    const box=$("subagentTasks");if(!box||run.chat!==chat)return;
+    const jobs=run.pool.snapshot();box.dataset.chatId=run.chat.id;box.hidden=!jobs.length;
+    const rows=new Map([...box.children].map(row=>[row.dataset.id,row]));
+    for(const job of jobs){
+      let row=rows.get(job.id);
+      if(!row){
+        row=document.createElement('details');row.dataset.id=job.id;
+        const title=document.createElement('summary');title.textContent=job.task;
+        const status=document.createElement('span');status.className='subagent-status';
+        const result=document.createElement('p');
+        const cancel=document.createElement('button');cancel.type='button';cancel.className='quiet-button';cancel.textContent='Остановить подзадачу';cancel.onclick=()=>run.pool.cancel(job.id);
+        row.append(title,status,result,cancel);box.append(row);
+      }
+      // Preserve keyboard focus and expanded reports while progress changes.
+      row.dataset.status=job.status;
+      row.querySelector('.subagent-status').textContent=job.stage+(job.steps?' · шаг '+job.steps:'');
+      row.querySelector('p').textContent=job.report||job.error||'Работает параллельно с основным помощником. Показываются действия, не скрытые рассуждения.';
+      row.querySelector('button').hidden=job.status!=='running';
+    }
+  }
   async function runSubagent(call,run){
     if(!agentOptions.subagents)throw Error("Подагенты выключены пользователем");
     if((run.depth||0)>=1)throw Error("Максимальная глубина подагента: 1");
+    run.pool ||= new A.SubagentPool(()=>renderSubagents(run));
+    const action=call.args?.action||'spawn',id=String(call.args?.id||'');
+    if(action==='list')return {tasks:run.pool.snapshot()};
+    if(action==='status'){const task=run.pool.snapshot(id)[0];if(!id||!task)throw Error('Подагент не найден');return task;}
+    if(action==='cancel')return run.pool.cancel(id);
+    if(action!=='spawn')throw Error('Неизвестное действие подагента');
     const task=String(call.args?.task||"").trim();if(!task||task.length>12000)throw Error("Задача подагента: 1–12000 символов");
     const defaults=["tabs","frames","snapshot","query","inspect","findText","extract","styles","source","browserHelp","modulesList","modulesReadCode","modulesAnalyzeCode"];
     const known=new Set(C.tools.map(x=>x.name));
     const requestedTools=Array.isArray(call.args?.tools_allowlist)?call.args.tools_allowlist:call.args?.tools;
-    let allowed=(Array.isArray(requestedTools)&&requestedTools.length?requestedTools:defaults)
+    let allowed=(Array.isArray(requestedTools)?requestedTools:defaults)
       .map(String).filter((name,index,list)=>known.has(name)&&name!=="runSubagent"&&name!=="askUser"&&name!=="plan"&&name!=="modulesCreate"&&name!=="modulesWrite"&&!name.startsWith("memory")&&list.indexOf(name)===index);
     const skillTools=run.item?.skill?.tools;
     if(Array.isArray(skillTools)&&skillTools.length){const scope=new Set(skillTools);allowed=allowed.filter(x=>scope.has(x));}
     if(!allowed.length)throw Error("Allowlist подагента не содержит доступных инструментов");
     const requestedSteps=call.args?.max_steps ?? call.args?.maxSteps;
     const maxSteps=Math.max(1,Math.min(agentOptions.subagentSteps,20,Number(requestedSteps)||agentOptions.subagentSteps));
-    const controller=new AbortController();run.children ||= new Set();run.children.add(controller);
-    const child={...run,depth:1,children:new Set(),abort:controller,stopped:false,stage:"Подагент: анализ задачи"};
-    const messages=[{role:"user",turnStart:true,text:task}];let last="",used=0;
-    try{
+    // Intersect with the actual advertised tools, not merely the global catalog.
+    allowed=allowed.filter(name=>run.allowedTools?.has(name));
+    if(!allowed.length)throw Error('Нет доступных инструментов в правах основного запроса');
+    return run.pool.spawn(task,async(signal,update)=>{
+      const child={...run,depth:1,pool:null,children:new Set(),abort:{signal},stopped:false,stage:'Подготовка',update};
+      const messages=[{role:'user',turnStart:true,text:task}];let last='',used=0;
+      const meta=run.modelMeta,p=run.provider,item=run.item;
       for(let step=0;step<maxSteps;step++){
-        if(run.stopped||controller.signal.aborted)throw (R.aborted?R.aborted():Error("Остановлено"));
-        used=step+1;run.stage="Подагент · шаг "+used+" / "+maxSteps;busy();
-        const meta=run.modelMeta,p=run.provider,item=run.item;
-        const wire=S.toWire(messages,p.kind,item.model,meta.visionStatus!=="unsupported",p.id);
-        const overhead=S.estimate(C.SYSTEM)+S.estimate(allowed)+1024;
-        const available=meta.context-S.estimate(wire)-overhead;
-        if(available<512)throw Error("Контекст подагента заполнен");
-        const maxOutput=Math.min(8192,M.requestedOutput(meta,available));
-        const body=C.body(p.kind,item.model,wire,item.reasoning,meta,item.mode,maxOutput,
-          RootedUI.getPreferences().displayName,
+        if(run.stopped||signal.aborted)throw Error('Остановлено');
+        used=step+1;update('Анализ задачи',used);
+        const wire=S.toWire(messages,p.kind,item.model,meta.visionStatus!=='unsupported',p.id);
+        const overhead=S.estimate(C.SYSTEM)+S.estimate(C.tools.filter(t=>allowed.includes(t.name)))+2048;
+        const available=Math.min(meta.context,meta.maxInput||meta.context)-S.estimate(wire)-overhead;
+        if(available<512)throw Error('Контекст подагента заполнен');
+        const body=C.body(p.kind,item.model,wire,item.reasoning,meta,item.mode,Math.min(8192,M.requestedOutput(meta,available)),RootedUI.getPreferences().displayName,
           {tabId:child.tabId,interaction:agentOptions.interaction,toolAllowlist:allowed,nested:true,subagents:false});
-        child.allowedTools = new Set((body.tools || []).map(t => t.name || t.function?.name));
-        if(body.stream&&p.kind==="openai"){try{if(["api.openai.com","api.deepseek.com","openrouter.ai"].includes(new URL(p.baseURL).hostname))body.stream_options={include_usage:true};}catch{}}
-        const answer=await R.retry(()=>stream(p.id,body,p.kind,()=>{},()=>{}),{signal:controller.signal});
+        child.allowedTools=new Set((body.tools||[]).map(t=>t.name||t.function?.name));
+        const answer=await R.retry(()=>stream(p.id,body,p.kind,()=>{},()=>{},signal),{signal,
+          onError:e=>{if(e.submitted)recordUsage({},e.usage,p.kind,S.estimate(wire),0,e.requestId,run.chat,true);}});
+        recordUsage({},answer.usage,p.kind,S.estimate(wire),S.estimate(answer.text),answer.requestId,run.chat,false);
         last=answer.text||last;
-        const assistant={role:"assistant",text:answer.text||"",kind:p.kind,providerId:p.id,model:item.model,calls:answer.calls,output:answer.output,blocks:p.kind==="anthropic"?answer.assistant.content:undefined,reasoning_content:answer.assistant.reasoning_content};
-        messages.push(assistant);
-        if(!answer.calls.length)return {report:last.slice(0,20000),steps:used,tools:allowed,untrusted:true};
+        messages.push({role:'assistant',text:answer.text||'',kind:p.kind,providerId:p.id,model:item.model,calls:answer.calls,output:answer.output,blocks:p.kind==='anthropic'?answer.assistant.content:undefined,reasoning_content:answer.assistant.reasoning_content});
+        if(!answer.calls.length)return {report:last,steps:used,untrusted:true};
         for(const nestedCall of answer.calls){
-          if(!allowed.includes(nestedCall.name))throw Error("Подагент запросил инструмент вне allowlist: "+nestedCall.name);
-          let data,error=false;try{data=await tool(nestedCall,child);}catch(e){data={error:e.message};error=true;}
-          const record={role:"tool",callId:nestedCall.id,name:nestedCall.name,args:nestedCall.args,data,error};
+          if(run.stopped||signal.aborted)throw Error('Остановлено');
+          // Invalid calls are returned as tool errors so the child can recover,
+          // but never reach native dispatch (tool enforces child.allowedTools).
+          let data,error=false;try{data=await tool(nestedCall,child);}catch(e){data={error:e.message,availableTools:[...child.allowedTools]};error=true;}
+          const record={role:'tool',callId:nestedCall.id,name:nestedCall.name,args:nestedCall.args,data,error};
           if(data?.image){record.image=data.image;record.mime=data.mime;record.note=data.note;record.data={note:data.note};}
           messages.push(record);
-          if(run.stopped||controller.signal.aborted)throw (R.aborted?R.aborted():Error("Остановлено"));
         }
       }
-      return {report:(last||"Подагент не сформировал итог.").slice(0,20000),steps:used,tools:allowed,incomplete:true,untrusted:true};
-    }finally{run.children.delete(controller);}
+      return {report:last||'Подагент не сформировал итог.',steps:used,incomplete:true,untrusted:true};
+    });
   }
   async function tool(call, run) {
-    if (run.stopped) throw Error("Остановлено");
+    if (run.stopped || run.abort?.signal.aborted) throw Error("Остановлено");
     // A provider may return a call which was NOT advertised in this request.
     // Enforce the actual model/mode/skill allowlist before any local or native action.
     if (run.allowedTools && !run.allowedTools.has(call.name))
       throw Error("Инструмент недоступен в текущем запросе: " + call.name);
     run.stage = "Выполняю: " + call.name;
-    busy();
+    if(run.depth)run.update?.(run.stage);else busy();
     if (call.name === "askUser") return askUser(call,run);
     if (call.name === "runSubagent") return runSubagent(call,run);
     if (call.name.startsWith("memory") && !agentOptions.memory)throw Error("Память отключена пользователем");
@@ -806,6 +843,8 @@
     };
     run.finished=new Promise(resolve=>{run.finish=resolve;});
     active = run;
+    $("subagentTasks").hidden=true;
+    $("subagentTasks").replaceChildren();
     busy();
     await new Promise(resolve=>setTimeout(resolve,0));
     let assistant;
@@ -877,7 +916,9 @@
       for (let round = 0; round < agentOptions.maxRounds; round++) {
         if (run.stopped) throw Error("Остановлено");
 
-        const overhead = S.estimate(C.SYSTEM) + S.estimate(C.tools) + 2048;
+        const subagentUpdates=run.pool?.snapshot()||[];
+        const subagentVersion=run.pool?.version||0;
+        const overhead = S.estimate(C.SYSTEM) + S.estimate(C.tools) + S.estimate(subagentUpdates) + 2048;
         const reserve = Math.min(
           M.requestedOutput(meta),
           Math.floor(meta.context * 0.35),
@@ -923,7 +964,7 @@
           maxOutput,
           RootedUI.getPreferences().displayName,
           {tabId:run.tabId,interaction:agentOptions.interaction,skill:item.skill,
-           toolAllowlist:item.skill?.tools,subagents:agentOptions.subagents,nested:false},
+           toolAllowlist:item.skill?.tools,subagents:agentOptions.subagents,nested:false,subagentUpdates},
         );
         if(!agentOptions.memory && body.tools)body.tools=body.tools.filter(t=>!String(t.name||t.function?.name).startsWith("memory"));
         run.allowedTools = new Set((body.tools || []).map(t => t.name || t.function?.name));
@@ -1024,7 +1065,11 @@
             "Достигнут лимит ответа модели. Текст сохранён; попросите продолжить.",
           );
         }
-        if (!answer.calls.length) {run.succeeded=true;delete target.recovery;return;}
+        if (!answer.calls.length) {
+          if(run.pool?.running.length){run.stage="Ожидаю результаты подагентов";busy();await run.pool.waitNext();continue;}
+          if((run.pool?.version||0)>subagentVersion)continue;
+          run.succeeded=true;delete target.recovery;return;
+        }
         for (const call of answer.calls) {
           const record = {
             role: "tool",
@@ -1077,6 +1122,7 @@
       if(item.images?.length&&!run.stopped)imageNotice("Не удалось отправить запрос с фото: "+e.message+" Текст и вложения остаются в истории. Можно повторить запрос или выбрать другую модель.");
       addError(e.message, target);
     } finally {
+      run.pool?.cancelAll();
       const user = target.messages.find((m) => m.requestId === (item.resumeUser||item.id));
       if (user){user.completedAt=Date.now();user.outcome=run.succeeded?"completed":run.stopped?"stopped":"error";}
       await persist(true, target);
@@ -1087,7 +1133,6 @@
         tgSend(run.succeeded?(answer||"Задача выполнена."):run.stopped?"Остановлено в ROOTED.":"Ошибка: "+(target.recovery?.error||"запрос не выполнен."));
       }
       if (active === run) active = null;
-      updatePageContextUI();
       updatePageContextUI();
       if(!target.waiting)rpc({cmd:"aiFeedbackEnd"}).catch(()=>{});
       waitingResolver=null;renderWaiting();
