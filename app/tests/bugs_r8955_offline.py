@@ -99,6 +99,15 @@ check("§22 last model remembered", "rooted.ai.lastModel" in ai_js and "remember
 # §23 summary note stays inside the running turn.
 check("§23 summary is part of the activity row", 'm.event === "summary" && turn !== "start"' in view)
 
+# Round 2 (owner screenshots + §18).
+build_py = read("ui-source/build.py")
+check("§18 sidebar scroll restored while parsing, after .sidebar-bottom", "</div>'+SIDEBAR_SCROLL+'</aside>'" in build_py)
+check("§18 sync sessionStorage restore before native fallback", 'sessionStorage.getItem("rooted.sidebar.scroll")' in common and "} else if (native) json({ cmd: \"sidebarState\" })" in common)
+check("§3 sidebar width only on wide layouts", "@media (min-width:701px)" in design_api and "@media (max-width:700px){.sidebar{width:auto" in design_api)
+check("§11 expanded plan can be collapsed", ".task-plan" in ai_css and "position:sticky" in ai_css)
+check("§2 composer selects flip their chevron", "select[data-open]" in ai_css and "select.dataset.open" in ai_js)
+check("§12 empty pending message has no header", "m.incomplete && !m.text" in view)
+
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")
     sys.exit(1)

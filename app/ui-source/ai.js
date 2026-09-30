@@ -1761,6 +1761,13 @@
   $("attachMenuToggle").onclick = (event) => { event.stopPropagation(); const open = attachmentMenu.hidden; attachmentMenu.hidden = !open; $("attachMenuToggle").setAttribute("aria-expanded", String(open)); };
   attachmentMenu.addEventListener("click", (event) => { if (event.target.closest("button")) { attachmentMenu.hidden = true; $("attachMenuToggle").setAttribute("aria-expanded", "false"); } });
   document.addEventListener("click", (event) => { if (!event.target.closest(".attachment-menu-wrap")) { attachmentMenu.hidden = true; $("attachMenuToggle").setAttribute("aria-expanded", "false"); } });
+  // §2: flip the select chevron while the native list is open.
+  for(const select of document.querySelectorAll(".ai-foot select")){
+    const close=()=>delete select.dataset.open;
+    select.addEventListener("mousedown",()=>{if(select.dataset.open)close();else select.dataset.open="1";});
+    select.addEventListener("keydown",e=>{if(["Enter"," ","ArrowDown","F4"].includes(e.key)&&!select.dataset.open)select.dataset.open="1";else if(["Escape","Tab"].includes(e.key))close();});
+    for(const type of ["change","blur"])select.addEventListener(type,close);
+  }
   $("contextMeter").onclick = () => { const open = $("contextMeter").getAttribute("aria-expanded") !== "true"; $("contextMeter").setAttribute("aria-expanded", String(open)); $("contextPopover").classList.toggle("open", open); };
   document.addEventListener("click", (event) => { if (!event.target.closest(".context-meter-wrap")) { $("contextMeter").setAttribute("aria-expanded", "false"); $("contextPopover").classList.remove("open"); } });
   $("composer").onsubmit = (e) => {

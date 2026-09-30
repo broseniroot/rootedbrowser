@@ -24,10 +24,18 @@ SECTIONS=[('settings','Настройки','settings'),('import','Импорт �
 # The one sidebar source (design.html is patched with it too). The active item is
 # marked in the markup, so the first frame already shows it; .nav-glow is the
 # highlight that glides between sections during the cross-document transition.
+# BUGS-r8955 §18: the sidebar scroll used to come back over async IPC
+# (sidebarState) AFTER the first frame, so the new document painted the list
+# at scrollTop 0 and then snapped back: the whole column jumped up and down,
+# most visibly on «История». Restore it synchronously while parsing, before
+# the render-blocked first frame and the view-transition snapshot. It must run
+# after .sidebar-bottom is parsed: before that the list does not overflow yet
+# and scrollTop clamps to 0 (data.html paints that frame before DOMContentLoaded).
+SIDEBAR_SCROLL='<script>(()=>{try{const n=document.currentScript.parentNode.querySelector(".nav-list"),v=sessionStorage.getItem("rooted.sidebar.scroll");if(!n||v===null)return;n.scrollTop=Math.max(0,+v||0);const a=n.querySelector(\'[aria-current="page"]\');if(a){const r=a.getBoundingClientRect(),b=n.getBoundingClientRect();if(r.top<b.top)n.scrollTop-=b.top-r.top;else if(r.bottom>b.bottom)n.scrollTop+=r.bottom-b.bottom;}}catch(_){}})()</script>'
 def sidebar(active=''):
  links=''.join('<a class="nav-link" href="rooted://'+name+'" data-go="'+name+'"'+(' aria-current="page"' if name==active else '')+'><span class="nav-glow" aria-hidden="true"></span>'+ic(icon)+'<span class="nav-label">'+label+'</span></a>' for name,label,icon in SECTIONS)
  tab='<script>(()=>{const t=new URLSearchParams(location.search).get("tab")||(location.hostname==="bookmarks"?"bookmarks":"history");document.querySelector(\'.nav-list [data-go="\'+(t==="bookmarks"?"bookmarks":"history")+\'"]\')?.setAttribute("aria-current","page")})()</script>' if active=='data' else ''
- return '<aside class="sidebar">'+brand()+'<p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера">'+links+'</nav>'+tab+'<div class="sidebar-bottom"><a class="button" href="rooted://app/newtab.html" data-go="newtab">'+ic('plus')+'Новая вкладка</a><p class="sidebar-note">Всё на своём месте.</p></div></aside>'
+ return '<aside class="sidebar">'+brand()+'<p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера">'+links+'</nav>'+tab+'<div class="sidebar-bottom"><a class="button" href="rooted://app/newtab.html" data-go="newtab">'+ic('plus')+'Новая вкладка</a><p class="sidebar-note">Всё на своём месте.</p></div>'+SIDEBAR_SCROLL+'</aside>'
 def document(title,body,page,cls=''):
  return '<!doctype html>\n<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+html.escape(title)+' — Rooted</title><style>'+css+'</style>'+script(common)+'</head><body class="'+cls+'" data-page="'+page+'">'+body+script(pages)+('<script src="rooted://app/downloads.js"></script>' if page=='downloads' else '')+script((WORK/'notifications.js').read_text(encoding='utf-8'))+'</body></html>'
 def section(title,subtitle,body,page):return document(title,sidebar(page)+'<main class="page-main"><div class="page-inner"><header class="page-header"><h1 id="pageTitle">'+title+'</h1><p id="pageSubtitle">'+subtitle+'</p></header>'+body+'</div></main>',page)

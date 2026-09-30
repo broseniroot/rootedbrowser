@@ -467,3 +467,17 @@ html[data-motion=none] .ai-shell .chip-chevron{transition:none}
 .subagent-transcript li.tool-row{font-family:ui-monospace,Consolas,monospace;font-size:10.5px;color:var(--muted)}
 .subagent-transcript .model-thinking summary{font-size:11px;font-weight:500;color:var(--muted)}
 .task-plan .plan-step[data-status=running]{color:var(--accent);font-weight:600}.task-plan .plan-step[data-status=done]{color:var(--muted)}.task-plan .plan-step[data-status=failed]{color:var(--danger,#e5484d)}
+/* r8955 §11 (screenshots s11): an expanded plan scrolled its own summary out of
+   view, so it could not be collapsed and looked like it ran over the chat.
+   The summary stays pinned; the box is opaque and never overlaps siblings. */
+.task-plan{position:relative;z-index:1;background:var(--bg);overscroll-behavior:contain;padding-top:0}
+.task-plan summary{position:sticky;top:0;z-index:1;background:var(--bg);padding-top:8px}
+.subagent-tasks summary{position:sticky;top:0;z-index:1;background:var(--dialog)}
+/* r8955 §2 (screenshot s02 «Full access»): native selects get the same chevron
+   as the model chips, flipped while their list is open (data-open, ai.js). */
+.ai-shell .ai-foot label{position:relative}
+.ai-shell .ai-foot select{appearance:none;-webkit-appearance:none;padding-right:18px}
+.ai-shell .ai-foot label:has(select):after{content:"";position:absolute;right:6px;top:50%;width:6px;height:6px;border:solid var(--muted);border-width:0 1px 1px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none;transition:transform .14s ease}
+.ai-shell .ai-foot label:has(select[data-open]):after{transform:translateY(-20%) rotate(-135deg)}
+html[data-motion=none] .ai-shell .ai-foot label:after{transition:none}
+@media (prefers-reduced-motion:reduce){.ai-shell .ai-foot label:after{transition:none}}

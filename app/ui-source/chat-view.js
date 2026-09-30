@@ -525,6 +525,9 @@
             : m.role === "error"
               ? "Задача приостановлена"
               : (m.modelLabel || m.model || "ROOTED AI"); // §12: live status lives only in the composer pill
+        // §12 (s12): while a reply streams, the composer pill is the only status;
+        // the model line appears once there is actual reply text.
+        node.querySelector("header").hidden = m.role === "assistant" && !!m.incomplete && !m.text;
         node.target = m.text || "";
         node.incomplete = !!m.incomplete;
         if(node.painted!==node.target)this.dirty.add(node);

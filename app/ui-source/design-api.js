@@ -511,7 +511,9 @@
     css.push(`body{font-family:var(--rooted-font)!important;font-size:calc(100% * var(--rooted-font-scale));line-height:var(--rooted-line-height)}`);
     css.push(`.panel,.popup-body,dialog{border-radius:var(--rooted-radius)}button,input,select,textarea,.button{border-radius:var(--rooted-control-radius)}`);
     css.push(`body.chrome .tab{border-radius:var(--rooted-tab-radius);min-width:var(--rooted-tab-min);max-width:var(--rooted-tab-max)}`);
-    css.push(`.sidebar{width:var(--rooted-sidebar-width);flex-basis:var(--rooted-sidebar-width)}.page-inner{max-width:var(--rooted-page-width)}`);
+    // BUGS-r8955 §3 (screenshot s03): the fixed Design width also hit the narrow
+    // (<=700px) chip-row layout, clipping it to 248px next to a wide AI panel.
+    css.push(`@media (min-width:701px){.sidebar{width:var(--rooted-sidebar-width);flex-basis:var(--rooted-sidebar-width)}}@media (max-width:700px){.sidebar{width:auto;flex-basis:auto}}.page-inner{max-width:var(--rooted-page-width)}`);
     css.push(`html[data-rooted-density="compact"]{--rooted-density-space:.78}html[data-rooted-density="comfortable"]{--rooted-density-space:1}html[data-rooted-density="spacious"]{--rooted-density-space:1.22}`);
     for (const [id, item] of Object.entries(value.elements)) {
       const rules = declaration(item.style);

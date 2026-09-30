@@ -369,8 +369,10 @@
     const nav = document.querySelector(".sidebar .nav-list");
     if (nav) {
       const scroll = Math.round(nav.scrollTop);
+      // Same-origin sections share this tab's sessionStorage: the next page
+      // restores synchronously (build.py SIDEBAR_SCROLL); native is the backup.
+      try { sessionStorage.setItem("rooted.sidebar.scroll", String(scroll)); } catch (_) {}
       if (native) send({ cmd: "sidebarState", scroll });
-      else try { sessionStorage.setItem("rooted.sidebar.scroll", String(scroll)); } catch (_) {}
     }
     const url = ["newtab", "providers"].includes(section)
       ? "rooted://app/" + section + ".html"
@@ -602,8 +604,19 @@
           else if (a.bottom > n.bottom) nav.scrollTop += a.bottom - n.bottom;
         }
       };
-      if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
-      else { try { restore(sessionStorage.getItem("rooted.sidebar.scroll")); } catch (_) { restore(0); } }
+      // §18: already restored before the first frame — a late async restore
+      // would move the list again (the visible jump).
+      // sessionStorage is same-tab and synchronous (every section lives on
+      // rooted://app), so the list is in place before the first frame; the
+      // async native state is only a fallback for a fresh tab.
+      let saved = null;
+      try { saved = sessionStorage.getItem("rooted.sidebar.scroll"); } catch (_) {}
+      if (saved !== null) {
+        restore(saved);
+        // Late layout (fonts, icons) can clamp the first attempt: settle once more.
+        requestAnimationFrame(() => { if (Math.abs(nav.scrollTop - (Number(saved) || 0)) > 1) restore(saved); });
+      } else if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
+      else restore(0);
     }
     document.querySelectorAll("[data-go]").forEach((a) =>
       a.addEventListener("click", (e) => {
