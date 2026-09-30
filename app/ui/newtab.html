@@ -113,6 +113,8 @@
     .foot nav { display: flex; align-items: center; gap: 12px; margin-left: -12px; }
     .shortcut { position: absolute; left: 50%; transform: translateX(-50%); color: var(--subtle); font-size: 14px; display: flex; gap: 8px; align-items: center; justify-content: center; white-space: nowrap; text-align: center; }
     .shortcut kbd { color: var(--muted); min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+    /* BUGS-r8955 §9: one colour for the whole hint (keys and their labels). */
+    .shortcut kbd, .shortcut span { color: var(--muted); }
     .foot .customize { margin-right: -12px; }
     .focus-mode .favorites, .focus-mode .mini, .focus-mode .data-note { display: none !important; }
     .focus-mode .launchpad { max-width: 744px; }
@@ -752,7 +754,24 @@
       else a.removeAttribute("aria-current");
     });
   }
+  // BUGS-r8955 §7: one mapping from internal rooted://app/<page>.html URLs to
+  // the clean routes users type (rooted://shields, rooted://passwords, ...).
+  // Mirrors RootedCanonicalUiUrl() in src/scheme.cc (route -> page).
+  const CLEAN_UI_ROUTES = {"settings.html":"settings","design.html":"design","automation.html":"automation","modules.html":"modules","import.html":"import","hotkeys.html":"hotkeys","downloads.html":"downloads","shields.html":"shields","providers.html":"providers","password-manager.html":"passwords","history.html":"history","bookmarks.html":"bookmarks"};
+  function cleanUiUrl(url) {
+    const text = String(url || "");
+    const m = /^rooted:\/\/app\/([a-z0-9-]+\.html)(\?[^#]*)?(#.*)?$/i.exec(text);
+    if (!m) return text.replace(/^rooted:\/\/(history|bookmarks|settings|downloads|shields|passwords)\/$/, "rooted://$1");
+    const page = m[1].toLowerCase(), query = m[2] || "", hash = m[3] || "";
+    if (page === "data.html") {
+      const tab = /[?&]tab=(history|bookmarks)\b/.exec(query);
+      if (tab) return "rooted://" + tab[1] + hash;
+    }
+    const route = CLEAN_UI_ROUTES[page];
+    return route ? "rooted://" + route + query + hash : text;
+  }
   window.RootedUI = {
+    cleanUiUrl,
     native,
     preview,
     query,
@@ -2001,8 +2020,18 @@
     if (/newtab/.test(path) || document.getElementById("greetingTitle")) return "newtab";
     return "internal";
   }
+  // BUGS-r8955 §15: a document keeps the concrete scope it first resolved with
+  // a <body>. A transient re-detect (body class churn during heavy chat
+  // re-renders) fell back to "internal" and flashed the default palette.
+  let stickyScope = "";
+  function stableScope() {
+    const scope = detectScope();
+    if (!document.body) return scope;
+    if (scope !== "internal" || !stickyScope) { if (scope !== "internal") stickyScope = scope; return scope; }
+    return stickyScope;
+  }
   function effective(value, forcedScope = "") {
-    const scope = forcedScope || detectScope();
+    const scope = forcedScope || stableScope();
     const base = clone(value); base.scopes = {};
     let out = base;
     const errorSurface = scope.startsWith("error");
@@ -2258,10 +2287,19 @@
   function readCache() { try { return JSON.parse(localStorage.getItem(CACHE_KEY) || "null"); } catch (_) { return null; } }
   let nativeRevision = -1;
   let loadPending = null;
+  // §15 diagnostics: the last applies (source, revision, scope, theme) stay
+  // inspectable as window.__rootedDesignLog without spamming the console.
+  const applyLog = [];
+  Object.defineProperty(window, "__rootedDesignLog", { value: applyLog, configurable: true });
   function apply(input, options = {}) {
     const report = validate(input);
     if (!report.valid) throw new Error(report.errors.join("\n"));
     const authority = R.native && ['native','native-event','save','reset','profile-save','profile-activate'].includes(options.source);
+    // Once the native design is known, a cached/default copy must never win
+    // mid-session (the "random default theme" flash in the AI panel).
+    if (R.native && nativeRevision >= 0 && ['startup-cache','fallback','cache','storage'].includes(options.source)) return clone(state);
+    applyLog.push({ at: Date.now(), source: options.source || "apply", revision: report.value.revision, theme: report.value.appearance?.theme, accent: report.value.appearance?.accent });
+    if (applyLog.length > 40) applyLog.shift();
     if (authority && report.value.revision < nativeRevision) return clone(state);
     if (authority && ['native','native-event'].includes(options.source) && report.value.revision === nativeRevision) return clone(state);
     if (authority) nativeRevision = report.value.revision;
@@ -2505,7 +2543,6 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   <div class="shell">
     <header class="topbar">
       <div class="brand" aria-label="Rooted">
-        <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x=".75" y=".75" width="30.5" height="30.5" rx="9" stroke="currentColor" stroke-opacity=".45"/><path d="M11 23V10h6a4 4 0 0 1 0 8h-6m6 0 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <div class="wordmark">Rooted</div>
       </div>
       <div class="top-actions">
