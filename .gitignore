@@ -34,3 +34,6 @@ app/generated/
 .playwright-mcp/
 .workbuddy-ai/
 .zcode/
+
+Hoplite.html
+Hoplite_files/

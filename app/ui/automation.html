@@ -165,22 +165,12 @@ button[hidden],
   align-items: center;
   gap: 12px;
   min-height: 32px;
+  padding-left: 16px;
   color: var(--text);
 }
-.brand-mark {
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--control-line);
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  font-size: 20px;
-  line-height: 1;
-  color: var(--accent);
-}
 .brand-word {
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 700;
   letter-spacing: 0.14em;
   white-space: nowrap;
 }
@@ -221,6 +211,13 @@ button[hidden],
   border-radius: 8px;
   font-size: 14px;
   color: var(--muted);
+  isolation: isolate;
+}
+.nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nav-link:hover {
   background: var(--surface);
@@ -228,15 +225,29 @@ button[hidden],
 }
 .nav-link[aria-current="page"] {
   color: var(--accent);
+}
+/* The active highlight is its own element so it can glide between sections
+   in the cross-document view transition (see the r8956 layer). */
+.nav-glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+}
+.nav-link[aria-current="page"] .nav-glow {
+  opacity: 1;
   background: var(--accent-soft);
 }
-.nav-link[aria-current="page"]:before {
+.nav-link[aria-current="page"] .nav-glow:before {
   content: "";
   position: absolute;
   left: 0;
   top: 15px;
   bottom: 15px;
   width: 2px;
+  border-radius: 2px;
   background: var(--accent);
 }
 .sidebar-bottom {
@@ -894,14 +905,9 @@ button[hidden],
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
 }
-.menu-head .brand-mark {
-  width: 24px;
-  height: 24px;
-  font-size: 15px;
-  border-radius: 7px;
-}
 .menu-head .brand {
   gap: 8px;
+  padding-left: 0;
 }
 .menu-head .brand-word {
   font-size: 13px;
@@ -1012,46 +1018,62 @@ button[hidden],
   }
 }
 @media (max-width: 700px) {
+  /* Narrow page (e.g. the AI panel takes half the window): the sections become
+     one scrollable row of chips instead of a grid of squeezed tiles, so labels
+     never overlap or clip mid-word at any width. */
   .sidebar {
-    position: relative;
+    position: sticky;
+    top: 0;
     inset: auto;
     width: auto;
-    padding: 20px 16px 12px;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
   .sidebar .brand {
-    margin-left: 4px;
+    flex: none;
+    padding-left: 6px;
+  }
+  .sidebar .brand-word {
+    font-size: 13px;
+    letter-spacing: 0.1em;
   }
   .nav-caption,
   .sidebar-bottom {
     display: none;
   }
   .nav-list {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    flex: 1 1 auto;
+    flex-direction: row;
     gap: 4px;
-    margin-top: 20px;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: 16px;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 18px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 18px), transparent);
   }
-  .nav-link {
-    flex-direction: column;
-    justify-content: center;
-    gap: 6px;
-    padding: 8px 2px;
-    min-height: 64px;
-    font-size: 14px;
+  .sidebar .nav-link {
+    flex: none;
+    gap: 7px;
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 13px;
   }
-  .nav-link[aria-current="page"]:before {
-    left: calc(50% - 8px);
-    right: auto;
-    width: 16px;
-    height: 2px;
-    top: auto;
-    bottom: 0;
+  .nav-label {
+    overflow: visible;
+  }
+  .nav-link[aria-current="page"] .nav-glow:before {
+    display: none;
   }
   .nav-link .icon {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
   }
   .page-main {
     margin-left: 0;
@@ -1268,7 +1290,6 @@ html[data-motion=none] body.session-banner.banner-in .session-bar>*{animation:no
 body[data-page="menu"],body[data-page="downloadsPopup"],body[data-page="shieldsPopup"]{border-radius:16px!important;overflow:hidden!important;background:var(--bg)!important}
 body[data-page="menu"] .popup-body,body[data-page="downloadsPopup"]>*,body[data-page="shieldsPopup"]>*{overflow-clip-margin:0}
 body[data-page="menu"] #rooted-design-background,body[data-page="downloadsPopup"] #rooted-design-background,body[data-page="shieldsPopup"] #rooted-design-background,body[data-page="confirm"] #rooted-design-background,body[data-page="session"] #rooted-design-background{border-radius:inherit;overflow:hidden}
-.menu-head .brand-mark{border-radius:9px}
 .appearance-control{display:flex;flex-direction:column;gap:6px;min-width:220px}.appearance-control small{color:var(--muted);line-height:1.35}
 
 /* Round 6 performance: keep semantics and layout, skip paint/layout work for off-screen repeated UI. */
@@ -1439,14 +1460,14 @@ html[data-motion=none] #settingsEmpty:not([hidden]),html[data-motion=none] .sett
 .nav-link:active{transform:scale(.985)}
 .nav-link [data-icon]{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
 .nav-link:hover [data-icon]{transform:translateX(1px)}
-.nav-link[aria-current="page"]:before{border-radius:2px;animation:r8955-indicator .32s cubic-bezier(.2,.8,.2,1) both;transform-origin:center}
+.nav-link[aria-current="page"] .nav-glow:before{animation:r8955-indicator .32s cubic-bezier(.2,.8,.2,1) both;transform-origin:center}
 @keyframes r8955-indicator{from{transform:scaleY(0);opacity:0}to{transform:none;opacity:1}}
 
 .button,.quiet-button,.icon-button,button.primary,.p6-settings-link,.suggestion-chip{transition:background-color .15s,border-color .15s,color .15s,box-shadow .18s,transform .12s}
 .button:active:not(:disabled),.quiet-button:active:not(:disabled),.icon-button:active:not(:disabled){transform:scale(.97)}
 .button:focus-visible,.quiet-button:focus-visible,.icon-button:focus-visible{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
 .select,input[type=search],input[type=text],input[type=number],input[type=date],input[type=time],textarea{transition:border-color .16s,box-shadow .2s,background-color .16s}
-.select:focus,.page-main input:focus,.page-main textarea:focus{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+.select:focus,.page-main input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):focus,.page-main textarea:focus{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
 
 /* Switch: colour eases, the knob travels with a little spring and stretches
    while pressed. */
@@ -1475,7 +1496,47 @@ dialog.ui-dialog[open]::backdrop{animation:r8955-fade .24s ease-out both}
 kbd.search-shortcut{margin-left:auto;padding:1px 6px;border:1px solid var(--line);border-radius:5px;font:11px/1.5 var(--mono);color:var(--muted);background:var(--surface);pointer-events:none;transition:opacity .15s}
 .search-field:focus-within kbd.search-shortcut{opacity:0}
 
-@media (prefers-reduced-motion:reduce){.page-main .page-inner>*,.nav-link[aria-current="page"]:before,dialog.ui-dialog[open],dialog.ui-dialog[open]::backdrop{animation:none}.page-main,.scroll-top,.switch-track:after{transition:none}}
+@media (prefers-reduced-motion:reduce){.page-main .page-inner>*,.nav-link[aria-current="page"] .nav-glow:before,dialog.ui-dialog[open],dialog.ui-dialog[open]::backdrop{animation:none}.page-main,.scroll-top,.switch-track:after{transition:none}}
+
+/* ==========================================================================
+   r8956 · Seamless section switching. All sections live on the rooted://app
+   origin (scheme.cc RootedCanonicalUiUrl, common.js sectionUrl), so a switch
+   is a same-origin navigation and Chromium keeps the old frame until the new
+   document can render, then runs this cross-document view transition: the
+   background and sidebar stay put, the highlight glides to the new section,
+   the content fades/slides in the direction of travel. Reduced motion and
+   data-motion=none skip it (common.js pageswap/pagereveal).
+   ========================================================================== */
+@view-transition{navigation:auto}
+@media (prefers-reduced-motion:reduce){@view-transition{navigation:none}}
+.sidebar{view-transition-name:rooted-sidebar}
+.page-main{view-transition-name:rooted-page}
+html.vt-glide .nav-link[aria-current="page"] .nav-glow{view-transition-name:rooted-nav-glow}
+::view-transition-old(root),::view-transition-new(root){animation:none}
+::view-transition-group(rooted-sidebar){animation:none}
+::view-transition-old(rooted-sidebar){animation:rooted-vt-fade-out .2s ease both}
+::view-transition-new(rooted-sidebar){animation:rooted-vt-fade-in .2s ease both}
+::view-transition-group(rooted-nav-glow){animation-duration:.36s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+::view-transition-old(rooted-nav-glow){animation:none;opacity:0}
+::view-transition-new(rooted-nav-glow){animation:none}
+::view-transition-group(rooted-page){animation-duration:.36s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+::view-transition-old(rooted-page){animation:rooted-vt-page-out .16s cubic-bezier(.4,0,1,1) both}
+::view-transition-new(rooted-page){animation:rooted-vt-page-in .36s cubic-bezier(.2,.8,.2,1) .05s both}
+@keyframes rooted-vt-fade-out{to{opacity:0}}
+@keyframes rooted-vt-fade-in{from{opacity:0}}
+@keyframes rooted-vt-page-out{to{opacity:0;transform:translateY(calc(var(--rooted-vt-dir,1) * -8px))}}
+@keyframes rooted-vt-page-in{from{opacity:0;transform:translateY(calc(var(--rooted-vt-dir,1) * 12px))}}
+/* The transition already moves the content: no second entrance cascade. */
+html.vt-arrive .page-main .page-inner>*,html.vt-arrive .nav-link[aria-current="page"] .nav-glow:before{animation:none}
+/* Clicked section while the next document loads (the highlight itself moves
+   with the transition). */
+.nav-link.is-pending{color:var(--text);background:color-mix(in srgb,var(--accent-soft) 60%,var(--surface))}
+
+/* Sliders: no focus box after a click (owner report); keyboard focus keeps a
+   quiet ring on the control itself. The wheel adjusts a hovered slider
+   (common.js). */
+input[type=range]:focus{outline:none;box-shadow:none}
+input[type=range]:focus-visible{outline:none;box-shadow:none;filter:drop-shadow(0 0 3px color-mix(in srgb,var(--accent) 55%,transparent))}
 
 /* V6.1 notifications: same palette and geometry as the rest of Settings. */
 .notification-settings{padding:0}.notify-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin:0 0 20px}.notify-intro h3{font-size:22px;font-weight:550;line-height:1.35;letter-spacing:-.025em;margin:0 0 8px}.notify-intro p{font-size:14px;line-height:1.65;margin:0;color:var(--muted);max-width:520px}.notify-private{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;white-space:nowrap;padding:6px 8px;flex:none}
@@ -4000,7 +4061,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   // Begin in <head>, before the first body paint, rather than after DOMContentLoaded.
   if (!booted) load();
 })();
-</script></head><body class="" data-page="automation"><aside class="sidebar"><div class="brand"><span class="brand-mark">R</span><span class="brand-word">Rooted</span></div><p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера"><a class="nav-link" href="rooted://settings" data-go="settings"><span data-icon="settings" aria-hidden="true"></span><span>Настройки</span></a><a class="nav-link" href="rooted://import" data-go="import"><span data-icon="downloads" aria-hidden="true"></span><span>Импорт данных</span></a><a class="nav-link" href="rooted://passwords" data-go="passwords"><span data-icon="shield" aria-hidden="true"></span><span>Пароли</span></a><a class="nav-link" href="rooted://hotkeys" data-go="hotkeys"><span data-icon="automation" aria-hidden="true"></span><span>Горячие клавиши</span></a><a class="nav-link" href="rooted://design" data-go="design"><span data-icon="palette" aria-hidden="true"></span><span>Дизайн</span></a><a class="nav-link" href="rooted://automation" data-go="automation"><span data-icon="automation" aria-hidden="true"></span><span>Automation API</span></a><a class="nav-link" href="rooted://modules" data-go="modules"><span data-icon="modules" aria-hidden="true"></span><span>Модули</span></a><a class="nav-link" href="rooted://history" data-go="history"><span data-icon="history" aria-hidden="true"></span><span>История</span></a><a class="nav-link" href="rooted://bookmarks" data-go="bookmarks"><span data-icon="bookmark" aria-hidden="true"></span><span>Закладки</span></a><a class="nav-link" href="rooted://downloads" data-go="downloads"><span data-icon="downloads" aria-hidden="true"></span><span>Загрузки</span></a><a class="nav-link" href="rooted://shields" data-go="shields"><span data-icon="shield" aria-hidden="true"></span><span>Блокировщик</span></a></nav><div class="sidebar-bottom"><a class="button" href="rooted://app/newtab.html" data-go="newtab"><span data-icon="plus" aria-hidden="true"></span>Новая вкладка</a><p class="sidebar-note">Всё на своём месте.</p></div></aside><main class="page-main"><div class="page-inner"><header class="page-header"><h1 id="pageTitle">Automation API</h1><p id="pageSubtitle">Локальный интерфейс для надёжной автоматизации браузера.</p></header><div class="status" id="automationStatus" role="status" hidden></div>
+</script></head><body class="" data-page="automation"><aside class="sidebar"><div class="brand"><span class="brand-word">Rooted</span></div><p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера"><a class="nav-link" href="rooted://settings" data-go="settings"><span class="nav-glow" aria-hidden="true"></span><span data-icon="settings" aria-hidden="true"></span><span class="nav-label">Настройки</span></a><a class="nav-link" href="rooted://import" data-go="import"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Импорт данных</span></a><a class="nav-link" href="rooted://passwords" data-go="passwords"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Пароли</span></a><a class="nav-link" href="rooted://hotkeys" data-go="hotkeys"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Горячие клавиши</span></a><a class="nav-link" href="rooted://design" data-go="design"><span class="nav-glow" aria-hidden="true"></span><span data-icon="palette" aria-hidden="true"></span><span class="nav-label">Дизайн</span></a><a class="nav-link" href="rooted://automation" data-go="automation" aria-current="page"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Automation API</span></a><a class="nav-link" href="rooted://modules" data-go="modules"><span class="nav-glow" aria-hidden="true"></span><span data-icon="modules" aria-hidden="true"></span><span class="nav-label">Модули</span></a><a class="nav-link" href="rooted://history" data-go="history"><span class="nav-glow" aria-hidden="true"></span><span data-icon="history" aria-hidden="true"></span><span class="nav-label">История</span></a><a class="nav-link" href="rooted://bookmarks" data-go="bookmarks"><span class="nav-glow" aria-hidden="true"></span><span data-icon="bookmark" aria-hidden="true"></span><span class="nav-label">Закладки</span></a><a class="nav-link" href="rooted://downloads" data-go="downloads"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Загрузки</span></a><a class="nav-link" href="rooted://shields" data-go="shields"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Блокировщик</span></a></nav><div class="sidebar-bottom"><a class="button" href="rooted://app/newtab.html" data-go="newtab"><span data-icon="plus" aria-hidden="true"></span>Новая вкладка</a><p class="sidebar-note">Всё на своём месте.</p></div></aside><main class="page-main"><div class="page-inner"><header class="page-header"><h1 id="pageTitle">Automation API</h1><p id="pageSubtitle">Локальный интерфейс для надёжной автоматизации браузера.</p></header><div class="status" id="automationStatus" role="status" hidden></div>
 <div class="p6-hero"><section class="p6-hero-card"><p class="p6-kicker"><span class="dot" id="automationDot"></span><span id="automationState">Проверка сервера…</span></p><h2>Управляйте ROOTED локально</h2><p>WebSocket + JSON-RPC 2.0 для скриптов, тестов и ваших инструментов. Сервер принимает подключения только на 127.0.0.1 и требует токен.</p></section><div class="p6-stats"><div class="p6-stat"><span>Endpoint</span><strong id="automationEndpoint">—</strong></div><div class="p6-stat"><span>Клиенты</span><strong id="automationClients">0</strong></div><div class="p6-stat"><span>Automation API</span><strong id="automationVersion">v2</strong></div><div class="p6-stat"><span>DevTools Protocol</span><strong id="cdpRuntime">Выключен</strong></div></div></div>
 <h2 class="section-title">Automation API</h2><section class="panel"><div class="setting-row switch-row"><div class="setting-label" id="automationEnabledLabel"><strong>WebSocket-сервер</strong><p>Loopback-only, до четырёх внешних клиентов, сообщения до 8 МиБ</p></div><button type="button" class="switch" id="automationEnabled" role="switch" aria-checked="false" aria-labelledby="automationEnabledLabel" disabled><span class="switch-track"></span></button></div><div class="setting-row"><label class="setting-label" for="automationPort"><strong>Предпочитаемый порт</strong><p>Если занят, ROOTED выберет следующий свободный</p></label><input class="select" id="automationPort" type="number" min="1024" max="65535" value="19377"></div><div class="setting-row"><div class="setting-label"><strong>Токен доступа</strong><p>Зашифрован DPAPI. Не вставляется на страницу до нажатия «Показать».</p></div><div class="p6-token"><input id="tokenValue" type="password" readonly value="•••••••••••••••••••••••••••••••••••••••••••" aria-label="Токен Automation API"><button type="button" class="button" id="revealToken">Показать</button><button type="button" class="button" id="hideToken" hidden>Скрыть</button><button type="button" class="quiet-button" id="rotateToken">Сменить</button></div></div></section>
 <h2 class="section-title">Расширенные права v2</h2><section class="panel"><div class="setting-row switch-row"><div class="setting-label" id="externalV2Label"><strong>Расширенные права внешних клиентов</strong><p>Только чтение/наблюдение tabs, nav, media, system и design. По умолчанию выключено.</p></div><button type="button" class="switch" id="externalV2" role="switch" aria-checked="false" aria-labelledby="externalV2Label"><span class="switch-track"></span></button></div></section>
