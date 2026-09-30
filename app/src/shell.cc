@@ -1,4 +1,5 @@
 #include "process_lifecycle.h"
+#include "jumplist.h"
 #include "shell.h"
 void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "automation.h"
@@ -46,12 +47,10 @@ int RootedShell::g_pendingImports = 0;
 
 namespace {
 
-// A window region can only cut hard pixels, so surfaces that paint their own
-// rounded card must stay rectangular and let the renderer anti-alias corners.
-
-void RootedClipPopupWindow(HWND hwnd) {
-  if(!hwnd||!::IsWindow(hwnd))return;RECT r{};::GetClientRect(hwnd,&r);const int radius=::MulDiv(16,::GetDpiForWindow(hwnd),96);HRGN region=::CreateRoundRectRgn(0,0,r.right+1,r.bottom+1,radius*2,radius*2);if(!::SetWindowRgn(hwnd,region,TRUE))::DeleteObject(region);
-}
+// BUGS-r8955 §1: a window region can only cut hard pixels, so NO popup
+// (downloads, shields, overlay/confirm, session) gets a SetWindowRgn clip any
+// more. The HWNDs stay rectangular; each page paints its own anti-aliased
+// rounded card over a themed html background (see common.css "popup-surface").
 
 // BUGS-r8954: вариант (а) из BUGS-r8953 §3 ОТМЕНЁН владельцем — жёсткий
 // round-регион режет антиалиасинг CSS-углов («пиксельная дуга», подтверждено
@@ -1486,11 +1485,17 @@ void RootedShell::Layout() {
     if(ai_hwnd&&show_ai)::SetWindowPos(ai_hwnd,HWND_TOP,content_right-panel_w,top,panel_target,(std::max)(0,h-top),SWP_NOACTIVATE);
   }
   if(ai_hwnd) {
-    const int clip_w=show_ai?panel_w:0,clip_h=(std::max)(0,h-top);
+    // BUGS-r8955 §21: a region rebuilt with bRedraw=TRUE on every 16 ms tick
+    // erased the whole panel each frame (visible flashing while it slides).
+    // The parent already clips a child at its client edge, so a region is only
+    // needed when a right-side vertical tab strip sits beyond content_right.
+    const bool need_clip=show_ai&&content_right<w;
+    const int clip_w=need_clip?panel_w:-1,clip_h=need_clip?(std::max)(0,h-top):-1;
     if(ai_clip_width_!=clip_w||ai_clip_height_!=clip_h) {
-      HRGN region=CreateRectRgn(0,0,clip_w,clip_h);
-      if(region) {
-        if(SetWindowRgn(ai_hwnd,region,TRUE)) {ai_clip_width_=clip_w;ai_clip_height_=clip_h;}
+      if(!need_clip) {
+        if(SetWindowRgn(ai_hwnd,nullptr,FALSE)) {ai_clip_width_=-1;ai_clip_height_=-1;}
+      } else if(HRGN region=CreateRectRgn(0,0,clip_w,clip_h)) {
+        if(SetWindowRgn(ai_hwnd,region,FALSE)) {ai_clip_width_=clip_w;ai_clip_height_=clip_h;}
         else DeleteObject(region);
       }
     }
@@ -1511,10 +1516,10 @@ void RootedShell::Layout() {
     ::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (downloads_browser_ && downloads_visible_) {
-    auto r=DownloadsRect();auto hwnd=downloads_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
+    auto r=DownloadsRect();auto hwnd=downloads_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
   }
   if (shields_browser_ && shields_visible_) {
-    auto r=ShieldsRect();auto hwnd=shields_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
+    auto r=ShieldsRect();auto hwnd=shields_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
   }
   RootedOmniboxLayout(this);
   if(menu_browser_&&(menu_visible_||menu_motion_active_)){
@@ -1522,7 +1527,7 @@ void RootedShell::Layout() {
     const double p=(std::max)(0.0,(std::min)(1.0,menu_motion_progress_));const int minw=(std::max)(8,::MulDiv(22,::GetDpiForWindow(main_window_),96));const int minh=(std::max)(8,::MulDiv(16,::GetDpiForWindow(main_window_),96));const int rw=minw+static_cast<int>((r.width-minw)*p);const int rh=minh+static_cast<int>((r.height-minh)*p);HRGN region=CreateRoundRectRgn(r.width-rw,0,r.width+1,rh+1,(std::max)(4,static_cast<int>(16*p)),(std::max)(4,static_cast<int>(16*p)));SetWindowRgn(hwnd,region,TRUE);::ShowWindow(hwnd,menu_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(menu_browser_)::ShowWindow(menu_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (overlay_browser_ && overlay_visible_) {
-    auto r=CenteredRect(460,240);auto hwnd=overlay_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
+    auto r=CenteredRect(460,240);auto hwnd=overlay_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
   }
 }
 
@@ -1549,7 +1554,7 @@ void RootedShell::ShowCloseConfirm() {
     const CefRect rect = CenteredRect(460, 240);
     ::ShowWindow(oh, SW_SHOW);
     ::SetWindowPos(oh, HWND_TOP, rect.x, rect.y, rect.width, rect.height,
-                   SWP_NOACTIVATE); RootedClipPopupWindow(oh);
+                   SWP_NOACTIVATE);
     overlay_visible_ = true;RootedRequestDevToolsLayout(this);Layout();
     PushEventTo(overlay_browser_, payload);
     overlay_browser_->GetHost()->SetFocus(true);
@@ -1985,7 +1990,7 @@ void RootedShell::CloseTab(int64_t id) {
   }
   if(id==content_fullscreen_tab_)ExitContentFullscreen();
   LOG(INFO) << "rooted tabs: close id=" << id;
-  if(!it->url.empty()&&it->url!="about:blank"){closed_tabs_.push_front(it->url);if(closed_tabs_.size()>32)closed_tabs_.pop_back();}
+  if(!it->url.empty()&&it->url!="about:blank"){closed_tabs_.push_front(it->url);if(closed_tabs_.size()>32)closed_tabs_.pop_back();RootedJumpListScheduleUpdate(closed_tabs_);}
   const bool was_active = (id == active_id_);
   // Closing the final tab opens a new-tab page; only explicit window close exits.
   if(tabs_.size()==1){NewTab("rooted://app/newtab.html");it=Find(id);if(tabs_.size()==1||it==tabs_.end())return;}

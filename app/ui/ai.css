@@ -451,3 +451,19 @@ html[data-motion=none] .picker-provider,html[data-motion=none] .picker-model,htm
 }
 html[data-motion=none] .ai-shell details::details-content{transition:none}
 html[data-motion=none] .ai-shell .thinking-label,html[data-motion=none] .ai-shell .tool-row .tool-title{animation:none;color:inherit;background:none}
+/* BUGS-r8955 §2: the SAME chevron element flips up while its picker is open. */
+.ai-shell .chip-chevron{transition:transform .14s ease,margin .14s ease}
+.ai-shell #modelChip[aria-expanded="true"] .chip-chevron,.ai-shell .model-chip[aria-expanded="true"] .chip-chevron,.ai-shell #effortChip[aria-expanded="true"] .chip-chevron{transform:rotate(-135deg);margin:4px 4px 0}
+html[data-motion=none] .ai-shell .chip-chevron{transition:none}
+@media (prefers-reduced-motion:reduce){.ai-shell .chip-chevron{transition:none}}
+
+/* r8955 §11: subagent drill-down stays inside the panel; the card scrolls, never the shell. */
+.subagent-tasks{max-height:min(42vh,340px);overscroll-behavior:contain;min-height:0}
+.subagent-tasks details[open]{contain:layout paint}
+.subagent-steps{margin-top:6px}
+.subagent-transcript{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:220px;overflow:auto;font-size:11px;line-height:1.5}
+.subagent-transcript li{padding:5px 7px;border-radius:7px;background:var(--surface);overflow-wrap:anywhere;white-space:pre-wrap}
+.subagent-transcript li[data-role=user]{color:var(--muted)}
+.subagent-transcript li.tool-row{font-family:ui-monospace,Consolas,monospace;font-size:10.5px;color:var(--muted)}
+.subagent-transcript .model-thinking summary{font-size:11px;font-weight:500;color:var(--muted)}
+.task-plan .plan-step[data-status=running]{color:var(--accent);font-weight:600}.task-plan .plan-step[data-status=done]{color:var(--muted)}.task-plan .plan-step[data-status=failed]{color:var(--danger,#e5484d)}

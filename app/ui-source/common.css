@@ -1536,3 +1536,19 @@ html.vt-arrive .page-main .page-inner>*,html.vt-arrive .nav-link[aria-current="p
    (common.js). */
 input[type=range]:focus{outline:none;box-shadow:none}
 input[type=range]:focus-visible{outline:none;box-shadow:none;filter:drop-shadow(0 0 3px color-mix(in srgb,var(--accent) 55%,transparent))}
+
+/* BUGS-r8955 §3: a wide AI panel leaves the system page ~320–700px wide. The
+   top chip row must never overlap: fixed-size brand, a shrinkable chip strip
+   and no absolutely positioned glow inside the row layout. */
+@media (max-width: 700px) {
+  .sidebar { min-width: 0; max-width: 100%; overflow: hidden; flex-wrap: nowrap; box-sizing: border-box; }
+  .sidebar > * { min-width: 0; }
+  .sidebar .brand { flex: 0 0 auto; }
+  .nav-list { flex: 1 1 0; width: 0; }
+  .sidebar .nav-link { position: relative; white-space: nowrap; }
+  .sidebar .nav-glow { display: none; }
+  .page-main { min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+}
+@media (max-width: 440px) {
+  .sidebar .brand { display: none; }
+}
