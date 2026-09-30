@@ -124,9 +124,12 @@ check(
     "Clip(session...) call present",
 )
 check(
-    "DO-NOT2 generic Clip helper kept for other popups (not deleted)",
-    "void RootedClipPopupWindow(HWND hwnd)" in shell_cc,
-    "shared helper deleted — other popups regress",
+    # BUGS-r8955 §1: the region helper itself produced the pixel corners on
+    # EVERY popup; it is removed on purpose and popups paint their own
+    # background (html{background:var(--bg)}) instead.
+    "r8955 §1 popup region helper removed and never called",
+    "RootedClipPopupWindow(" not in shell_cc,
+    "RootedClipPopupWindow is back — hard GDI region corners regress",
 )
 
 # ------------------------------------ r8955: docked bar replaces the sheet
@@ -138,7 +141,8 @@ rect = shell_cc[shell_cc.index("CefRect RootedShell::SessionRect() const {"):]
 rect = rect[:rect.index("\n}\n")]
 check(
     "r8955 bar spans the page area and docks at ToolbarH()",
-    "returnCefRect(left,ToolbarH(),(std::max)(1,right-left),h);" in rect.replace(" ", ""),
+    # r8955 polish: the bar floats as an inset card (DPI gap) under the toolbar.
+    "returnCefRect(left+inset,ToolbarH()+gap,(std::max)(1,right-left-2*inset),h);" in rect.replace(" ", ""),
     "SessionRect is not the docked bar",
 )
 motion_y = shell_cc[shell_cc.index("int RootedShell::SessionMotionY"):]

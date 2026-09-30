@@ -5,7 +5,7 @@
   const C=window.RootedOmniboxCore,R=window.RootedUI,input=document.getElementById('omnibox');
   if(!C||!R||!input)return;
   let sources={history:[],bookmarks:[]},index=[],worker=null,job=0,sequence=0,model=0;
-  let engine='ddg',online=false,editing=false,open=false,composing=false,locked=false,typed=false;
+  let engine='ddg',online=false,editing=false,open=false,composing=false,locked=false,typed=false,populated=false;
   // Rows of the model dismissed last, kept for a pointer press in flight.
   let pending=null;
   let rows=[],selected=0,remote=[],status='local',timer=0,snapshot=0,escapeClosed=false;
@@ -113,13 +113,17 @@
     try {await rpc(action);if(epoch===actionEpoch)input.blur();}
     catch(e){if(epoch!==actionEpoch||activeId!==originTab)return;input.focus();input.value=original;changed();R.toast(e.message||'Не удалось выполнить переход.');}
   }
-  input.addEventListener('focus',()=>{++actionEpoch;pending=null;editing=true;typed=!!input.value;escapeClosed=false;locked=false;remote=[];status='local';++sequence;applyRows(C.suggest({query:input.value,engine,index:[]}));loadSources();});
+  input.addEventListener('focus',()=>{++actionEpoch;pending=null;editing=true;
+    // BUGS-r8955 §8: `typed` means the USER typed (set by the input event), not
+    // "the field had text on focus". A focus that already shows the URL counts
+    // as the first populate, so later tabs pushes never redo select-all.
+    typed=false;populated=!!input.value;escapeClosed=false;locked=false;remote=[];status='local';++sequence;applyRows(C.suggest({query:input.value,engine,index:[]}));loadSources();});
   input.addEventListener('input',changed);
   input.addEventListener('compositionstart',()=>{composing=true;close(true);});
   input.addEventListener('compositionend',()=>{composing=false;changed();});
   // Потеря фокуса — не начало перехода: карточка сворачивается анимацией.
   // Выбор строки, Enter и смена вкладки по-прежнему гасят её мгновенно.
-  input.addEventListener('blur',()=>{editing=false;typed=false;++snapshot;close(false);sources={history:[],bookmarks:[]};index=[];worker?.postMessage({type:'clear'});});
+  input.addEventListener('blur',()=>{editing=false;typed=false;populated=false;++snapshot;close(false);sources={history:[],bookmarks:[]};index=[];worker?.postMessage({type:'clear'});});
   input.addEventListener('keydown',event=>{
     if(event.isComposing||composing||event.keyCode===229)return;
     if(event.key==='ArrowDown'||event.key==='ArrowUp'){
@@ -149,7 +153,17 @@
       else if(editing){
         // The initial tabs event may arrive AFTER native focusOmnibox. Populate
         // the URL then, but never replace a draft the user has actually typed.
-        if(!typed){input.value=activeUrl==='rooted://app/newtab.html'?'':activeUrl;input.select();}
+        // BUGS-r8955 §8: re-assigning the same string collapsed the selection and
+        // the follow-up select() re-selected it — a select-all that "flickers
+        // away". Only write a value that really differs, and only select on the
+        // first populate after focus (or when everything was selected anyway).
+        if(!typed){
+          const url=activeUrl==='rooted://app/newtab.html'?'':(activeUrl.startsWith('rooted://')&&R.cleanUiUrl?R.cleanUiUrl(activeUrl):activeUrl);
+          const all=input.selectionStart===0&&input.selectionEnd===input.value.length;
+          if(input.value!==url){input.value=url;if(!populated||all)input.select();}
+          else if(!populated)input.select();
+          populated=true;
+        }
         refreshIndex();rank();
       }
     }else if(ev.type==='omniboxChoose'){
