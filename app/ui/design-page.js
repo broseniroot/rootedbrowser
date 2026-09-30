@@ -241,6 +241,34 @@
       pair.append(picker, text); row.append(title, pair); grid.append(row);
     }
   }
+  // BUGS-r8955 §4: the track fill is drawn from the real value (0 == empty
+  // track, thumb flush left), the mouse wheel over a hovered slider steps it,
+  // and a mouse click no longer leaves a glow "outline" around the control.
+  function syncRangeFill(input) {
+    if (!input || input.type !== "range") return;
+    const min = Number(input.min || 0), max = Number(input.max || 100), value = Number(input.value);
+    const pct = max > min ? Math.max(0, Math.min(100, (value - min) / (max - min) * 100)) : 0;
+    input.style.setProperty("--range-fill", pct + "%");
+  }
+  function syncRangeFills() { document.querySelectorAll('.design-page input[type="range"]').forEach(syncRangeFill); }
+  document.addEventListener("input", (e) => { if (e.target?.matches?.('input[type="range"]')) syncRangeFill(e.target); }, true);
+  document.addEventListener("wheel", (e) => {
+    const input = e.target?.closest?.('.design-page input[type="range"]');
+    if (!input || input.disabled || !input.matches(":hover")) return;
+    const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (!delta) return;
+    e.preventDefault();
+    const step = Number(input.step) > 0 ? Number(input.step) : 1, fine = e.shiftKey ? 1 : ((Number(input.max) - Number(input.min)) / step > 200 ? 10 : 1);
+    const before = input.value;
+    if (delta < 0) input.stepUp(fine); else input.stepDown(fine);
+    if (input.value === before) return;
+    syncRangeFill(input);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, { passive: false });
+  document.addEventListener("pointerdown", (e) => { if (e.target?.matches?.('input[type="range"]')) e.target.dataset.pointerFocus = "1"; }, true);
+  document.addEventListener("keydown", (e) => { if (e.target?.matches?.('input[type="range"]')) delete e.target.dataset.pointerFocus; }, true);
+  document.addEventListener("focusout", (e) => { if (e.target?.matches?.('input[type="range"]')) delete e.target.dataset.pointerFocus; }, true);
   function buildMetrics() {
     const root = $("metrics"); root.replaceChildren();
     for (const [key, label, min, max, suffix] of METRICS) {
@@ -250,7 +278,7 @@
       const input = document.createElement("input"); input.type = "range"; input.id = "metric-" + key; input.min = min; input.max = max; input.value = draft.metrics[key];
       const output = document.createElement("output"); output.textContent = input.value + suffix;
       input.oninput = () => { output.textContent = input.value + suffix; change("metric." + key, () => draft.metrics[key] = Number(input.value)); };
-      wrap.append(input, output); row.append(title, wrap); root.append(row);
+      wrap.append(input, output); row.append(title, wrap); root.append(row); syncRangeFill(input);
     }
   }
 
@@ -376,7 +404,8 @@
     for (const id of ["backgroundBlur", "backgroundBrightness", "backgroundOverlay", "fontScale", "fontWeight", "radius", "tabRadius", "motionDuration"]) {
       const out = document.querySelector(`[data-output="${id}"]`), input = $(id); if (!out || !input) continue;
       out.textContent = input.value + ({ backgroundBlur: " px", backgroundBrightness: " %", backgroundOverlay: " %", fontScale: " %", fontWeight: "", radius: " px", tabRadius: " px", motionDuration: " ms" }[id] || "");
-    }
+     }
+    syncRangeFills();
   }
   function renderAll(resetEditors = true) {
     $("metaName").value = draft.meta.name; $("metaAuthor").value = draft.meta.author;

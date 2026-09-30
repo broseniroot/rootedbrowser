@@ -71,13 +71,10 @@ function showZoomPercent(value) {
 // (rooted://history), https strips scheme+www, http stays visible as a
 // reminder next to the red badge.
 function prettyUrl(url) {
-  return String(url || "")
-    .replace(/^rooted:\/\/app\/data\.html\?tab=(history|bookmarks).*$/, "rooted://$1")
-    .replace(/^rooted:\/\/app\/settings\.html$/, "rooted://settings")
-    .replace(/^rooted:\/\/app\/downloads\.html$/, "rooted://downloads")
-    .replace(/^rooted:\/\/(history|bookmarks|settings)\/?$/, "rooted://$1")
-    .replace(/^rooted:\/\/app\//, "rooted://")
-    .replace(/^https:\/\/(www\.)?/, "");
+  // BUGS-r8955 §7: internal pages always show their clean route
+  // (rooted://shields, never rooted://shields.html).
+  const clean = window.RootedUI?.cleanUiUrl ? window.RootedUI.cleanUiUrl(url) : String(url || "");
+  return clean.replace(/^https:\/\/(www\.)?/, "");
 }
 
 // Generic globe for tabs without a favicon (new tab page, etc).
@@ -377,9 +374,28 @@ $("omnibox").addEventListener("focus", (e) => {
   // (otherwise re-navigating an https page would downgrade it to http).
   const active = state.tabs.find((t) => t.id === state.active);
   if (active && active.url && active.url !== "rooted://app/newtab.html") {
-    e.target.value = active.url;
+    // Internal pages are edited as their clean route; it navigates back to the
+    // same page (RootedCanonicalUiUrl), so nothing is downgraded.
+    const url = active.url.startsWith("rooted://") ? window.RootedUI.cleanUiUrl(active.url) : active.url;
+    if (e.target.value !== url) e.target.value = url;
   }
   e.target.select();
+});
+// BUGS-r8955 §8: a click focuses the field (select-all) and the same press
+// then drops a caret, so the selection vanished instantly. Like Chrome, a
+// plain click that focused the omnibox keeps the whole URL selected; a drag
+// selection and clicks inside an already-focused field behave normally.
+let omniboxPointerFocus = false;
+$("omnibox").addEventListener("mousedown", (e) => {
+  omniboxPointerFocus = document.activeElement !== e.currentTarget;
+});
+$("omnibox").addEventListener("mouseup", (e) => {
+  const o = e.currentTarget;
+  if (omniboxPointerFocus && o.selectionStart === o.selectionEnd) {
+    e.preventDefault();
+    o.select();
+  }
+  omniboxPointerFocus = false;
 });
 $("omnibox").addEventListener("keydown", (e) => {
   if (!(

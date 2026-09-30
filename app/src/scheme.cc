@@ -216,15 +216,21 @@ std::string RootedCanonicalUiUrl(const std::string& url) {
   if (!CefParseURL(url, parts) || CefString(&parts.scheme) != "rooted") return url;
   const std::string host = CefString(&parts.host), path = CefString(&parts.path);
   if (host == "app" || !(path.empty() || path == "/")) return url;
+  // BUGS-r8955 §7: rooted://shields.html (an old display form) is the same
+  // page as rooted://shields; accept it and always land on the clean route.
+  std::string route = host;
+  if (route.size() > 5 && route.compare(route.size() - 5, 5, ".html") == 0)
+    route.resize(route.size() - 5);
+  if (route == "password-manager") route = "passwords";
   static const std::map<std::string, std::string> pages = {
       {"settings", "settings.html"},   {"design", "design.html"},
       {"automation", "automation.html"}, {"modules", "modules.html"},
       {"import", "import.html"},       {"hotkeys", "hotkeys.html"},
       {"downloads", "downloads.html"}, {"shields", "shields.html"},
-      {"passwords", "password-manager.html"},
+      {"passwords", "password-manager.html"}, {"providers", "providers.html"},
       {"history", "data.html?tab=history"},
       {"bookmarks", "data.html?tab=bookmarks"}};
-  const auto page = pages.find(host);
+  const auto page = pages.find(route);
   if (page == pages.end()) return url;
   std::string out = "rooted://app/" + page->second;
   const std::string query = CefString(&parts.query), fragment = CefString(&parts.fragment);

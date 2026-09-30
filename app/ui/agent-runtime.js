@@ -135,6 +135,9 @@ class SubagentPool {
  changed(){this.version++;this.onChange(this.snapshot());}
  spawn(task,execute){
   if(this.running.length>=this.limit)throw Error('Одновременно можно запустить не более 5 подагентов');
+  // r8955 §13: the pool lives per chat now, so finished jobs age out instead of
+  // blocking new spawns for the rest of the conversation.
+  if(this.jobs.size>=40)for(const [id,old] of this.jobs){if(this.jobs.size<40)break;if(old.status!=='running')this.jobs.delete(id);}
   if(this.jobs.size>=40)throw Error('Лимит подзадач в одном запросе: 40');
   const job={id:crypto.randomUUID(),task,status:'running',stage:'Подготовка',steps:0,controller:new AbortController()};
   this.jobs.set(job.id,job);this.changed();
@@ -142,7 +145,7 @@ class SubagentPool {
   const signal=job.controller.signal;
   let abort;
   const cancelled=new Promise((_,reject)=>{abort=()=>reject(Error('Остановлено'));signal.addEventListener('abort',abort,{once:true});});
-  const work=Promise.resolve().then(()=>{if(signal.aborted)throw Error('Остановлено');return execute(signal,update);});
+  const work=Promise.resolve().then(()=>{if(signal.aborted)throw Error('Остановлено');return execute(signal,update,job);});
   job.promise=Promise.race([work,cancelled]).then(result=>{
    if(signal.aborted)throw Error('Остановлено');
    if(!result||typeof result!=='object')throw Error('Подагент не вернул отчёт');

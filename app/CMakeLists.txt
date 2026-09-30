@@ -37,6 +37,8 @@ add_executable(rooted WIN32
   src/scheme.h
   src/shell.cc
   src/shell.h
+  src/jumplist.cc
+  src/jumplist.h
   src/storage.cc
   src/storage.h
   src/hotkeys.cc
@@ -97,7 +99,7 @@ target_compile_definitions("rooted" PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 # "${CEF_ROOT}" resolves include/cef_*.h; "src" lets src/filter/*.cc include
 # their own headers as "filter/filter_engine.h" from any directory.
 target_include_directories("rooted" PRIVATE "${CEF_ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries("rooted" PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} winhttp crypt32 shell32 shlwapi ole32 advapi32 dwmapi ws2_32 bcrypt credui windowsapp)
+target_link_libraries("rooted" PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} winhttp crypt32 shell32 shlwapi ole32 advapi32 dwmapi propsys ws2_32 bcrypt credui windowsapp)
 
 # Wide-char entry point for the WIN32 subsystem (wWinMain below).
 # The resource compiler embeds the complete application manifest (resource 1/24).

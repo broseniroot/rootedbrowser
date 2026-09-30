@@ -422,8 +422,18 @@
     if (/newtab/.test(path) || document.getElementById("greetingTitle")) return "newtab";
     return "internal";
   }
+  // BUGS-r8955 §15: a document keeps the concrete scope it first resolved with
+  // a <body>. A transient re-detect (body class churn during heavy chat
+  // re-renders) fell back to "internal" and flashed the default palette.
+  let stickyScope = "";
+  function stableScope() {
+    const scope = detectScope();
+    if (!document.body) return scope;
+    if (scope !== "internal" || !stickyScope) { if (scope !== "internal") stickyScope = scope; return scope; }
+    return stickyScope;
+  }
   function effective(value, forcedScope = "") {
-    const scope = forcedScope || detectScope();
+    const scope = forcedScope || stableScope();
     const base = clone(value); base.scopes = {};
     let out = base;
     const errorSurface = scope.startsWith("error");
@@ -679,10 +689,19 @@
   function readCache() { try { return JSON.parse(localStorage.getItem(CACHE_KEY) || "null"); } catch (_) { return null; } }
   let nativeRevision = -1;
   let loadPending = null;
+  // §15 diagnostics: the last applies (source, revision, scope, theme) stay
+  // inspectable as window.__rootedDesignLog without spamming the console.
+  const applyLog = [];
+  Object.defineProperty(window, "__rootedDesignLog", { value: applyLog, configurable: true });
   function apply(input, options = {}) {
     const report = validate(input);
     if (!report.valid) throw new Error(report.errors.join("\n"));
     const authority = R.native && ['native','native-event','save','reset','profile-save','profile-activate'].includes(options.source);
+    // Once the native design is known, a cached/default copy must never win
+    // mid-session (the "random default theme" flash in the AI panel).
+    if (R.native && nativeRevision >= 0 && ['startup-cache','fallback','cache','storage'].includes(options.source)) return clone(state);
+    applyLog.push({ at: Date.now(), source: options.source || "apply", revision: report.value.revision, theme: report.value.appearance?.theme, accent: report.value.appearance?.accent });
+    if (applyLog.length > 40) applyLog.shift();
     if (authority && report.value.revision < nativeRevision) return clone(state);
     if (authority && ['native','native-event'].includes(options.source) && report.value.revision === nativeRevision) return clone(state);
     if (authority) nativeRevision = report.value.revision;

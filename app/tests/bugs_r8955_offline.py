@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Offline regression for reports/BUGS-r8955-owner-2026-09-26.md.
+
+Source-contract checks only: native (MSVC/CEF) behaviour and visuals remain a
+manual Windows gate. Each check names the report section it protects.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import json
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+FAILURES: list[str] = []
+
+
+def read(rel: str) -> str:
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def check(name: str, ok: bool) -> None:
+    print(("PASS " if ok else "FAIL ") + name)
+    if not ok:
+        FAILURES.append(name)
+
+
+shell = read("src/shell.cc")
+panels = read("src/panels.cc")
+ai_cc = read("src/ai.cc")
+scheme = read("src/scheme.cc")
+ctx = read("src/context_menu.cc")
+main = read("src/rooted_main.cc")
+cmake = read("CMakeLists.txt")
+ai_js = read("ui-source/ai.js")
+ai_core = read("ui-source/ai-core.js")
+runtime = read("ui-source/agent-runtime.js")
+view = read("ui-source/chat-view.js")
+common = read("ui-source/common.js")
+omnibox = read("ui-source/omnibox.js")
+app_js = read("ui-source/app.js")
+design_api = read("ui-source/design-api.js")
+design_page = read("ui-source/design-page.js")
+ai_css = read("ui-source/ai.css")
+newtab = read("ui-source/newtab-base.html")
+contract = json.loads(read("api/rooted-api.source.json"))
+
+# §1 popups paint their own background, no GDI region corners.
+check("§1 no popup window regions", "RootedClipPopupWindow(" not in shell)
+for page in ("shields-popup.html", "downloads-popup.html"):
+    check(f"§1 {page} paints html background", "html{background:var(--bg)}" in read("ui-source/" + page))
+# §2 chevron flips while the picker is open.
+check("§2 chevron rotates on aria-expanded", '[aria-expanded="true"] .chip-chevron' in ai_css)
+# §4 range fill follows the value; wheel stepping.
+check("§4 range fill variable", "--range-fill" in design_page and "syncRangeFills" in design_page)
+check("§4 wheel over slider steps value", "wheel" in design_page)
+# §5 toolbar popup hide forces a parent repaint.
+check("§5 popup hide repaints parent + DwmFlush", "RootedHideToolbarPopup" in panels and "DwmFlush" in panels)
+# §6 first frame uses the cached themed surface.
+check("§6 boot surface cached", "RootedBootSurfaceFallback()" in main and "boot-surface.txt" in main)
+# §7 clean rooted:// routes.
+check("§7 cleanUiUrl exported", "cleanUiUrl" in common and "R.cleanUiUrl" in omnibox)
+check("§7 canonical route drops .html", '"providers","providers.html"' in scheme.replace(" ", ""))
+# §8 omnibox keeps select-all after the focusing click.
+check("§8 omnibox populated flag", "populated" in omnibox and "omniboxPointerFocus" in app_js)
+# §9 newtab logo, hint colour, open selected URL.
+check("§9 newtab R-logo removed", '<svg class="brand-mark"' not in newtab)
+check("§9 hint uses one colour", ".shortcut kbd, .shortcut span { color: var(--muted); }" in newtab)
+check("§9 open selected URL in new tab", "OpenSelectionUrl" in ctx and "SelectedWebUrl" in ctx)
+# §10 taskbar identity + jump list.
+check("§10 AppUserModelID at startup", "RootedJumpListSetAppId();" in main and "SetCurrentProcessExplicitAppUserModelID" in read("src/jumplist.cc"))
+check("§10 jump list built", "ICustomDestinationList" in read("src/jumplist.cc") and "src/jumplist.cc" in cmake)
+# §11/§13 subagents: per-chat registry, transcript, open state in data.
+check("§13 per-chat subagent pool", "function chatPool(target)" in ai_js and "run.pool ||= chatPool(run.chat)" in ai_js)
+check("§13 lost tasks are reported honestly", "Задача не пережила перезапуск" in ai_js)
+check("§13 askUser wait keeps subagents", "if(!target.waiting)run.pool?.cancelAll();" in ai_js)
+check("§11 transcript exposed to the card", "job.transcript=messages" in ai_js and "execute(signal,update,job)" in runtime)
+check("§11 open state stored in data", "subagentOpen" in ai_js)
+# §12 no duplicate live status in the message header.
+check("§12 no '· отвечает' header", "· отвечает" not in view)
+# §14 closeTab tool, agent tabs only.
+check("§14 closeTab in contract", any(t["name"] == "closeTab" for t in contract["aiTools"]))
+check("§14 native closeTab limited to agent tabs", 'op=="closeTab"' in ai_cc and "agentTabs.insert" in ai_cc and "not opened by the agent" in ai_cc)
+check("§14 prompt tab hygiene", "closeTab" in ai_core and "Гигиена вкладок" in ai_core)
+# §15 design never falls back to cached/default once native is known.
+check("§15 no default flash mid-session", "nativeRevision >= 0 && ['startup-cache','fallback','cache','storage']" in design_api)
+check("§15 apply log", "__rootedDesignLog" in design_api)
+# §16 plan status normalisation and progress.
+check("§16 plan status synonyms", "in_progress:\"running\"" in ai_js and "completed:\"done\"" in ai_js)
+check("§16 plan reminder", "planReminder" in ai_js)
+# §19 live activity timer.
+check("§19 activity clock", "syncClock()" in view and "setInterval" in view)
+# §20 debugger pauses never hang page tools.
+check("§20 setSkipAllPauses after Debugger.enable", ai_cc.count("Debugger.setSkipAllPauses") >= 2)
+check("§20 explicit timeout reason", "CdpWhy(" in ai_cc)
+# §21 AI panel motion without per-tick region erase.
+check("§21 no redraw region per tick", "SetWindowRgn(ai_hwnd,region,TRUE)" not in shell and "need_clip" in shell)
+# §22 last selected model persists.
+check("§22 last model remembered", "rooted.ai.lastModel" in ai_js and "rememberModel(" in ai_js)
+# §23 summary note stays inside the running turn.
+check("§23 summary is part of the activity row", 'm.event === "summary" && turn !== "start"' in view)
+
+if FAILURES:
+    print(f"{len(FAILURES)} failure(s)")
+    sys.exit(1)
+print("BUGS-r8955 offline contract: PASS")

@@ -538,7 +538,24 @@
       else a.removeAttribute("aria-current");
     });
   }
+  // BUGS-r8955 §7: one mapping from internal rooted://app/<page>.html URLs to
+  // the clean routes users type (rooted://shields, rooted://passwords, ...).
+  // Mirrors RootedCanonicalUiUrl() in src/scheme.cc (route -> page).
+  const CLEAN_UI_ROUTES = {"settings.html":"settings","design.html":"design","automation.html":"automation","modules.html":"modules","import.html":"import","hotkeys.html":"hotkeys","downloads.html":"downloads","shields.html":"shields","providers.html":"providers","password-manager.html":"passwords","history.html":"history","bookmarks.html":"bookmarks"};
+  function cleanUiUrl(url) {
+    const text = String(url || "");
+    const m = /^rooted:\/\/app\/([a-z0-9-]+\.html)(\?[^#]*)?(#.*)?$/i.exec(text);
+    if (!m) return text.replace(/^rooted:\/\/(history|bookmarks|settings|downloads|shields|passwords)\/$/, "rooted://$1");
+    const page = m[1].toLowerCase(), query = m[2] || "", hash = m[3] || "";
+    if (page === "data.html") {
+      const tab = /[?&]tab=(history|bookmarks)\b/.exec(query);
+      if (tab) return "rooted://" + tab[1] + hash;
+    }
+    const route = CLEAN_UI_ROUTES[page];
+    return route ? "rooted://" + route + query + hash : text;
+  }
   window.RootedUI = {
+    cleanUiUrl,
     native,
     preview,
     query,

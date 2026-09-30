@@ -5,6 +5,7 @@
 #include "modules.h"
 #include "storage.h"
 #include "design.h"
+#include "jumplist.h"
 #include <windows.h>
 #include <dwmapi.h>
 #pragma comment(lib, "dwmapi.lib")
@@ -103,6 +104,27 @@ std::wstring GetRootedDataDir() {
   return dir;
 }
 
+// BUGS-r8955 §6: CefSettings.background_color is fixed before storage/Design
+// load, so it used to be the hard-coded default green-dark surface (visible on
+// launch and for the first frame of new views). The last themed surface is
+// cached in a tiny plain file and read back with no CEF dependency.
+unsigned int RootedBootSurfaceFallback() {
+  std::ifstream in(GetRootedDataDir() + L"\\boot-surface.txt");
+  std::string hex;
+  if (in >> hex && hex.size() == 8 && hex.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos) {
+    const unsigned long v = std::stoul(hex, nullptr, 16);
+    return static_cast<unsigned int>(v) | 0xFF000000u;
+  }
+  return CefColorSetARGB(255, 19, 25, 22);
+}
+void RootedRememberBootSurface(unsigned int argb) {
+  char hex[9] = {};
+  ::sprintf_s(hex, "%08X", argb | 0xFF000000u);
+  if (RootedBootSurfaceFallback() == (argb | 0xFF000000u)) return;
+  std::ofstream out(GetRootedDataDir() + L"\\boot-surface.txt", std::ios::trunc);
+  out << hex;
+}
+
 void EnsureWindowClass(HINSTANCE hInstance) {
   static bool registered = false;
   if (registered) {
@@ -123,6 +145,7 @@ void EnsureWindowClass(HINSTANCE hInstance) {
   // CefInitialize, libcef загружен. Регистрируется один раз — стартового кадра
   // достаточно: дальше клиентскую область полностью перекрывает CEF.
   const unsigned int boot_bg = RootedThemeSurfaceArgb();
+  RootedRememberBootSurface(boot_bg);
   wc.hbrBackground = ::CreateSolidBrush(
       RGB((boot_bg >> 16) & 255, (boot_bg >> 8) & 255, boot_bg & 255));
   wc.lpszClassName = L"RootedMainWindow";
@@ -372,7 +395,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // Global fallback for any view CEF creates before a per-browser colour
   // applies (the default is opaque white). Storage is not loaded yet, so this
   // is the default dark surface; every browser still passes its themed colour.
-  settings.background_color = CefColorSetARGB(255, 19, 25, 22);
+  settings.background_color = RootedBootSurfaceFallback();
 
   if (!CefInitialize(main_args, settings, app.get(), nullptr)) {
     RootedFinishProcessLifecycle();
@@ -381,6 +404,8 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // Main thread is now the CEF browser UI thread.
 
   ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  // BUGS-r8955 §10: one taskbar identity for every window + the jump list.
+  RootedJumpListSetAppId();
   RootedShell::SetSessionPath(GetRootedDataDir() + L"\\session.json");
   RootedStorage::SetDataDir(GetRootedDataDir());
   // Ф4: filter lists + shield settings live under <profile>\filters\ and must
@@ -402,6 +427,8 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   }
 
   CreateRootedWindow(startup_url, n_cmd_show);
+  // BUGS-r8955 §10: tasks + recently closed in the taskbar jump list.
+  RootedJumpListUpdateNow({});
   RootedModulesStartHost();
 
   CefRunMessageLoop();

@@ -16,7 +16,7 @@ enum {
  OpenMedia, SaveMedia, CopyMediaAddress, MediaPlayPause, MediaMute, MediaLoop,
  MediaControls, MediaPip,
  SearchSelection, PasteAsPlainText, OpenFrame, ReloadFrame,
- InspectElement, HideElement
+ InspectElement, HideElement, OpenSelectionUrl
 };
 bool Web(const std::string& s){return s.rfind("https://",0)==0||s.rfind("http://",0)==0;}
 // blob:/data: источники грузятся самим движком, поэтому их тоже можно сохранять.
@@ -95,6 +95,18 @@ void RunMediaJs(CefRefPtr<CefFrame> f,int x,int y,const std::string& action){
      "if(!m)return;try{"+action+"}catch(e){}})()";
  f->ExecuteJavaScript(js,f->GetURL(),0);
 }
+// BUGS-r8955 §9: selected text that is a complete http(s) address opens
+// directly. The TARGET must be web; the page it was selected on may be rooted://.
+std::string SelectedWebUrl(const std::string& raw){
+ size_t a=raw.find_first_not_of(" \t\r\n"),b=raw.find_last_not_of(" \t\r\n");
+ if(a==std::string::npos||b-a+1>2048)return "";
+ std::string text=raw.substr(a,b-a+1);
+ if(text.find_first_of(" \t\r\n")!=std::string::npos)return "";
+ CefURLParts parts;if(!CefParseURL(text,parts))return "";
+ const std::string scheme=CefString(&parts.scheme);
+ if((scheme!="http"&&scheme!="https")||CefString(&parts.host).empty()||!CefString(&parts.username).empty()||!CefString(&parts.password).empty())return "";
+ return text;
+}
 }  // namespace
 void ContentClient::OnBeforeContextMenu(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame> f,CefRefPtr<CefContextMenuParams> p,CefRefPtr<CefMenuModel> m){
  m->Clear();
@@ -135,6 +147,7 @@ void ContentClient::OnBeforeContextMenu(CefRefPtr<CefBrowser> b,CefRefPtr<CefFra
  if(!selection.empty()){
   const std::wstring label=Ellipsize(selection,32);
   if(!label.empty()){
+   if(!SelectedWebUrl(selection).empty())m->AddItem(OpenSelectionUrl,L"Открыть ссылку в новой вкладке");
    m->AddItem(SearchSelection,(L"Искать «"+label+L"» в "+SearchEngineName()).c_str());
    m->AddSeparator();
   }
@@ -233,6 +246,11 @@ bool ContentClient::OnContextMenuCommand(CefRefPtr<CefBrowser> b,CefRefPtr<CefFr
       "await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);}"
       "catch(e){try{await navigator.clipboard.writeText("+JsLiteral(source)+");}catch(_){}}})()";
   f->ExecuteJavaScript(js,url,0);
+  return true;
+ }
+ if(id==OpenSelectionUrl){
+  const std::string target=SelectedWebUrl(p->GetSelectionText());
+  if(!target.empty())shell_->NewTab(target);
   return true;
  }
  if(id==SearchSelection){

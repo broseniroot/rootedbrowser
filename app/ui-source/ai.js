@@ -192,8 +192,12 @@
     try { used = S.estimate(A.effective(chat)) + S.estimate(C.SYSTEM) + S.estimate(C.tools) + S.estimate($("prompt").value || ""); } catch {}
     setContextMeter(used, total, `Контекст: ≈ ${Math.round(used).toLocaleString("ru-RU")} / ${total.toLocaleString("ru-RU")} токенов`);
   }
+  // r8955 §22: the last explicitly chosen model is a global default for new
+  // chats and restarts; it used to fall back to the first catalog entry.
+  function lastModel(){try{return localStorage.getItem("rooted.ai.lastModel")||"";}catch{return "";}}
+  function rememberModel(value){if(!value)return;try{localStorage.setItem("rooted.ai.lastModel",value);}catch{}}
   function models() {
-    const old = chat.preferences.model || $("model").value;
+    const old = $("model").value;
     $("model").replaceChildren();
     for (const p of enabled())
       for (const id of p.models || [])
@@ -202,8 +206,8 @@
         );
     if (!$("model").options.length)
       $("model").append(new Option("Подключить модель…", ""));
-    if ([...$("model").options].some((o) => o.value === old))
-      $("model").value = old;
+    const wanted = [chat.preferences.model, lastModel(), old].find(v => v && [...$("model").options].some(o => o.value === v));
+    if (wanted) $("model").value = wanted;
     reasoning();
     picker?.refresh();
   }
@@ -538,6 +542,8 @@
     details.append(summary);
     for (const item of chat.plan) {
       const p = document.createElement("div");
+      p.className = "plan-step";
+      p.dataset.status = item.status;
       p.textContent =
         ({ pending: "○", running: "◌", done: "✓", failed: "!" }[item.status] ||
           "○") +
@@ -565,8 +571,7 @@
       active: !!active,
     });
     renderPlan();renderRecovery();renderUsage();renderWaiting();refreshContextMeter();
-    const tasks=$("subagentTasks");
-    if(tasks)tasks.hidden=tasks.dataset.chatId!==chat.id||!tasks.children.length;
+    renderSubagents(null);
   }
   function addError(text, target = chat) {
     target.messages.push({ role: "error", text });
@@ -711,35 +716,66 @@
       });
     });
   }
+  // r8955 §13: one subagent registry per chat. It used to live on the run
+  // object, so every resumed run (askUser answer, retry, compaction) started
+  // with an empty pool and status/list returned «Подагент не найден»/[].
+  const subagentOpen=new Map();
+  function subagentTranscript(job){
+    const list=document.createElement('ol');list.className='subagent-transcript';
+    for(const m of job.transcript||[]){
+      const li=document.createElement('li');li.dataset.role=m.role;
+      if(m.role==='tool'){li.className='tool-row';li.textContent=(m.error?'✕ ':'✓ ')+m.name+' — '+String(JSON.stringify(m.data)||'').slice(0,400);}
+      else{
+        if(m.reasoning_content){const think=document.createElement('details');think.className='model-thinking';const s=document.createElement('summary');s.textContent='Рассуждения';const b=document.createElement('div');b.textContent=String(m.reasoning_content).slice(0,4000);think.append(s,b);li.append(think);}
+        const text=document.createElement('div');text.textContent=(m.role==='user'?'Задача: ':'')+String(m.text||(m.calls?.length?'Вызовы: '+m.calls.map(c=>c.name).join(', '):'')).slice(0,4000);li.append(text);
+      }
+      list.append(li);
+    }
+    return list;
+  }
   function renderSubagents(run){
-    const box=$("subagentTasks");if(!box||run.chat!==chat)return;
-    const jobs=run.pool.snapshot();box.dataset.chatId=run.chat.id;box.hidden=!jobs.length;
+    const box=$("subagentTasks");const pool=run?.pool||poolStore().get(chat.id||chat);
+    if(!box||(run&&run.chat!==chat))return;
+    const jobs=pool?pool.snapshot():[];box.dataset.chatId=chat.id;box.hidden=!jobs.length;
     const rows=new Map([...box.children].map(row=>[row.dataset.id,row]));
+    for(const [id,row] of rows)if(!jobs.some(j=>j.id===id))row.remove();
     for(const job of jobs){
       let row=rows.get(job.id);
       if(!row){
-        row=document.createElement('details');row.dataset.id=job.id;
+        row=document.createElement('details');row.dataset.id=job.id;row.className='subagent-card';
         const title=document.createElement('summary');title.textContent=job.task;
         const status=document.createElement('span');status.className='subagent-status';
         const result=document.createElement('p');
-        const cancel=document.createElement('button');cancel.type='button';cancel.className='quiet-button';cancel.textContent='Остановить подзадачу';cancel.onclick=()=>run.pool.cancel(job.id);
-        row.append(title,status,result,cancel);box.append(row);
+        const steps=document.createElement('div');steps.className='subagent-steps';
+        const cancel=document.createElement('button');cancel.type='button';cancel.className='quiet-button';cancel.textContent='Остановить подзадачу';cancel.onclick=()=>pool.cancel(job.id);
+        row.append(title,status,result,steps,cancel);box.append(row);
+        // §11: open state lives in data (subagentOpen), not only in the DOM,
+        // so status updates / chat switches never collapse an expanded card.
+        row.open=!!subagentOpen.get(job.id);
+        row.addEventListener('toggle',()=>{subagentOpen.set(job.id,row.open);if(row.open)requestAnimationFrame(()=>row.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.motion==='none'?'auto':'smooth'}));});
       }
-      // Preserve keyboard focus and expanded reports while progress changes.
+      if(row.open!==!!subagentOpen.get(job.id))row.open=!!subagentOpen.get(job.id);
       row.dataset.status=job.status;
       row.querySelector('.subagent-status').textContent=job.stage+(job.steps?' · шаг '+job.steps:'');
-      row.querySelector('p').textContent=job.report||job.error||'Работает параллельно с основным помощником. Показываются действия, не скрытые рассуждения.';
+      row.querySelector('p').textContent=job.report||job.error||'Работает параллельно с основным помощником.';
+      const full=pool.jobs.get(job.id);
+      row.querySelector('.subagent-steps').replaceChildren(subagentTranscript(full||{}));
       row.querySelector('button').hidden=job.status!=='running';
     }
   }
   async function runSubagent(call,run){
     if(!agentOptions.subagents)throw Error("Подагенты выключены пользователем");
     if((run.depth||0)>=1)throw Error("Максимальная глубина подагента: 1");
-    run.pool ||= new A.SubagentPool(()=>renderSubagents(run));
+    run.pool ||= chatPool(run.chat);
     const action=call.args?.action||'spawn',id=String(call.args?.id||'');
-    if(action==='list')return {tasks:run.pool.snapshot()};
-    if(action==='status'){const task=run.pool.snapshot(id)[0];if(!id||!task)throw Error('Подагент не найден');return task;}
-    if(action==='cancel')return run.pool.cancel(id);
+    const registry=run.chat.subagents||(run.chat.subagents=[]);
+    if(action==='list'){const live=run.pool.snapshot();const lost=registry.filter(k=>!live.some(t=>t.id===k.id)).map(k=>({id:k.id,task:k.task,status:'lost',stage:'Задача не пережила перезапуск браузера',untrusted:true}));return {tasks:[...live,...lost]};}
+    if(action==='status'){
+      const task=run.pool.snapshot(id)[0];if(task)return task;
+      if(id&&registry.some(k=>k.id===id))return {id,status:'lost',stage:'Задача не пережила перезапуск браузера или была очищена; запустите её заново',untrusted:true};
+      throw Error('Подагент не найден: проверьте id через action:"list"');
+    }
+    if(action==='cancel'){if(!run.pool.jobs.has(id)&&registry.some(k=>k.id===id))return {id,status:'lost'};return run.pool.cancel(id);}
     if(action!=='spawn')throw Error('Неизвестное действие подагента');
     const task=String(call.args?.task||"").trim();if(!task||task.length>12000)throw Error("Задача подагента: 1–12000 символов");
     const defaults=["tabs","frames","snapshot","query","inspect","findText","extract","styles","source","browserHelp","modulesList","modulesReadCode","modulesAnalyzeCode"];
@@ -755,9 +791,13 @@
     // Intersect with the actual advertised tools, not merely the global catalog.
     allowed=allowed.filter(name=>run.allowedTools?.has(name));
     if(!allowed.length)throw Error('Нет доступных инструментов в правах основного запроса');
-    return run.pool.spawn(task,async(signal,update)=>{
+    const spawned=run.pool.spawn(task,async(signal,update,job)=>{
       const child={...run,depth:1,pool:null,children:new Set(),abort:{signal},stopped:false,stage:'Подготовка',update};
       const messages=[{role:'user',turnStart:true,text:task}];let last='',used=0;
+      // §11: expose the child's dialogue (messages, reasoning, tool rows) to the card.
+      if(job)job.transcript=messages;
+      const guard=new AbortController();run.children?.add(guard);signal.addEventListener('abort',()=>guard.abort(),{once:true});
+      try{
       const meta=run.modelMeta,p=run.provider,item=run.item;
       for(let step=0;step<maxSteps;step++){
         if(run.stopped||signal.aborted)throw Error('Остановлено');
@@ -786,7 +826,17 @@
         }
       }
       return {report:last||'Подагент не сформировал итог.',steps:used,incomplete:true,untrusted:true};
+      }finally{run.children?.delete(guard);}
     });
+    registry.push({id:spawned.id,task:task.slice(0,240)});if(registry.length>40)registry.splice(0,registry.length-40);
+    return spawned;
+  }
+  // Hoisted (function declarations), so early renders never hit a TDZ.
+  function poolStore(){return poolStore.map||(poolStore.map=new Map());}
+  function chatPool(target){
+    const key=target.id||target;let pool=poolStore().get(key);
+    if(!pool){pool=new A.SubagentPool(()=>renderSubagents({chat:target,pool}));poolStore().set(key,pool);}
+    return pool;
   }
   async function tool(call, run) {
     if (run.stopped || run.abort?.signal.aborted) throw Error("Остановлено");
@@ -803,17 +853,28 @@
       const steps = call.args?.steps;
       if (!Array.isArray(steps) || steps.length > 20)
         throw Error("План: не более 20 шагов");
-      run.chat.plan = steps.map((s) => ({
-        text: String(s.text || "").slice(0, 240),
-        status: ["pending", "running", "done", "failed"].includes(s.status)
-          ? s.status
-          : "pending",
-      }));
-      renderPlan();
+      // r8955 §16: providers send completed/in_progress/✓ etc.; unknown statuses
+      // used to collapse to "pending", freezing the card at 0/N forever.
+      const STATUS={pending:"pending",todo:"pending",not_started:"pending",queued:"pending",running:"running",in_progress:"running",active:"running",current:"running",doing:"running",done:"done",completed:"done",complete:"done",finished:"done",success:"done",ok:"done",failed:"failed",error:"failed",blocked:"failed",cancelled:"failed",skipped:"done"};
+      const prev = run.chat.plan || [];
+      run.chat.plan = steps.map((s, i) => {
+        const text = String(typeof s === "string" ? s : s?.text || prev[i]?.text || "").slice(0, 240);
+        const raw = String(typeof s === "string" ? "" : s?.status || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+        return { text, status: STATUS[raw] || (raw ? "pending" : prev.find(x => x.text === text)?.status || "pending") };
+      });
+      run.chat.planTouched = run.toolCalls || 0;
+      renderPlan();persist(false, run.chat);
       return { updated: true, steps: run.chat.plan };
     }
     if (!C.tools.some((t) => t.name === call.name))
       throw Error("Неизвестный инструмент");
+    // §16: work has visibly started — highlight the first open step instead of
+    // leaving every item «○» while tools run.
+    if (!run.depth && run.chat.plan?.length && !run.chat.plan.some(x => x.status === "running")) {
+      const next = run.chat.plan.find(x => x.status === "pending");
+      if (next) { next.status = "running"; if (run.chat === chat) renderPlan(); }
+    }
+    if (!run.depth) run.toolCalls = (run.toolCalls || 0) + 1;
     const data = await rpc({
       cmd: "aiTool",
       op: call.name,
@@ -821,6 +882,10 @@
       tabId: Number.isInteger(call.args?.tabId) ? call.args.tabId : run.tabId,
     });
     if (run.stopped) throw Error("Остановлено");
+    if (!run.depth && run.chat.plan?.some(x => x.status !== "done" && x.status !== "failed") && (run.toolCalls - (run.chat.planTouched || 0)) >= 8 && data && typeof data === "object" && !Array.isArray(data)) {
+      run.chat.planTouched = run.toolCalls;
+      data.planReminder = "План задачи не обновлялся 8 вызовов: если этап завершён, вызови plan с актуальными статусами (done/running).";
+    }
     if (data?.tabId) run.tabId = data.tabId;
     else if (Number.isInteger(call.args?.tabId)) run.tabId=call.args.tabId;
     return data;
@@ -843,8 +908,8 @@
     };
     run.finished=new Promise(resolve=>{run.finish=resolve;});
     active = run;
-    $("subagentTasks").hidden=true;
-    $("subagentTasks").replaceChildren();
+    run.pool=poolStore().get(target.id||target)||null;
+    renderSubagents(run.pool?run:null);
     busy();
     await new Promise(resolve=>setTimeout(resolve,0));
     let assistant;
@@ -1068,7 +1133,7 @@
         if (!answer.calls.length) {
           if(run.pool?.running.length){run.stage="Ожидаю результаты подагентов";busy();await run.pool.waitNext();continue;}
           if((run.pool?.version||0)>subagentVersion)continue;
-          run.succeeded=true;delete target.recovery;return;
+          run.succeeded=true;delete target.recovery;for(const x of target.plan||[])if(x.status==="running")x.status="done";if(target===chat)renderPlan();return;
         }
         for (const call of answer.calls) {
           const record = {
@@ -1122,7 +1187,9 @@
       if(item.images?.length&&!run.stopped)imageNotice("Не удалось отправить запрос с фото: "+e.message+" Текст и вложения остаются в истории. Можно повторить запрос или выбрать другую модель.");
       addError(e.message, target);
     } finally {
-      run.pool?.cancelAll();
+      // Keep background subagents alive while the chat waits for askUser; the
+      // resumed run reuses the same per-chat pool (§13).
+      if(!target.waiting)run.pool?.cancelAll();
       const user = target.messages.find((m) => m.requestId === (item.resumeUser||item.id));
       if (user){user.completedAt=Date.now();user.outcome=run.succeeded?"completed":run.stopped?"stopped":"error";}
       await persist(true, target);
@@ -1486,7 +1553,7 @@
       if(!all.length)return tgSend("Моделей нет. Добавьте провайдера в настройках подключений ROOTED.");
       const picked=tgPick(all,arg,"Список: /models");
       if(picked.error)return tgSend(picked.error);
-      $("model").value=picked.item.value;hideImageNotice();tgApplySelection();
+      $("model").value=picked.item.value;rememberModel(picked.item.value);hideImageNotice();tgApplySelection();
       return tgSend("Модель: "+picked.item.text+"\nМышление: "+($("reasoning").selectedOptions[0]?.text||"Default"));
     }
     if(cmd==="providers"){
@@ -1503,7 +1570,7 @@
       const provider=picked.item.provider;
       const option=[...$("model").options].find(o=>{try{return JSON.parse(o.value)[0]===provider.id;}catch{return false;}});
       if(!option)return tgSend("У провайдера "+provider.name+" нет доступных моделей.");
-      $("model").value=option.value;hideImageNotice();tgApplySelection();
+      $("model").value=option.value;rememberModel(option.value);hideImageNotice();tgApplySelection();
       return tgSend("Провайдер: "+provider.name+"\nМодель: "+option.text);
     }
     if(cmd==="think"||cmd==="effort"||cmd==="reasoning"){
@@ -1820,7 +1887,7 @@
   };
   for (const id of ["model", "reasoning", "mode", "displayMode"])
     $(id).onchange = () => {
-      if (id === "model"){hideImageNotice();const s=selection();if(s.p)markModel(s.p.id,s.id,chat,true);reasoning();}
+      if (id === "model"){hideImageNotice();rememberModel($("model").value);const s=selection();if(s.p)markModel(s.p.id,s.id,chat,true);reasoning();}
       if (id === "mode" && $("mode").value === "read")
         rpc({ cmd: "aiMode", mode: "read" }).catch((e) => note(e.message));
       chat.preferences = {
