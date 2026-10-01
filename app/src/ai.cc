@@ -430,6 +430,19 @@ void AiDispatchImpl(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiC
     states[s].chatId=id;states[s].memory=d->GetBool("memory");cb->Success("{}");return;
   }
   if(cmd=="aiMemoryAccess"){states[s].memory=d->GetBool("enabled");cb->Success("{}");return;}
+  // Round 8: chats run concurrently, so tool/checkpoint calls carry their own
+  // chat binding and access mode; the shared state is updated atomically
+  // with the call instead of by a separate aiBindChat round-trip.
+  if((cmd=="aiTool"||cmd=="aiCheckpoint")&&d->HasKey("chatId")){
+    const std::string id=d->GetString("chatId");
+    if(RootedMemoryID(id))states[s].chatId=id;
+    if(d->HasKey("memory"))states[s].memory=d->GetBool("memory");
+    if(cmd=="aiTool"){
+      const std::string mode=d->GetString("mode");if(mode=="read"||mode=="confirm"||mode=="full")states[s].mode=mode;
+      std::string interaction=d->GetString("interaction");if(interaction=="auto"||interaction=="silent")interaction="background";
+      if(interaction=="background"||interaction=="visible")states[s].interaction=interaction;
+    }
+  }
   if(cmd=="aiCheckpoint"){
     if(!states[s].memory){cb->Success("{\"disabled\":true}");return;}
     RootedMemory(states[s].chatId,"checkpoint",d,cb,true);return;
