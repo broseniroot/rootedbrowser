@@ -150,10 +150,10 @@ class SubagentPool {
    if(signal.aborted)throw Error('Остановлено');
    if(!result||typeof result!=='object')throw Error('Подагент не вернул отчёт');
    job.status=result.incomplete?'incomplete':'completed';job.stage=result.incomplete?'Достигнут лимит шагов':'Готово';job.report=String(result.report||'').slice(0,12000);
-  }).catch(error=>{job.status=signal.aborted?'cancelled':'failed';job.stage=job.status==='cancelled'?'Остановлен':'Ошибка';job.error=String(error?.message||error).slice(0,1000);}).finally(()=>{signal.removeEventListener('abort',abort);this.changed();});
+  }).catch(error=>{job.status=signal.aborted?'cancelled':'failed';job.stage=job.status==='cancelled'?'Остановлен':'Ошибка';job.error=String(error?.message||error).slice(0,1000);}).finally(()=>{job.endedAt ||= Date.now();signal.removeEventListener('abort',abort);this.changed();});
   return {id:job.id,status:job.status,background:true};
  }
- cancel(id){const job=this.jobs.get(id);if(!job)throw Error('Подагент не найден');if(job.status==='running'){job.controller.abort();job.status='cancelled';job.stage='Остановлен';this.changed();}return this.snapshot(id)[0];}
+ cancel(id){const job=this.jobs.get(id);if(!job)throw Error('Подагент не найден');if(job.status==='running'){job.controller.abort();job.status='cancelled';job.stage='Остановлен';job.endedAt=Date.now();this.changed();}return this.snapshot(id)[0];}
  cancelAll(){for(const job of this.running)this.cancel(job.id);}
  async waitNext(){const jobs=this.running;if(jobs.length)await Promise.race(jobs.map(j=>j.promise));}
 }

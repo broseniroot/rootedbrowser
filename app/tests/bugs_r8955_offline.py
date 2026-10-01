@@ -168,6 +168,10 @@ check("r8 AI panel MCP commands reach the panel dispatcher (not the settings gat
 css8 = read("ui-source/common.css")
 check("r8 no white press flash: no :active transforms, no native drag image on internal pages", ".nav-link:active{transform" not in css8 and ".button:active:not(:disabled),.quiet-button:active:not(:disabled),.icon-button:active:not(:disabled){transform" not in css8 and "-webkit-user-drag:none" in css8 and 'addEventListener("dragstart"' in read("ui-source/common.js") and ".submit:active { transform" not in read("ui-source/newtab-base.html"))
 
+cjs8 = read("ui-source/common.js"); art8 = read("ui-source/agent-runtime.js")
+check("r8 hotfix 4: narrow settings chip row scrolls with wheel/drag", 'nav.addEventListener("wheel"' in cjs8 and "nav.scrollLeft += delta * unit" in cjs8 and "setPointerCapture" in cjs8)
+check("r8 hotfix 4: finished/stopped sub-agents leave the live box", "SUBAGENT_LINGER" in ai8 and "job.endedAt ||= Date.now()" in art8 and "job.endedAt=Date.now()" in art8)
+
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")
     sys.exit(1)
