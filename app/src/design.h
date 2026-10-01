@@ -7,7 +7,7 @@
 // Native half of Rooted Design API v1. The active JSON document and named
 // design profiles are stored separately from ordinary browser settings.
 struct RootedDesignGeometry {
-  std::string tabs_position = "top";  // top | left | right
+  std::string tabs_position = "top";  // top | bottom | left | right
   int tab_height = 34;                // CSS px
   int toolbar_height = 30;
   int bookmarks_height = 26;

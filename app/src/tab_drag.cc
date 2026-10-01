@@ -37,9 +37,11 @@ void Finish(bool cancelled) {
   const UINT dpi=GetDpiForWindow(d->owner);
   // Tear off outside the configured top/left/right chrome rectangle.
   const auto design=RootedDesignCurrentGeometry();
-  const int extent=MulDiv(design.tabs_position=="top"?design.tab_height+design.toolbar_height:design.chrome_width,dpi,96);
+  const bool band=design.tabs_position=="top"||design.tabs_position=="bottom";
+  const int extent=MulDiv(band?design.tab_height+design.toolbar_height:design.chrome_width,dpi,96);
   bool outside=false;
   if(design.tabs_position=="top")outside=client.x<0||client.x>=r.right||client.y<0||client.y>=extent;
+  else if(design.tabs_position=="bottom")outside=client.x<0||client.x>=r.right||client.y<r.bottom-extent||client.y>=r.bottom;
   else if(design.tabs_position=="left")outside=client.x<0||client.x>=extent||client.y<0||client.y>=r.bottom;
   else outside=client.x<r.right-extent||client.x>=r.right||client.y<0||client.y>=r.bottom;
   const auto chrome=d->shell->NativeChromeRect();
