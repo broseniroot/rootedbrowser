@@ -172,6 +172,16 @@ cjs8 = read("ui-source/common.js"); art8 = read("ui-source/agent-runtime.js")
 check("r8 hotfix 4: narrow settings chip row scrolls with wheel/drag", 'nav.addEventListener("wheel"' in cjs8 and "nav.scrollLeft += delta * unit" in cjs8 and "setPointerCapture" in cjs8)
 check("r8 hotfix 4: finished/stopped sub-agents leave the live box", "SUBAGENT_LINGER" in ai8 and "job.endedAt ||= Date.now()" in art8 and "job.endedAt=Date.now()" in art8)
 
+# Round 8 hotfix 5.
+mcp5 = read("src/mcp.cc"); mset5 = read("ui-source/mcp-settings.js"); sh5 = read("src/shell.cc"); dz5 = read("src/design.cc")
+dp5 = read("ui-source/design-page.js"); dl5 = read("ui-source/downloads.js"); sch5 = read("src/scheme.cc"); b5 = read("ui-source/build.py")
+check("r8 hotfix 5: plan card lingers then leaves (no stuck plan)", "PLAN_LINGER" in ai8 and "planEndedAt" in ai8 and "planVisible" in ai8)
+check("r8 hotfix 5: sub-agent card shows the task message from ROOTED AI", "subagent-message" in ai8 and "Сообщение от ROOTED AI" in ai8)
+check("r8 hotfix 5: MCP multi-account (settings + AI switch when allowed)", all(x in mcp5 for x in ('"mcpAccounts"', '"mcpAccountSave"', '"mcpAccountUse"', '"mcpServerOptions"', "aiSwitch", "activeAccount")) and "mcpSwitchAccount" in ai8 and "accountsBlock" in mset5)
+check("r8 hotfix 5: bottom tabs layout native + API", '"bottom"' in dz5 and "ContentRect()" in sh5 and "PlaceOmniboxAbove" in read("src/omnibox_policy.h") and '"bottom"' in read("ui-source/design-api.js"))
+check("r8 hotfix 5: downloads page uses popup-style rows", "dl-row" in dl5 and "dl-day" in dl5)
+check("r8 hotfix 5: rich presets use layouts and bundled media", all(x in dp5 for x in ('tabsPosition:"left"', 'tabsPosition:"right"', 'tabsPosition:"bottom"', "rooted://app/bg-nebula.webm", "rooted://app/bg-dunes.svg")) and '"/bg-nebula.webm"' in sch5 and '"video/webm"' in sch5 and "b64decode" in b5)
+
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")
     sys.exit(1)

@@ -711,6 +711,14 @@ Google Fonts stylesheet генерирует `@import` первым CSS-прав
 
 Нативная область страницы начинается под суммой `tabHeight + toolbarHeight + bookmarksHeight`.
 
+### Вкладки снизу
+
+```json
+"layout": { "tabsPosition": "bottom" }
+```
+
+Вся оболочка (вкладки, панель инструментов, закладки и оконные кнопки) — полоса внизу окна той же высоты `tabHeight + toolbarHeight + bookmarksHeight`. Страница занимает окно от верхнего края; список подсказок адресной строки открывается вверх, попапы загрузок/щита — над полосой.
+
 ### Вкладки слева или справа
 
 ```json
@@ -1150,7 +1158,7 @@ C++ принимает `expectedRevision`. Если два окна редакт
 - `typography.fontUrl exceeds 3 MiB` или сообщение о недопустимом источнике шрифта;
 - `gradientSpec requires 2 to 16 stops`;
 - `invalid or unsafe keyframes`;
-- `layout.tabsPosition must be top, left or right`;
+- `layout.tabsPosition must be top, bottom, left or right`;
 - `unknown top-level key` — опечатка в корне JSON.
 
 ### Safe recovery

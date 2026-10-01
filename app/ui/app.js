@@ -502,6 +502,16 @@ $("tabstrip").addEventListener("dblclick", (e) => {
   if (e.target.closest(".tab, button, #wincontrols")) return;
   cmd({ cmd: "maxOrRestore" });
 });
+// Hotfix 5: in the sidebar / bottom layouts the empty parts of the window
+// row, the toolbar and the sidebar itself move the window as well.
+function shellDragTarget(e){
+  const pos=document.documentElement.dataset.rootedTabs;
+  if(pos!=="left"&&pos!=="right"&&pos!=="bottom")return false;
+  const t=e.target;
+  return t===document.body||t.id==="wincontrols"||t.id==="toolbar";
+}
+document.addEventListener("mousedown",(e)=>{if(e.button===0&&shellDragTarget(e))cmd({cmd:"dragWindow"});});
+document.addEventListener("dblclick",(e)=>{if(shellDragTarget(e))cmd({cmd:"maxOrRestore"});});
 
 document.addEventListener("keydown", (e) => {
   if (e.repeat) return; // no tab spam on key hold

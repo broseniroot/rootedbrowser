@@ -124,3 +124,5 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
 .design-page input[type=range]:focus,.design-page input[type=range][data-pointer-focus]:focus-visible{outline:none;box-shadow:none;filter:none}
 .design-page input[type=range]:not([data-pointer-focus]):focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}
 .design-page input[type=range]:disabled{cursor:default;opacity:.5}
+
+/* Hotfix 5: preset tags (layout/media) */.preset-tags{font-size:11px;color:var(--muted);line-height:1.2}.preset .preset-swatch{background-size:cover}

@@ -42,26 +42,30 @@
     records.delete(id);events.set(id,{version:++version,row:null});schedule();
   }
   function createRow(id){
-    const row=document.createElement(popup?'article':'div');row.className=popup?'item':'download-item';row.dataset.downloadId=String(id);
-    const icon=document.createElement('div');icon.className=popup?'file':'file-icon';icon.innerHTML=R.icon('file');
-    if(popup){
-      const copy=document.createElement('div');copy.className='copy';
-      const name=document.createElement('div');name.className='name';
-      const info=document.createElement('div');info.className='info';
-      const progress=document.createElement('progress');progress.className='download-progress';progress.max=100;
-      const actions=document.createElement('div');actions.className='actions';
-      copy.append(name,info,progress);row.append(icon,copy,actions);
-      const view={row,icon,name,info,progress,actions,state:null};
-      row.addEventListener('click',e=>{const d=records.get(id);if(e.target.closest('button')||!d||!view.openable)return;command('openDownload',id).catch(x=>R.toast(x.message));});
-      return view;
-    }
-    const copy=document.createElement('div');copy.className=popup?'copy':'row-copy';
-    const name=document.createElement('div');name.className=popup?'name':'row-title';
-    const info=document.createElement('div');info.className=popup?'info':'row-subtitle';
+    // Hotfix 5: the rooted://downloads page uses the same Brave-like row as
+    // the popup (native file icon, one-line info, round hover actions); the
+    // page adds the folder path and a few more actions.
+    const row=document.createElement('article');row.className=popup?'item':'item dl-row';row.dataset.downloadId=String(id);
+    const icon=document.createElement('div');icon.className='file';icon.innerHTML=R.icon('file');
+    const copy=document.createElement('div');copy.className='copy';
+    const name=document.createElement('div');name.className='name';
+    const info=document.createElement('div');info.className='info';
     const progress=document.createElement('progress');progress.className='download-progress';progress.max=100;
-    const actions=document.createElement('div');actions.className=popup?'actions':'download-actions';
-    copy.append(name,info,progress,actions);row.append(icon,copy);
-    return {row,name,info,progress,actions,state:null};
+    const actions=document.createElement('div');actions.className='actions';
+    copy.append(name,info,progress);
+    let where=null;if(!popup){where=document.createElement('div');where.className='where';copy.insertBefore(where,progress);}
+    row.append(icon,copy,actions);
+    const view={row,icon,name,info,where,progress,actions,state:null};
+    row.addEventListener('click',e=>{const d=records.get(id);if(e.target.closest('button')||!d||!view.openable)return;command('openDownload',id).catch(x=>R.toast(x.message));});
+    if(!popup){row.tabIndex=0;row.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target===row&&view.openable){e.preventDefault();command('openDownload',id).catch(x=>R.toast(x.message));}});}
+    return view;
+  }
+  const folderOf=path=>{const p=String(path||'');const i=Math.max(p.lastIndexOf('\\'),p.lastIndexOf('/'));return i>0?p.slice(0,i):'';};
+  const stamp=at=>{const n=Number(at)||0;if(!n)return 0;return n>1e12?n:n*1000;};
+  function dayLabel(ms){
+    if(!ms)return 'Ранее';const d=new Date(ms),t=new Date();const day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime();
+    const diff=Math.round((day(t)-day(d))/864e5);if(diff===0)return 'Сегодня';if(diff===1)return 'Вчера';
+    return d.toLocaleDateString('ru-RU',{day:'numeric',month:'long',...(d.getFullYear()!==t.getFullYear()?{year:'numeric'}:{})});
   }
   function updatePopupRow(view,d){
     const active=activeStates.has(d.state),done=d.state==='completed'||d.state==='complete',gone=done&&d.exists===false;
@@ -77,53 +81,30 @@
     else if(d.state==='interrupted'){text='Прервано · не удалось скачать файл';bad=true;}
     else if(d.state==='cancelled')text='Отменено';
     else text=labels[d.state]||'Неизвестный статус';
+    if(!popup){const ms=stamp(d.at);if(ms&&!active)text+=' · '+new Date(ms).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});if(active&&percent!==null)text=Math.floor(percent)+'% · '+text;const folder=folderOf(d.path);view.where.textContent=folder;view.where.title=d.path||'';view.where.hidden=!folder;}
     view.info.textContent=text;view.info.classList.toggle('bad',bad);
     view.row.classList.toggle('gone',gone);view.row.classList.toggle('active',active);
     view.openable=done&&!gone;view.row.classList.toggle('openable',view.openable);view.row.title=view.openable?'Открыть файл':'';
     view.progress.hidden=!active;view.progress.setAttribute('aria-label','Прогресс: '+(d.name||'файл'));
     if(percent===null)view.progress.removeAttribute('value');else view.progress.value=percent;
     fileIcon(view,d);
-    const signature=d.state+'|'+gone;if(view.state===signature)return;view.state=signature;
+    const signature=d.state+'|'+gone;if(view.state===d.state+'|'+gone)return;view.state=signature;
     const controls=[];
     if(done&&!gone)controls.push(button('Открыть',()=>command('openDownload',d.id),'button','open'),button('Показать в папке',()=>command('downloadShowInFolder',d.id),'button','folder'));
     if(d.state==='progress'||d.state==='paused')controls.push(
       button(d.state==='paused'?'Продолжить':'Пауза',()=>command('downloadControl',d.id,{action:d.state==='paused'?'resume':'pause'}),'button',d.state==='paused'?'resume':'pause'),
       button('Отменить',()=>command('downloadControl',d.id,{action:'cancel'}),'button','cancel'));
+    if(!popup&&!gone&&(done||active))controls.push(button('Копировать путь',()=>command('downloadCopyPath',d.id),'button','copy'));
     if(!active)controls.push(button('Убрать',()=>remove(d.id),'button','remove'));
     view.actions.replaceChildren(...controls);
   }
-  function updateRow(view,d){
-    if(popup)return updatePopupRow(view,d);
-    const active=activeStates.has(d.state), speed=d.state==='progress'?Math.max(0,Number(d.speed)||0):0;
-    const total=Math.max(0,Number(d.total)||0), received=Math.max(0,Number(d.received)||0);
-    const percent=total>0?Math.min(100,Math.max(0,Number.isFinite(Number(d.percent))&&Number(d.percent)>=0?Number(d.percent):received/total*100)):null;
-    view.name.textContent=d.name||'Файл';view.name.title=d.path||d.name||'';
-    let text=labels[d.state]||'Неизвестный статус';
-    if(active)text+=' · '+(percent===null?'Размер неизвестен':Math.floor(percent)+'%');
-    text+=' · '+bytes(received)+(total>0?' / '+bytes(total):'');
-    if(d.state==='progress')text+=' · '+bytes(speed)+'/с';
-    if(d.state==='progress' && Number(d.remaining)>0 && Number.isFinite(Number(d.remaining)))text+=' · осталось '+Math.ceil(d.remaining)+' с';
-    view.info.textContent=text+(!popup&&d.path?' · '+d.path:'');
-    view.progress.hidden=!active;view.progress.setAttribute('aria-label','Прогресс: '+(d.name||'файл'));
-    if(percent===null)view.progress.removeAttribute('value');else view.progress.value=percent;
-    // Keep the same row AND the same buttons while progress changes. A native
-    // update between pointer-down/up must not eat a click or lose keyboard focus.
-    if(view.state===d.state)return;
-    view.state=d.state;const controls=[];
-    if(d.state==='completed'||d.state==='complete')controls.push(
-      button('Открыть',()=>command('openDownload',d.id)),
-      button('Копировать путь',()=>command('downloadCopyPath',d.id)));
-    if(d.state==='progress'||d.state==='paused')controls.push(
-      button(d.state==='paused'?'Продолжить':'Пауза',()=>command('downloadControl',d.id,{action:d.state==='paused'?'resume':'pause'})),
-      button('Отменить',()=>command('downloadControl',d.id,{action:'cancel'})));
-    if(!active)controls.push(button('Убрать',()=>remove(d.id),'quiet-button'));
-    view.actions.replaceChildren(...controls);
-  }
+  function updateRow(view,d){return updatePopupRow(view,d);}
   function render(){
     const all=[...records.values()].sort((a,b)=>b.id-a.id), q=popup?'':$('q').value.toLocaleLowerCase('ru-RU');
     let rows=all.filter(d=>(String(d.name||'')+' '+String(d.path||'')).toLocaleLowerCase('ru-RU').includes(q));
     // Never hide an active task behind 24 newer completed rows.
     if(popup)rows=[...rows.filter(d=>activeStates.has(d.state)),...rows.filter(d=>!activeStates.has(d.state)).slice(0,24)];
+    else rows=[...rows.filter(d=>activeStates.has(d.state)),...rows.filter(d=>!activeStates.has(d.state))];
     const active=all.filter(d=>activeStates.has(d.state));
     const speed=active.reduce((n,d)=>n+(d.state==='progress'?Math.max(0,Number(d.speed)||0):0),0);
     summary.textContent=(popup?'':`Показано: ${rows.length} · `)+`Активно: ${active.length} · Сеть загрузок: ${bytes(speed)}/с`;
@@ -132,7 +113,14 @@
     for(const [id,v] of nodes)if(!ids.has(id)){v.row.remove();nodes.delete(id)}
     if(!rows.length){if(!list.querySelector('[data-empty]')){list.replaceChildren();const p=document.createElement('p');p.dataset.empty='true';p.id=popup?'empty':'downloadsEmpty';p.textContent=q?'Ничего не найдено':'Загрузок пока нет';list.append(p)}return}
     list.querySelector('[data-empty]')?.remove();let cursor=list.firstElementChild;
+    if(!popup)for(const h of list.querySelectorAll(':scope > .dl-day'))h.remove();
+    cursor=list.firstElementChild;
     for(const d of rows){let view=nodes.get(d.id);if(!view){view=createRow(d.id);nodes.set(d.id,view)}updateRow(view,d);if(cursor!==view.row)list.insertBefore(view.row,cursor);cursor=view.row.nextElementSibling}
+    if(!popup){
+      // Day headers («Сегодня», «Вчера», дата); active downloads go first.
+      let last=null;
+      for(const d of rows){const label=activeStates.has(d.state)?'Сейчас скачивается':dayLabel(stamp(d.at));if(label===last)continue;last=label;const h=document.createElement('h3');h.className='dl-day';h.textContent=label;list.insertBefore(h,nodes.get(d.id).row);}
+    }
   }
   async function refresh(){
     const serial=++request, startVersion=version;
@@ -156,12 +144,12 @@
     $('close').onclick=()=>R.send({cmd:'downloadsClose'});
     addEventListener('keydown',e=>{if(e.key==='Escape')R.send({cmd:'downloadsClose'})});
   }else{
-    R.sectionActive('downloads');list.className='download-list';$('q').oninput=schedule;
-    const tools=document.createElement('div');tools.className='p7-toolbar';
-    tools.append(button('Открыть папку',()=>command('downloadsOpenFolder')),button('Очистить завершённые',async()=>{
+    R.sectionActive('downloads');list.className='download-list dl-page-list';$('q').oninput=schedule;
+    const tools=document.createElement('div');tools.className='p7-toolbar dl-page-tools';
+    tools.append(button('Открыть папку',()=>command('downloadsOpenFolder'),'button dl-tool'),button('Очистить завершённые',async()=>{
       if(!await R.confirm({title:'Очистить завершённые загрузки?',text:'Активные загрузки и файлы на диске останутся.',accept:'Очистить'}))return;
       await command('downloadsClear',0,{deleteFiles:false});await refresh();
-    }));list.before(tools);
+    },'button dl-tool'));list.before(tools);
   }
   refresh();
 })();

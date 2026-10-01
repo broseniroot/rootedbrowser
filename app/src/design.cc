@@ -499,8 +499,8 @@ bool Validate(CefRefPtr<CefDictionaryValue> dict, std::string* error) {
   CefRefPtr<CefDictionaryValue> layout = dict->GetDictionary("layout");
   if (layout && layout->HasKey("tabsPosition")) {
     const std::string position = layout->GetString("tabsPosition");
-    if (position != "top" && position != "left" && position != "right") {
-      if (error) *error = "layout.tabsPosition must be top, left or right";
+    if (position != "top" && position != "left" && position != "right" && position != "bottom") {
+      if (error) *error = "layout.tabsPosition must be top, bottom, left or right";
       return false;
     }
   }
@@ -913,7 +913,7 @@ RootedDesignGeometry RootedDesignCurrentGeometry() {
   CefRefPtr<CefDictionaryValue> layout = root->GetDictionary("layout");
   if (layout) {
     const std::string position = layout->GetString("tabsPosition");
-    if (position == "left" || position == "right" || position == "top")
+    if (position == "left" || position == "right" || position == "top" || position == "bottom")
       result.tabs_position = position;
   }
   CefRefPtr<CefDictionaryValue> metrics = root->GetDictionary("metrics");

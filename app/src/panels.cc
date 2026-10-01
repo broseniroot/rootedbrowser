@@ -181,12 +181,10 @@ void RootedShell::ToggleAI() {
   ai_visible_=!ai_visible_;
   if(ai_creating_) return;
   ai_creating_=true;ai_visible_=true;ai_motion_progress_=0.0;
-  RECT r;::GetClientRect(main_window_,&r);auto design=RootedDesignCurrentGeometry();auto chrome=ChromeRect();
-  const bool vertical=design.tabs_position!="top";const int top=vertical?0:chrome.height;
-  const int left=vertical&&design.tabs_position=="left"?chrome.width:0;
-  const int right=vertical&&design.tabs_position=="right"?chrome.x:r.right;
+  const CefRect area=ContentRect();
+  const int top=area.y,left=area.x,right=area.x+area.width;
   const int width=(std::min)((std::max)(1,right-left),::MulDiv(410,::GetDpiForWindow(main_window_),96));
-  CefWindowInfo wi;wi.SetAsChild(main_window_,CefRect((std::max)(left,right-width),top,width,(std::max)(1,static_cast<int>(r.bottom)-top)));wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;
+  CefWindowInfo wi;wi.SetAsChild(main_window_,CefRect((std::max)(left,right-width),top,width,(std::max)(1,area.height)));wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;
   CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("ai");
   if(!CefBrowserHost::CreateBrowser(wi,new PanelClient(this,PanelKind::Ai),"rooted://app/ai.html",bs,nullptr,nullptr)) {ai_creating_=false;ai_visible_=false;}
   else NoteBrowserCreated();
@@ -196,6 +194,8 @@ CefRect RootedShell::DownloadsRect() const {
   int w=(std::min)(static_cast<int>(r.right),::MulDiv(380,dpi,96));
   int top=design.tabs_position=="top"?::MulDiv(design.tab_height+design.toolbar_height,dpi,96):8;
   int h=(std::max)(1,(std::min)(static_cast<int>(r.bottom)-top,::MulDiv(430,dpi,96)));
+  // Hotfix 5: chrome at the bottom — the card sits above the toolbar row.
+  if(design.tabs_position=="bottom"){const int anchor=static_cast<int>(r.bottom)-::MulDiv(design.tab_height+design.toolbar_height,dpi,96);h=(std::max)(1,(std::min)(anchor-8,::MulDiv(430,dpi,96)));top=(std::max)(0,anchor-h);}
   int side=::MulDiv(design.chrome_width,dpi,96),x=static_cast<int>(r.right)-w-8;
   if(design.tabs_position=="left")x=side+8;else if(design.tabs_position=="right")x=r.right-side-w-8;
   return CefRect((std::max)(0,x),top,w,h);
@@ -221,6 +221,7 @@ CefRect RootedShell::ShieldsRect() const {
   int w=(std::min)(static_cast<int>(r.right),::MulDiv(360,dpi,96));
   int top=design.tabs_position=="top"?::MulDiv(design.tab_height+design.toolbar_height,dpi,96):8;
   int h=(std::max)(1,(std::min)(static_cast<int>(r.bottom)-top,::MulDiv(470,dpi,96)));
+  if(design.tabs_position=="bottom"){const int anchor=static_cast<int>(r.bottom)-::MulDiv(design.tab_height+design.toolbar_height,dpi,96);h=(std::max)(1,(std::min)(anchor-8,::MulDiv(470,dpi,96)));top=(std::max)(0,anchor-h);}
   int side=::MulDiv(design.chrome_width,dpi,96),x=static_cast<int>(r.right)-::MulDiv(72,dpi,96)-w;
   if(design.tabs_position=="left")x=side+8;else if(design.tabs_position=="right")x=r.right-side-w-8;
   return CefRect((std::max)(8,x),top,w,h);
