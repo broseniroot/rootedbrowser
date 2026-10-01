@@ -48,7 +48,11 @@
   function applyRows(next){
     if(!editing||composing||locked||escapeClosed)return;
     const wasOpen=open;
-    rows=Array.isArray(next)?next:[];selected=0;open=!!rows.length;++model;a11y();
+    const list=Array.isArray(next)?next:[];
+    // Same rows (e.g. a network answer that only repeats kept suggestions):
+    // keep the model id so a click in flight is not dropped as stale.
+    if(wasOpen&&list.length&&list.length===rows.length&&list.every((r,i)=>r.key===rows[i].key&&r.title===rows[i].title&&r.url===rows[i].url))return;
+    rows=list;selected=0;open=!!rows.length;++model;a11y();
     if(open){live.textContent=rows.length+' подсказок. Стрелки — выбор, Enter — открыть, Escape — закрыть.';schedulePresent();}
     else if(wasOpen)quiet({cmd:'omniboxHide',immediate:false});
   }
@@ -97,7 +101,7 @@
         if(!items.length&&!exact)return; // cancelled/empty answer for an older prefix: keep current rows
         remoteSeq=seq;remote=keepPrefix(items);status=exact?(result.status||'unavailable'):'loading';rank();schedulePresent();
       }catch(_){if(seq===sequence&&editing){status='unavailable';schedulePresent();}}
-    },60);
+    },120);
   }
   function changed(){
     if(composing)return;
