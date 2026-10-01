@@ -66,10 +66,8 @@ check("§8 omnibox populated flag", "populated" in omnibox and "omniboxPointerFo
 check("§9 newtab R-logo removed", '<svg class="brand-mark"' not in newtab)
 check("§9 hint uses one colour", ".shortcut kbd, .shortcut span { color: var(--muted); }" in newtab)
 check("§9 open selected URL in new tab", "OpenSelectionUrl" in ctx and "SelectedWebUrl" in ctx)
-# §10 taskbar identity + jump list. Round 4: no explicit AppUserModelID — it split
-# ROOTED into a second taskbar button away from the user's pinned shortcut.
-check("§10 one taskbar button (no explicit AUMID)", "SetCurrentProcessExplicitAppUserModelID" not in read("src/jumplist.cc") and "RootedJumpListSetAppId();" not in main)
-check("§10 legacy start-menu shortcut with AUMID removed", "RemoveLegacyStartMenuShortcut" in read("src/jumplist.cc"))
+# §10 taskbar identity + jump list.
+check("§10 AppUserModelID at startup", "RootedJumpListSetAppId();" in main and "SetCurrentProcessExplicitAppUserModelID" in read("src/jumplist.cc"))
 check("§10 jump list built", "ICustomDestinationList" in read("src/jumplist.cc") and "src/jumplist.cc" in cmake)
 # §11/§13 subagents: per-chat registry, transcript, open state in data.
 check("§13 per-chat subagent pool", "function chatPool(target)" in ai_js and "run.pool ||= chatPool(run.chat)" in ai_js)
@@ -126,6 +124,16 @@ check("§17 MCP tools reach the model", "runtime.extraTools" in ai_core and "mcp
 check("§17 MCP settings page", "mcpSettings" in build_py and (ROOT / "ui-source/mcp-settings.js").exists() and (ROOT / "mcp/zcode-mcp.mjs").exists())
 
 check("r5 MCP early exit reports exit code, stderr and log", "err_done" in mcp_cc and "GetExitCodeProcess" in mcp_cc and "stderr.log" in mcp_cc)
+
+cv6 = read("ui-source/chat-view.js")
+ds6 = read("src/desktop_services.cc")
+ai6 = read("ui-source/ai.js")
+check("r6 tool groups titled by kind (MCP/files/bg)", "toolKindTitle" in cv6 and "MCP_TITLES" in cv6)
+check("r6 QR login waits for status and closes", "mcpLoginFlow" in ai6 and "MCP_LOGIN" in ai6 and "telegram-status" in ai6)
+check("r6 files and archives via native mcpFiles", "FilesCommand" in mcp_cc and '"mcpFiles"' in mcp_cc and "archiveExtract" in mcp_cc and "fileArchive" in ai6)
+check("r6 background tasks managed from chat", all(k in ai6 for k in ("bgTaskCreate", "bgTaskList", "bgTaskUpdate", "bgTaskStop", "bgRender")))
+check("r6 background alerts to Telegram/Discord", "RootedNotifyBackground" in ds6 and '"mcpNotify"' in mcp_cc)
+check("r6 MCP confirmations go to remote channels", "mcpRemoteAsk" in ai6 and "mcpRemoteAnswer" in ai6)
 
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")

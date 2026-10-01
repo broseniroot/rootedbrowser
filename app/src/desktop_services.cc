@@ -54,7 +54,7 @@ HttpResult Post(std::shared_ptr<RootedHttpRun> run,const std::wstring& host,cons
  }
  if(run->cancel){result.body.clear();result.error="Уведомление отменено";}return result;
 }
-std::string SendRemote(std::shared_ptr<RootedHttpRun> run,CefRefPtr<CefDictionaryValue> config,const std::string& channel,const std::string& title,bool waiting,const std::string& summary){
+std::string SendRemote(std::shared_ptr<RootedHttpRun> run,CefRefPtr<CefDictionaryValue> config,const std::string& channel,const std::string& title,bool waiting,const std::string& summary,bool background=false){
  auto target=config->GetDictionary(channel);if(!target)return "Подключение не настроено";
  std::string token=target->GetString("token"),destination=target->GetString("target");
  struct Wipe{std::string& s;~Wipe(){SecureZeroMemory(s.data(),s.size());}}wipe{token};
@@ -64,10 +64,13 @@ std::string SendRemote(std::shared_ptr<RootedHttpRun> run,CefRefPtr<CefDictionar
   auto payload=CefDictionaryValue::Create(),rich=CefDictionaryValue::Create();payload->SetString("chat_id",destination);
   std::string html=waiting?"<h3>Нужен ваш ответ</h3><p>ROOTED AI · задача на паузе</p><blockquote>Агент ожидает уточнения. Откройте панель ИИ и ответьте на вопрос.</blockquote>":"<h3>Задача завершена</h3><p>ROOTED AI · ответ готов</p>";
   const bool withSummary=!waiting&&config->GetBool("includeSummary")&&!summary.empty();
-  if(withSummary)html+="<blockquote>"+Html(SafeSummary(summary))+"</blockquote>";
+  // Background task alert (ai.js bgTask): the user asked for this message, so
+  // its title/text are always included.
+  if(background)html="<h3>"+Html(SafeTitle(title))+"</h3><p>ROOTED AI · фоновая задача</p>"+(summary.empty()?std::string():"<blockquote>"+Html(SafeSummary(summary))+"</blockquote>");
+  else if(withSummary)html+="<blockquote>"+Html(SafeSummary(summary))+"</blockquote>";
   else if(!waiting)html+="<p>Результат сохранён в вашем диалоге.</p>";
-  if(include)html+="<details><summary>О задаче</summary><p>"+Html(SafeTitle(title))+"</p></details>";
-  html+="<hr/><footer>"+std::string(withSummary?"Кратко из ответа · Полный результат в ROOTED":"Откройте ROOTED → панель ИИ")+"</footer>";
+  if(include&&!background)html+="<details><summary>О задаче</summary><p>"+Html(SafeTitle(title))+"</p></details>";
+  if(!background)html+="<hr/><footer>"+std::string(withSummary?"Кратко из ответа · Полный результат в ROOTED":"Откройте ROOTED → панель ИИ")+"</footer>";
   rich->SetString("html",html);payload->SetDictionary("rich_message",rich);
   auto response=Post(run,L"api.telegram.org",CefString("/bot"+token+"/sendRichMessage").ToWString(),L"",RootedPrivate::Json(payload));
   if(!response.error.empty())return response.error;auto d=RootedPrivate::Parse(response.body);
@@ -83,7 +86,7 @@ std::string SendRemote(std::shared_ptr<RootedHttpRun> run,CefRefPtr<CefDictionar
   if(!std::regex_match(destination,std::regex("[0-9]{5,25}"))){SecureZeroMemory(auth.data(),auth.size()*sizeof(wchar_t));return "Сервис не вернул личный канал";}
  }
  auto payload=CefDictionaryValue::Create(),mentions=CefDictionaryValue::Create(),embed=CefDictionaryValue::Create();mentions->SetList("parse",CefListValue::Create());payload->SetDictionary("allowed_mentions",mentions);
- embed->SetString("title",waiting?"ROOTED AI · ожидает уточнения":"ROOTED AI · ответ готов");embed->SetString("description",!waiting&&config->GetBool("includeSummary")&&!summary.empty()?Markdown(SafeSummary(summary)):(include?Markdown(SafeTitle(title)):"Откройте панель ИИ в браузере."));embed->SetInt("color",0xb6e9c7);auto embeds=CefListValue::Create();embeds->SetDictionary(0,embed);payload->SetList("embeds",embeds);
+ embed->SetString("title",background?SafeTitle(title):waiting?"ROOTED AI · ожидает уточнения":"ROOTED AI · ответ готов");embed->SetString("description",background?(summary.empty()?std::string("ROOTED AI · фоновая задача"):Markdown(SafeSummary(summary))):!waiting&&config->GetBool("includeSummary")&&!summary.empty()?Markdown(SafeSummary(summary)):(include?Markdown(SafeTitle(title)):"Откройте панель ИИ в браузере."));embed->SetInt("color",0xb6e9c7);auto embeds=CefListValue::Create();embeds->SetDictionary(0,embed);payload->SetList("embeds",embeds);
  auto response=Post(run,L"discord.com",CefString("/api/v10/channels/"+destination+"/messages").ToWString(),auth,RootedPrivate::Json(payload));SecureZeroMemory(auth.data(),auth.size()*sizeof(wchar_t));return response.error;
 }
 void ReplyOnUI(std::shared_ptr<RootedHttpRun> run,CefRefPtr<AiCallback> cb,HWND window,std::string error){
@@ -93,10 +96,10 @@ void ReplyOnUI(std::shared_ptr<RootedHttpRun> run,CefRefPtr<AiCallback> cb,HWND 
  if(error.empty())return;
  if(RootedShell* shell=RootedShell::ForWindow(window)){d->SetString("type","notificationResult");shell->AiEvent(RootedPrivate::Json(d));}
 }
-void Queue(CefRefPtr<CefDictionaryValue> config,const std::string& channel,const std::string& title,CefRefPtr<AiCallback> cb,HWND window,bool waiting=false,const std::string& summary=""){
+void Queue(CefRefPtr<CefDictionaryValue> config,const std::string& channel,const std::string& title,CefRefPtr<AiCallback> cb,HWND window,bool waiting=false,const std::string& summary="",bool background=false){
  auto snapshot=config->Copy(false);auto run=channel=="telegram"?telegramRun:notificationRun;
- AiRunWorker([snapshot,channel,title,cb,window,run,waiting,summary]{
-  std::string error;try{error=SendRemote(run,snapshot,channel,title,waiting,summary);}catch(...){error="Ошибка уведомления; настройки сохранены";}
+ AiRunWorker([snapshot,channel,title,cb,window,run,waiting,summary,background]{
+  std::string error;try{error=SendRemote(run,snapshot,channel,title,waiting,summary,background);}catch(...){error="Ошибка уведомления; настройки сохранены";}
   // Never return remote response bodies: a server could echo credentials there.
   if(!error.empty())error=channel+": "+error;
   CefPostTask(TID_UI,base::BindOnce(&ReplyOnUI,run,cb,window,error));
@@ -507,6 +510,14 @@ void RootedModuleNotify(const std::string& raw_title,const std::string& raw_text
  Shell_NotifyIconW(NIM_ADD,&n);n.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&n);
  n.uFlags=NIF_INFO;wcsncpy_s(n.szInfoTitle,title.c_str(),_TRUNCATE);wcsncpy_s(n.szInfo,text.c_str(),_TRUNCATE);n.dwInfoFlags=NIIF_INFO;
  Shell_NotifyIconW(NIM_MODIFY,&n);CefPostDelayedTask(TID_UI,base::BindOnce(&RemoveModuleBalloon,window),10000);
+}
+// Background task alert (ai.js bgTask → mcpNotify): a tray balloon always,
+// plus the user's notification bot channels (Telegram/Discord) when enabled.
+void RootedNotifyBackground(const std::string& title,const std::string& text){
+ RootedModuleNotify(title,text);
+ auto shell=RootedShell::Primary();HWND window=shell?shell->NativeWindow():nullptr;
+ auto config=Load();if(!config||!healthy||!window)return;
+ for(const char* k:{"telegram","discord"}){auto p=config->GetDictionary(k);if(p&&p->GetBool("enabled"))Queue(config,k,title,nullptr,window,false,text,true);}
 }
 // Files use a separate explicit native approval and only the saved personal chat.
 void RootedTelegramFile(HWND owner,CefRefPtr<CefDictionaryValue> args,std::shared_ptr<RootedHttpRun> taskRun,CefRefPtr<AiCallback> cb){

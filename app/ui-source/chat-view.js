@@ -1,6 +1,22 @@
 /* Persistent DOM, safe rich text and a display buffer independent of provider transport. */
 (function (root) {
   "use strict";
+// Tool group titles: browser actions vs MCP services vs background tasks.
+const MCP_TITLES = { telegram: "Telegram", gmail: "Gmail", mailru: "Mail.ru", discord: "Discord", steam: "Steam", github: "GitHub", zcode: "Z Code" };
+function toolKind(name) {
+  const n = String(name || "");
+  if (n.startsWith("mcp_")) return "mcp:" + (n.slice(4).split("_")[0] || "");
+  if (n === "mcpServers" || n === "mcpSetup") return "mcp:";
+  if (n.startsWith("bgTask")) return "bg";
+  if (n.startsWith("file") || n === "archive") return "files";
+  return "browser";
+}
+function toolKindTitle(kind) {
+  if (kind === "bg") return "Фоновые задачи";
+  if (kind === "files") return "Файлы";
+  if (kind?.startsWith("mcp:")) { const id = kind.slice(4); return id ? (MCP_TITLES[id] || id.replace(/^custom-.*/, "MCP-сервер")) + " · MCP" : "MCP"; }
+  return "Действия в браузере";
+}
   const md = markdownit({
     html: true,
     linkify: true,
@@ -438,8 +454,10 @@
         }
         if (m.role === "tool") {
           const stage = m.args?.task || m.task || turnTitle;
-          if (!toolSegment || toolSegment.turn !== turn || toolSegment.stage !== stage)
-            toolSegment = {turn, stage, key: "tools:" + m.uiId};
+          // Owner: MCP calls are not browser actions — own group per service.
+          const kind = toolKind(m.name);
+          if (!toolSegment || toolSegment.turn !== turn || toolSegment.stage !== stage || toolSegment.kind !== kind)
+            toolSegment = {turn, stage, kind, key: "tools:" + m.uiId};
           const key = toolSegment.key;
           let group = this.nodes.get(key);
           if (!group) {
@@ -454,7 +472,7 @@
             heading.className = "task-heading";
             // Without an explicit task title the stage is the user's own prompt;
             // repeating it above the steps read as noise.
-            heading.textContent = stage === turnTitle && !m.args?.task && !m.task ? "Действия в браузере" : stage;
+            heading.textContent = stage === turnTitle && !m.args?.task && !m.task ? toolKindTitle(toolSegment.kind) : stage;
             const count = document.createElement("span");
             count.className = "task-count";
             sum.append(heading, count);

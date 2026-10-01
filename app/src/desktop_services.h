@@ -24,6 +24,8 @@ void RootedNotificationsResume();
 void RootedRemoveNotification(HWND);
 // Local module notifications never leave the device or use Telegram/Discord.
 void RootedModuleNotify(const std::string& title,const std::string& text);
+// Background AI task alert: tray balloon + enabled Telegram/Discord channels.
+void RootedNotifyBackground(const std::string& title,const std::string& text);
 void RootedApplyPageScrollbars(CefRefPtr<CefFrame>);
 struct RootedColors{COLORREF bg,raised,text,line,accent;};
 RootedColors RootedCurrentColors();

@@ -8,6 +8,8 @@
 
 #include <windows.h>
 #include <winhttp.h>
+#include <shlobj.h>
+#include <knownfolders.h>
 
 #include <algorithm>
 #include <atomic>
@@ -27,11 +29,14 @@
 
 #include "include/cef_parser.h"
 #include "include/cef_values.h"
+#include "desktop_services.h"
 #include "private_store.h"
 #include "scheme.h"
 #include "storage.h"
 
 #pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
 
 namespace {
 
@@ -917,6 +922,239 @@ void CallCommand(CefRefPtr<CefDictionaryValue> d, CefRefPtr<Callback> cb) {
   });
 }
 
+
+// ---------------------------------------------------------------- files
+// Owner: media and archives from MCP services (Telegram downloads, mail
+// attachments). The AI may read/list/extract only inside the MCP workspace
+// (<profile>\mcp\files) and the user's Downloads folder; it may write only in
+// the workspace. Archives go through Windows' own tar.exe (libarchive: zip,
+// rar/rar5, 7z, tar.*), which refuses absolute and ".." member paths.
+namespace fs = std::filesystem;
+fs::path FilesRoot() {
+  fs::path p = fs::path(RootedStorage::DataDir()) / L"mcp" / L"files";
+  std::error_code ec;
+  fs::create_directories(p, ec);
+  return p;
+}
+fs::path DownloadsRoot() {
+  PWSTR raw = nullptr;
+  fs::path out;
+  if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &raw)) && raw) out = raw;
+  if (raw) ::CoTaskMemFree(raw);
+  return out;
+}
+std::wstring Lower(std::wstring v) { std::transform(v.begin(), v.end(), v.begin(), ::towlower); return v; }
+bool Within(const fs::path& p, const fs::path& root) {
+  if (root.empty()) return false;
+  std::error_code ec;
+  const std::wstring a = Lower(fs::weakly_canonical(p, ec).wstring()), b = Lower(fs::weakly_canonical(root, ec).wstring());
+  if (b.empty() || a.compare(0, b.size(), b) != 0) return false;
+  return a.size() == b.size() || a[b.size()] == L'\\' || a[b.size()] == L'/';
+}
+// Resolves a model-supplied path; relative paths are inside the workspace.
+bool SafePath(const std::string& raw, bool write, fs::path* out, std::string* error) {
+  fs::path p = raw.empty() ? FilesRoot() : fs::path(W(raw));
+  if (p.is_relative()) p = FilesRoot() / p;
+  std::error_code ec;
+  p = fs::weakly_canonical(p, ec);
+  if (ec) { *error = "Некорректный путь"; return false; }
+  const bool ok = Within(p, FilesRoot()) || (!write && Within(p, DownloadsRoot()));
+  if (!ok) { *error = write ? "Запись разрешена только в рабочей папке MCP: " + U(FilesRoot().wstring()) : "Доступны только рабочая папка MCP (" + U(FilesRoot().wstring()) + ") и папка «Загрузки»"; return false; }
+  *out = p;
+  return true;
+}
+// Replaces invalid UTF-8 so the JSON reply stays valid.
+std::string CleanUtf8(const std::string& in) {
+  std::string out;
+  out.reserve(in.size());
+  for (size_t i = 0; i < in.size();) {
+    const unsigned char c = in[i];
+    size_t n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+    bool valid = n && i + n <= in.size();
+    for (size_t k = 1; valid && k < n; ++k) valid = (static_cast<unsigned char>(in[i + k]) >> 6) == 2;
+    if (valid && n == 1 && c < 0x20 && c != '\n' && c != '\r' && c != '\t') valid = false;
+    if (valid) { out.append(in, i, n); i += n; } else { out += '?'; ++i; }
+  }
+  return out;
+}
+std::string MimeOf(const fs::path& p) {
+  const std::wstring e = Lower(p.extension().wstring());
+  static const std::map<std::wstring, std::string> m = {
+      {L".png", "image/png"}, {L".jpg", "image/jpeg"}, {L".jpeg", "image/jpeg"}, {L".webp", "image/webp"}, {L".gif", "image/gif"}, {L".bmp", "image/bmp"},
+      {L".mp4", "video/mp4"}, {L".webm", "video/webm"}, {L".mov", "video/quicktime"}, {L".mp3", "audio/mpeg"}, {L".ogg", "audio/ogg"}, {L".oga", "audio/ogg"}, {L".wav", "audio/wav"},
+      {L".pdf", "application/pdf"}, {L".zip", "application/zip"}, {L".rar", "application/vnd.rar"}, {L".7z", "application/x-7z-compressed"},
+      {L".tar", "application/x-tar"}, {L".gz", "application/gzip"}, {L".tgz", "application/gzip"}, {L".xz", "application/x-xz"}, {L".bz2", "application/x-bzip2"},
+      {L".ipa", "application/zip"}, {L".apk", "application/zip"}, {L".jar", "application/zip"}, {L".docx", "application/zip"}, {L".xlsx", "application/zip"}};
+  auto it = m.find(e);
+  return it == m.end() ? "" : it->second;
+}
+// Runs a process (no shell), captures stdout+stderr, kills it on timeout.
+bool RunCapture(const std::wstring& cmdline, DWORD timeout_ms, std::string* output, DWORD* code) {
+  SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+  HANDLE r = nullptr, w = nullptr;
+  if (!::CreatePipe(&r, &w, &sa, 0)) return false;
+  ::SetHandleInformation(r, HANDLE_FLAG_INHERIT, 0);
+  STARTUPINFOW si{sizeof(si)};
+  si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+  si.wShowWindow = SW_HIDE;
+  si.hStdOutput = w; si.hStdError = w; si.hStdInput = nullptr;
+  PROCESS_INFORMATION pi{};
+  std::vector<wchar_t> buf(cmdline.begin(), cmdline.end());
+  buf.push_back(0);
+  const BOOL ok = ::CreateProcessW(nullptr, buf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, FilesRoot().c_str(), &si, &pi);
+  ::CloseHandle(w);
+  if (!ok) { ::CloseHandle(r); return false; }
+  std::thread reader([r, output] {
+    char chunk[8192]; DWORD n = 0;
+    while (::ReadFile(r, chunk, sizeof(chunk), &n, nullptr) && n) if (output->size() < 2 * 1024 * 1024) output->append(chunk, n);
+    ::CloseHandle(r);
+  });
+  if (::WaitForSingleObject(pi.hProcess, timeout_ms) == WAIT_TIMEOUT) { ::TerminateProcess(pi.hProcess, 1); *output += "\n[таймаут]"; }
+  ::GetExitCodeProcess(pi.hProcess, code);
+  reader.join();
+  ::CloseHandle(pi.hThread); ::CloseHandle(pi.hProcess);
+  return true;
+}
+std::wstring TarExe() {
+  wchar_t dir[MAX_PATH] = {};
+  ::GetSystemDirectoryW(dir, MAX_PATH);
+  return std::wstring(dir) + L"\\tar.exe";
+}
+std::wstring QuoteW(const std::wstring& a) { return W(Quote(a)); }
+CefRefPtr<CefListValue> Walk(const fs::path& dir, size_t limit) {
+  auto list = CefListValue::Create();
+  std::error_code ec;
+  for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator() && list->GetSize() < limit; it.increment(ec)) {
+    if (!it->is_regular_file(ec)) continue;
+    auto item = CefDictionaryValue::Create();
+    item->SetString("path", U(it->path().wstring()));
+    item->SetDouble("size", static_cast<double>(it->file_size(ec)));
+    list->SetDictionary(list->GetSize(), item);
+  }
+  return list;
+}
+void FilesCommand(CefRefPtr<CefDictionaryValue> d, CefRefPtr<Callback> cb) {
+  const std::string op = d->GetString("op");
+  const std::string path = d->GetString("path");
+  auto num = [&](const char* k) -> double { const auto t = d->GetType(k); return t == VTYPE_INT ? d->GetInt(k) : t == VTYPE_DOUBLE ? d->GetDouble(k) : 0; };
+  const int64_t offset = static_cast<int64_t>((std::max)(0.0, num("offset")));
+  const int64_t max = static_cast<int64_t>((std::clamp)(num("maxBytes") > 0 ? num("maxBytes") : 100000.0, 1000.0, 1000000.0));
+  const std::string dest = d->GetString("dest"), text = d->GetString("text");
+  std::vector<std::string> members;
+  if (auto l = d->GetList("files")) for (size_t i = 0; i < l->GetSize() && i < 500; ++i) members.push_back(l->GetString(i));
+  Worker([cb, op, path, offset, max, dest, text, members] {
+    auto out = CefDictionaryValue::Create();
+    std::string error;
+    std::error_code ec;
+    if (op == "roots") {
+      out->SetString("workspace", U(FilesRoot().wstring()));
+      out->SetString("downloads", U(DownloadsRoot().wstring()));
+      cb->Success(Json(out)); return;
+    }
+    fs::path p;
+    const bool write = op == "writeText" || op == "archiveCreate" || op == "delete";
+    if (!SafePath(path, write, &p, &error)) { Fail(cb, error); return; }
+    if (op == "list") {
+      auto list = CefListValue::Create();
+      for (auto it = fs::directory_iterator(p, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::directory_iterator() && list->GetSize() < 500; it.increment(ec)) {
+        auto item = CefDictionaryValue::Create();
+        item->SetString("name", U(it->path().filename().wstring()));
+        const bool dir = it->is_directory(ec);
+        item->SetBool("dir", dir);
+        if (!dir) { item->SetDouble("size", static_cast<double>(it->file_size(ec))); const std::string mime = MimeOf(it->path()); if (!mime.empty()) item->SetString("mime", mime); }
+        list->SetDictionary(list->GetSize(), item);
+      }
+      if (ec) { Fail(cb, "Не удалось открыть папку: " + U(p.wstring())); return; }
+      out->SetString("path", U(p.wstring()));
+      out->SetList("entries", list);
+      cb->Success(Json(out)); return;
+    }
+    if (op == "read") {
+      const auto size = fs::file_size(p, ec);
+      if (ec) { Fail(cb, "Файл не найден: " + U(p.wstring())); return; }
+      const std::string mime = MimeOf(p);
+      out->SetString("path", U(p.wstring()));
+      out->SetDouble("size", static_cast<double>(size));
+      if (!mime.empty()) out->SetString("mime", mime);
+      FILE* f = _wfopen(p.c_str(), L"rb");
+      if (!f) { Fail(cb, "Не удалось открыть файл"); return; }
+      const bool image = mime.rfind("image/", 0) == 0;
+      if (image && size <= 8 * 1024 * 1024) {
+        std::string bytes(static_cast<size_t>(size), '\0');
+        const size_t n = fread(bytes.data(), 1, bytes.size(), f);
+        fclose(f);
+        out->SetString("image", CefBase64Encode(bytes.data(), n).ToString());
+        cb->Success(Json(out)); return;
+      }
+      _fseeki64(f, offset, SEEK_SET);
+      std::string bytes(static_cast<size_t>(max), '\0');
+      const size_t n = fread(bytes.data(), 1, bytes.size(), f);
+      fclose(f);
+      bytes.resize(n);
+      const bool binary = bytes.find('\0') != std::string::npos || (!mime.empty() && mime.rfind("text/", 0) != 0);
+      if (binary) {
+        out->SetBool("binary", true);
+        out->SetString("hint", mime.find("zip") != std::string::npos || mime.find("rar") != std::string::npos || mime.find("7z") != std::string::npos || mime.find("tar") != std::string::npos || mime.find("gzip") != std::string::npos
+            ? "Архив: используй fileArchive op=list/extract" : "Двоичный файл: содержимое не показывается");
+      } else {
+        out->SetString("text", CleanUtf8(bytes));
+        out->SetDouble("offset", static_cast<double>(offset));
+        out->SetBool("truncated", offset + static_cast<int64_t>(n) < static_cast<int64_t>(size));
+      }
+      cb->Success(Json(out)); return;
+    }
+    if (op == "writeText") {
+      if (text.size() > 4 * 1024 * 1024) { Fail(cb, "Слишком большой текст"); return; }
+      fs::create_directories(p.parent_path(), ec);
+      FILE* f = _wfopen(p.c_str(), L"wb");
+      if (!f) { Fail(cb, "Не удалось записать файл"); return; }
+      fwrite(text.data(), 1, text.size(), f);
+      fclose(f);
+      out->SetString("path", U(p.wstring()));
+      out->SetDouble("size", static_cast<double>(text.size()));
+      cb->Success(Json(out)); return;
+    }
+    if (op == "delete") {
+      if (Lower(p.wstring()) == Lower(fs::weakly_canonical(FilesRoot(), ec).wstring())) { Fail(cb, "Рабочую папку целиком удалить нельзя"); return; }
+      const auto removed = fs::remove_all(p, ec);
+      out->SetDouble("removed", static_cast<double>(removed));
+      cb->Success(Json(out)); return;
+    }
+    if (op == "archiveList" || op == "archiveExtract" || op == "archiveCreate") {
+      const std::wstring tar = TarExe();
+      if (::GetFileAttributesW(tar.c_str()) == INVALID_FILE_ATTRIBUTES) { Fail(cb, "tar.exe не найден (нужна Windows 10 1803+)"); return; }
+      std::wstring cmd;
+      fs::path target;
+      if (op == "archiveList") cmd = QuoteW(tar) + L" -tvf " + QuoteW(p.wstring());
+      else if (op == "archiveExtract") {
+        if (!SafePath(dest.empty() ? U((FilesRoot() / (p.stem().wstring() + L"_files")).wstring()) : dest, true, &target, &error)) { Fail(cb, error); return; }
+        fs::create_directories(target, ec);
+        cmd = QuoteW(tar) + L" -xf " + QuoteW(p.wstring()) + L" -C " + QuoteW(target.wstring());
+      } else {
+        // archiveCreate: path = output (.zip/.7z/.tar.gz by suffix), files = inputs.
+        if (members.empty()) { Fail(cb, "Укажите files — что упаковать"); return; }
+        cmd = QuoteW(tar) + L" -a -cf " + QuoteW(p.wstring());
+        for (const auto& m : members) {
+          fs::path in;
+          if (!SafePath(m, false, &in, &error)) { Fail(cb, error); return; }
+          cmd += L" -C " + QuoteW(in.parent_path().wstring()) + L" " + QuoteW(in.filename().wstring());
+        }
+      }
+      std::string output;
+      DWORD code = 0;
+      if (!RunCapture(cmd, 180000, &output, &code)) { Fail(cb, "Не удалось запустить tar.exe"); return; }
+      output = CleanUtf8(output);
+      if (output.size() > 60000) output = output.substr(0, 60000) + "\n…(обрезано)";
+      out->SetInt("exitCode", static_cast<int>(code));
+      out->SetString(op == "archiveList" ? "listing" : "log", output);
+      if (op == "archiveExtract") { out->SetString("dest", U(target.wstring())); out->SetList("files", Walk(target, 500)); }
+      if (op == "archiveCreate") { out->SetString("path", U(p.wstring())); out->SetDouble("size", static_cast<double>(fs::file_size(p, ec))); }
+      if (code != 0) out->SetString("error", "tar.exe завершился с кодом " + std::to_string(code) + (op == "archiveCreate" ? "" : " (повреждённый/зашифрованный архив или неподдерживаемый формат)"));
+      cb->Success(Json(out)); return;
+    }
+    Fail(cb, "Неизвестная операция: " + op);
+  });
+}
 }  // namespace
 
 bool RootedMcpQuery(const std::string& cmd, CefRefPtr<CefDictionaryValue> d, CefRefPtr<Callback> cb, bool from_ai, bool from_settings) {
@@ -925,6 +1163,13 @@ bool RootedMcpQuery(const std::string& cmd, CefRefPtr<CefDictionaryValue> d, Cef
   if (cmd == "mcpList") { cb->Success(Json(ListPayload())); return true; }
   if (cmd == "mcpTools") { ToolsCommand(cb); return true; }
   if (cmd == "mcpCall") { if (!from_ai) { cb->Failure(-3, "Tools run from the AI chat"); return true; } CallCommand(d, cb); return true; }
+  if (cmd == "mcpFiles") { if (!from_ai) { cb->Failure(-3, "Files are for the AI chat"); return true; } FilesCommand(d, cb); return true; }
+  if (cmd == "mcpNotify") {
+    if (!from_ai) { cb->Failure(-3, "AI only"); return true; }
+    RootedNotifyBackground(d->GetString("title").ToString().substr(0, 200), d->GetString("text").ToString().substr(0, 2000));
+    cb->Success("{}");
+    return true;
+  }
   if (cmd == "mcpSave") {
     // ai.html sends this only from the user's own setup card (never from a
     // model tool call); consent is the user's checkbox.
