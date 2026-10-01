@@ -783,8 +783,12 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
           return current ? current->ActiveBrowser() : nullptr;
         });
   }
+  // Settings sections are addressed by fragment (rooted://settings#mcp from
+  // the sidebar or the AI setup card): compare the page itself, not the
+  // fragment/query, otherwise every MCP call failed with «user-only».
+  const auto page_url=[&]{std::string u=frame->GetURL();const auto cut=u.find_first_of("#?");if(cut!=std::string::npos)u.resize(cut);return u;};
   if(cmd.rfind("automation",0)==0){
-    const std::string url=frame->GetURL();
+    const std::string url=page_url();
     if(url!="rooted://automation"&&url!="rooted://automation/"&&
        url!="rooted://app/automation.html"&&url!="rooted://settings"&&
        url!="rooted://settings/"&&url!="rooted://app/settings.html"){
@@ -793,7 +797,7 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
     if(RootedAutomationUiQuery(shell_,dict,callback))return true;
   }
   if(cmd.rfind("modules",0)==0||cmd.rfind("module",0)==0||cmd=="skillsList"){
-    const std::string url=frame->GetURL();
+    const std::string url=page_url();
     const bool skill_from_ai=cmd=="skillsList"&&shell_->IsAI(browser)&&
       url=="rooted://app/ai.html";
     if(!skill_from_ai&&url!="rooted://modules"&&url!="rooted://modules/"&&
@@ -805,12 +809,12 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
   }
 
   if(cmd.rfind("mcp",0)==0){
-    const std::string url=frame->GetURL();
+    const std::string url=page_url();
     if(shell_->IsAI(browser)||(url!="rooted://settings"&&url!="rooted://settings/"&&url.rfind("rooted://app/settings.html",0)!=0)){callback->Failure(-3,"MCP settings are user-only");return true;}
     return RootedMcpQuery(cmd,dict,callback,false,true);
   }
   if(cmd.rfind("notifications",0)==0){
-    const std::string url=frame->GetURL();
+    const std::string url=page_url();
     if(shell_->IsAI(browser)||(url!="rooted://settings"&&url!="rooted://settings/"&&url!="rooted://app/settings.html")){callback->Failure(-3,"Notification settings are user-only");return true;}
     return RootedNotificationSettings(dict,callback);
   }

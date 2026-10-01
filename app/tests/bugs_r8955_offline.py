@@ -161,6 +161,7 @@ check("r8 model menu item removed", 'id="modelOptions"' not in read("ui-source/a
 check("r8 search suggestions survive typing", "keepPrefix(remote)" in omni8 and "remoteSeq" in omni8)
 check("r8 popups are DWM-rounded owned windows", "RootedPopupWindowInfo(wi,main_window_,DownloadsRect()" in panels and "RootedPopupWindowInfo(window_info, main_window_, rect, true)" in shell and "DwmSetWindowAttribute(hwnd,33" in panels)
 check("r8 Brave-like downloads popup with native file icons", "Последние скачанные файлы" in read("ui-source/downloads-popup.html") and "Все скачанные файлы" in read("ui-source/downloads-popup.html") and "downloadIcon" in read("ui-source/downloads.js") and "RootedFileIconDataUri" in shell and "SHGetFileInfoW" in read("src/import_wizard.cc"))
+check("r8 settings gates ignore #section fragments (MCP user-only bug)", 'find_first_of("#?")' in shell and 'if(cmd.rfind("mcp",0)==0){\n    const std::string url=page_url();' in shell)
 
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")
