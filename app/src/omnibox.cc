@@ -29,7 +29,8 @@ struct State {
   CefRefPtr<Callback> network_callback;
   std::deque<CacheEntry> cache;
   bool closed=false,creating=false,page_ready=false,visible=false,measured=false,opening=false,closing=false;
-  int model_id=0,network_id=0,anchor_x=0,anchor_bottom=0,anchor_width=320;
+  int model_id=0,network_id=0,anchor_x=0,anchor_bottom=0,anchor_top=0,anchor_width=320;
+  bool up=false;
   int duration=180,radius=12,motion=180;
   int64_t tab_id=0,pending_tab=0;
   CefRefPtr<CefDictionaryValue> pending;
@@ -54,14 +55,18 @@ void Position(const std::shared_ptr<State>& s){
   if(!s->popup||s->closed)return;
   HWND owner=s->shell->NativeWindow(),child=s->popup->GetHost()->GetWindowHandle();
   RECT r{};GetClientRect(owner,&r);const int dpi=GetDpiForWindow(owner);auto chrome=s->shell->NativeChromeRect();
-  s->bounds=rooted::PlaceOmnibox(r.right,r.bottom,chrome.x+MulDiv(s->anchor_x,dpi,96),chrome.y+MulDiv(s->anchor_bottom,dpi,96),MulDiv(s->anchor_width,dpi,96),dpi);
+  const bool up=RootedDesignCurrentGeometry().tabs_position=="bottom";
+  s->bounds=up?rooted::PlaceOmniboxAbove(r.right,r.bottom,chrome.x+MulDiv(s->anchor_x,dpi,96),chrome.y+MulDiv(s->anchor_top,dpi,96),MulDiv(s->anchor_width,dpi,96),dpi)
+              :rooted::PlaceOmnibox(r.right,r.bottom,chrome.x+MulDiv(s->anchor_x,dpi,96),chrome.y+MulDiv(s->anchor_bottom,dpi,96),MulDiv(s->anchor_width,dpi,96),dpi);
+  if(up!=s->up&&s->popup->GetMainFrame()){s->up=up;s->popup->GetMainFrame()->ExecuteJavaScript(up?"document.documentElement.dataset.placement='up'":"delete document.documentElement.dataset.placement","rooted://app/omnibox-popup.html",0);}
   const auto& b=s->bounds;
   // Capacity stays fixed while opening/closing/re-ranking. Only the HWND region
   // changes on each tick: no Chromium viewport resize and no gray backing trail.
   SetWindowPos(child,HWND_TOP,b.x,b.y,b.width,b.height,SWP_NOACTIVATE);
   const int visible=std::clamp(static_cast<int>(std::lround(s->height)),0,b.height);
   const int radius=MulDiv(s->radius,dpi,96);
-  HRGN region=CreateRoundRectRgn(0,0,b.width+1,visible+1,radius*2,radius*2);
+  // Opening upwards reveals from the bottom edge (next to the address field).
+  HRGN region=s->up?CreateRoundRectRgn(0,b.height-visible,b.width+1,b.height+1,radius*2,radius*2):CreateRoundRectRgn(0,0,b.width+1,visible+1,radius*2,radius*2);
   if(region&&!SetWindowRgn(child,region,TRUE))DeleteObject(region);
   ShowWindow(child,visible>0&&s->measured&&!s->shell->IsFullscreen()?SW_SHOWNOACTIVATE:SW_HIDE);
 }
@@ -216,7 +221,7 @@ bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefP
   if(command=="omniboxPresent"){
     auto rows=d->GetList("rows");
     if(!ChromeFocused(s)||shell->IsFullscreen()||!rows||!rows->GetSize()||rows->GetSize()>12||Json(d).size()>65536){cb->Success("{\"shown\":false}");return true;}
-    s->anchor_x=Number(d,"x",-10000,10000);s->anchor_bottom=Number(d,"bottom",0,10000);s->anchor_width=Number(d,"width",1,10000,320);
+    s->anchor_x=Number(d,"x",-10000,10000);s->anchor_bottom=Number(d,"bottom",0,10000);s->anchor_top=Number(d,"top",0,10000,s->anchor_bottom);s->anchor_width=Number(d,"width",1,10000,320);
     s->tab_id=shell->ActiveId();s->model_id=d->GetInt("model");s->model=d->Copy(false);s->model->SetString("type","omniboxModel");s->visible=true;
     shell->HideMenu();shell->HideDownloads();shell->HideShields();
     EnsurePopup(s);Position(s);DeliverModel(s);cb->Success("{\"shown\":true}");return true;
