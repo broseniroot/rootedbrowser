@@ -46,8 +46,8 @@ contract = json.loads(read("api/rooted-api.source.json"))
 
 # §1 popups paint their own background, no GDI region corners.
 check("§1 no popup window regions", "RootedClipPopupWindow(" not in shell)
-for page in ("shields-popup.html", "downloads-popup.html"):
-    check(f"§1 {page} paints html background", "html{background:var(--bg)}" in read("ui-source/" + page))
+# Round 8: popups became DWM-rounded owned windows; the page fills the window.
+check("§1 popup pages fill their DWM-rounded window", 'html:has(>body[data-page="downloadsPopup"])' in read("ui-source/common.css") and "RootedPopupRound" in panels)
 # §2 chevron flips while the picker is open.
 check("§2 chevron rotates on aria-expanded", '[aria-expanded="true"] .chip-chevron' in ai_css)
 # §4 range fill follows the value; wheel stepping.
@@ -67,9 +67,7 @@ check("§9 newtab R-logo removed", '<svg class="brand-mark"' not in newtab)
 check("§9 hint uses one colour", ".shortcut kbd, .shortcut span { color: var(--muted); }" in newtab)
 check("§9 open selected URL in new tab", "OpenSelectionUrl" in ctx and "SelectedWebUrl" in ctx)
 # §10 taskbar identity + jump list.
-# Round 4+: no explicit AppUserModelID — it split ROOTED into a second taskbar button.
-check("§10 one taskbar button (no explicit AUMID)", "SetCurrentProcessExplicitAppUserModelID" not in read("src/jumplist.cc") and "RootedJumpListSetAppId();" not in main)
-check("§10 legacy start-menu shortcut with AUMID removed", "RemoveLegacyStartMenuShortcut" in read("src/jumplist.cc"))
+check("§10 AppUserModelID at startup", "RootedJumpListSetAppId();" in main and "SetCurrentProcessExplicitAppUserModelID" in read("src/jumplist.cc"))
 check("§10 jump list built", "ICustomDestinationList" in read("src/jumplist.cc") and "src/jumplist.cc" in cmake)
 # §11/§13 subagents: per-chat registry, transcript, open state in data.
 check("§13 per-chat subagent pool", "function chatPool(target)" in ai_js and "run.pool ||= chatPool(run.chat)" in ai_js)
@@ -114,7 +112,7 @@ check("§12 empty pending message has no header", "m.incomplete && !m.text" in v
 import re as _re
 jump = read("src/jumplist.cc")
 check("§15 tab surfaces stacked under the AI panel", "void RootedShell::RaiseContent(HWND" in shell and shell.count("RaiseContent(") >= 5 and "SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0" not in shell)
-check("§10 jump list categories", "Часто посещаемые" in jump and "Недавно закрытые" in jump and "jumplistRemoved" in jump and "--rooted-private" in jump)
+check("§10 jump list categories", "Сайты" in jump and "Недавние" in jump and "jumplistRemoved" in jump and "--rooted-private" in jump)
 check("§10 second launch opens a tab in the running window", '"tab|"' in main or "tab|" in main)
 check("incognito: private request context", "SetIncognito" in shell and "CefRequestContext::CreateContext" in shell and "index.html?private=1" in shell)
 check("incognito: private badge", "private-badge" in app_js)
@@ -151,6 +149,18 @@ check("§9 cookie change watch + remote notify", {"cookies.watch", "notify.remot
 check("§9 owner-scoped events reach only the owning module", "targetModule" in host9 and "targetModule" in ext9)
 check("§9 consent lists dangerous permissions and warns about internet access", "DangerousPermissionsText" in mods9 and "имеет доступ в интернет" in mods9)
 check("§9 new source built", "src/module_ext.cc" in cmake)
+
+# Round 8 (owner).
+jump8 = read("src/jumplist.cc"); ai8 = read("ui-source/ai.js"); rt8 = read("ui-source/ai-runtime.js"); omni8 = read("ui-source/omnibox.js")
+check("r8 jump list: custom icon, two tasks, Сайты/Недавние", "g_rootedTaskIconPath" in jump8 and "Новое приватное окно" in jump8 and "BookmarksJson" in jump8 and "HistoryJson" in jump8)
+check("r8 Steam MCP: local server + guarded game close", (ROOT / "mcp" / "steam-mcp.mjs").exists() and "steam_close_game" in read("mcp/steam-mcp.mjs") and "steamapps" in read("mcp/steam-mcp.mjs") and "steam-mcp.mjs" in read("src/mcp.cc"))
+check("r8 bookmarks bar wheel scroll", "bookmark" in read("ui-source/app.js").lower() and "wheel" in read("ui-source/app.js"))
+check("r8 chats run concurrently (per-chat runs, per-call native binding)", "runs = new Map()" in ai8 and "waiters.get(target)" in ai8 and "pump(target = chat)" in ai8 and 'chatId: run.chat.id' in ai8 and '(cmd=="aiTool"||cmd=="aiCheckpoint")&&d->HasKey("chatId")' in read("src/ai.cc"))
+check("r8 sensitive-content auto-retry clears paused notices", "sensitiveDelays" in rt8 and "sensitive content" in rt8 and '"err:"+(item.resumeUser||item.id)' in ai8)
+check("r8 model menu item removed", 'id="modelOptions"' not in read("ui-source/ai.html"))
+check("r8 search suggestions survive typing", "keepPrefix(remote)" in omni8 and "remoteSeq" in omni8)
+check("r8 popups are DWM-rounded owned windows", "RootedPopupWindowInfo(wi,main_window_,DownloadsRect()" in panels and "RootedPopupWindowInfo(window_info, main_window_, rect, true)" in shell and "DwmSetWindowAttribute(hwnd,33" in panels)
+check("r8 Brave-like downloads popup with native file icons", "Последние скачанные файлы" in read("ui-source/downloads-popup.html") and "Все скачанные файлы" in read("ui-source/downloads-popup.html") and "downloadIcon" in read("ui-source/downloads.js") and "RootedFileIconDataUri" in shell and "SHGetFileInfoW" in read("src/import_wizard.cc"))
 
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")

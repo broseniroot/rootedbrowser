@@ -18,10 +18,10 @@ async function fixture({width=420,reduced=false,populated=false}={}){
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('https://ai.test/ai.html');await page.waitForFunction(()=>calls.some(c=>c.cmd==='aiReady'));
  return {page,errors,close:()=>context.close()};
 }
-await test('Only menu and close remain in header; five named actions fit narrow viewport',async()=>{
+await test('Only menu and close remain in header; four named actions fit narrow viewport',async()=>{
  const f=await fixture({width:320});try{
   assert.equal(await f.page.locator('.ai-head button:visible').count(),2);await f.page.locator('#aiMenuToggle').click();
-  assert.equal(await f.page.locator('#aiMenu [role=menuitem]:visible').count(),5);
+  assert.equal(await f.page.locator('#aiMenu [role=menuitem]:visible').count(),4);
   const bounds=await f.page.locator('#aiMenu').boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=320);
   assert.equal(await f.page.locator('#configOpen .external-link').count(),1);assert.deepEqual(f.errors,[]);
   await f.page.waitForTimeout(180);await f.page.screenshot({path:path.join(output,'ai-menu-320.png')});
@@ -37,12 +37,12 @@ await test('Keyboard arrows/Home/End/Escape, inert closed menu and rapid reopen'
   await f.page.locator('#prompt').click();assert.equal(await f.page.locator('#aiMenuToggle').getAttribute('aria-expanded'),'false');assert.deepEqual(f.errors,[]);
  }finally{await f.close()}
 });
-await test('All five actions retain original behavior and connections open the right page',async()=>{
+await test('All four actions retain original behavior and connections open the right page',async()=>{
  const f=await fixture();try{
   const action=async id=>{await f.page.locator('#aiMenuToggle').click();await f.page.locator('#'+id).click()};
   await action('newChat');await f.page.waitForFunction(()=>document.getElementById('contextNote').textContent==='Новый диалог');
   await action('historyOpen');await f.page.locator('#chatDrawer').waitFor({state:'visible'});await f.page.locator('#historyClose').click();
-  await action('modelOptions');await f.page.locator('.model-popover').waitFor({state:'visible'});await f.page.keyboard.press('Escape');
+  assert.equal(await f.page.locator('#modelOptions').count(),0,'duplicate model menu item removed');
   await action('agentOptions');assert.equal(await f.page.locator('#agentSettings').evaluate(n=>n.open),true);await f.page.locator('#agentSettingsClose').click();
   await action('configOpen');assert.ok(await f.page.evaluate(()=>calls.some(c=>c.cmd==='newTab'&&c.url==='rooted://app/providers.html')));
   assert.equal(await f.page.locator('#aiMenuToggle').getAttribute('aria-expanded'),'false');assert.deepEqual(f.errors,[]);

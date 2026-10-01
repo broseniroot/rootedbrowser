@@ -14,6 +14,9 @@ using RootedImportCompletion = std::function<void(const std::string& report_json
 // Scan and run perform source reads/decryption on TID_FILE_USER_BLOCKING.
 // Run copies profile/type selections before returning; scan IDs are generation-bound.
 // A null handle means wrong start thread or empty completion; no callback is queued.
+// Round 8: PNG data URI of the shell icon for a file type (by extension, so it
+// also works for deleted downloads; real file for .exe/.ico/.lnk). TID_UI.
+std::string RootedFileIconDataUri(const std::wstring& path);
 RootedImportHandle RootedImportScanJson(RootedImportCompletion completion);
 RootedImportHandle RootedImportRun(CefRefPtr<CefDictionaryValue> request,
                                   RootedImportCompletion completion);

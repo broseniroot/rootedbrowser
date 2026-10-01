@@ -27,7 +27,9 @@
 #include <thread>
 #include <vector>
 
+#include "include/cef_cookie.h"
 #include "include/cef_parser.h"
+#include "include/cef_task.h"
 #include "include/cef_values.h"
 #include "desktop_services.h"
 #include "private_store.h"
@@ -86,12 +88,13 @@ const char kPresets[] = R"JSON([
  "fields":[{"key":"token","label":"Bot token","secret":true,"env":"DISCORD_TOKEN","required":true}],
  "setup":"https://discord.com/developers/applications → New Application → Bot → Reset Token (включите Message Content Intent) → OAuth2 → URL Generator (bot) → пригласите бота на сервер. Требуется Node.js (npx).",
  "confirm":"writes","requires":"node"},
-{"id":"steam","name":"Steam","icon":"game","transport":"stdio","command":"npx","args":["-y","steam-local-mcp@0.2.2"],
- "description":"Steam: локальный клиент (библиотека, запуск/установка игр, статус) и Steam Web API (профиль, друзья, достижения).",
- "permissions":["Управление локальным клиентом Steam","Чтение профиля через Web API"],
+{"id":"steam","name":"Steam","icon":"game","transport":"stdio","command":"node","args":["{exeDir}\\mcp\\steam-mcp.mjs"],
+ "description":"Steam: локальный клиент (игры, запуск/установка/закрытие игры, загрузки, место), Web API (профиль, библиотека, друзья, достижения, обмены) и действия аккаунта через вход в браузере ROOTED (комментарии, профиль, приватность, инвентарь, маркет, трейды, друзья, желаемое).",
+ "permissions":["Управление локальным клиентом Steam и закрытие запущенных игр Steam","Чтение профиля через Web API","Действия от имени аккаунта Steam через вход на steamcommunity.com в ROOTED"],
  "fields":[{"key":"apiKey","label":"Steam Web API key","secret":true,"env":"STEAM_API_KEY"},
            {"key":"steamId","label":"SteamID64","env":"STEAM_ID","placeholder":"7656119…"}],
- "setup":"Ключ: https://steamcommunity.com/dev/apikey. SteamID64 виден в адресе профиля steamcommunity.com/profiles/<число>. Без ключа работают только локальные функции. Требуется Node.js (npx).",
+ "browserCookies":[{"url":"https://steamcommunity.com/","env":"STEAM_COMMUNITY_COOKIE"},{"url":"https://store.steampowered.com/","env":"STEAM_STORE_COOKIE"}],
+ "setup":"Ключ: https://steamcommunity.com/dev/apikey. SteamID64 виден в адресе профиля steamcommunity.com/profiles/<число>. Для комментариев, профиля, инвентаря, маркета и обменов войдите в Steam на steamcommunity.com и store.steampowered.com в ROOTED: сервер берёт этот вход сам, пароль не нужен. Требуется Node.js 18+.",
  "confirm":"writes","requires":"node"},
 {"id":"zcode","name":"ZCode","icon":"code","transport":"stdio","command":"node","args":["{exeDir}\\mcp\\zcode-mcp.mjs"],
  "description":"Задачи для агента ZCode (GLM): написать модуль, код, исправление — и получить результат и изменённые файлы.",
@@ -615,6 +618,14 @@ void Notify(const std::shared_ptr<Session>& s, const std::string& method) {
 // Runtime copy: config + secrets mapped onto env / headers.
 CefRefPtr<CefDictionaryValue> Runtime(CefRefPtr<CefDictionaryValue> server) {
   auto c = server->Copy(false);
+  // Built-in presets always launch the target shipped with this browser
+  // (e.g. Steam moved from a third-party npm package to mcp\steam-mcp.mjs).
+  if (auto preset = Preset(server->GetString("preset"))) {
+    if (preset->HasKey("command")) c->SetString("command", preset->GetString("command"));
+    if (auto a = preset->GetList("args")) c->SetList("args", a->Copy()); else c->Remove("args");
+    if (auto f = preset->GetList("fields")) c->SetList("fields", f->Copy());
+    if (auto b = preset->GetList("browserCookies")) c->SetList("browserCookies", b->Copy());
+  }
   auto secrets = server->GetDictionary("secrets");
   auto secret_env = CefDictionaryValue::Create(), secret_headers = CefDictionaryValue::Create();
   auto fields = server->GetList("fields");
@@ -646,6 +657,36 @@ CefRefPtr<CefDictionaryValue> Runtime(CefRefPtr<CefDictionaryValue> server) {
   return c;
 }
 
+// Cookie header of the user's ROOTED login for a site (presets with
+// "browserCookies"). Runs on an MCP worker thread; the visitor runs on UI.
+struct CookieWait { std::mutex m; std::condition_variable cv; bool done = false; std::string header; };
+class CookieGrab : public CefCookieVisitor {
+ public:
+  explicit CookieGrab(std::shared_ptr<CookieWait> w) : w_(std::move(w)) {}
+  ~CookieGrab() override { std::lock_guard<std::mutex> l(w_->m); w_->done = true; w_->cv.notify_all(); }
+  bool Visit(const CefCookie& c, int, int, bool&) override {
+    std::lock_guard<std::mutex> l(w_->m);
+    if (w_->header.size() < 16384) {
+      if (!w_->header.empty()) w_->header += "; ";
+      w_->header += CefString(&c.name).ToString() + "=" + CefString(&c.value).ToString();
+    }
+    return true;
+  }
+ private:
+  std::shared_ptr<CookieWait> w_;
+  IMPLEMENT_REFCOUNTING(CookieGrab);
+};
+std::string BrowserCookieHeader(const std::string& url) {
+  if (CefCurrentlyOn(TID_UI)) return "";  // would deadlock: the visitor needs the UI thread
+  auto manager = CefCookieManager::GetGlobalManager(nullptr);
+  if (!manager) return "";
+  auto wait = std::make_shared<CookieWait>();
+  if (!manager->VisitUrlCookies(url, true, new CookieGrab(wait))) return "";
+  std::unique_lock<std::mutex> lock(wait->m);
+  wait->cv.wait_for(lock, std::chrono::seconds(3), [&] { return wait->done; });
+  return wait->header;
+}
+
 std::shared_ptr<Session> Connect(const std::string& id, std::string* error) {
   std::shared_ptr<Session> s;
   {
@@ -668,6 +709,16 @@ std::shared_ptr<Session> Connect(const std::string& id, std::string* error) {
   std::lock_guard<std::mutex> init(s->init_m);
   if (s->initialized) return s;
   if (s->config->GetString("transport").ToString() != "http" && !s->process) {
+    if (auto cookies = s->config->GetList("browserCookies")) {
+      auto env = s->config->GetDictionary("secretEnv") ? s->config->GetDictionary("secretEnv")->Copy(false) : CefDictionaryValue::Create();
+      for (size_t i = 0; i < cookies->GetSize(); ++i) {
+        auto c = cookies->GetDictionary(i);
+        if (!c) continue;
+        const std::string header = BrowserCookieHeader(c->GetString("url"));
+        if (!header.empty() && header.find_first_of("\r\n") == std::string::npos) env->SetString(c->GetString("env"), header);
+      }
+      s->config->SetDictionary("secretEnv", env);
+    }
     if (!StartProcess(s, error)) { s->Kill(); return nullptr; }
   }
   // First npx start downloads the package: allow a long first handshake.

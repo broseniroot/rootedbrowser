@@ -47,6 +47,10 @@ void RootedRefreshTaskbarIcon(HWND hwnd);
 int64_t RootedShell::next_id_ = 1;
 int RootedShell::g_pendingImports = 0;
 
+void RootedPopupWindowInfo(CefWindowInfo& wi,HWND owner,const CefRect& client,bool visible);  // panels.cc
+void RootedPopupRound(HWND hwnd);
+void RootedPopupPlace(HWND owner,HWND hwnd,const CefRect& client);
+
 namespace {
 
 // BUGS-r8955 §1: a window region can only cut hard pixels, so NO popup
@@ -937,6 +941,18 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
     RootedStorage::ClearDownloads(dict->GetBool("deleteFiles"));shell_->PushDownloadEvent("{\"type\":\"download\"}");callback->Success("{}");return true;
   } else if (cmd == "downloadsOpenFolder") {
     ShellExecuteW(shell_->NativeWindow(),L"open",DownloadsDir().c_str(),nullptr,nullptr,SW_SHOWNORMAL);callback->Success("{}");return true;
+  } else if (cmd == "downloadShowInFolder") {
+    // Round 8: Explorer with the file selected (the popup's folder button).
+    auto path=RootedStorage::DownloadPathW(dict->GetInt("id"));
+    if(path.empty()||GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES){callback->Failure(-2,"Файл не найден на диске");return true;}
+    const std::wstring args=L"/select,\""+path+L"\"";
+    ShellExecuteW(shell_->NativeWindow(),L"open",L"explorer.exe",args.c_str(),nullptr,SW_SHOWNORMAL);callback->Success("{}");return true;
+  } else if (cmd == "downloadIcon") {
+    // Round 8: real Windows file-type icon for the downloads popup rows.
+    auto path=RootedStorage::DownloadPathW(dict->GetInt("id"));
+    if(path.empty())path=CefString(dict->GetString("name")).ToWString();
+    const std::string uri=path.empty()?std::string():RootedFileIconDataUri(path);
+    callback->Success("{\"icon\":\""+uri+"\"}");return true;
   } else if (cmd == "downloadCopyPath") {
     auto path=RootedStorage::DownloadPathW(dict->GetInt("id"));if(!path.empty()&&OpenClipboard(shell_->NativeWindow())){EmptyClipboard();auto h=GlobalAlloc(GMEM_MOVEABLE,(path.size()+1)*sizeof(wchar_t));if(h){memcpy(GlobalLock(h),path.c_str(),(path.size()+1)*sizeof(wchar_t));GlobalUnlock(h);SetClipboardData(CF_UNICODETEXT,h);}CloseClipboard();}callback->Success("{}");return true;
   } else if (cmd == "moduleOverridesGet") { callback->Success(RootedModuleV2OverridesJson()); return true;
@@ -1587,10 +1603,10 @@ void RootedShell::Layout() {
     ::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (downloads_browser_ && downloads_visible_) {
-    auto r=DownloadsRect();auto hwnd=downloads_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
+    RootedPopupPlace(main_window_,downloads_browser_->GetHost()->GetWindowHandle(),DownloadsRect());
   }
   if (shields_browser_ && shields_visible_) {
-    auto r=ShieldsRect();auto hwnd=shields_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
+    RootedPopupPlace(main_window_,shields_browser_->GetHost()->GetWindowHandle(),ShieldsRect());
   }
   RootedOmniboxLayout(this);
   if(menu_browser_&&(menu_visible_||menu_motion_active_)){
@@ -1598,7 +1614,7 @@ void RootedShell::Layout() {
     const double p=(std::max)(0.0,(std::min)(1.0,menu_motion_progress_));const int minw=(std::max)(8,::MulDiv(22,::GetDpiForWindow(main_window_),96));const int minh=(std::max)(8,::MulDiv(16,::GetDpiForWindow(main_window_),96));const int rw=minw+static_cast<int>((r.width-minw)*p);const int rh=minh+static_cast<int>((r.height-minh)*p);HRGN region=CreateRoundRectRgn(r.width-rw,0,r.width+1,rh+1,(std::max)(4,static_cast<int>(16*p)),(std::max)(4,static_cast<int>(16*p)));SetWindowRgn(hwnd,region,TRUE);::ShowWindow(hwnd,menu_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(menu_browser_)::ShowWindow(menu_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (overlay_browser_ && overlay_visible_) {
-    auto r=CenteredRect(460,240);auto hwnd=overlay_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
+    RootedPopupPlace(main_window_,overlay_browser_->GetHost()->GetWindowHandle(),CenteredRect(460,240));
   }
 }
 
@@ -1622,10 +1638,8 @@ void RootedShell::ShowCloseConfirm() {
   if (overlay_browser_) {
     // Reuse the hidden overlay: refresh the counter and bring it back.
     HWND oh = overlay_browser_->GetHost()->GetWindowHandle();
-    const CefRect rect = CenteredRect(460, 240);
-    ::ShowWindow(oh, SW_SHOW);
-    ::SetWindowPos(oh, HWND_TOP, rect.x, rect.y, rect.width, rect.height,
-                   SWP_NOACTIVATE);
+    RootedPopupPlace(main_window_, oh, CenteredRect(460, 240));
+    ::ShowWindow(oh, SW_SHOW);  // owned top-level: activation → keyboard focus
     overlay_visible_ = true;RootedRequestDevToolsLayout(this);Layout();
     PushEventTo(overlay_browser_, payload);
     overlay_browser_->GetHost()->SetFocus(true);
@@ -1634,8 +1648,7 @@ void RootedShell::ShowCloseConfirm() {
   if(overlay_creating_)return;overlay_creating_=true;
   const CefRect rect = CenteredRect(460, 240);
   CefWindowInfo window_info;
-  window_info.SetAsChild(main_window_, rect);
-  window_info.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
+  RootedPopupWindowInfo(window_info, main_window_, rect, true);  // round 8: DWM-rounded owned window
   CefBrowserSettings settings;
   settings.background_color = RootedThemeSurfaceArgb("confirm");
   const std::string url =
@@ -1654,15 +1667,20 @@ void RootedShell::AttachOverlay(CefRefPtr<CefBrowser> browser) {
     return;
   }
   overlay_browser_ = browser;overlay_creating_=false;
+  RootedPopupRound(browser->GetHost()->GetWindowHandle());
   overlay_visible_ = true;RootedRequestDevToolsLayout(this);
   Layout();
+  ::SetActiveWindow(browser->GetHost()->GetWindowHandle());
   browser->GetHost()->SetFocus(true);
 }
 
 void RootedShell::HideCloseConfirm() {
   if (overlay_browser_) {
     // NEVER CloseBrowser mid-session (CEF 144 crash); hide for reuse.
-    ::ShowWindow(overlay_browser_->GetHost()->GetWindowHandle(), SW_HIDE);
+    const HWND oh = overlay_browser_->GetHost()->GetWindowHandle();
+    const bool was_active = ::GetActiveWindow() == oh;
+    ::ShowWindow(oh, SW_HIDE);
+    if (was_active) ::SetActiveWindow(main_window_);
     overlay_visible_ = false;RootedRequestDevToolsLayout(this);
     Layout();  // re-fit the chrome + tabs to the (possibly changed) window
     FocusContent();
@@ -2457,7 +2475,7 @@ void RootedShell::OnLoading(int64_t id, bool loading, bool can_back,
         it->url != it->hist_url && !redirect_hop && !incognito_) {
       it->hist_url = it->url;
       RootedStorage::AddVisit(it->url, it->title, it->fav);
-      RootedJumpListTouch();  // «Часто посещаемые»
+      RootedJumpListTouch();  // «Недавние»
       LOG(INFO) << "rooted: visit recorded " << it->url;
     }
     it->nav_failed = false;
@@ -2597,4 +2615,5 @@ void ContentClient::OnLoadEnd(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> 
   RootedPasswordManagerLoadFinished(browser, f, status, PasswordActiveResolver(shell_->NativeWindow()));
 }
 
-void RootedShell::NotifyBookmarksChanged(){for(const auto& entry:g_shells)if(entry.second&&!entry.second->closing_)entry.second->SendTabsState();}
+void RootedShell::NotifyBookmarksChanged(){RootedJumpListTouch();  // «Сайты» in the taskbar menu
+  for(const auto& entry:g_shells)if(entry.second&&!entry.second->closing_)entry.second->SendTabsState();}

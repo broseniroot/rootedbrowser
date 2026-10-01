@@ -15,6 +15,32 @@
 #include "include/cef_image.h"
 #include <dwmapi.h>
 
+// Round 8 (owner): the downloads/shields popups and the confirm card are owned
+// top-level windows. Only a top-level HWND can be rounded by DWM with
+// anti-aliasing (Windows 11); a child HWND could only get a hard SetWindowRgn,
+// which is forbidden (BUGS-r8955 §1 «пиксельная дуга»). The page fills the
+// window edge to edge, so there is no square backdrop behind a CSS card.
+// The owner keeps them above the browser window and hides them with it on
+// minimize; Layout() (WM_MOVE/WM_SIZE) moves them in screen coordinates.
+void RootedPopupWindowInfo(CefWindowInfo& wi,HWND owner,const CefRect& client,bool visible){
+  POINT p{client.x,client.y};::ClientToScreen(owner,&p);
+  wi.SetAsPopup(owner,"");
+  wi.style=WS_POPUP|WS_CLIPCHILDREN|WS_CLIPSIBLINGS|(visible?WS_VISIBLE:0);
+  wi.ex_style=WS_EX_TOOLWINDOW;
+  wi.bounds.x=p.x;wi.bounds.y=p.y;wi.bounds.width=client.width;wi.bounds.height=client.height;
+  wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
+}
+void RootedPopupRound(HWND hwnd){
+  if(!hwnd)return;
+  const DWORD round=2;  // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND (ignored before Win11)
+  ::DwmSetWindowAttribute(hwnd,33,&round,sizeof(round));
+}
+void RootedPopupPlace(HWND owner,HWND hwnd,const CefRect& client){
+  if(!owner||!hwnd)return;
+  POINT p{client.x,client.y};::ClientToScreen(owner,&p);
+  ::SetWindowPos(hwnd,HWND_TOP,p.x,p.y,client.width,client.height,SWP_NOACTIVATE);
+}
+
 namespace {
 // BUGS-r8955 §5: закрытие тулбар-попапа строго в порядке «анимация → скрытие
 // окна → перерисовка того, что было под ним». Раньше окно просто прятали, и
@@ -25,8 +51,10 @@ namespace {
 void RootedHideToolbarPopup(HWND hwnd){
   if(!hwnd||!::IsWindow(hwnd))return;
   ::RemovePropW(hwnd,L"RootedToolbarClosing");
-  RECT r{};::GetWindowRect(hwnd,&r);HWND parent=::GetParent(hwnd);
+  RECT r{};::GetWindowRect(hwnd,&r);HWND parent=::GetWindow(hwnd,GW_OWNER);if(!parent)parent=::GetParent(hwnd);
+  const bool was_active=::GetActiveWindow()==hwnd;
   ::SetWindowPos(hwnd,nullptr,0,0,0,0,SWP_HIDEWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+  if(was_active&&parent)::SetActiveWindow(parent);  // round 8: owned popup → give activation back
   if(parent){::MapWindowPoints(HWND_DESKTOP,parent,reinterpret_cast<POINT*>(&r),2);
     ::RedrawWindow(parent,&r,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);}
   ::DwmFlush();
@@ -180,7 +208,7 @@ void RootedShell::ToggleDownloads() {
   downloads_visible_=true;RootedRequestDevToolsLayout(this);
   if(downloads_browser_){ToolbarMotion(PanelKind::Downloads,true);Layout();PushEventTo(downloads_browser_,"{\"type\":\"download\"}");return;}
   if(downloads_creating_)return;downloads_creating_=true;
-  CefWindowInfo wi;wi.SetAsChild(main_window_,DownloadsRect());wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;
+  CefWindowInfo wi;RootedPopupWindowInfo(wi,main_window_,DownloadsRect(),false);
   CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("downloadsPopup");
   if(!CefBrowserHost::CreateBrowser(wi,new PanelClient(this,PanelKind::Downloads),"rooted://app/downloads-popup.html",bs,nullptr,nullptr)){downloads_visible_=false;RootedRequestDevToolsLayout(this);downloads_creating_=false;}
   else NoteBrowserCreated();
@@ -205,7 +233,7 @@ void RootedShell::ToggleShields() {
   shields_visible_=true;RootedRequestDevToolsLayout(this);
   if(shields_browser_){ToolbarMotion(PanelKind::Shields,true);Layout();PushEventTo(shields_browser_,"{\"type\":\"shieldsRefresh\"}");return;}
   if(shields_creating_)return;shields_creating_=true;
-  CefWindowInfo wi;wi.SetAsChild(main_window_,ShieldsRect());wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;
+  CefWindowInfo wi;RootedPopupWindowInfo(wi,main_window_,ShieldsRect(),false);
   CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("shieldsPopup");
   if(!CefBrowserHost::CreateBrowser(wi,new PanelClient(this,PanelKind::Shields),"rooted://app/shields-popup.html",bs,nullptr,nullptr)){shields_visible_=false;RootedRequestDevToolsLayout(this);shields_creating_=false;}
   else NoteBrowserCreated();
@@ -235,7 +263,8 @@ void RootedShell::AttachPanel(CefRefPtr<CefBrowser> b,PanelKind kind){
     case PanelKind::Downloads:downloads_browser_=b;downloads_creating_=false;downloads_ready_=false;break;
     case PanelKind::Shields:shields_browser_=b;shields_creating_=false;shields_ready_=false;break;
   }
-  ::ShowWindow(b->GetHost()->GetWindowHandle(),visible?SW_SHOW:SW_HIDE);if(kind==PanelKind::Ai&&visible)BeginAIMotion(true);else Layout();
+  if(kind!=PanelKind::Ai)RootedPopupRound(b->GetHost()->GetWindowHandle());
+  ::ShowWindow(b->GetHost()->GetWindowHandle(),visible?(kind==PanelKind::Ai?SW_SHOW:SW_SHOWNOACTIVATE):SW_HIDE);if(kind==PanelKind::Ai&&visible)BeginAIMotion(true);else Layout();
 }
 void RootedShell::ClosePanel(CefRefPtr<CefBrowser> b,PanelKind kind){
   if(ui_router_)ui_router_->OnBeforeClose(b);

@@ -918,7 +918,9 @@ std::string RootedStorage::DownloadsJson() {
             EscapeJson(it->path) + "\",\"at\":" +
             std::to_string(it->at) + ",\"status\":\"" + EscapeJson(it->status) +
             "\",\"received\":" + std::to_string(it->received) +
-            ",\"total\":" + std::to_string(it->total) + "}";
+            ",\"total\":" + std::to_string(it->total) +
+            // Round 8: the popup shows «Удалено» for files missing on disk.
+            ",\"exists\":" + ((!it->path.empty() && GetFileAttributesW(CefString(it->path).ToWString().c_str()) != INVALID_FILE_ATTRIBUTES) ? "true" : "false") + "}";
   }
   json += "]}";
   return json;

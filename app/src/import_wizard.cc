@@ -25,6 +25,7 @@
 #include <set>
 #include <map>
 #include <mutex>
+#include <cwctype>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -1064,3 +1065,27 @@ RootedImportHandle RootedImportBookmarksHtml(HWND owner, RootedImportCompletion 
 }
 
 #include "import_transfer.inc"
+
+std::string RootedFileIconDataUri(const std::wstring& path) {
+  static std::mutex cache_mutex; static std::map<std::wstring, std::string> cache;
+  std::wstring ext;
+  const auto dot = path.find_last_of(L'.'), slash = path.find_last_of(L"\\/");
+  if (dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash) && path.size() - dot <= 16) ext = path.substr(dot);
+  for (auto& c : ext) c = static_cast<wchar_t>(::towlower(c));
+  const bool own = (ext == L".exe" || ext == L".ico" || ext == L".lnk") && ::GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+  const std::wstring key = own ? path : (ext.empty() ? L"." : ext);
+  { std::lock_guard<std::mutex> lock(cache_mutex); auto it = cache.find(key); if (it != cache.end()) return it->second; }
+  const HRESULT coinited = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  SHFILEINFOW info{};
+  const std::wstring query = own ? path : L"file" + ext;
+  UINT flags = SHGFI_ICON | SHGFI_LARGEICON | (own ? 0 : SHGFI_USEFILEATTRIBUTES);
+  std::string uri;
+  if (::SHGetFileInfoW(query.c_str(), FILE_ATTRIBUTE_NORMAL, &info, sizeof(info), flags) && info.hIcon) {
+    uri = IconPngDataUri(info.hIcon);
+    ::DestroyIcon(info.hIcon);
+  }
+  if (SUCCEEDED(coinited)) ::CoUninitialize();
+  std::lock_guard<std::mutex> lock(cache_mutex);
+  if (cache.size() > 256) cache.clear();
+  cache[key] = uri; return uri;
+}

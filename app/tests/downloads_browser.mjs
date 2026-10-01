@@ -29,7 +29,7 @@ for(const popup of [false,true]){
  const prefix=popup?'Popup: ':'Page: ';
  await test(prefix+'progress retains button identity, focus and working pause',async()=>{
   const f=await fixture(popup);try{
-   const pause=f.page.getByRole('button',{name:'Пауза',exact:true});await pause.waitFor();await pause.focus();await f.page.evaluate(()=>window.originalPause=[...document.querySelectorAll('button')].find(b=>b.textContent==='Пауза'));
+   const pause=f.page.getByRole('button',{name:'Пауза',exact:true});await pause.waitFor();await pause.focus();await f.page.evaluate(()=>window.originalPause=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent)==='Пауза'));
    for(let i=21;i<=35;i++)await f.emit({...start,percent:i,received:i*10});
    assert.equal(await f.page.evaluate(()=>originalPause.isConnected&&document.activeElement===originalPause),true);
    assert.equal(await f.page.locator('progress').getAttribute('value'),'35');

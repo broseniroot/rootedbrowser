@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cwchar>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,10 @@
 #include "storage.h"
 
 #pragma comment(lib, "propsys.lib")
+
+// Path of the current custom (theme/logo-mode) icon, written by
+// RootedRefreshTaskbarIcon in rooted_main.cc. Empty until the first refresh.
+extern std::wstring g_rootedTaskIconPath;
 
 namespace {
 
@@ -62,7 +67,11 @@ IShellLinkW* MakeLink(const std::wstring& exe, const std::wstring& args, const s
   if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) return nullptr;
   link->SetPath(exe.c_str());
   link->SetArguments(args.c_str());
-  link->SetIconLocation(exe.c_str(), icon);
+  // Same custom logo as the window and the pinned button, not the stock exe icon.
+  if (!g_rootedTaskIconPath.empty() && ::GetFileAttributesW(g_rootedTaskIconPath.c_str()) != INVALID_FILE_ATTRIBUTES)
+    link->SetIconLocation(g_rootedTaskIconPath.c_str(), 0);
+  else
+    link->SetIconLocation(exe.c_str(), icon);
   link->SetDescription(title.c_str());
   IPropertyStore* store = nullptr;
   if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&store)))) {
@@ -80,7 +89,7 @@ IShellLinkW* MakeLink(const std::wstring& exe, const std::wstring& args, const s
 std::wstring KnownFolder(REFKNOWNFOLDERID id) {
   PWSTR raw = nullptr;
   std::wstring out;
-  if (SUCCEEDED(::SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &raw)) && raw) out = raw;
+  if (SUCCEEDED(::SHGetKnownFolderPath(id, KF_CREATE, nullptr, &raw)) && raw) out = raw;
   if (raw) ::CoTaskMemFree(raw);
   return out;
 }
@@ -168,52 +177,71 @@ void SaveRemoved(std::vector<std::wstring> removed) {
   RootedStorage::SetSetting("jumplistRemoved", CefString(all).ToString());
 }
 
-// Owner feedback (round 4): an explicit AppUserModelID split ROOTED from the
-// user's pinned shortcut (custom icon) into a second taskbar button, and the
-// jump list landed only on that new button. ROOTED now keeps the default
-// exe-derived identity — the same one a plain pinned shortcut has — so there is
-// one button, the user's icon, and the jump list attaches to it. The Start
-// menu shortcut created by round 3 (it carries the explicit ID and would keep
-// regrouping) is removed again; shortcuts not created by ROOTED are untouched.
-void RemoveLegacyStartMenuShortcut(const std::wstring& exe) {
+// No installer in the repo: the Start menu shortcut is created/upgraded by
+// the browser itself and carries the AppUserModelID, so the jump list and the
+// pinned taskbar button belong to the same identity (Inno [Icons]
+// AppUserModelID equivalent).
+void EnsureStartMenuShortcut(const std::wstring& exe) {
   static bool done = false;
   if (done) return;
   done = true;
   const std::wstring programs = KnownFolder(FOLDERID_Programs);
   if (programs.empty()) return;
   const std::wstring lnk = programs + L"\\Rooted.lnk";
-  if (::GetFileAttributesW(lnk.c_str()) == INVALID_FILE_ATTRIBUTES) return;
   IShellLinkW* link = nullptr;
   if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) return;
-  bool ours = false;
   IPersistFile* file = nullptr;
   if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file)))) {
-    if (SUCCEEDED(file->Load(lnk.c_str(), STGM_READ))) {
+    bool write = true;
+    if (::GetFileAttributesW(lnk.c_str()) != INVALID_FILE_ATTRIBUTES && SUCCEEDED(file->Load(lnk.c_str(), STGM_READ))) {
       wchar_t target[MAX_PATH] = {};
       link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH);
+      // Someone else's shortcut (another copy of ROOTED) is left alone.
+      write = _wcsicmp(target, exe.c_str()) == 0;
+      if (write) {
+        IPropertyStore* store = nullptr;
+        if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&store)))) {
+          PROPVARIANT current;
+          ::PropVariantInit(&current);
+          if (SUCCEEDED(store->GetValue(PKEY_AppUserModel_ID, &current)) && current.vt == VT_LPWSTR && current.pwszVal && wcscmp(current.pwszVal, kRootedAppUserModelId) == 0) write = false;
+          ::PropVariantClear(&current);
+          store->Release();
+        }
+      }
+    }
+    if (write) {
+      link->SetPath(exe.c_str());
+      link->SetArguments(L"");
+      link->SetIconLocation(exe.c_str(), 0);
+      link->SetDescription(L"ROOTED — браузер");
+      const size_t slash = exe.find_last_of(L"\\/");
+      if (slash != std::wstring::npos) link->SetWorkingDirectory(exe.substr(0, slash).c_str());
       IPropertyStore* store = nullptr;
-      if (_wcsicmp(target, exe.c_str()) == 0 && SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&store)))) {
-        PROPVARIANT current;
-        ::PropVariantInit(&current);
-        ours = SUCCEEDED(store->GetValue(PKEY_AppUserModel_ID, &current)) && current.vt == VT_LPWSTR && current.pwszVal && wcscmp(current.pwszVal, kRootedLegacyAppUserModelId) == 0;
-        ::PropVariantClear(&current);
+      if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&store)))) {
+        PROPVARIANT value;
+        if (SUCCEEDED(::InitPropVariantFromString(kRootedAppUserModelId, &value))) {
+          store->SetValue(PKEY_AppUserModel_ID, value);
+          store->Commit();
+          ::PropVariantClear(&value);
+        }
         store->Release();
       }
+      file->Save(lnk.c_str(), TRUE);
     }
     file->Release();
   }
   link->Release();
-  if (ours) ::DeleteFileW(lnk.c_str());
 }
 
 void Build(const std::deque<std::string>& closed) {
+  (void)closed;  // «Недавние» now come from history, which already holds closed tabs.
   const std::wstring exe = ExePath();
   if (exe.empty()) return;
   const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  RemoveLegacyStartMenuShortcut(exe);
+  EnsureStartMenuShortcut(exe);
   ICustomDestinationList* list = nullptr;
   if (SUCCEEDED(::CoCreateInstance(CLSID_DestinationList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&list)))) {
-    // No SetAppID: the list belongs to the process's default identity.
+    list->SetAppID(kRootedAppUserModelId);
     UINT slots = 10;
     IObjectArray* removed = nullptr;
     if (SUCCEEDED(list->BeginList(&slots, IID_PPV_ARGS(&removed)))) {
@@ -242,8 +270,12 @@ void Build(const std::deque<std::string>& closed) {
         for (const auto& b : blocked) if (b == *args) return false;
         return true;
       };
+      std::map<std::string, std::string> titles;
       auto site_link = [&](const std::string& url, const std::wstring& args) -> IShellLinkW* {
-        IShellLinkW* link = MakeLink(exe, args, PageTitle(url));
+        auto named = titles.find(url);
+        std::wstring title = named != titles.end() && !named->second.empty() ? CefString(named->second).ToWString() : PageTitle(url);
+        if (title.size() > 60) title = title.substr(0, 59) + L"…";
+        IShellLinkW* link = MakeLink(exe, args, title);
         if (!link) return nullptr;
         const std::wstring icon = FaviconIcon(url);
         if (!icon.empty()) link->SetIconLocation(icon.c_str(), 0);
@@ -271,34 +303,35 @@ void Build(const std::deque<std::string>& closed) {
         }
         items->Release();
       };
-      // «Часто посещаемые» (Brave: «Сайты»): new-tab tiles source, most visits first.
-      std::vector<std::string> top;
-      if (CefRefPtr<CefValue> parsed = CefParseJSON(RootedStorage::NewtabJson(16), JSON_PARSER_RFC)) {
-        if (parsed->GetType() == VTYPE_DICTIONARY) {
-          CefRefPtr<CefListValue> rows = parsed->GetDictionary()->GetList("top");
-          for (size_t i = 0; rows && i < rows->GetSize(); ++i)
-            if (auto row = rows->GetDictionary(i)) top.push_back(row->GetString("u").ToString());
+      // «Сайты»: the user's bookmarks, in bookmark-bar order.
+      auto rows = [&](const std::string& json, const char* key) {
+        std::vector<std::string> urls;
+        if (CefRefPtr<CefValue> parsed = CefParseJSON(json, JSON_PARSER_RFC)) {
+          if (parsed->GetType() == VTYPE_DICTIONARY) {
+            CefRefPtr<CefListValue> list = parsed->GetDictionary()->GetList(key);
+            for (size_t i = 0; list && i < list->GetSize(); ++i)
+              if (auto row = list->GetDictionary(i)) {
+                const std::string url = row->GetString("u").ToString();
+                urls.push_back(url);
+                if (!titles.count(url)) titles[url] = row->GetString("t").ToString();
+              }
+          }
         }
-      }
+        return urls;
+      };
       const UINT budget = slots < 4 ? 4 : slots;
-      const UINT frequent = budget / 2;
-      append(L"Часто посещаемые", top, frequent);
-      // «Недавно закрытые»: the shell's closed-tab stack (newest first).
-      append(L"Недавно закрытые", std::vector<std::string>(closed.begin(), closed.end()), budget - frequent);
+      const UINT sites = budget / 2;
+      append(L"Сайты", rows(RootedStorage::BookmarksJson(""), "b"), sites);
+      // «Недавние»: the last pages from history, newest first.
+      append(L"Недавние", rows(RootedStorage::HistoryJson("", 40), "v"), budget - sites);
       // «Задачи»: static entry points. Sections open as a tab in the running
       // window (--rooted-tab); windows are explicit.
       IObjectCollection* tasks = nullptr;
       if (SUCCEEDED(::CoCreateInstance(CLSID_EnumerableObjectCollection, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&tasks)))) {
+        // Only the two window commands; sections live in the browser menu.
         const std::pair<const wchar_t*, const wchar_t*> items[] = {
-            {L"--rooted-tab", L"Новая вкладка"},
             {L"", L"Новое окно"},
             {L"--rooted-private", L"Новое приватное окно"},
-            {nullptr, nullptr},
-            {L"--rooted-tab \"rooted://history\"", L"История"},
-            {L"--rooted-tab \"rooted://bookmarks\"", L"Закладки"},
-            {L"--rooted-tab \"rooted://downloads\"", L"Загрузки"},
-            {L"--rooted-tab \"rooted://passwords\"", L"Пароли"},
-            {L"--rooted-tab \"rooted://settings\"", L"Настройки"},
         };
         for (const auto& [args, title] : items) {
           if (!args) {
@@ -344,6 +377,9 @@ void RunPending(int serial) {
 
 }  // namespace
 
+void RootedJumpListSetAppId() {
+  ::SetCurrentProcessExplicitAppUserModelID(kRootedAppUserModelId);
+}
 
 void RootedJumpListScheduleUpdate(const std::deque<std::string>& recently_closed) {
   pending_closed = recently_closed;
