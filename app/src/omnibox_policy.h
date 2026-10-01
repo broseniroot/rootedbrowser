@@ -55,6 +55,17 @@ inline OmniboxBounds PlaceOmnibox(int window_w,int window_h,int anchor_x,int anc
   const int y=std::clamp(anchor_bottom+scale(4),0,std::max(0,window_h-1));
   return {x,y,w,std::max(1,std::min(scale(392),window_h-y-margin))};
 }
+// Hotfix 5: chrome at the bottom of the window — the list opens upwards and
+// its bottom edge sits just above the address field.
+inline OmniboxBounds PlaceOmniboxAbove(int window_w,int window_h,int anchor_x,int anchor_top,int anchor_w,int dpi=96) {
+  const auto scale=[dpi](int v){return static_cast<int>(std::lround(v*std::max(48,dpi)/96.0));};
+  const int margin=std::min(scale(8),std::max(0,window_w/4));
+  const int w=std::max(1,std::min(std::max(anchor_w,scale(320)),window_w-margin*2));
+  const int x=std::clamp(anchor_x,margin,std::max(margin,window_w-w-margin));
+  const int bottom=std::clamp(anchor_top-scale(4),1,std::max(1,window_h));
+  const int h=std::max(1,std::min(scale(392),bottom-margin));
+  return {x,bottom-h,w,h};
+}
 // Clicking the AI row blurs the omnibox before the choose event arrives, so a
 // recent explicit pick keeps the request valid while the window stays in front.
 inline bool OmniboxAskAllowed(bool chrome_focused,bool window_foreground,unsigned long long since_gesture_ms,unsigned long long grace_ms){
