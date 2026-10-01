@@ -1622,6 +1622,16 @@ body[data-page=downloads] #downloadsEmpty{padding:42px 16px;margin:0;text-align:
 .mcp-account-form h4{margin:0;font-size:14px}.mcp-account-fields,.mcp-kv-list{display:grid;gap:8px}.mcp-account-hint{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
 body[data-page=downloads] .dl-row progress{-webkit-appearance:none;appearance:none;height:4px;border:0;border-radius:999px;background:var(--line);overflow:hidden}body[data-page=downloads] .dl-row progress::-webkit-progress-bar{background:var(--line);border-radius:999px}body[data-page=downloads] .dl-row progress::-webkit-progress-value{background:var(--accent);border-radius:999px;transition:width .25s ease}
 
+/* Owner round 4 (restored): the field wrapper (.search-field:focus-within) already draws the
+   focus ring; the generic .page-main input:focus glow drew a second inner box. */
+.search-field input:focus,.search-field input:focus-visible{box-shadow:none!important;outline:none!important;background:transparent!important}
+/* Narrow chip row: a thin scrollbar on hover so it is visibly scrollable. */
+@media (max-width:700px){.sidebar .nav-list{scrollbar-width:thin;scrollbar-color:transparent transparent;padding-bottom:2px}.sidebar .nav-list:hover{scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent}.sidebar .nav-list::-webkit-scrollbar{display:block;height:3px}.sidebar .nav-list:hover::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 45%,transparent);border-radius:3px}}
+/* r8 hotfix 6: shared app-level MCP fields inherited by extra accounts */
+.mcp-account-shared{display:grid;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.mcp-account-shared>summary{cursor:pointer;color:var(--muted);font-size:12px}
+.mcp-account-shared[open]>summary{margin-bottom:4px}
+
 /* V6.1 notifications: same palette and geometry as the rest of Settings. */
 .notification-settings{padding:0}.notify-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin:0 0 20px}.notify-intro h3{font-size:22px;font-weight:550;line-height:1.35;letter-spacing:-.025em;margin:0 0 8px}.notify-intro p{font-size:14px;line-height:1.65;margin:0;color:var(--muted);max-width:520px}.notify-private{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;white-space:nowrap;padding:6px 8px;flex:none}
 .notify-section-heading{font-size:14px;font-weight:550;margin:24px 0 12px;color:var(--text)}.notification-settings .notify-toggle-row{display:flex;align-items:center;gap:16px;margin:0;padding:16px 20px;cursor:pointer;position:relative;font-size:14px}.notify-toggle-row+.notify-toggle-row{border-top:1px solid var(--line)}.notify-toggle-row>span:first-child{flex:1;min-width:0}.notify-toggle-row strong{font-size:14px;font-weight:500;display:block;line-height:1.5}.notify-toggle-row small{display:block;color:var(--muted);font-size:12px;line-height:1.6;margin-top:4px}.notification-settings .notify-toggle-row>input{position:absolute;right:20px;width:40px;height:24px;opacity:0;margin:0;cursor:pointer;z-index:1}.notify-switch{display:block;width:36px;height:21px;flex:none;border:1px solid var(--control-line);border-radius:12px;background:var(--raised);position:relative;transition:background .2s}.notify-switch:after{content:'';position:absolute;left:3px;top:3px;width:13px;height:13px;background:var(--muted);border-radius:50%;transition:transform .2s,background .2s}.notify-toggle-row input:checked+.notify-switch{background:var(--accent);border-color:var(--accent)}.notify-toggle-row input:checked+.notify-switch:after{transform:translateX(15px);background:var(--accent-ink,var(--bg))}.notify-toggle-row input:focus-visible+.notify-switch{outline:2px solid var(--accent);outline-offset:4px}.notify-toggle-row input:disabled+.notify-switch{opacity:.45}
@@ -4710,6 +4720,15 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
             } catch (_) {
               t.scrollIntoView();
             }
+          }),
+        );
+        // In-page shortcuts to a category (e.g. «MCP-серверы → Открыть»).
+        document.querySelectorAll("[data-snav-jump]").forEach((b) =>
+          b.addEventListener("click", (e) => {
+            const link = links.find((a) => a.dataset.snav === b.dataset.snavJump);
+            if (!link) return;
+            e.preventDefault();
+            link.click();
           }),
         );
         if (groups.length) {
