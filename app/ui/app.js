@@ -618,6 +618,8 @@ function syncTabStrip(){
 }
 function revealActiveTab(){if(dragCtx)return;const tab=tabViewport.querySelector('.tab.active');if(!tab)return;const a=tab.getBoundingClientRect(),b=tabViewport.getBoundingClientRect();if(verticalTabs()){if(a.top<b.top)tabViewport.scrollTop-=b.top-a.top;else if(a.bottom>b.bottom)tabViewport.scrollTop+=a.bottom-b.bottom;}else{if(a.left<b.left)tabViewport.scrollLeft-=b.left-a.left;else if(a.right>b.right)tabViewport.scrollLeft+=a.right-b.right;}}
 tabViewport.addEventListener('wheel',e=>{if(e.ctrlKey)return;if(verticalTabs()){if(tabViewport.scrollHeight<=tabViewport.clientHeight+1)return;e.preventDefault();tabViewport.scrollTop+=e.deltaY;}else{if(tabViewport.scrollWidth<=tabViewport.clientWidth+1)return;e.preventDefault();tabViewport.scrollLeft+=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;}},{passive:false});
+// Bookmarks bar: the mouse wheel scrolls it sideways while hovered (no drag needed).
+(()=>{const bar=$("bookmarksbar");if(!bar)return;bar.addEventListener('wheel',e=>{if(e.ctrlKey||bar.scrollWidth<=bar.clientWidth+1)return;const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;if(!d)return;e.preventDefault();bar.scrollLeft+=e.deltaMode===1?d*32:d;},{passive:false});})();
 tabViewport.addEventListener('scroll',syncTabStrip,{passive:true});
 new ResizeObserver(()=>{syncTabStrip();requestAnimationFrame(revealActiveTab);}).observe(tabViewport);
 new MutationObserver(syncTabStrip).observe(tabViewport,{childList:true});
