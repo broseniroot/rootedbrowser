@@ -1567,3 +1567,56 @@ body[data-page="confirm"] #rooted-design-background,body[data-page="downloadsPop
    selection, and must not promote the element to a fresh compositor layer
    (transform on :active) — that layer is shown before it is rastered. */
 :where(body:not(.chrome):not(.omnibox-popup)) :is(a,button,.nav-link,.button,.quiet-button,.icon-button,[role="tab"],[role="menuitem"]):not([draggable="true"]){-webkit-user-drag:none;user-select:none;-webkit-tap-highlight-color:transparent}
+
+/* Hotfix 5: rooted://downloads matches the Brave-like downloads popup —
+   one soft card, native file icons, compact rows, round hover actions and
+   day headers. */
+body[data-page=downloads] .dl-page-tools{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+body[data-page=downloads] .dl-page-tools .button{min-height:34px;padding:0 14px;border-radius:999px;font-size:13px}
+body[data-page=downloads] .download-list.dl-page-list{display:block;gap:0;padding:6px;border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--surface) 88%,transparent);box-shadow:0 10px 30px -24px rgb(0 0 0/.65)}
+body[data-page=downloads] .dl-day{margin:10px 12px 4px;font-size:11px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+body[data-page=downloads] .dl-day:first-child{margin-top:6px}
+body[data-page=downloads] .dl-row{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:14px;padding:10px 12px;border-radius:12px;cursor:default;outline:none;transition:background .12s ease}
+body[data-page=downloads] .dl-row.openable{cursor:pointer}
+body[data-page=downloads] .dl-row:hover,body[data-page=downloads] .dl-row:focus-within,body[data-page=downloads] .dl-row:focus-visible{background:var(--hover,color-mix(in srgb,var(--text) 6%,transparent))}
+body[data-page=downloads] .dl-row:focus-visible{box-shadow:0 0 0 2px var(--accent) inset}
+body[data-page=downloads] .dl-row .file{width:36px;height:36px;display:grid;place-items:center;color:var(--muted)}
+body[data-page=downloads] .dl-row .file img{width:32px;height:32px;object-fit:contain}
+body[data-page=downloads] .dl-row .file .icon{width:28px;height:28px}
+body[data-page=downloads] .dl-row.gone .file{opacity:.45}
+body[data-page=downloads] .dl-row .copy{min-width:0}
+body[data-page=downloads] .dl-row .name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600;font-size:14px;color:var(--text)}
+body[data-page=downloads] .dl-row.gone .name{color:var(--muted);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--muted) 60%,transparent)}
+body[data-page=downloads] .dl-row .info{margin-top:2px;color:var(--muted);font-size:12.5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body[data-page=downloads] .dl-row .info.bad{color:var(--danger,#e5484d)}
+body[data-page=downloads] .dl-row .where{margin-top:1px;color:color-mix(in srgb,var(--muted) 78%,transparent);font-size:11.5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;direction:rtl;text-align:left}
+body[data-page=downloads] .dl-row progress{display:block;width:100%;height:4px;margin:7px 0 1px;accent-color:var(--accent);border-radius:2px}
+body[data-page=downloads] .dl-row .actions{display:flex;gap:2px;opacity:0;transition:opacity .12s}
+body[data-page=downloads] .dl-row:hover .actions,body[data-page=downloads] .dl-row:focus-within .actions,body[data-page=downloads] .dl-row.active .actions{opacity:1}
+body[data-page=downloads] .dl-row .actions button{display:grid;place-items:center;width:32px;height:32px;min-height:0;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted)}
+body[data-page=downloads] .dl-row .actions button:hover{background:color-mix(in srgb,var(--text) 10%,transparent);color:var(--text)}
+body[data-page=downloads] .dl-row .actions .icon{width:17px;height:17px}
+body[data-page=downloads] .dl-row+.dl-row:before{content:"";position:absolute;left:62px;right:12px;top:0;height:1px;background:color-mix(in srgb,var(--line) 55%,transparent)}
+body[data-page=downloads] .dl-row:hover:before,body[data-page=downloads] .dl-row:hover+.dl-row:before{opacity:0}
+body[data-page=downloads] #downloadsEmpty{padding:42px 16px;margin:0;text-align:center;color:var(--muted)}
+@media (hover:none){body[data-page=downloads] .dl-row .actions{opacity:1}}
+@media (max-width:700px){body[data-page=downloads] .dl-row{grid-template-columns:32px minmax(0,1fr);gap:10px}body[data-page=downloads] .dl-row .actions{grid-column:2;opacity:1;margin-top:-2px}}
+/* Hotfix 5: MCP multi-account (mcp-settings.js) */
+.mcp-row{flex-wrap:wrap}.mcp-accounts{flex:1 1 100%;display:grid;gap:8px;margin-top:4px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--line) 80%,transparent);border-radius:12px;background:color-mix(in srgb,var(--bg) 55%,transparent)}
+.mcp-accounts-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}.mcp-accounts-title{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}.mcp-accounts-head small{color:var(--muted);font-size:12px}
+.mcp-account-chips{display:flex;flex-wrap:wrap;gap:6px}
+.mcp-account{display:flex;align-items:center;min-width:0;max-width:100%;border:1px solid var(--line);border-radius:999px;background:var(--surface);transition:border-color .15s,background .15s}
+.mcp-account.active{border-color:color-mix(in srgb,var(--accent) 60%,transparent);background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+.mcp-account-pick{display:flex;align-items:center;gap:7px;min-width:0;min-height:32px;padding:0 6px 0 12px;border:0;background:transparent;color:var(--text);font-size:13px;cursor:pointer}
+.mcp-account-pick small{color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px}
+.mcp-account-label{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
+.mcp-account-dot{flex:none;width:8px;height:8px;border-radius:50%;border:1.5px solid var(--muted)}
+.mcp-account.active .mcp-account-dot{border-color:var(--accent);background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
+.mcp-account-act{display:grid;place-items:center;flex:none;width:28px;height:28px;margin-right:2px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:13px;cursor:pointer}
+.mcp-account-act:hover{background:color-mix(in srgb,var(--text) 10%,transparent);color:var(--text)}.mcp-account-act.danger:hover{color:var(--danger,#e5484d)}
+.mcp-account-add{min-height:32px;padding:0 14px;border:1px dashed var(--control-line,var(--line));border-radius:999px;background:transparent;color:var(--accent);font-size:13px;cursor:pointer}
+.mcp-account-add:hover{border-style:solid;background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.mcp-account-option{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--text)}
+.mcp-account-form{display:grid;gap:10px;padding:12px;border:1px solid var(--control-line,var(--line));border-radius:12px;background:var(--bg)}
+.mcp-account-form h4{margin:0;font-size:14px}.mcp-account-fields,.mcp-kv-list{display:grid;gap:8px}.mcp-account-hint{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+body[data-page=downloads] .dl-row progress{-webkit-appearance:none;appearance:none;height:4px;border:0;border-radius:999px;background:var(--line);overflow:hidden}body[data-page=downloads] .dl-row progress::-webkit-progress-bar{background:var(--line);border-radius:999px}body[data-page=downloads] .dl-row progress::-webkit-progress-value{background:var(--accent);border-radius:999px;transition:width .25s ease}

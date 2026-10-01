@@ -38,7 +38,7 @@
       const del = el("button", "quiet-button danger", "Удалить"); del.type = "button";
       del.onclick = async () => { if (!(await RootedUI.confirm({ title: "Удалить MCP-сервер?", text: "«" + (s.name || s.id) + "» и его сохранённые ключи будут удалены.", accept: "Удалить" }))) return; try { state = await call("mcpRemove", { id: s.id }); render(); say("Удалено."); } catch (e) { say(e.message, true); } };
       actions.append(test, edit, del, toggle);
-      row.append(info, actions);
+      row.append(info, actions, accountsBlock(s));
       list.append(row);
     }
     const presets = $("#mcpPresets");
@@ -52,10 +52,111 @@
     }
   }
 
+  // ---- multi-account: any server may hold several accounts; one is active
+  // for the AI. Optionally the AI may switch accounts itself (mcpAccountUse).
+  const openAccount = new Map();
+  function accountsOf(s) {
+    return [{ id: "main", label: s.accountLabel || "Основной", values: s.values || {}, secretsSet: s.secretsSet || [], primary: true }, ...(s.accounts || [])];
+  }
+  function accountsBlock(s) {
+    const box = el("div", "mcp-accounts");
+    const head = el("div", "mcp-accounts-head");
+    head.append(el("span", "mcp-accounts-title", "Аккаунты"), el("small", "", "Активный аккаунт использует ИИ"));
+    const chips = el("div", "mcp-account-chips");
+    const active = (s.accounts || []).some((a) => a.id === s.activeAccount) ? s.activeAccount : "main";
+    for (const a of accountsOf(s)) {
+      const chip = el("div", "mcp-account" + (a.id === active ? " active" : ""));
+      const pick = el("button", "mcp-account-pick", ""); pick.type = "button";
+      pick.setAttribute("aria-pressed", String(a.id === active));
+      pick.title = a.id === active ? "Сейчас используется ИИ" : "Сделать активным для ИИ";
+      const who = a.values && Object.values(a.values).find((v) => v && String(v).length < 80);
+      pick.append(el("span", "mcp-account-dot"), el("span", "mcp-account-label", a.label), ...(who ? [el("small", "", who)] : []));
+      pick.onclick = async () => { if (a.id === active) return; try { await call("mcpAccountUse", { id: s.id, account: a.id }); await refresh(); say("«" + (s.name || s.id) + "»: активный аккаунт — " + a.label + "."); } catch (e) { say(e.message, true); } };
+      const edit = el("button", "mcp-account-act", "✎"); edit.type = "button"; edit.title = a.primary ? "Переименовать / изменить основной" : "Изменить аккаунт"; edit.setAttribute("aria-label", edit.title);
+      edit.onclick = () => accountForm(s, a, box);
+      chip.append(pick, edit);
+      if (!a.primary) {
+        const del = el("button", "mcp-account-act danger", "×"); del.type = "button"; del.title = "Удалить аккаунт"; del.setAttribute("aria-label", "Удалить аккаунт " + a.label);
+        del.onclick = async () => { if (!(await RootedUI.confirm({ title: "Удалить аккаунт?", text: "«" + a.label + "» и его ключи будут удалены из ROOTED.", accept: "Удалить" }))) return; try { state = await call("mcpAccountRemove", { id: s.id, account: a.id }); render(); say("Аккаунт удалён."); } catch (e) { say(e.message, true); } };
+        chip.append(del);
+      }
+      chips.append(chip);
+    }
+    const add = el("button", "mcp-account-add", "+ Аккаунт"); add.type = "button"; add.onclick = () => accountForm(s, null, box);
+    chips.append(add);
+    const opt = el("label", "mcp-account-option");
+    const sw = el("button", "switch", ""); sw.type = "button"; sw.setAttribute("role", "switch"); sw.setAttribute("aria-checked", String(!!s.aiSwitch)); sw.append(el("span", "switch-track"));
+    sw.setAttribute("aria-label", "ИИ может переключать аккаунты " + (s.name || s.id));
+    sw.onclick = async () => { try { state = await call("mcpServerOptions", { id: s.id, aiSwitch: !s.aiSwitch }); render(); } catch (e) { say(e.message, true); } };
+    opt.append(el("span", "", "ИИ может сам переключать аккаунты этого сервера, если это нужно для задачи"), sw);
+    box.append(head, chips, opt);
+    if (openAccount.has(s.id)) queueMicrotask(() => accountForm(s, openAccount.get(s.id), box));
+    return box;
+  }
+  function accountForm(s, account, box) {
+    box.querySelector(".mcp-account-form")?.remove();
+    openAccount.set(s.id, account);
+    const preset = (state.presets || []).find((p) => p.id === s.preset);
+    const primary = account?.primary;
+    const f = el("form", "mcp-account-form");
+    f.append(el("h4", "", account ? (primary ? "Основной аккаунт" : "Аккаунт: " + account.label) : "Новый аккаунт · " + (s.name || s.id)));
+    const name = el("label", "mcp-form-field"); name.append(el("span", "", "Название *"));
+    const nameInput = el("input", "p6-field"); nameInput.value = account?.label || ""; nameInput.placeholder = "Например: Рабочий"; nameInput.maxLength = 120; nameInput.required = true;
+    name.append(nameInput); f.append(name);
+    const fieldsBox = el("div", "mcp-account-fields");
+    let envBox = null, headersBox = null;
+    if (primary) f.append(el("p", "mcp-account-hint", "Ключи основного аккаунта меняются кнопкой «Изменить» у сервера; здесь — только название."));
+    else if (preset) {
+      for (const field of preset.fields || []) {
+        const label = el("label", "mcp-form-field"); label.append(el("span", "", field.label + (field.required ? " *" : "")));
+        const input = el("input", "p6-field"); input.type = field.secret ? "password" : "text"; input.autocomplete = "off"; input.spellcheck = false;
+        const saved = field.secret && (account?.secretsSet || []).includes(field.key);
+        input.placeholder = saved ? "сохранено — оставьте пустым" : field.placeholder || "";
+        if (!field.secret && account?.values?.[field.key]) input.value = account.values[field.key];
+        input.dataset.key = field.key; input.dataset.secret = field.secret ? "1" : ""; input.dataset.saved = saved ? "1" : "";
+        label.append(input); fieldsBox.append(label);
+      }
+      if (preset.browserCookies?.length) fieldsBox.append(el("p", "mcp-account-hint", "Вход на сайте (cookies браузера) общий для всех аккаунтов этого сервера."));
+      f.append(fieldsBox);
+    } else {
+      for (const kind of ["env", "headers"]) {
+        const head = el("div", "mcp-kv-head"); head.append(el("span", "", kind === "env" ? "Переменные окружения" : "HTTP-заголовки"));
+        const addRow = el("button", "quiet-button", "+ строка"); addRow.type = "button"; head.append(addRow);
+        const rows = el("div", "mcp-kv-list");
+        addRow.onclick = () => kvRow(kind, "", "", false, false, rows);
+        const prefix = kind === "env" ? "env:" : "header:";
+        for (const [k, v] of Object.entries(account?.[kind] || {})) kvRow(kind, k, v, false, false, rows);
+        for (const k of account?.secretsSet || []) if (k.startsWith(prefix)) kvRow(kind, k.slice(prefix.length), "", true, true, rows);
+        if (!rows.children.length && kind === "env") kvRow(kind, "", "", true, false, rows);
+        if (kind === "env") envBox = rows; else headersBox = rows;
+        f.append(head, rows);
+      }
+    }
+    const act = el("label", "mcp-consent-row"); const activate = el("input"); activate.type = "checkbox"; activate.checked = !account; act.append(activate, el("span", "", "Сделать активным для ИИ после сохранения"));
+    if (!primary) f.append(act);
+    const buttons = el("div", "mcp-row-actions");
+    const cancel = el("button", "quiet-button", "Отмена"); cancel.type = "button"; cancel.onclick = () => { openAccount.delete(s.id); f.remove(); };
+    const save = el("button", "button", "Сохранить аккаунт"); save.type = "submit";
+    buttons.append(cancel, save); f.append(buttons);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = { id: account?.id || "", label: nameInput.value.trim() };
+      if (!primary && preset) { payload.values = {}; for (const input of fieldsBox.querySelectorAll("input")) payload.values[input.dataset.key] = input.dataset.secret && !input.value && input.dataset.saved ? KEEP : input.value.trim(); }
+      else if (!primary) { payload.env = collectKv("env", envBox); payload.headers = collectKv("headers", headersBox); }
+      try {
+        state = await call("mcpAccountSave", { id: s.id, account: payload, activate: !primary && activate.checked });
+        for (const input of f.querySelectorAll('input[type="password"]')) input.value = "";
+        openAccount.delete(s.id); render(); say("Аккаунт сохранён.");
+      } catch (err) { say(err.message, true); }
+    };
+    box.append(f);
+    nameInput.focus();
+  }
+
   // ---- form: preset fields or a custom stdio/http server.
   const form = $("#mcpForm");
   let editing = null;
-  function kvRow(kind, name = "", value = "", secret = false, saved = false) {
+  function kvRow(kind, name = "", value = "", secret = false, saved = false, box = null) {
     const row = el("div", "mcp-kv");
     row.innerHTML = '<input class="p6-field" data-k="name" spellcheck="false" placeholder="' + (kind === "env" ? "ИМЯ_ПЕРЕМЕННОЙ" : "Header-Name") + '"><input class="p6-field" data-k="value" spellcheck="false" autocomplete="off"><label class="mcp-secret"><input type="checkbox" data-k="secret"> секрет</label><button type="button" class="quiet-button" aria-label="Удалить строку">×</button>';
     const [n, v, sec] = row.querySelectorAll("input");
@@ -64,7 +165,7 @@
     v.dataset.saved = saved ? "1" : "";
     sec.onchange = () => { v.type = sec.checked ? "password" : "text"; };
     row.querySelector("button").onclick = () => row.remove();
-    $("#mcp-" + kind).append(row);
+    (box || $("#mcp-" + kind)).append(row);
   }
   function openForm(server) {
     editing = server || {};
@@ -113,9 +214,9 @@
   $("#mcpAddHeader").onclick = () => kvRow("headers");
   $("#mcpCancel").onclick = () => { form.hidden = true; editing = null; };
   $("#mcpAddCustom").onclick = () => openForm(null);
-  function collectKv(kind) {
+  function collectKv(kind, box = null) {
     const out = {};
-    for (const row of $("#mcp-" + kind).children) {
+    for (const row of (box || $("#mcp-" + kind)).children) {
       const [n, v, sec] = row.querySelectorAll("input");
       const name = n.value.trim(); if (!name) continue;
       out[name] = { value: sec.checked && !v.value && v.dataset.saved ? KEEP : v.value, secret: sec.checked };
