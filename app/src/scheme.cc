@@ -184,6 +184,9 @@ std::string MimeFor(const std::string& path) {
   if (ends(".svg")) return "image/svg+xml";
   if (ends(".png")) return "image/png";
   if (ends(".jpg") || ends(".jpeg")) return "image/jpeg";
+  if (ends(".webp")) return "image/webp";
+  if (ends(".webm")) return "video/webm";
+  if (ends(".mp4")) return "video/mp4";
   if (ends(".ico")) return "image/x-icon";
   if (ends(".json")) return "application/json";
   if (ends(".md")) return "text/markdown";
@@ -282,7 +285,7 @@ CefRefPtr<CefResourceHandler> UiSchemeFactory::Create(
     else if(host=="passwords")path="/password-manager.html";
     else path="/"+host+".html";
   }
-  static const std::set<std::string> files={"/omnibox-core.js","/omnibox-worker.js","/omnibox.js","/omnibox-popup.html","/omnibox-popup.js","/omnibox.css","/downloads.js","/rooted-transfer-extension.zip","/password-manager.html","/password-manager.css","/password-manager.js","/password-fill.js","/index.html","/app.css","/app.js","/newtab.html","/data.html","/history.html","/bookmarks.html","/settings.html","/downloads.html","/menu.html","/session.html","/confirm.html","/error.html","/logo-round.png","/logo-strip.png","/common.js","/ai.html","/ai.css","/ai.js","/api-contract.generated.js","/rooted-api.catalog.json","/ai-core.js","/ai-runtime.js","/agent-runtime.js","/downloads-popup.html","/providers.html","/providers.js","/providers.css","/ai-state.js","/greeting.js","/markdown-it.min.js","/model-catalog.js","/model-picker.js","/chat-view.js","/markdown-worker.js","/drilldown.js","/lightbox.js","/shields.html","/shields-popup.html","/design.html","/design-page.js","/automation.html","/modules.html","/import.html","/hotkeys.html","/automation-openapi.json","/rooted-automation-api.md","/rooted-module-api.md","/rooted-module-manifest.schema.json","/phase6-docs.zip","/rooted-design-api.md","/rooted-design-docs.zip","/rooted-design-theme.schema.json"};
+  static const std::set<std::string> files={"/omnibox-core.js","/omnibox-worker.js","/omnibox.js","/omnibox-popup.html","/omnibox-popup.js","/omnibox.css","/downloads.js","/rooted-transfer-extension.zip","/password-manager.html","/password-manager.css","/password-manager.js","/password-fill.js","/index.html","/app.css","/app.js","/newtab.html","/data.html","/history.html","/bookmarks.html","/settings.html","/downloads.html","/menu.html","/session.html","/confirm.html","/error.html","/logo-round.png","/logo-strip.png","/common.js","/ai.html","/ai.css","/ai.js","/api-contract.generated.js","/rooted-api.catalog.json","/ai-core.js","/ai-runtime.js","/agent-runtime.js","/downloads-popup.html","/providers.html","/providers.js","/providers.css","/ai-state.js","/greeting.js","/markdown-it.min.js","/model-catalog.js","/model-picker.js","/chat-view.js","/markdown-worker.js","/drilldown.js","/lightbox.js","/shields.html","/shields-popup.html","/design.html","/design-page.js","/automation.html","/modules.html","/import.html","/hotkeys.html","/automation-openapi.json","/rooted-automation-api.md","/rooted-module-api.md","/rooted-module-manifest.schema.json","/phase6-docs.zip","/rooted-design-api.md","/rooted-design-docs.zip","/rooted-design-theme.schema.json","/bg-topo.svg","/bg-dunes.svg","/bg-bloom.svg","/bg-nebula.webm","/bg-ember.webm","/bg-aurora.webm"};
   if(!files.count(path))return nullptr;
 
   const std::wstring file = root_ + Utf8ToWide(path);
