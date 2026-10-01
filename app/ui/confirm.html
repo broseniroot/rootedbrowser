@@ -1555,11 +1555,13 @@ input[type=range]:focus-visible{outline:none;box-shadow:none;filter:drop-shadow(
 }
 /* rooted://settings#mcp (mcp-settings.js) */
 .mcp-settings{padding-bottom:6px}.mcp-list{display:grid}.mcp-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 18px;border-top:1px solid var(--line)}.mcp-row-info{flex:1 1 260px;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.mcp-row-info small{flex-basis:100%;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mcp-row-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;margin-left:auto}.mcp-empty{margin:0;padding:14px 18px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}.mcp-subtitle{margin:0;padding:14px 18px 6px;border-top:1px solid var(--line);color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}.mcp-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;padding:6px 18px 14px}.mcp-preset{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:64px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);text-align:left}.mcp-preset:hover{border-color:var(--accent)}.mcp-preset small{color:var(--muted);font-size:12px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.mcp-form-panel{display:grid;gap:12px;margin:0 18px 14px;padding:16px;border:1px solid var(--control-line);border-radius:12px;background:var(--bg)}.mcp-form-panel h3{margin:0;font-size:16px}.mcp-form-field{display:grid;gap:5px;font-size:13px}.mcp-form-field>span{color:var(--muted)}.mcp-form-field textarea{resize:vertical;font-family:Consolas,"Courier New",monospace;font-size:12px}#mcpPresetFields,#mcpCustomBox,#mcpStdioBox,#mcpHttpBox{display:grid;gap:10px}.mcp-preset-info p{margin:0 0 6px;color:var(--muted);font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}.mcp-preset-info .mcp-warn{color:#ed9b71}.mcp-radio{display:flex;flex-wrap:wrap;gap:14px;font-size:13px}.mcp-kv-head{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted)}.mcp-kv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto auto;gap:6px;align-items:center}.mcp-secret{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--muted);white-space:nowrap}.mcp-consent-row{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.5}.mcp-consent-row input{margin-top:3px;accent-color:var(--accent)}.mcp-status{margin:0;padding:10px 18px;font-size:13px;color:var(--accent);overflow-wrap:anywhere}.mcp-status.error{color:#ed9b8d}@media(max-width:700px){.mcp-row{flex-direction:column;align-items:stretch}.mcp-row-actions{flex-wrap:wrap}.mcp-kv{grid-template-columns:1fr 1fr}.mcp-form-panel{margin-inline:10px}}
-/* Owner round 4: the field wrapper (.search-field:focus-within) already draws the
-   focus ring; the generic .page-main input:focus glow drew a second inner box. */
-.search-field input:focus,.search-field input:focus-visible{box-shadow:none!important;outline:none!important;background:transparent!important}
-/* Narrow chip row: a thin scrollbar on hover so it is visibly scrollable. */
-@media (max-width:700px){.sidebar .nav-list{scrollbar-width:thin;scrollbar-color:transparent transparent;padding-bottom:2px}.sidebar .nav-list:hover{scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent}.sidebar .nav-list::-webkit-scrollbar{display:block;height:3px}.sidebar .nav-list:hover::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 45%,transparent);border-radius:3px}}
+
+/* Round 8: confirm/downloads/shields are owned top-level windows rounded by
+   DWM (anti-aliased, Windows 11). The page fills the window edge to edge:
+   no inner rounded card and therefore no square backdrop behind it. */
+html:has(>body[data-page="confirm"]),html:has(>body[data-page="downloadsPopup"]),html:has(>body[data-page="shieldsPopup"]){background:var(--dialog)!important}
+body[data-page="confirm"],body[data-page="downloadsPopup"],body[data-page="shieldsPopup"]{border:0!important;border-radius:0!important;background:var(--dialog)!important;box-shadow:inset 0 0 0 1px var(--line)}
+body[data-page="confirm"] #rooted-design-background,body[data-page="downloadsPopup"] #rooted-design-background,body[data-page="shieldsPopup"] #rooted-design-background{border-radius:0}
 
 /* V6.1 notifications: same palette and geometry as the rest of Settings. */
 .notification-settings{padding:0}.notify-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin:0 0 20px}.notify-intro h3{font-size:22px;font-weight:550;line-height:1.35;letter-spacing:-.025em;margin:0 0 8px}.notify-intro p{font-size:14px;line-height:1.65;margin:0;color:var(--muted);max-width:520px}.notify-private{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;white-space:nowrap;padding:6px 8px;flex:none}
@@ -2447,28 +2449,6 @@ html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-conten
         requestAnimationFrame(() => { if (Math.abs(nav.scrollTop - (Number(saved) || 0)) > 1) restore(saved); });
       } else if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
       else restore(0);
-      // Owner round 4: on the narrow layout (AI panel open) the sections are a
-      // horizontal chip row — the vertical wheel scrolls it sideways, and the
-      // current section is brought into view.
-      const horizontal = () => getComputedStyle(nav).flexDirection === "row" && nav.scrollWidth > nav.clientWidth + 1;
-      nav.addEventListener("wheel", (e) => {
-        if (!horizontal() || e.ctrlKey) return;
-        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-        if (!delta) return;
-        e.preventDefault();
-        nav.scrollLeft += e.deltaMode === 1 ? delta * 32 : delta;
-      }, { passive: false });
-      const reveal = () => {
-        if (!horizontal()) return;
-        const active = nav.querySelector('[aria-current="page"]');
-        if (!active) return;
-        const a = active.getBoundingClientRect(), n = nav.getBoundingClientRect();
-        if (a.left < n.left + 12) nav.scrollLeft -= n.left + 12 - a.left;
-        else if (a.right > n.right - 18) nav.scrollLeft += a.right - (n.right - 18);
-      };
-      requestAnimationFrame(reveal);
-      let revealTimer = 0;
-      addEventListener("resize", () => { clearTimeout(revealTimer); revealTimer = setTimeout(reveal, 120); });
     }
     document.querySelectorAll("[data-go]").forEach((a) =>
       a.addEventListener("click", (e) => {
@@ -4625,15 +4605,6 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
             } catch (_) {
               t.scrollIntoView();
             }
-          }),
-        );
-        // In-page shortcuts to a category (e.g. «MCP-серверы → Открыть»).
-        document.querySelectorAll("[data-snav-jump]").forEach((b) =>
-          b.addEventListener("click", (e) => {
-            const link = links.find((a) => a.dataset.snav === b.dataset.snavJump);
-            if (!link) return;
-            e.preventDefault();
-            link.click();
           }),
         );
         if (groups.length) {
