@@ -4,6 +4,7 @@
 #include "omnibox.h"
 #include "desktop_services.h"
 #include "ai.h"
+#include "mcp.h"
 #include "design.h"
 #include "storage.h"
 #include <algorithm>
@@ -316,6 +317,8 @@ bool RootedShell::HandlePanelCommand(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame>
   if(cmd=="aiTokenReveal"){cb->Failure(-3,"Saved keys can only be revealed in provider settings");return true;}
   // Origin is insufficient: only the actual native assistant child may use AI capabilities.
   if(!IsAI(b) || !f->IsMain() || f->GetURL()!="rooted://app/ai.html") {cb->Failure(-3,"Assistant capability denied");return true;}
+  // §17: MCP servers for the chat (setup cards, tool lists and calls).
+  if(cmd.rfind("mcp",0)==0)return RootedMcpQuery(cmd,d,cb,true,false);
   if(cmd=="aiResize"){ai_width_=(std::clamp)(d->GetInt("width"),320,1000);Layout();auto out=CefDictionaryValue::Create();out->SetInt("width",ai_width_);cb->Success(Json(out));return true;}
   if(cmd=="aiFeedbackEnd"){RootedCancelFeedback(main_window_);cb->Success("{}");return true;}
   if(cmd=="aiWaiting"){

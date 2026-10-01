@@ -38,6 +38,7 @@ add_executable(rooted WIN32
   src/shell.cc
   src/shell.h
   src/jumplist.cc
+  src/mcp.cc
   src/jumplist.h
   src/storage.cc
   src/storage.h
@@ -119,6 +120,11 @@ COPY_FILES("rooted" "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${CEF_TARGET_
 add_custom_command(TARGET rooted POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_CURRENT_SOURCE_DIR}/ui" "$<TARGET_FILE_DIR:rooted>/ui")
+# §17: ROOTED's own MCP wrappers (ZCode bridge), started by mcp.cc as
+# node "{exeDir}\mcp\<name>.mjs".
+add_custom_command(TARGET rooted POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${CMAKE_CURRENT_SOURCE_DIR}/mcp" "$<TARGET_FILE_DIR:rooted>/mcp")
 
 # Untrusted module JavaScript never enters rooted.exe. This small native host
 # uses Windows ActiveScript behind a CommonJS-compatible bootstrap and is

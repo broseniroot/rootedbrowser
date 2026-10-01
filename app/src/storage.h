@@ -77,6 +77,8 @@ class RootedStorage {
   static std::string NewtabJson(size_t top_limit);
   // Local icon only; never contact saved sites just to draw the restore banner.
   static std::string CachedFavicon(const std::string& url);
+  // Last known page title for a history URL (jump list items), "" if unknown.
+  static std::string HistoryTitle(const std::string& url);
 
   // --- downloads (downloads.json): [{"id":N,"name":..,"path":..,"at":..}] ---
   static void AddDownload(int id, const std::string& name,

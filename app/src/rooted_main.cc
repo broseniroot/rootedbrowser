@@ -6,6 +6,7 @@
 #include "storage.h"
 #include "design.h"
 #include "jumplist.h"
+#include "mcp.h"
 #include <windows.h>
 #include <dwmapi.h>
 #pragma comment(lib, "dwmapi.lib")
@@ -156,7 +157,7 @@ void EnsureWindowClass(HINSTANCE hInstance) {
 // One browser window = one custom-chrome Win32 window + one RootedShell
 // (chrome UI browser + its tabs). Called for the first window at startup and
 // for every second-launch handoff.
-HWND CreateRootedWindow(const std::wstring& url, int show_cmd, bool empty = false, const POINT* point = nullptr) {
+HWND CreateRootedWindow(const std::wstring& url, int show_cmd, bool empty = false, const POINT* point = nullptr, bool incognito = false) {
   EnsureWindowClass(g_hInstance);
 
   RECT workarea;
@@ -187,9 +188,13 @@ HWND CreateRootedWindow(const std::wstring& url, int show_cmd, bool empty = fals
                  SWP_NOZORDER | SWP_NOACTIVATE);
 
   RootedShell* shell = new RootedShell();
+  shell->SetIncognito(incognito);
+  if (incognito) ::SetWindowTextW(hwnd, L"Rooted — приватное окно");
   shell->Init(hwnd);
   if (!url.empty()) {
     shell->NewTab(WideToUtf8(url));
+  } else if (incognito) {
+    shell->NewTab("");  // a private window never offers the saved session
   } else if (!empty) {
     const auto saved = RootedShell::LoadSavedSession();
     shell->NewTab("");  // always show a usable new-tab page immediately
@@ -270,7 +275,17 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
         if (payload.rfind(L"url|", 0) == 0) {
           url = payload.substr(4);
         }
-        CreateRootedWindow(url, SW_SHOW);
+        // Jump list «Сайты»/«Недавно закрытые»/«Новая вкладка»: a tab in this
+        // window (like Brave), not one more window per click.
+        if (payload.rfind(L"tab|", 0) == 0 && shell) {
+          if (::IsIconic(hwnd)) ::ShowWindow(hwnd, SW_RESTORE);
+          shell->NewTab(WideToUtf8(payload.substr(4)));
+          ::SetForegroundWindow(hwnd);
+          return TRUE;
+        }
+        const bool incognito = payload.rfind(L"private|", 0) == 0;
+        if (incognito) url = payload.substr(8);
+        CreateRootedWindow(url, SW_SHOW, false, nullptr, incognito);
         ::SetForegroundWindow(hwnd);
       }
       return TRUE;
@@ -365,15 +380,18 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
     HWND target = ::FindWindowW(L"RootedMainWindow", nullptr);
     if (target) {
       std::wstring payload = L"openwindow";
+      std::wstring arg;
       if (command_line->HasArguments()) {
         CefCommandLine::ArgumentList args;
         command_line->GetArguments(args);
-        if (!args.empty() && !args[0].empty()) {
-          payload = L"url|" +
-                    std::wstring(reinterpret_cast<const wchar_t*>(
-                        args[0].c_str()));
-        }
+        if (!args.empty() && !args[0].empty())
+          arg = std::wstring(reinterpret_cast<const wchar_t*>(args[0].c_str()));
       }
+      if (!arg.empty()) payload = L"url|" + arg;
+      // Jump list switches (jumplist.cc): --rooted-tab opens a tab in the
+      // running window, --rooted-private a private window.
+      if (command_line->HasSwitch("rooted-tab")) payload = L"tab|" + arg;
+      if (command_line->HasSwitch("rooted-private")) payload = L"private|" + arg;
       COPYDATASTRUCT cds;
       cds.dwData = kRootedCopyDataMagic;
       cds.cbData = static_cast<DWORD>((payload.size() + 1) * sizeof(wchar_t));
@@ -426,7 +444,8 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
     }
   }
 
-  CreateRootedWindow(startup_url, n_cmd_show);
+  CreateRootedWindow(startup_url, n_cmd_show, false, nullptr,
+                     command_line->HasSwitch("rooted-private"));
   // BUGS-r8955 §10: tasks + recently closed in the taskbar jump list.
   RootedJumpListUpdateNow({});
   RootedModulesStartHost();
@@ -436,6 +455,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // The host needs the private WS until it has acknowledged shutdown.
   RootedModulesShutdown();
   RootedAutomationShutdown();
+  RootedMcpShutdown();
   AiShutdown();
   CefShutdown();
   RootedFinishProcessLifecycle();

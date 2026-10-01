@@ -108,6 +108,21 @@ check("§11 expanded plan can be collapsed", ".task-plan" in ai_css and "positio
 check("§2 composer selects flip their chevron", "select[data-open]" in ai_css and "select.dataset.open" in ai_js)
 check("§12 empty pending message has no header", "m.incomplete && !m.text" in view)
 
+# Round 3: §15 z-order, §10 jump list, incognito, §17 MCP.
+import re as _re
+jump = read("src/jumplist.cc")
+check("§15 tab surfaces stacked under the AI panel", "void RootedShell::RaiseContent(HWND" in shell and shell.count("RaiseContent(") >= 5 and "SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0" not in shell)
+check("§10 jump list categories", "Часто посещаемые" in jump and "Недавно закрытые" in jump and "jumplistRemoved" in jump and "--rooted-private" in jump)
+check("§10 second launch opens a tab in the running window", '"tab|"' in main or "tab|" in main)
+check("incognito: private request context", "SetIncognito" in shell and "CefRequestContext::CreateContext" in shell and "index.html?private=1" in shell)
+check("incognito: private badge", "private-badge" in app_js)
+mcp_cc = read("src/mcp.cc")
+check("§17 MCP native module built", "src/mcp.cc" in cmake and "RootedMcpQuery" in panels and "RootedMcpQuery" in shell and "RootedMcpShutdown" in main)
+check("§17 MCP secrets via DPAPI, masked listing", "secretsSet" in mcp_cc and "mcp.dat" in mcp_cc)
+check("§17 MCP consent required for new launch targets", "Нужно явное согласие" in mcp_cc)
+check("§17 MCP tools reach the model", "runtime.extraTools" in ai_core and "mcpRuntime()" in ai_js and "mcpSetup" in ai_js)
+check("§17 MCP settings page", "mcpSettings" in build_py and (ROOT / "ui-source/mcp-settings.js").exists() and (ROOT / "mcp/zcode-mcp.mjs").exists())
+
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")
     sys.exit(1)

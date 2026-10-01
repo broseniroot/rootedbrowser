@@ -7,8 +7,11 @@
 // Must run before the first window is created: groups every ROOTED window
 // under one taskbar button and binds the jump list to that identity.
 void RootedJumpListSetAppId();
-// Debounced (3 s) rebuild of «Задачи» + «Недавно закрытые». UI thread only.
+// Debounced (3 s) rebuild of «Часто посещаемые» + «Недавно закрытые» +
+// «Задачи» (new tab/window/private window, sections). UI thread only.
 void RootedJumpListScheduleUpdate(const std::deque<std::string>& recently_closed);
+// History changed («Часто посещаемые»): debounced rebuild, closed list kept.
+void RootedJumpListTouch();
 // Immediate rebuild (startup / shutdown).
 void RootedJumpListUpdateNow(const std::deque<std::string>& recently_closed);
 

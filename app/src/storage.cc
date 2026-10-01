@@ -781,6 +781,11 @@ std::string CachedBookmarkIcon(const std::string& url,const std::string& current
   return current;
 }
 }
+std::string RootedStorage::HistoryTitle(const std::string& url) {
+  LoadIfEmpty();
+  const auto it = g().history.find(url);
+  return it == g().history.end() ? std::string() : it->second.title;
+}
 std::string RootedStorage::CachedFavicon(const std::string& url) {
   LoadIfEmpty();
   const auto cached = CachedBookmarkIcon(url, "");
@@ -935,7 +940,7 @@ std::string RootedStorage::SettingsJson() {
 
 void RootedStorage::SetSetting(const std::string& key, const std::string& value) {
   LoadIfEmpty();
-  static const std::set<std::string> allowed={"search","showBar","displayName","motion","hotkeys","downloadCollision","downloadAsk","downloadFolder","logoMode","logoForeground","logoBackground","logoUseTheme","logoSeasonal","gpuMode","errorPages"};
+  static const std::set<std::string> allowed={"jumplistRemoved","search","showBar","displayName","motion","hotkeys","downloadCollision","downloadAsk","downloadFolder","logoMode","logoForeground","logoBackground","logoUseTheme","logoSeasonal","gpuMode","errorPages"};
   if(!allowed.count(key))return;
   if(value.size()>256*1024)return;
   if(key=="displayName"&&value.size()>320)return;

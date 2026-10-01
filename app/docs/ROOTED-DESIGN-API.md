@@ -784,6 +784,7 @@ Google Fonts stylesheet генерирует `@import` первым CSS-прав
 | `style` | object | CSS declarations, ключ = CSS property |
 | `order` | integer | CSS `order` для flex/grid элемента |
 | `hidden` | boolean | `display:none !important` |
+| `scale` | number `50…300` | Свой DPI/размер элемента в процентах (CSS `zoom`, раскладка пересчитывается): `"chrome.tabs": {"scale": 125}` |
 | `transition` | string | CSS transition элемента |
 | `animation` | string | CSS animation; может ссылаться на `motion.keyframes` или `@keyframes` в customCSS |
 

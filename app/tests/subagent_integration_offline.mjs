@@ -10,7 +10,7 @@ const src=fs.readFileSync(new URL('../ui-source/ai.js',import.meta.url),'utf8');
 const production=src.slice(src.indexOf('  async function runSubagent('),src.indexOf('  async function pump('));
 const tick=()=>new Promise(r=>setImmediate(r));
 const native=[],bodies=[],gates=[];
-const context=vm.createContext({A,C,AbortController,console,agentOptions:{subagents:true,subagentSteps:3,interaction:'background',memory:false},RootedUI:{getPreferences:()=>({})},S:{toWire:m=>m,estimate:()=>10},M:{requestedOutput:()=>1000},R:{retry:fn=>fn()},recordUsage(){},renderSubagents(){},busy(){},rpc:async call=>{native.push(call);return {ok:true};},stream:async(id,body,kind,delta,status,signal)=>{
+const context=vm.createContext({A,C,AbortController,console,agentOptions:{subagents:true,subagentSteps:3,interaction:'background',memory:false},RootedUI:{getPreferences:()=>({})},S:{toWire:m=>m,estimate:()=>10},M:{requestedOutput:()=>1000},R:{retry:fn=>fn()},recordUsage(){},renderSubagents(){},busy(){},rpc:async call=>{if(String(call?.cmd||"").startsWith("mcp"))return {tools:[],errors:[]};native.push(call);return {ok:true};},stream:async(id,body,kind,delta,status,signal)=>{
  bodies.push(body);return new Promise((resolve,reject)=>{gates.push(resolve);signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true});});
 }});
 vm.runInContext(production+';globalThis.spawn=runSubagent;',context);

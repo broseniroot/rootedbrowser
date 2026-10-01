@@ -709,3 +709,20 @@ document.addEventListener('pointercancel',e=>{if(dragCtx?.pointer===e.pointerId&
 tabViewport.addEventListener('lostpointercapture',e=>{if(dragCtx?.pointer===e.pointerId&&!dragCtx.native&&!dragCtx.released)finishTabGesture(true);});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&dragCtx){e.preventDefault();e.stopPropagation();finishTabGesture(true);}},{capture:true});
 addEventListener('blur',()=>{if(dragCtx&&!dragCtx.native)finishTabGesture(true);});
+// Private window (shell.cc SetIncognito → index.html?private=1): a clear,
+// persistent marker next to the address bar; nothing from this window is
+// written to history, session or the jump list.
+if (new URLSearchParams(location.search).get("private") === "1") {
+  document.documentElement.dataset.private = "1";
+  const mark = () => {
+    const wrap = document.getElementById("url-wrap");
+    if (!wrap || document.getElementById("private-badge")) return;
+    const badge = document.createElement("span");
+    badge.id = "private-badge";
+    badge.title = "Приватное окно: история, cookies и кэш не сохраняются после закрытия";
+    badge.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><path d="m4 4 16 16"/></svg><span>Приватно</span>';
+    wrap.parentNode.insertBefore(badge, wrap);
+  };
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", mark, { once: true });
+  else mark();
+}
