@@ -617,28 +617,6 @@
         requestAnimationFrame(() => { if (Math.abs(nav.scrollTop - (Number(saved) || 0)) > 1) restore(saved); });
       } else if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
       else restore(0);
-      // Owner round 4: on the narrow layout (AI panel open) the sections are a
-      // horizontal chip row — the vertical wheel scrolls it sideways, and the
-      // current section is brought into view.
-      const horizontal = () => getComputedStyle(nav).flexDirection === "row" && nav.scrollWidth > nav.clientWidth + 1;
-      nav.addEventListener("wheel", (e) => {
-        if (!horizontal() || e.ctrlKey) return;
-        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-        if (!delta) return;
-        e.preventDefault();
-        nav.scrollLeft += e.deltaMode === 1 ? delta * 32 : delta;
-      }, { passive: false });
-      const reveal = () => {
-        if (!horizontal()) return;
-        const active = nav.querySelector('[aria-current="page"]');
-        if (!active) return;
-        const a = active.getBoundingClientRect(), n = nav.getBoundingClientRect();
-        if (a.left < n.left + 12) nav.scrollLeft -= n.left + 12 - a.left;
-        else if (a.right > n.right - 18) nav.scrollLeft += a.right - (n.right - 18);
-      };
-      requestAnimationFrame(reveal);
-      let revealTimer = 0;
-      addEventListener("resize", () => { clearTimeout(revealTimer); revealTimer = setTimeout(reveal, 120); });
     }
     document.querySelectorAll("[data-go]").forEach((a) =>
       a.addEventListener("click", (e) => {
@@ -1331,3 +1309,6 @@
     addEventListener("DOMContentLoaded", start);
   else start();
 })();
+// Round 8: pressing a link/button on internal pages must not start a native
+// drag (Chromium paints a white drag image the size of the element).
+addEventListener("dragstart",e=>{if(document.body?.classList.contains("chrome")||location.pathname.endsWith("omnibox-popup.html"))return;const t=e.target instanceof Element?e.target:null;if(t&&!t.closest('[draggable="true"]')&&(t.closest("a,button,[role=tab],[role=menuitem],.nav-link")||t.tagName==="IMG"))e.preventDefault();},true);

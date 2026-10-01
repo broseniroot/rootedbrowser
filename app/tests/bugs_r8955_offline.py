@@ -165,6 +165,9 @@ check("r8 settings gates ignore #section fragments (MCP user-only bug)", 'find_f
 
 check("r8 AI panel MCP commands reach the panel dispatcher (not the settings gate)", 'if(cmd.rfind("mcp",0)==0&&shell_->IsAI(browser))return shell_->HandlePanelCommand(' in shell and 'if(cmd.rfind("mcp",0)==0)return RootedMcpQuery(cmd,d,cb,true,false);' in panels)
 
+css8 = read("ui-source/common.css")
+check("r8 no white press flash: no :active transforms, no native drag image on internal pages", ".nav-link:active{transform" not in css8 and ".button:active:not(:disabled),.quiet-button:active:not(:disabled),.icon-button:active:not(:disabled){transform" not in css8 and "-webkit-user-drag:none" in css8 and 'addEventListener("dragstart"' in read("ui-source/common.js") and ".submit:active { transform" not in read("ui-source/newtab-base.html"))
+
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")
     sys.exit(1)
