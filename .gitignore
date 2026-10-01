@@ -37,3 +37,4 @@ app/generated/
 
 Hoplite.html
 Hoplite_files/
+!reports/screenshots/*.png
