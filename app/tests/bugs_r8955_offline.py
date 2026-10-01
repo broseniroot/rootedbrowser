@@ -66,8 +66,10 @@ check("§8 omnibox populated flag", "populated" in omnibox and "omniboxPointerFo
 check("§9 newtab R-logo removed", '<svg class="brand-mark"' not in newtab)
 check("§9 hint uses one colour", ".shortcut kbd, .shortcut span { color: var(--muted); }" in newtab)
 check("§9 open selected URL in new tab", "OpenSelectionUrl" in ctx and "SelectedWebUrl" in ctx)
-# §10 taskbar identity + jump list.
-check("§10 AppUserModelID at startup", "RootedJumpListSetAppId();" in main and "SetCurrentProcessExplicitAppUserModelID" in read("src/jumplist.cc"))
+# §10 taskbar identity + jump list. Round 4: no explicit AppUserModelID — it split
+# ROOTED into a second taskbar button away from the user's pinned shortcut.
+check("§10 one taskbar button (no explicit AUMID)", "SetCurrentProcessExplicitAppUserModelID" not in read("src/jumplist.cc") and "RootedJumpListSetAppId();" not in main)
+check("§10 legacy start-menu shortcut with AUMID removed", "RemoveLegacyStartMenuShortcut" in read("src/jumplist.cc"))
 check("§10 jump list built", "ICustomDestinationList" in read("src/jumplist.cc") and "src/jumplist.cc" in cmake)
 # §11/§13 subagents: per-chat registry, transcript, open state in data.
 check("§13 per-chat subagent pool", "function chatPool(target)" in ai_js and "run.pool ||= chatPool(run.chat)" in ai_js)
