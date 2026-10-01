@@ -764,7 +764,13 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
 
   if(cmd.rfind("mcp",0)==0){
     const std::string url=frame->GetURL();
-    if(shell_->IsAI(browser)||(url!="rooted://settings"&&url!="rooted://settings/"&&url.rfind("rooted://app/settings.html",0)!=0)){callback->Failure(-3,"MCP settings are user-only");return true;}
+    // The AI panel reaches this handler first (it is not only for pages): its
+    // own capabilities (mcpList/mcpTools/mcpCall, setup-card mcpSave/mcpTest)
+    // are routed with from_ai; settings pages manage servers.
+    if(shell_->IsAI(browser)&&url=="rooted://app/ai.html")return RootedMcpQuery(cmd,dict,callback,true,false);
+    const std::string page=url.substr(0,url.find_first_of("?#"));
+    const bool settings=page=="rooted://settings"||page=="rooted://settings/"||page=="rooted://app/settings.html";
+    if(shell_->IsAI(browser)||!settings){callback->Failure(-3,"MCP settings are user-only");return true;}
     return RootedMcpQuery(cmd,dict,callback,false,true);
   }
   if(cmd.rfind("notifications",0)==0){

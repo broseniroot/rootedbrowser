@@ -934,7 +934,7 @@
     const existing = args.server ? (list.servers || []).find((s) => s.id === args.server) : null;
     if (args.custom && !existing) {
       return mcpCard(run, (host) => {
-        host.append(mcpEl("strong", "", "Свой MCP-сервер"), mcpEl("p", "mcp-reason", "Агент: " + String(args.reason || "").slice(0, 300)), mcpEl("p", "mcp-text", "Свой сервер (stdio-команда или HTTP-адрес) добавляется вручную: Настройки → ИИ и модули → MCP-серверы."));
+        host.append(mcpEl("strong", "", "Свой MCP-сервер"), mcpEl("p", "mcp-reason", "Агент: " + String(args.reason || "").slice(0, 300)), mcpEl("p", "mcp-text", "Свой сервер (stdio-команда или HTTP-адрес) добавляется вручную: Настройки → MCP-серверы."));
         const row = mcpEl("div", "mcp-actions");
         const open = mcpEl("button", "primary", "Открыть настройки"); open.type = "button";
         open.onclick = () => { RootedUI.send({ cmd: "newTab", url: "rooted://settings#mcp" }); mcpCloseCard({ openedSettings: true, note: "Пользователь открыл настройки MCP. Дождись, пока он добавит сервер, затем проверь mcpServers." }); };
