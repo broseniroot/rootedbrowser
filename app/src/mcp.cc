@@ -186,6 +186,7 @@ struct Session {
   std::map<int64_t, std::string> responses;
   std::atomic<int64_t> next_id{1};
   bool dead = false, initialized = false;
+  bool err_done = false;  // stderr reader drained (diagnostics complete)
   std::string error, stderr_tail, tools_json, server_name;
   // stdio
   HANDLE job = nullptr, process = nullptr, in_w = nullptr;
@@ -357,23 +358,55 @@ bool StartProcess(const std::shared_ptr<Session>& s, std::string* error) {
     }
     ::CloseHandle(out_r);
     if (auto s = weak.lock()) {
+      // The reason of an early exit is on stderr (npm errors, missing
+      // credentials…): let the stderr reader drain and read the exit code
+      // before reporting, otherwise the user only sees «завершился».
+      HANDLE process = nullptr;
+      {
+        std::unique_lock<std::mutex> lock(s->m);
+        s->cv.wait_for(lock, std::chrono::milliseconds(2000), [&] { return s->err_done; });
+        if (s->process) ::DuplicateHandle(::GetCurrentProcess(), s->process, ::GetCurrentProcess(), &process, 0, FALSE, DUPLICATE_SAME_ACCESS);
+      }
+      DWORD code = STILL_ACTIVE;
+      if (process) { ::WaitForSingleObject(process, 1500); ::GetExitCodeProcess(process, &code); ::CloseHandle(process); }
       std::lock_guard<std::mutex> lock(s->m);
       s->dead = true;
-      if (s->error.empty()) s->error = "Процесс MCP-сервера завершился";
+      if (s->error.empty()) {
+        s->error = "Процесс MCP-сервера завершился" + (code != STILL_ACTIVE ? " (код " + std::to_string(code) + ")" : std::string());
+        const std::string& e = s->stderr_tail;
+        auto has = [&](const char* needle) { return e.find(needle) != std::string::npos; };
+        if (has("Missing TELEGRAM_API_ID")) s->error += ". Не переданы api_id/api_hash — откройте настройки сервера и введите их заново";
+        else if (has("is not recognized") || has("не является внутренней")) s->error += ". Node.js не найден в PATH — установите Node.js LTS и перезапустите браузер";
+        else if (has("E404") || has("404 Not Found")) s->error += ". npm не нашёл пакет";
+        else if (has("ENOTFOUND") || has("ETIMEDOUT") || has("ECONNRESET") || has("EAI_AGAIN")) s->error += ". npm не смог скачать пакет (нет сети/прокси)";
+        else if (has("EBADENGINE") || has("Unsupported engine") || has("SyntaxError")) s->error += ". Слишком старая версия Node.js — нужна 20 LTS или новее";
+        else if (e.empty()) s->error += ". Сервер ничего не написал в stderr";
+        s->error += ". Журнал: " + U(RootedStorage::DataDir() + L"\\mcp\\" + W(s->id) + L"\\stderr.log");
+      }
       s->cv.notify_all();
     }
   }).detach();
-  std::thread([weak, err_r] {
+  // Full stderr also goes to <data>\mcp\<id>\stderr.log for diagnosis.
+  HANDLE log = ::CreateFileW((cwd + L"\\stderr.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  std::thread([weak, err_r, log] {
     char chunk[4096];
     DWORD n = 0;
+    size_t logged = 0;
     while (::ReadFile(err_r, chunk, sizeof(chunk), &n, nullptr) && n) {
+      if (log != INVALID_HANDLE_VALUE && logged < 4 * 1024 * 1024) { DWORD w = 0; ::WriteFile(log, chunk, n, &w, nullptr); logged += n; }
       if (auto s = weak.lock()) {
         std::lock_guard<std::mutex> lock(s->m);
         s->stderr_tail.append(chunk, n);
         if (s->stderr_tail.size() > 4000) s->stderr_tail.erase(0, s->stderr_tail.size() - 4000);
       } else break;
     }
+    if (log != INVALID_HANDLE_VALUE) ::CloseHandle(log);
     ::CloseHandle(err_r);
+    if (auto s = weak.lock()) {
+      std::lock_guard<std::mutex> lock(s->m);
+      s->err_done = true;
+      s->cv.notify_all();
+    }
   }).detach();
   return true;
 }

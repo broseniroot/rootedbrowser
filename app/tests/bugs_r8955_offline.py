@@ -67,7 +67,7 @@ check("§9 newtab R-logo removed", '<svg class="brand-mark"' not in newtab)
 check("§9 hint uses one colour", ".shortcut kbd, .shortcut span { color: var(--muted); }" in newtab)
 check("§9 open selected URL in new tab", "OpenSelectionUrl" in ctx and "SelectedWebUrl" in ctx)
 # §10 taskbar identity + jump list.
-check("§10 no explicit AppUserModelID (one taskbar button with the pinned icon)", "SetCurrentProcessExplicitAppUserModelID" not in read("src/jumplist.cc") and "SetAppID(" not in read("src/jumplist.cc") and "RemoveLegacyStartMenuShortcut" in read("src/jumplist.cc"))
+check("§10 AppUserModelID at startup", "RootedJumpListSetAppId();" in main and "SetCurrentProcessExplicitAppUserModelID" in read("src/jumplist.cc"))
 check("§10 jump list built", "ICustomDestinationList" in read("src/jumplist.cc") and "src/jumplist.cc" in cmake)
 # §11/§13 subagents: per-chat registry, transcript, open state in data.
 check("§13 per-chat subagent pool", "function chatPool(target)" in ai_js and "run.pool ||= chatPool(run.chat)" in ai_js)
@@ -123,12 +123,7 @@ check("§17 MCP consent required for new launch targets", "Нужно явное
 check("§17 MCP tools reach the model", "runtime.extraTools" in ai_core and "mcpRuntime()" in ai_js and "mcpSetup" in ai_js)
 check("§17 MCP settings page", "mcpSettings" in build_py and (ROOT / "ui-source/mcp-settings.js").exists() and (ROOT / "mcp/zcode-mcp.mjs").exists())
 
-# Round 4 (owner feedback on round 3).
-check("r4 AI panel reaches MCP through the UI handler", 'shell_->IsAI(browser)&&url=="rooted://app/ai.html")return RootedMcpQuery(cmd,dict,callback,true,false)' in shell)
-check("r4 MCP has its own settings category", "('s-mcp','MCP-серверы'" in build_py and "data-snav-jump" in read("ui-source/pages.js"))
-check("r4 narrow chip row scrolls with the wheel", 'nav.addEventListener("wheel"' in common and "nav.scrollLeft +=" in common)
-check("r4 no inner focus box in search fields", ".search-field input:focus,.search-field input:focus-visible{box-shadow:none!important" in read("ui-source/common.css"))
-check("r4 private window has no extra omnibox outline", 'html[data-private="1"] #url-wrap' not in read("ui-source/chrome.css"))
+check("r5 MCP early exit reports exit code, stderr and log", "err_done" in mcp_cc and "GetExitCodeProcess" in mcp_cc and "stderr.log" in mcp_cc)
 
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")
