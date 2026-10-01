@@ -112,9 +112,10 @@ async function harness({restored, configGate, toolsEnabled = true} = {}) {
   assert.ok(source.endsWith('})();\n'));
   const exposed = source.slice(0, -6) + `
     globalThis.probe={telegramCommand,tgSend,answerWaiting,enqueue,pump,stop,recover,newChat,restoreChat,
-      state:()=>({chat,active,paused,telegramPending,contextAttachments,imageAttachments,selectedSkill,waitingResolver}),
-      set:(value)=>{if('active' in value)active=value.active;if('paused' in value)paused=value.paused;
-        if('waitingResolver' in value)waitingResolver=value.waitingResolver;},
+      state:()=>({chat,active,paused,telegramPending,contextAttachments,imageAttachments,selectedSkill,waitingResolver:waiters.get(chat)||null}),
+      // Round 8: runs/waiters are per chat; \`active\` mirrors the visible chat.
+      set:(value)=>{if('active' in value){for(const [c,r] of runs)if(r===active)runs.delete(c);if(value.active)runs.set(value.active.chat||chat,value.active);active=runs.get(chat)||null;}if('paused' in value)paused=value.paused;
+        if('waitingResolver' in value){if(value.waitingResolver)waiters.set(chat,value.waitingResolver);else waiters.delete(chat);}},
       localDraft:()=>{chat.draft='Private draft';$('prompt').value=chat.draft;
         contextAttachments=[{text:'Private fragment'}];imageAttachments=[{dataUrl:'data:image/png;base64,PRIVATE'}];
         selectedSkill={id:'local-only',prompt:'Private skill'};chat.draftOrigin=99;showAttachments();},

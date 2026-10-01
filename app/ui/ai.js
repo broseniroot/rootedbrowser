@@ -4,11 +4,14 @@
     C = RootedAI,
     S = RootedAIState,
     M = RootedModels, R = RootedAIRuntime, A = RootedAgent;
-  let agentOptions=A.loadOptions(), waitingResolver=null, skills=[], selectedSkill=null;
+  let agentOptions=A.loadOptions(), skills=[], selectedSkill=null;
   const view = new RootedChatView.View($("conversation"), $("welcome"));
   let config = { providers: [] },
     chat = S.fresh(),
     active = null,
+    // r8955 round 8: every chat owns its run; `active` mirrors the visible chat.
+    runs = new Map(),
+    waiters = new Map(),
     saveChain = Promise.resolve(),
     saveTimer,
     draftTimer,
@@ -36,7 +39,9 @@
   });
   document.addEventListener("pointerdown",e=>{if(!e.target.closest(".ai-menu-wrap"))setHeaderMenu(false);});
   document.addEventListener("focusin",e=>{if(!e.target.closest(".ai-menu-wrap"))setHeaderMenu(false);});
-  $("modelOptions").onclick=()=>$("modelChip").click();
+  function syncActive(){active=runs.get(chat)||null;}
+  const liveChat=id=>[...runs.keys(),...waiters.keys()].find(c=>c.id===id)||null;
+  // "Модели и уровень рассуждений" removed from the menu: the composer model chip does the same.
   const requests = new Map();
   let telegramChain = Promise.resolve(), telegramPending = 0;
   const feedbackMutations = new WeakSet();
@@ -573,8 +578,8 @@
     renderPlan();renderRecovery();renderUsage();renderWaiting();refreshContextMeter();
     renderSubagents(null);
   }
-  function addError(text, target = chat) {
-    target.messages.push({ role: "error", text });
+  function addError(text, target = chat, requestId) {
+    target.messages.push({ role: "error", text, ...(requestId ? { requestId: "err:" + requestId } : {}) });
     if (target === chat) renderMessages();
     persist(true, target);
   }
@@ -596,18 +601,20 @@
     for(const controller of active.children||[])controller.abort();
     active.children?.clear();
     active.pool?.cancelAll();
-    rpc({cmd:"aiFeedbackEnd"}).catch(()=>{});
-    if(waitingResolver){waitingResolver.reject(R.aborted ? R.aborted() : Error("Остановлено пользователем"));waitingResolver=null;}
+    if(runs.size<=1)rpc({cmd:"aiFeedbackEnd"}).catch(()=>{});
+    const waiter=waiters.get(chat);if(waiter){waiter.reject(R.aborted ? R.aborted() : Error("Остановлено пользователем"));waiters.delete(chat);}
     delete chat.waiting;for(const m of chat.messages)if(m.event==="waiting"&&m.status==="waiting"){m.status="cancelled";m.text="Уточнение отменено пользователем";}renderWaiting();
     active.stage = "Останавливаю…";
     paused = true;
     busy();
-    for (const req of requests.values()) {
-      clearTimeout(req.timer);
+    // Only this chat's requests: other chats keep streaming in parallel.
+    for (const [id,req] of [...requests]) {
+      if(req.signal&&!req.signal.aborted)continue;
+      clearTimeout(req.timer);requests.delete(id);
+      rpc({cmd:"aiCancel",requestId:id}).catch(()=>{});
       req.reject(Error("Остановлено пользователем"));
     }
-    requests.clear();
-    await rpc({ cmd: "aiCancel" }).catch(() => {});
+    if(runs.size<=1)await rpc({ cmd: "aiCancel" }).catch(() => {});
     return true;
   }
   $("stop").onclick = stop;
@@ -615,11 +622,14 @@
     try {
       if (typeof e === "string") e = JSON.parse(e);
       if (e.type === "panelMotion") return; // common.js handles the same rooted-native event once.
-      if (e.type === "aiTabClosed" && active?.tabId === e.tabId){
-        active.tabId=0;
-        note("Вкладка закрыта. Чат продолжает работу; новую рабочую вкладку нужно выбрать явно.");
-        event("tab_closed","Рабочая вкладка закрыта; задача продолжена без автоматической подмены вкладки",active.chat);
-        return;
+      if (e.type === "aiTabClosed"){
+        let hit=false;
+        for(const r of runs.values())if(r.tabId===e.tabId){
+          r.tabId=0;hit=true;
+          event("tab_closed","Рабочая вкладка закрыта; задача продолжена без автоматической подмены вкладки",r.chat);
+          if(r.chat===chat)note("Вкладка закрыта. Чат продолжает работу; новую рабочую вкладку нужно выбрать явно.");
+        }
+        if(hit)return;
       }
       if (e.type === "aiTelegramAnswer") {
         if (mcpRemoteAnswer(e.feedbackId, e.text)) return;
@@ -697,6 +707,7 @@
       signal?.addEventListener("abort",abort,{once:true});
       const cleanup=()=>signal?.removeEventListener("abort",abort);
       requests.set(requestId, {
+        signal,
         resolve:value=>{cleanup();resolve(value);},
         reject:error=>{cleanup();reject(error);},
         timer,
@@ -1439,7 +1450,7 @@
         return { text, status: STATUS[raw] || (raw ? "pending" : prev.find(x => x.text === text)?.status || "pending") };
       });
       run.chat.planTouched = run.toolCalls || 0;
-      renderPlan();persist(false, run.chat);
+      if(run.chat===chat)renderPlan();persist(false, run.chat);
       return { updated: true, steps: run.chat.plan };
     }
     // §17: MCP — local helpers and the connected servers' tools.
@@ -1460,6 +1471,8 @@
       cmd: "aiTool",
       op: call.name,
       args: call.args || {},
+      // Native binding per call: several chats may run tools concurrently.
+      chatId: run.chat.id, memory: agentOptions.memory, mode: run.item.mode, interaction: agentOptions.interaction,
       tabId: Number.isInteger(call.args?.tabId) ? call.args.tabId : run.tabId,
     });
     if (run.stopped) throw Error("Остановлено");
@@ -1471,11 +1484,10 @@
     else if (Number.isInteger(call.args?.tabId)) run.tabId=call.args.tabId;
     return data;
   }
-  async function pump() {
-    if (active || paused || telegramPending || chat.waiting || feedbackMutations.has(chat) || !chat.queue[0]?.ready) return;
-    const item = chat.queue.shift(),
-      target = chat;
-    renderQueue();
+  async function pump(target = chat) {
+    if (runs.has(target) || (target === chat && paused) || telegramPending || target.waiting || feedbackMutations.has(target) || !target.queue[0]?.ready) return;
+    const item = target.queue.shift();
+    if (target === chat) renderQueue();
     const run = {
       item,
       configRevision: config.revision || 0,
@@ -1488,9 +1500,10 @@
       stage: "Получаю контекст страницы",
     };
     run.finished=new Promise(resolve=>{run.finish=resolve;});
-    active = run;
+    runs.set(target, run);
+    syncActive();
     run.pool=poolStore().get(target.id||target)||null;
-    renderSubagents(run.pool?run:null);
+    if(target===chat)renderSubagents(run.pool?run:null);
     busy();
     await new Promise(resolve=>setTimeout(resolve,0));
     let assistant;
@@ -1509,7 +1522,7 @@
       const tabs = await rpc({ cmd: "aiTool", op: "tabs" });
       if (item.rebind || run.tabId == null) run.tabId = tabs.active;
       const tab = tabs.tabs.find((t) => t.id === run.tabId);
-      $("contextTitle").textContent=item.pageContext===false?"Страница не прикреплена":(tab?.title||"Без контекста веб-страницы");$("pageContextBar").classList.toggle("detached",item.pageContext===false);
+      if(target===chat)$("contextTitle").textContent=item.pageContext===false?"Страница не прикреплена":(tab?.title||"Без контекста веб-страницы");$("pageContextBar").classList.toggle("detached",item.pageContext===false);
       const previousUser = item.resumeUser && target.messages.find(m=>m.requestId===item.resumeUser);
       const user = previousUser || {
         role: "user",
@@ -1581,9 +1594,9 @@
           overhead,
         );
         if(context.droppedTurns || context.estimatedTokens>A.budget(meta,overhead,reserve))throw Error("Контекст заполнен. Включите Auto summary или увеличьте контекст модели; история не удалена.");
-        $("composerHint").textContent = "≈ " + context.estimatedTokens.toLocaleString("ru-RU") + " / " + Number(meta.context).toLocaleString("ru-RU") + " токенов";
-        setContextMeter(context.estimatedTokens, Number(meta.context), $("composerHint").textContent);
-        note(
+        if(target===chat){$("composerHint").textContent = "≈ " + context.estimatedTokens.toLocaleString("ru-RU") + " / " + Number(meta.context).toLocaleString("ru-RU") + " токенов";
+        setContextMeter(context.estimatedTokens, Number(meta.context), $("composerHint").textContent);}
+        if(target===chat)note(
           context.droppedTurns
             ? "История сохранена; старых ходов вне запроса: " +
                 context.droppedTurns
@@ -1630,27 +1643,29 @@
         run.stage = "Готовлю ответ";
         busy();
         renderMessages();
+        let retried = false;
         let answer = await R.retry(async attempt => {
           if(attempt) {
             assistant.retryHistory ||= [];
             if(assistant.text)assistant.retryHistory.push({attempt,text:assistant.text});
             assistant.text="";assistant.reasoningText=""; assistant.incomplete=true; renderMessages();
           }
-          run.stage=attempt ? "Повтор запроса · "+attempt+" / 3" : "Готовлю ответ";busy();
+          run.stage=attempt ? "Повтор запроса · "+attempt : "Готовлю ответ";busy();
           return stream(p.id, body, p.kind, (t) => {
           if (run.stopped) return;
           assistant.thinking=false;run.stage="Пишу ответ";busy();
           assistant.text += t;
-          paintStream(assistant);
+          if(target===chat)paintStream(assistant);
           persist(false, target);
           }, ev=>{
             if(run.stopped)return;
             if(ev.type==="thinking"){assistant.reasoningText=(assistant.reasoningText||"")+ev.text;assistant.thinking=true;run.stage="Thinking · модель обрабатывает задачу";}
             if(ev.type==="tool"){assistant.thinking=false;run.stage="Готовлю вызов: "+ev.name;}
-            busy();paintStream(assistant);
+            busy();if(target===chat)paintStream(assistant);
           });
         }, {signal:run.abort.signal,
-          onWait:({attempt,seconds,error})=>{run.stage=(error.status===429?"Лимит провайдера":"Временный с��ой")+", повторяю через "+seconds+" сек… ("+attempt+"/3)";busy();},
+          onWait:({attempt,max,sensitive,seconds,error})=>{retried=true;run.stage=(sensitive?"Провайдер отклонил запрос как «sensitive content»":error.status===429?"Лимит провайдера":"Временный сбой")+", повторяю через "+seconds+" сек… ("+attempt+"/"+(max||3)+")";busy();},
+
           onError:e=>{if(e.submitted)recordUsage(assistant,e.usage,p.kind, e.status?0:context.estimatedTokens, S.estimate(assistant.text),e.requestId,target,true);}
         });
         recordUsage(assistant,answer.usage,p.kind,context.estimatedTokens,S.estimate(answer.assistant||answer.text),answer.requestId,target,false);
@@ -1714,7 +1729,9 @@
         if (!answer.calls.length) {
           if(run.pool?.running.length){run.stage="Ожидаю результаты подагентов";busy();await run.pool.waitNext();continue;}
           if((run.pool?.version||0)>subagentVersion)continue;
-          run.succeeded=true;delete target.recovery;for(const x of target.plan||[])if(x.status==="running")x.status="done";if(target===chat)renderPlan();return;
+          run.succeeded=true;delete target.recovery;
+          // Round 8: a retry succeeded — drop the «Задача приостановлена» notices of this request.
+          {const tag="err:"+(item.resumeUser||item.id);const before=target.messages.length;target.messages=target.messages.filter(m=>!(m.role==="error"&&m.requestId===tag));if(target.messages.length!==before&&target===chat)renderMessages();}for(const x of target.plan||[])if(x.status==="running")x.status="done";if(target===chat)renderPlan();return;
         }
         for (const call of answer.calls) {
           const record = {
@@ -1764,9 +1781,10 @@
       if(!target.waiting)S.finishTools(target.messages);
       if (assistant) {assistant.incomplete=false;assistant.thinking=false;assistant.failedAttempt=!assistant.calls?.length;}
       target.recovery={...item,resumeUser:item.resumeUser||item.id,tabId:run.tabId,error:e.message};
-      paused = !run.resumeAfterStop;
-      if(item.images?.length&&!run.stopped)imageNotice("Не удалось отправить запрос с фото: "+e.message+" Текст и вложения остаются в истории. Можно повторить запрос или выбрать другую модель.");
-      addError(e.message, target);
+      run.halt = !run.resumeAfterStop;
+      if (target === chat) paused = run.halt;
+      if(item.images?.length&&!run.stopped&&target===chat)imageNotice("Не удалось отправить запрос с фото: "+e.message+" Текст и вложения остаются в истории. Можно повторить запрос или выбрать другую модель.");
+      addError(e.message, target, item.resumeUser || item.id);
     } finally {
       // Keep background subagents alive while the chat waits for askUser; the
       // resumed run reuses the same per-chat pool (§13).
@@ -1780,15 +1798,16 @@
         const answer=target.messages.slice(user?target.messages.indexOf(user)+1:target.messages.length).findLast(m=>m.role==="assistant"&&m.text&&!m.failedAttempt)?.text||"";
         tgSend(run.succeeded?(answer||"Задача выполнена."):run.stopped?"Остановлено в ROOTED.":"Ошибка: "+(target.recovery?.error||"запрос не выполнен."));
       }
-      if (active === run) active = null;
+      if (runs.get(target) === run) runs.delete(target);
+      syncActive();
       updatePageContextUI();
-      if(!target.waiting)rpc({cmd:"aiFeedbackEnd"}).catch(()=>{});
-      waitingResolver=null;renderWaiting();
+      if(!target.waiting&&!runs.size)rpc({cmd:"aiFeedbackEnd"}).catch(()=>{});
+      waiters.delete(target);renderWaiting();
       busy();
       renderQueue();
       renderMessages();
       run.finish();
-      if (!paused) queueMicrotask(pump);
+      if (!run.halt && !(target === chat && paused)) queueMicrotask(() => pump(target));
     }
   }
   function event(type,text,target=chat,status="completed"){
@@ -1803,7 +1822,7 @@
   async function durable(target){await persist(true,target);if(target.persistenceError)throw Error("Не удалось сохранить состояние диалога: "+target.persistenceError);}
   async function checkpoint(run,data,summary){
     if(!agentOptions.memory)return;
-    try{await rpc({cmd:"aiCheckpoint",event:{...data,at:new Date().toISOString()},...(summary!==undefined?{summary}:{})});}
+    try{await rpc({cmd:"aiCheckpoint",chatId:run.chat?.id,event:{...data,at:new Date().toISOString()},...(summary!==undefined?{summary}:{})});}
     catch(e){note("Память: "+e.message+". История диалога хранится отдельно.");}
   }
   async function compact(run,p,item,meta,overhead,reserve){
@@ -1923,14 +1942,14 @@
     run.stage="Ожидаю уточнения";busy();event("waiting","Агент ожидает уточнения",run.chat,"waiting");renderWaiting();
     await durable(run.chat);
     if(run.stopped)throw Error("Остановлено");
-    const promise=new Promise((resolve,reject)=>{waitingResolver={resolve,reject};});
+    const promise=new Promise((resolve,reject)=>{waiters.set(run.chat,{resolve,reject});});
     // Native settings explicitly opt into question sharing + private replies.
     rpc({cmd:"aiWaiting",feedbackId:run.chat.waiting.feedbackId,question:q.question,options:q.options||[]}).catch(e=>note("Уточнение ожидает ответа; уведомление: "+e.message));
     checkpoint(run,{type:"waiting",callId:call.id,status:"waiting",model:run.item.model});
     return promise;
   }
   async function answerWaiting(text,source="user"){
-    const target=chat,w=target.waiting,run=active,resolver=waitingResolver;
+    const target=chat,w=target.waiting,run=active,resolver=waiters.get(target);
     if(!w||w.submitting||feedbackMutations.has(target))return false;
     if(run&&!resolver){note("Подготавливаю уточнение…");return false;}
     text=String(text||"").trim();if(!text||text.length>16000)return false;
@@ -2003,8 +2022,8 @@
       }
       // Do not let a slow notification RPC block or consume a subsequent question.
       rpc({cmd:"aiFeedbackEnd"}).catch(()=>{});
-      if(run&&waitingResolver===resolver){
-        waitingResolver=null;run.stage="Продолжаю после уточнения";
+      if(run&&waiters.get(target)===resolver){
+        waiters.delete(target);run.stage="Продолжаю после уточнения";
         resolver.resolve(answer);
       }else if(!run)paused=false;
       renderWaiting();renderMessages();renderQueue();busy();
@@ -2223,7 +2242,7 @@
     $("agentSettingsClose").onclick=()=>d.close();
     $("agentSettingsForm").onsubmit=async e=>{
       e.preventDefault();
-      if(active){$("agentSettingsStatus").textContent="Остановите текущую задачу перед изменением настроек.";return;}
+      if(runs.size){$("agentSettingsStatus").textContent="Остановите текущую задачу перед изменением настроек.";return;}
       agentOptions=A.saveOptions({autoSummary:$("autoSummary").checked,threshold:$("summaryThreshold").value,memory:$("memoryEnabled").checked,maxRounds:$("roundLimit").value,width:$("panelWidth").value,interaction:$("interactionMode").value,subagents:$("subagentsEnabled").checked,subagentSteps:$("subagentSteps").value});
       try{await rpc({cmd:"aiMemoryAccess",enabled:agentOptions.memory});await rpc({cmd:"aiResize",width:agentOptions.width});d.close();note("Настройки агента сохранены");}catch(e){$("agentSettingsStatus").textContent=e.message;}
     };
@@ -2378,19 +2397,21 @@
   addEventListener("rooted-native",e=>{if(e.detail?.type==="panelMotion"&&e.detail.active)closeTransientMenus();});
   $("closeAI").onclick = () => {closeTransientMenus();rpc({ cmd: "aiToggle" }).catch(e=>note(e.message));};
   async function newChat(remote = false) {
-    if (active || chat.waiting || feedbackMutations.has(chat) || (telegramPending && remote !== true) || attachmentWork) {
-      note("Сначала завершите текущую задачу или добавление вложения");
+    if (feedbackMutations.has(chat) || (telegramPending && remote !== true) || attachmentWork) {
+      note("Сначала завершите добавление вложения");
       return;
     }
     const target=chat;
     await persist(true,target);
-    if(target.persistenceError||chat!==target||active||target.waiting||feedbackMutations.has(target)||(remote===true&&target.queue.length))return false;
+    if(target.persistenceError||chat!==target||feedbackMutations.has(target)||(remote===true&&(target.queue.length||runs.has(target)||target.waiting)))return false;
+    const background=runs.has(target)||waiters.has(target);
     chat = S.fresh();contextAttachments=[];imageAttachments=[];pageContextEnabled=true;showAttachments();updatePageContextUI();
     paused = false;
+    syncActive();
     renderMessages();
-    renderQueue();
+    renderQueue();renderWaiting();renderPlan();busy();
     $("prompt").value = "";
-    note("Новый диалог");
+    note(background?"Новый диалог · прежняя задача продолжает работать в фоне":"Новый диалог");
     return true;
   }
   $("newChat").onclick = () => newChat();
@@ -2407,14 +2428,21 @@
         const row=document.createElement("div");row.className="saved-chat";row.classList.toggle("current",x.id===chat.id);
         const open=document.createElement("button");open.className="saved-chat-open";open.title=x.title||"Новый диалог";
         const title=document.createElement("strong"),meta=document.createElement("span");title.textContent=x.title||"Новый диалог";meta.className="saved-chat-meta";
-        const date=new Date(x.updatedAt||'');meta.textContent=[x.id===chat.id?"Текущий диалог":"",Number.isFinite(+date)?date.toLocaleDateString('ru-RU',{day:'numeric',month:'short'}):"Сохранён локально"].filter(Boolean).join(" · ");open.append(title,meta);
+        const date=new Date(x.updatedAt||'');const liveX=liveChat(x.id);meta.textContent=[x.id===chat.id?"Текущий диалог":"",liveX?(runs.has(liveX)?"Выполняется":"Ждёт ответа"):"",Number.isFinite(+date)?date.toLocaleDateString('ru-RU',{day:'numeric',month:'short'}):"Сохранён локально"].filter(Boolean).join(" · ");open.append(title,meta);
         if(x.snippet){const snippet=document.createElement('span');snippet.className='saved-chat-snippet';snippet.textContent=x.snippet.slice(0,160);open.append(snippet);}
-        open.onclick=async()=>{try{await persist(true);const r=await rpc({cmd:"aiChatGet",id:x.id});restoreChat(r.document,x.id,r.revision);$("chatDrawer").hidden=true;}catch(e){$("historyStatus").textContent=e.message;}};
+        open.onclick=async()=>{try{await persist(true);const live=liveChat(x.id);if(live){showLiveChat(live);$("chatDrawer").hidden=true;return;}const r=await rpc({cmd:"aiChatGet",id:x.id});restoreChat(r.document,x.id,r.revision);$("chatDrawer").hidden=true;}catch(e){$("historyStatus").textContent=e.message;}};
         const rename=document.createElement("button");rename.innerHTML='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m15 4 5 5-11 11H4v-5ZM13 6l5 5"/></svg>';rename.title="Переименовать";rename.setAttribute("aria-label","Переименовать диалог");rename.onclick=()=>renameSaved(x);
-        const del=document.createElement("button");RootedUI.buttonIcon(del,"trash");del.title="Удалить диалог";del.setAttribute("aria-label","Удалить диалог");del.onclick=async()=>{try{if(!await confirmDelete("Удалить «"+(x.title||"Диалог")+"»?"))return;await rpc({cmd:"aiChatDelete",id:x.id,revision:x.revision});if(chat.id===x.id){chat=S.fresh();contextAttachments=[];imageAttachments=[];pageContextEnabled=true;showAttachments();updatePageContextUI();$("prompt").value="";renderMessages();renderQueue();}listHistory();}catch(e){$("historyStatus").textContent=e.message;}};
+        const del=document.createElement("button");RootedUI.buttonIcon(del,"trash");del.title="Удалить диалог";del.setAttribute("aria-label","Удалить диалог");del.onclick=async()=>{try{if(liveChat(x.id)){$("historyStatus").textContent="Сначала остановите задачу в этом диалоге.";return;}if(!await confirmDelete("Удалить «"+(x.title||"Диалог")+"»?"))return;await rpc({cmd:"aiChatDelete",id:x.id,revision:x.revision});if(chat.id===x.id){chat=S.fresh();contextAttachments=[];imageAttachments=[];pageContextEnabled=true;showAttachments();updatePageContextUI();$("prompt").value="";renderMessages();renderQueue();}listHistory();}catch(e){$("historyStatus").textContent=e.message;}};
         row.append(open,rename,del);list.append(row);
       }
     }catch(e){$("historyStatus").textContent=e.message;}
+  }
+  function showLiveChat(live){
+    if(feedbackMutations.has(chat)){note("Wait for the clarification to finish saving.");return;}
+    chat=live;paused=false;syncActive();
+    contextAttachments=chat.draftContext||[];imageAttachments=chat.draftImages||[];pageContextEnabled=chat.draftPageContext!==false;showAttachments();updatePageContextUI();
+    $("prompt").value=chat.draft||"";$("mode").value=chat.preferences?.mode||"full";$("displayMode").value=chat.preferences?.display||"smooth";
+    renderMessages();renderQueue();renderWaiting();renderPlan();busy();models();note(active?"Задача этого диалога выполняется":"Диалог ждёт вашего ответа");
   }
   function restoreChat(doc,id,revision){
     if(feedbackMutations.has(chat)){note("Wait for the clarification to finish saving.");return;}
@@ -2423,10 +2451,11 @@
     for(const q of chat.queue){q.rebind=!q.resumeUser;q.ready=true;}
     paused=!!chat.queue.length;contextAttachments=chat.draftContext||[];imageAttachments=chat.draftImages||[];pageContextEnabled=chat.draftPageContext!==false;showAttachments();updatePageContextUI();
     $("prompt").value=chat.draft||"";$("mode").value=chat.preferences.mode||"full";$("displayMode").value=chat.preferences.display||"smooth";
-    renderMessages();renderQueue();models();note("Диалог восстановлен; очередь продолжится только по нажатию.");
+    syncActive();
+    renderMessages();renderQueue();renderWaiting();renderPlan();busy();models();note("Диалог восстановлен; очередь продолжится только по нажатию.");
   }
   $("historyOpen").onclick=async()=>{
-    if(active||attachmentWork){note("Сначала завершите текущую задачу или добавление вложения");return;}
+    if(attachmentWork){note("Сначала завершите добавление вложения");return;}
     await persist(true);$("chatDrawer").hidden=false;$("chatSearch").focus();listHistory();
   };
   $("chatSearch").oninput=()=>{clearTimeout(historyTimer);historyTimer=setTimeout(listHistory,180);};

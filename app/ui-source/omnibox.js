@@ -68,6 +68,8 @@
       refreshIndex();rank();if(typed)scheduleRemote();
     } catch (_) {status='unavailable';rank();}
   }
+  let remoteSeq=0;
+  function keepPrefix(list){const q=C.fold(input.value).trim();return q?(Array.isArray(list)?list:[]).filter(v=>typeof v==='string'&&C.fold(v).startsWith(q)):[];}
   function scheduleRemote(){
     clearTimeout(timer);
     if(!editing||composing||escapeClosed)return;
@@ -76,7 +78,10 @@
     // Every engine now has a free completion source (Brave borrows DuckDuckGo's).
     status='loading';schedulePresent();
     timer=setTimeout(async()=>{
-      const live=()=>seq===sequence&&editing&&input.value===q&&!composing&&!escapeClosed;
+      // Round 8 (Brave-like): an answer for a prefix of what is typed now is
+      // still useful — keep showing it instead of discarding it, so the list
+      // does not stay empty while the user keeps typing.
+      const live=()=>editing&&!composing&&!escapeClosed&&C.fold(input.value).startsWith(C.fold(q))&&seq>=remoteSeq;
       try {
         let result=await rpc({cmd:'omniboxRemote',text:q});
         if(!live())return;
@@ -88,13 +93,17 @@
           if(!live())return;
           if(Array.isArray(second.items)&&second.items.length){result=second;items=second.items;}
         }
-        remote=items;status=result.status||'unavailable';rank();schedulePresent();
+        const exact=seq===sequence&&input.value===q;
+        if(!items.length&&!exact)return; // cancelled/empty answer for an older prefix: keep current rows
+        remoteSeq=seq;remote=keepPrefix(items);status=exact?(result.status||'unavailable'):'loading';rank();schedulePresent();
       }catch(_){if(seq===sequence&&editing){status='unavailable';schedulePresent();}}
-    },120);
+    },60);
   }
   function changed(){
     if(composing)return;
-    ++actionEpoch;editing=true;typed=true;escapeClosed=false;locked=false;remote=[];++sequence;++job;clearTimeout(timer);quiet({cmd:'omniboxCancel'});
+    // Keep the previous network suggestions that still match the new text
+    // until fresh ones arrive (no flicker to an empty list on every key).
+    ++actionEpoch;editing=true;typed=true;escapeClosed=false;locked=false;remote=keepPrefix(remote);++sequence;++job;clearTimeout(timer);
     // Instant exact action; slow results can never turn Enter into an old URL.
     applyRows(C.suggest({query:input.value,engine,index:[]}));rank();scheduleRemote();
   }

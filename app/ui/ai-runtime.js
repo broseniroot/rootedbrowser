@@ -17,8 +17,13 @@ function retryAfter(s,now=Date.now()){
  if(/^\d+(\.\d+)?$/.test(String(s).trim()))return Number(s)*1000;
  const t=Date.parse(s);return Number.isFinite(t)?Math.max(0,t-now):0;
 }
+// Round 8: some providers randomly reject a request as "sensitive content"
+// (HTTP 400) and accept the very same request a few seconds later.
+const sensitiveDelays=Object.freeze([1500,2000,3000,4000,5000,6000,8000]);
+function sensitive(e){return /sensitive content|modify your input and try again|content[_\s-]*(?:filter|policy)[_\s-]*(?:triggered|violation)?|data_inspection_failed|inappropriate content/i.test(String(e?.code||'')+' '+String(e?.message||''));}
 function retryable(e){
  if(e.name==='AbortError'||e.cancelled)return false;
+ if(sensitive(e))return true;
  // Quota/billing failures are terminal even if a proxy labels them 429/retryable.
  // A user may explicitly retry after changing the model/provider or balance.
  if(/insufficient[_\s-]*(?:quota|balance|credit)|credit.*insufficient|balance.*insufficient|billing[_\s-]*(?:hard[_\s-]*limit|not[_\s-]*active)|exceeded.*(?:current quota|credit balance)/i.test(String(e.code||'')+' '+String(e.message||'')))return false;
@@ -42,10 +47,11 @@ async function retry(request,{signal,onWait=()=>{},onError=()=>{},wait=sleep}={}
   try{return await request(attempt);}catch(raw){
    const e=error(raw);onError(e,attempt);
    if(signal?.aborted)throw aborted();
-   if(!retryable(e)||attempt>=delays.length){e.exhausted=retryable(e);throw e;}
-   const pause=Math.max(delays[attempt],Number(e.retryAfterMs)||0);
+   const list=sensitive(e)?sensitiveDelays:delays;
+   if(!retryable(e)||attempt>=list.length){e.exhausted=retryable(e);throw e;}
+   const pause=Math.max(list[attempt],Number(e.retryAfterMs)||0);
    if(pause>300000){e.exhausted=true;e.message+=' Автоповтор отложен: Retry-After больше 5 минут.';throw e;}
-   await wait(pause,signal,seconds=>onWait({attempt:attempt+1,seconds,ms:pause,error:e}));
+   await wait(pause,signal,seconds=>onWait({attempt:attempt+1,max:list.length,sensitive:sensitive(e),seconds,ms:pause,error:e}));
   }
  }
 }
@@ -121,6 +127,6 @@ function notificationSummary(value){
  if(!excerpt)excerpt=[...clean].slice(0,477).join('')+(clean.length>477?'…':'');
  return excerpt.trim();
 }
-const api={notificationSummary,delays,error,retryAfter,retryable,retry,sleep,usage,chatUsage,dayKey,imageContent,validImage,imageFromBlob,markdown};
+const api={notificationSummary,delays,sensitiveDelays,sensitive,error,retryAfter,retryable,retry,sleep,usage,chatUsage,dayKey,imageContent,validImage,imageFromBlob,markdown};
 if(typeof module!=='undefined')module.exports=api;root.RootedAIRuntime=api;
 })(globalThis);
