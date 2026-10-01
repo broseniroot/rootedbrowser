@@ -37,6 +37,9 @@ add_executable(rooted WIN32
   src/scheme.h
   src/shell.cc
   src/shell.h
+  src/jumplist.cc
+  src/mcp.cc
+  src/jumplist.h
   src/storage.cc
   src/storage.h
   src/hotkeys.cc
@@ -97,7 +100,7 @@ target_compile_definitions("rooted" PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 # "${CEF_ROOT}" resolves include/cef_*.h; "src" lets src/filter/*.cc include
 # their own headers as "filter/filter_engine.h" from any directory.
 target_include_directories("rooted" PRIVATE "${CEF_ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries("rooted" PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} winhttp crypt32 shell32 shlwapi ole32 advapi32 dwmapi ws2_32 bcrypt credui windowsapp)
+target_link_libraries("rooted" PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} winhttp crypt32 shell32 shlwapi ole32 advapi32 dwmapi propsys ws2_32 bcrypt credui windowsapp)
 
 # Wide-char entry point for the WIN32 subsystem (wWinMain below).
 # The resource compiler embeds the complete application manifest (resource 1/24).
@@ -117,6 +120,11 @@ COPY_FILES("rooted" "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${CEF_TARGET_
 add_custom_command(TARGET rooted POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_CURRENT_SOURCE_DIR}/ui" "$<TARGET_FILE_DIR:rooted>/ui")
+# §17: ROOTED's own MCP wrappers (ZCode bridge), started by mcp.cc as
+# node "{exeDir}\mcp\<name>.mjs".
+add_custom_command(TARGET rooted POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${CMAKE_CURRENT_SOURCE_DIR}/mcp" "$<TARGET_FILE_DIR:rooted>/mcp")
 
 # Untrusted module JavaScript never enters rooted.exe. This small native host
 # uses Windows ActiveScript behind a CommonJS-compatible bootstrap and is

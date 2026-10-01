@@ -452,6 +452,12 @@
         },
         "order": {
           "type": "integer"
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 50,
+          "maximum": 300,
+          "description": "Per-element DPI/size in percent (CSS zoom, layout-aware). 100 = default."
         }
       }
     },

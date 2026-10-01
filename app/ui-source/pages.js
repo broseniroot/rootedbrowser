@@ -532,6 +532,11 @@
             mark(target.closest('.settings-group')?.id || 's-ai');
             setTimeout(() => target.scrollIntoView({ block: "start" }), 60);
           }
+        } else if (hash && document.getElementById(hash)?.closest(".settings-group")) {
+          // Any anchor inside a group (e.g. #mcp from the AI setup card).
+          const target = document.getElementById(hash);
+          mark(target.closest(".settings-group").id);
+          setTimeout(() => target.scrollIntoView({ block: "start" }), 60);
         } else if (groups.length) mark(groups[0].id);
       }
       // Табы Telegram/Discord: стрелки + клик, выбор запоминается локально.
@@ -596,6 +601,7 @@
     const commands = {
       newtab: { cmd: "newTab", url: "" },
       newwindow: { cmd: "newWindow" },
+      newprivate: { cmd: "newPrivateWindow" },
       history: { cmd: "navigate", url: "rooted://history" },
       bookmarks: { cmd: "navigate", url: "rooted://bookmarks" },
       downloads: { cmd: "navigate", url: "rooted://downloads" },

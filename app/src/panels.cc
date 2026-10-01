@@ -4,6 +4,7 @@
 #include "omnibox.h"
 #include "desktop_services.h"
 #include "ai.h"
+#include "mcp.h"
 #include "design.h"
 #include "storage.h"
 #include <algorithm>
@@ -12,8 +13,24 @@
 #include <set>
 #include "include/cef_parser.h"
 #include "include/cef_image.h"
+#include <dwmapi.h>
 
 namespace {
+// BUGS-r8955 §5: закрытие тулбар-попапа строго в порядке «анимация → скрытие
+// окна → перерисовка того, что было под ним». Раньше окно просто прятали, и
+// освободившийся прямоугольник до ~1 с оставался чёрным, пока CEF-вкладка под
+// ним не присылала новый кадр. Теперь сразу после SW_HIDE родитель и все
+// дочерние окна под попапом инвалидируются и перерисовываются синхронно, а
+// DwmFlush дожидается композиции, чтобы следующий кадр уже был без попапа.
+void RootedHideToolbarPopup(HWND hwnd){
+  if(!hwnd||!::IsWindow(hwnd))return;
+  ::RemovePropW(hwnd,L"RootedToolbarClosing");
+  RECT r{};::GetWindowRect(hwnd,&r);HWND parent=::GetParent(hwnd);
+  ::SetWindowPos(hwnd,nullptr,0,0,0,0,SWP_HIDEWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+  if(parent){::MapWindowPoints(HWND_DESKTOP,parent,reinterpret_cast<POINT*>(&r),2);
+    ::RedrawWindow(parent,&r,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);}
+  ::DwmFlush();
+}
 std::string Json(CefRefPtr<CefDictionaryValue> d) { auto v=CefValue::Create(); v->SetDictionary(d); return CefWriteJSON(v,JSON_WRITER_DEFAULT); }
 class PanelClient : public CefClient, public CefLifeSpanHandler, public CefKeyboardHandler {
  public:
@@ -119,6 +136,10 @@ void RootedShell::TickAIMotion() {
     KillTimer(main_window_,0x524D);SendAIMotionState();
   }
   Layout();
+  // §21: present each motion step before the next tick so DWM never composes
+  // a half-moved panel over unpainted backing.
+  if(ai_browser_)::RedrawWindow(ai_browser_->GetHost()->GetWindowHandle(),nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE|RDW_UPDATENOW);
+  ::DwmFlush();
 }
 void RootedShell::SetAIVisible(bool visible) {
   if(ai_visible_==visible)return;
@@ -203,7 +224,7 @@ void RootedShell::ToolbarMotion(PanelKind kind,bool show){
   // Renderer acknowledges the finished exit. The bounded fallback handles a crashed renderer.
   if(!show)CefPostDelayedTask(TID_UI,base::BindOnce([](CefRefPtr<CefBrowser> b,int token){
     if(!b||!b->IsValid())return;auto hwnd=b->GetHost()->GetWindowHandle();
-    if(reinterpret_cast<INT_PTR>(::GetPropW(hwnd,L"RootedToolbarMotion"))==token){::RemovePropW(hwnd,L"RootedToolbarClosing");::ShowWindow(hwnd,SW_HIDE);}
+    if(reinterpret_cast<INT_PTR>(::GetPropW(hwnd,L"RootedToolbarMotion"))==token)RootedHideToolbarPopup(hwnd);
   },browser,serial),3100);
 }
 void RootedShell::AttachPanel(CefRefPtr<CefBrowser> b,PanelKind kind){
@@ -265,7 +286,7 @@ bool RootedShell::HandlePanelCommand(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame>
     const bool downloads=downloads_browser_&&b->IsSame(downloads_browser_),shields=shields_browser_&&b->IsSame(shields_browser_);
     if(!downloads&&!shields){cb->Failure(-3,"Not a toolbar popup");return true;}
     HWND hwnd=b->GetHost()->GetWindowHandle();
-    if(!(downloads?downloads_visible_:shields_visible_)&&reinterpret_cast<INT_PTR>(::GetPropW(hwnd,L"RootedToolbarMotion"))==d->GetInt("serial")){::RemovePropW(hwnd,L"RootedToolbarClosing");::ShowWindow(hwnd,SW_HIDE);}
+    if(!(downloads?downloads_visible_:shields_visible_)&&reinterpret_cast<INT_PTR>(::GetPropW(hwnd,L"RootedToolbarMotion"))==d->GetInt("serial"))RootedHideToolbarPopup(hwnd);
     cb->Success("{}");return true;
   }
   if(cmd=="aiCompose"){
@@ -296,6 +317,8 @@ bool RootedShell::HandlePanelCommand(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame>
   if(cmd=="aiTokenReveal"){cb->Failure(-3,"Saved keys can only be revealed in provider settings");return true;}
   // Origin is insufficient: only the actual native assistant child may use AI capabilities.
   if(!IsAI(b) || !f->IsMain() || f->GetURL()!="rooted://app/ai.html") {cb->Failure(-3,"Assistant capability denied");return true;}
+  // §17: MCP servers for the chat (setup cards, tool lists and calls).
+  if(cmd.rfind("mcp",0)==0)return RootedMcpQuery(cmd,d,cb,true,false);
   if(cmd=="aiResize"){ai_width_=(std::clamp)(d->GetInt("width"),320,1000);Layout();auto out=CefDictionaryValue::Create();out->SetInt("width",ai_width_);cb->Success(Json(out));return true;}
   if(cmd=="aiFeedbackEnd"){RootedCancelFeedback(main_window_);cb->Success("{}");return true;}
   if(cmd=="aiWaiting"){

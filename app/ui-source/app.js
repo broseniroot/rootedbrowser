@@ -71,13 +71,10 @@ function showZoomPercent(value) {
 // (rooted://history), https strips scheme+www, http stays visible as a
 // reminder next to the red badge.
 function prettyUrl(url) {
-  return String(url || "")
-    .replace(/^rooted:\/\/app\/data\.html\?tab=(history|bookmarks).*$/, "rooted://$1")
-    .replace(/^rooted:\/\/app\/settings\.html$/, "rooted://settings")
-    .replace(/^rooted:\/\/app\/downloads\.html$/, "rooted://downloads")
-    .replace(/^rooted:\/\/(history|bookmarks|settings)\/?$/, "rooted://$1")
-    .replace(/^rooted:\/\/app\//, "rooted://")
-    .replace(/^https:\/\/(www\.)?/, "");
+  // BUGS-r8955 §7: internal pages always show their clean route
+  // (rooted://shields, never rooted://shields.html).
+  const clean = window.RootedUI?.cleanUiUrl ? window.RootedUI.cleanUiUrl(url) : String(url || "");
+  return clean.replace(/^https:\/\/(www\.)?/, "");
 }
 
 // Generic globe for tabs without a favicon (new tab page, etc).
@@ -377,9 +374,28 @@ $("omnibox").addEventListener("focus", (e) => {
   // (otherwise re-navigating an https page would downgrade it to http).
   const active = state.tabs.find((t) => t.id === state.active);
   if (active && active.url && active.url !== "rooted://app/newtab.html") {
-    e.target.value = active.url;
+    // Internal pages are edited as their clean route; it navigates back to the
+    // same page (RootedCanonicalUiUrl), so nothing is downgraded.
+    const url = active.url.startsWith("rooted://") ? window.RootedUI.cleanUiUrl(active.url) : active.url;
+    if (e.target.value !== url) e.target.value = url;
   }
   e.target.select();
+});
+// BUGS-r8955 §8: a click focuses the field (select-all) and the same press
+// then drops a caret, so the selection vanished instantly. Like Chrome, a
+// plain click that focused the omnibox keeps the whole URL selected; a drag
+// selection and clicks inside an already-focused field behave normally.
+let omniboxPointerFocus = false;
+$("omnibox").addEventListener("mousedown", (e) => {
+  omniboxPointerFocus = document.activeElement !== e.currentTarget;
+});
+$("omnibox").addEventListener("mouseup", (e) => {
+  const o = e.currentTarget;
+  if (omniboxPointerFocus && o.selectionStart === o.selectionEnd) {
+    e.preventDefault();
+    o.select();
+  }
+  omniboxPointerFocus = false;
 });
 $("omnibox").addEventListener("keydown", (e) => {
   if (!(
@@ -693,3 +709,20 @@ document.addEventListener('pointercancel',e=>{if(dragCtx?.pointer===e.pointerId&
 tabViewport.addEventListener('lostpointercapture',e=>{if(dragCtx?.pointer===e.pointerId&&!dragCtx.native&&!dragCtx.released)finishTabGesture(true);});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&dragCtx){e.preventDefault();e.stopPropagation();finishTabGesture(true);}},{capture:true});
 addEventListener('blur',()=>{if(dragCtx&&!dragCtx.native)finishTabGesture(true);});
+// Private window (shell.cc SetIncognito → index.html?private=1): a clear,
+// persistent marker next to the address bar; nothing from this window is
+// written to history, session or the jump list.
+if (new URLSearchParams(location.search).get("private") === "1") {
+  document.documentElement.dataset.private = "1";
+  const mark = () => {
+    const wrap = document.getElementById("url-wrap");
+    if (!wrap || document.getElementById("private-badge")) return;
+    const badge = document.createElement("span");
+    badge.id = "private-badge";
+    badge.title = "Приватное окно: история, cookies и кэш не сохраняются после закрытия";
+    badge.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><path d="m4 4 16 16"/></svg><span>Приватно</span>';
+    wrap.parentNode.insertBefore(badge, wrap);
+  };
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", mark, { once: true });
+  else mark();
+}

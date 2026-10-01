@@ -168,7 +168,7 @@
     requestAnimationFrame(()=>{if(node.isConnected)node.animate([{opacity:0,transform:"translateY(6px)"},{opacity:1,transform:"none"}],{duration:240,easing:"cubic-bezier(.2,.8,.2,1)"});});
   }
   const names = {
-    askUser:"Уточнение у пользователя",openTab:"Открываю вкладку",memoryList:"Файлы памяти",memoryRead:"Читаю память",memoryWrite:"Сохраняю память",
+    askUser:"Уточнение у пользователя",openTab:"Открываю вкладку",closeTab:"Закрываю вкладки",memoryList:"Файлы памяти",memoryRead:"Читаю память",memoryWrite:"Сохраняю память",
     browserHelp:"Справка ROOTED",selection:"Читаю выделение",
     snapshot: "Читаю страницу",
     source: "Читаю HTML",
@@ -393,7 +393,7 @@
       this.streamState(node,m);
       const box=node.thinkingBox;
       if(box){
-        const label=m.thinking?"Thinking · модель размышляет":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
+        const label=m.thinking?"Thinking":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
         const labelNode=box.querySelector(".thinking-label")||box.firstChild;
         if(labelNode.textContent!==label)labelNode.textContent=label;
         box._text=m.reasoningText||"Провайдер пока не передал открытый текст thinking.";
@@ -507,13 +507,15 @@
             box.append(sum,body);node.insertBefore(box,node.body);node.thinkingBox=box;
           }
           const box=node.thinkingBox;box.hidden=!m.reasoningText&&!m.incomplete;
-          (box.querySelector(".thinking-label")||box.firstChild).textContent=m.thinking?"Thinking · модель размышляет":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
+          (box.querySelector(".thinking-label")||box.firstChild).textContent=m.thinking?"Thinking":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
           // Only provider-supplied visible text. Encrypted/redacted reasoning never enters the UI.
           box._text=m.reasoningText||"Провайдер пока не передал открытый текст thinking.";
           box.ontoggle=()=>{if(box.open)box.lastChild.textContent=box._text;};
           if(box.open)box.lastChild.textContent=box._text;
         }
-        node.activity = interim.has(m.uiId);
+        // §23: the compaction note belongs to the running turn. As a top-level
+        // node it split the turn into two «Работаю» rows (15 → 3 calls).
+        node.activity = interim.has(m.uiId) || (m.role === "event" && m.event === "summary" && turn !== "start");
         this.streamState(node,m);
         node.querySelector("header").textContent =
           m.role === "event"
@@ -522,8 +524,10 @@
             ? "Вы"
             : m.role === "error"
               ? "Задача приостановлена"
-              : (m.modelLabel || m.model || "ROOTED AI") +
-                (m.incomplete ? " · отвечает" : "");
+              : (m.modelLabel || m.model || "ROOTED AI"); // §12: live status lives only in the composer pill
+        // §12 (s12): while a reply streams, the composer pill is the only status;
+        // the model line appears once there is actual reply text.
+        node.querySelector("header").hidden = m.role === "assistant" && !!m.incomplete && !m.text;
         node.target = m.text || "";
         node.incomplete = !!m.incomplete;
         if(node.painted!==node.target)this.dirty.add(node);
@@ -648,6 +652,11 @@
           tools.length +
           " "+plural(tools.length,"вызов","вызова","вызовов") +
           (failures ? " · ошибок " + failures : "");
+        // r8955 §19: remember the live pieces so the 1s clock can re-render
+        // "Работаю · N с" between renders instead of freezing the duration.
+        wrap.liveStart = !done && active && info?.user.startedAt ? info.user.startedAt : 0;
+        wrap.livePrefix = wrap.firstChild.textContent.slice(0, wrap.firstChild.textContent.indexOf(" · ") + 3);
+        wrap.liveSuffix = " · " + tools.length + " " + plural(tools.length,"вызов","вызова","вызовов") + (failures ? " · ошибок " + failures : "");
         if (done && !wrap.userTouched) wrap.open = false;
         wrap.dataset.state = done ? (["error","stopped"].includes(info?.user.outcome) ? "paused" : "done") : active ? "running" : "stopped";
         let previous = null;
@@ -674,6 +683,17 @@
       }
       if (bottom) this.el.scrollTop = this.el.scrollHeight;
       this.animate();
+      this.syncClock();
+    }
+    syncClock() {
+      const live = () => [...this.nodes.values()].filter(w => w.liveStart && w.isConnected && w.dataset.state === "running");
+      if (!live().length) { if (this.clock) { clearInterval(this.clock); this.clock = 0; } return; }
+      if (this.clock) return;
+      this.clock = setInterval(() => {
+        const rows = live();
+        if (!rows.length) { clearInterval(this.clock); this.clock = 0; return; }
+        for (const w of rows) w.firstChild.textContent = w.livePrefix + duration(Math.max(0, Date.now() - w.liveStart)) + w.liveSuffix;
+      }, 1000);
     }
     animate() {
       if (this.timer) return;

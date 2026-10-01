@@ -5,6 +5,8 @@
 #include "modules.h"
 #include "storage.h"
 #include "design.h"
+#include "jumplist.h"
+#include "mcp.h"
 #include <windows.h>
 #include <dwmapi.h>
 #pragma comment(lib, "dwmapi.lib")
@@ -103,6 +105,27 @@ std::wstring GetRootedDataDir() {
   return dir;
 }
 
+// BUGS-r8955 §6: CefSettings.background_color is fixed before storage/Design
+// load, so it used to be the hard-coded default green-dark surface (visible on
+// launch and for the first frame of new views). The last themed surface is
+// cached in a tiny plain file and read back with no CEF dependency.
+unsigned int RootedBootSurfaceFallback() {
+  std::ifstream in(GetRootedDataDir() + L"\\boot-surface.txt");
+  std::string hex;
+  if (in >> hex && hex.size() == 8 && hex.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos) {
+    const unsigned long v = std::stoul(hex, nullptr, 16);
+    return static_cast<unsigned int>(v) | 0xFF000000u;
+  }
+  return CefColorSetARGB(255, 19, 25, 22);
+}
+void RootedRememberBootSurface(unsigned int argb) {
+  char hex[9] = {};
+  ::sprintf_s(hex, "%08X", argb | 0xFF000000u);
+  if (RootedBootSurfaceFallback() == (argb | 0xFF000000u)) return;
+  std::ofstream out(GetRootedDataDir() + L"\\boot-surface.txt", std::ios::trunc);
+  out << hex;
+}
+
 void EnsureWindowClass(HINSTANCE hInstance) {
   static bool registered = false;
   if (registered) {
@@ -123,6 +146,7 @@ void EnsureWindowClass(HINSTANCE hInstance) {
   // CefInitialize, libcef загружен. Регистрируется один раз — стартового кадра
   // достаточно: дальше клиентскую область полностью перекрывает CEF.
   const unsigned int boot_bg = RootedThemeSurfaceArgb();
+  RootedRememberBootSurface(boot_bg);
   wc.hbrBackground = ::CreateSolidBrush(
       RGB((boot_bg >> 16) & 255, (boot_bg >> 8) & 255, boot_bg & 255));
   wc.lpszClassName = L"RootedMainWindow";
@@ -133,7 +157,7 @@ void EnsureWindowClass(HINSTANCE hInstance) {
 // One browser window = one custom-chrome Win32 window + one RootedShell
 // (chrome UI browser + its tabs). Called for the first window at startup and
 // for every second-launch handoff.
-HWND CreateRootedWindow(const std::wstring& url, int show_cmd, bool empty = false, const POINT* point = nullptr) {
+HWND CreateRootedWindow(const std::wstring& url, int show_cmd, bool empty = false, const POINT* point = nullptr, bool incognito = false) {
   EnsureWindowClass(g_hInstance);
 
   RECT workarea;
@@ -164,9 +188,13 @@ HWND CreateRootedWindow(const std::wstring& url, int show_cmd, bool empty = fals
                  SWP_NOZORDER | SWP_NOACTIVATE);
 
   RootedShell* shell = new RootedShell();
+  shell->SetIncognito(incognito);
+  if (incognito) ::SetWindowTextW(hwnd, L"Rooted — приватное окно");
   shell->Init(hwnd);
   if (!url.empty()) {
     shell->NewTab(WideToUtf8(url));
+  } else if (incognito) {
+    shell->NewTab("");  // a private window never offers the saved session
   } else if (!empty) {
     const auto saved = RootedShell::LoadSavedSession();
     shell->NewTab("");  // always show a usable new-tab page immediately
@@ -247,7 +275,17 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
         if (payload.rfind(L"url|", 0) == 0) {
           url = payload.substr(4);
         }
-        CreateRootedWindow(url, SW_SHOW);
+        // Jump list «Сайты»/«Недавно закрытые»/«Новая вкладка»: a tab in this
+        // window (like Brave), not one more window per click.
+        if (payload.rfind(L"tab|", 0) == 0 && shell) {
+          if (::IsIconic(hwnd)) ::ShowWindow(hwnd, SW_RESTORE);
+          shell->NewTab(WideToUtf8(payload.substr(4)));
+          ::SetForegroundWindow(hwnd);
+          return TRUE;
+        }
+        const bool incognito = payload.rfind(L"private|", 0) == 0;
+        if (incognito) url = payload.substr(8);
+        CreateRootedWindow(url, SW_SHOW, false, nullptr, incognito);
         ::SetForegroundWindow(hwnd);
       }
       return TRUE;
@@ -342,15 +380,18 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
     HWND target = ::FindWindowW(L"RootedMainWindow", nullptr);
     if (target) {
       std::wstring payload = L"openwindow";
+      std::wstring arg;
       if (command_line->HasArguments()) {
         CefCommandLine::ArgumentList args;
         command_line->GetArguments(args);
-        if (!args.empty() && !args[0].empty()) {
-          payload = L"url|" +
-                    std::wstring(reinterpret_cast<const wchar_t*>(
-                        args[0].c_str()));
-        }
+        if (!args.empty() && !args[0].empty())
+          arg = std::wstring(reinterpret_cast<const wchar_t*>(args[0].c_str()));
       }
+      if (!arg.empty()) payload = L"url|" + arg;
+      // Jump list switches (jumplist.cc): --rooted-tab opens a tab in the
+      // running window, --rooted-private a private window.
+      if (command_line->HasSwitch("rooted-tab")) payload = L"tab|" + arg;
+      if (command_line->HasSwitch("rooted-private")) payload = L"private|" + arg;
       COPYDATASTRUCT cds;
       cds.dwData = kRootedCopyDataMagic;
       cds.cbData = static_cast<DWORD>((payload.size() + 1) * sizeof(wchar_t));
@@ -372,7 +413,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // Global fallback for any view CEF creates before a per-browser colour
   // applies (the default is opaque white). Storage is not loaded yet, so this
   // is the default dark surface; every browser still passes its themed colour.
-  settings.background_color = CefColorSetARGB(255, 19, 25, 22);
+  settings.background_color = RootedBootSurfaceFallback();
 
   if (!CefInitialize(main_args, settings, app.get(), nullptr)) {
     RootedFinishProcessLifecycle();
@@ -381,6 +422,8 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // Main thread is now the CEF browser UI thread.
 
   ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  // BUGS-r8955 §10: one taskbar identity for every window + the jump list.
+  RootedJumpListSetAppId();
   RootedShell::SetSessionPath(GetRootedDataDir() + L"\\session.json");
   RootedStorage::SetDataDir(GetRootedDataDir());
   // Ф4: filter lists + shield settings live under <profile>\filters\ and must
@@ -401,7 +444,10 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
     }
   }
 
-  CreateRootedWindow(startup_url, n_cmd_show);
+  CreateRootedWindow(startup_url, n_cmd_show, false, nullptr,
+                     command_line->HasSwitch("rooted-private"));
+  // BUGS-r8955 §10: tasks + recently closed in the taskbar jump list.
+  RootedJumpListUpdateNow({});
   RootedModulesStartHost();
 
   CefRunMessageLoop();
@@ -409,6 +455,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // The host needs the private WS until it has acknowledged shutdown.
   RootedModulesShutdown();
   RootedAutomationShutdown();
+  RootedMcpShutdown();
   AiShutdown();
   CefShutdown();
   RootedFinishProcessLifecycle();

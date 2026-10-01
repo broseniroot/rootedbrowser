@@ -76,7 +76,9 @@ check(
 )
 check(
     "§1 scheme resolves the scope per request",
-    "InjectThemeBoot(&themed_body, BootScopeFor(path, query))" in scheme,
+    # r8955: host-routed pages (rooted://history, ://passwords) resolve through
+    # RootedUiScopeForUrl, which itself falls back to BootScopeFor(path, query).
+    "InjectThemeBoot(&themed_body, RootedUiScopeForUrl(url))" in scheme and "BootScopeFor(path, query)" in scheme,
 )
 check(
     "§1 data.html scope follows ?tab= (history vs bookmarks)",

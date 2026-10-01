@@ -1,0 +1,968 @@
+// BUGS-r8955 §17: MCP client for the AI chat.
+//
+// Transports: stdio (newline-delimited JSON-RPC, child process inside a
+// kill-on-close job object) and Streamable HTTP (JSON or SSE responses,
+// Mcp-Session-Id). Config + secrets live in <profile>\mcp.dat (DPAPI,
+// RootedPrivate). Pages and the model only ever see masked values.
+#include "mcp.h"
+
+#include <windows.h>
+#include <winhttp.h>
+
+#include <algorithm>
+#include <atomic>
+#include <ctime>
+#include <functional>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "include/cef_parser.h"
+#include "include/cef_values.h"
+#include "private_store.h"
+#include "scheme.h"
+#include "storage.h"
+
+#pragma comment(lib, "winhttp.lib")
+
+namespace {
+
+using Callback = CefMessageRouterBrowserSide::Callback;
+constexpr char kProtocol[] = "2025-06-18";
+constexpr char kKeep[] = "__rooted_keep__";
+
+// ---------------------------------------------------------------- presets
+// Ready servers of the MCP ecosystem (pinned versions, the user can edit
+// them as a custom server). Fields marked secret go to the DPAPI store and
+// are injected as env vars / HTTP headers; the page gets "set: true" only.
+const char kPresets[] = R"JSON([
+{"id":"github","name":"GitHub","icon":"github","transport":"http","url":"https://api.githubcopilot.com/mcp/",
+ "description":"Официальный удалённый GitHub MCP: репозитории, issues, PR, коммиты, файлы, ревью, Actions.",
+ "permissions":["Чтение и изменение репозиториев, issues и PR от вашего имени (в пределах прав токена)"],
+ "fields":[{"key":"token","label":"Personal access token","secret":true,"header":"Authorization","template":"Bearer {value}","required":true,"placeholder":"github_pat_…"}],
+ "setup":"Создайте fine-grained token: https://github.com/settings/personal-access-tokens/new — выберите репозитории и права (Contents, Issues, Pull requests: Read and write). Вставьте его в форму.",
+ "confirm":"writes"},
+{"id":"gmail","name":"Gmail","icon":"mail","transport":"stdio","command":"npx","args":["-y","email-smtp-imap-mcp@2.2.0"],
+ "env":{"SMTP_HOST":"smtp.gmail.com","SMTP_PORT":"465","SMTP_SECURE":"true","IMAP_HOST":"imap.gmail.com","IMAP_PORT":"993","IMAP_SECURE":"true"},
+ "description":"Почта Gmail через IMAP/SMTP: поиск, чтение, отправка, ответы, пересылка, черновики, вложения, папки и метки.",
+ "permissions":["Чтение всей почты","Отправка писем от вашего имени"],
+ "fields":[{"key":"user","label":"Адрес Gmail","env":"SMTP_USER","required":true,"placeholder":"you@gmail.com"},
+           {"key":"password","label":"Пароль приложения","secret":true,"env":"SMTP_PASS","required":true,"placeholder":"16 символов"}],
+ "setup":"Нужна двухэтапная аутентификация Google и пароль приложения: https://myaccount.google.com/apppasswords. Обычный пароль Google не подойдёт. Требуется Node.js (npx).",
+ "confirm":"writes","requires":"node"},
+{"id":"mailru","name":"Mail.ru","icon":"mail","transport":"stdio","command":"npx","args":["-y","email-smtp-imap-mcp@2.2.0"],
+ "env":{"SMTP_HOST":"smtp.mail.ru","SMTP_PORT":"465","SMTP_SECURE":"true","IMAP_HOST":"imap.mail.ru","IMAP_PORT":"993","IMAP_SECURE":"true"},
+ "description":"Почта Mail.ru через IMAP/SMTP: поиск, чтение, отправка, ответы, пересылка, черновики, вложения, папки.",
+ "permissions":["Чтение всей почты","Отправка писем от вашего имени"],
+ "fields":[{"key":"user","label":"Адрес Mail.ru","env":"SMTP_USER","required":true,"placeholder":"you@mail.ru"},
+           {"key":"password","label":"Пароль для внешнего приложения","secret":true,"env":"SMTP_PASS","required":true}],
+ "setup":"Mail.ru → Настройки → Безопасность → Пароли для внешних приложений → создайте пароль с доступом IMAP/SMTP. Требуется Node.js (npx).",
+ "confirm":"writes","requires":"node"},
+{"id":"telegram","name":"Telegram","icon":"send","transport":"stdio","command":"npx","args":["-y","@overpod/mcp-telegram@1.43.1"],
+ "env":{"TELEGRAM_SESSION_PATH":"{dataDir}\\mcp\\telegram\\session"},
+ "description":"Ваш аккаунт Telegram (MTProto, не бот): чаты, поиск, медиа, отправка файлов, реакции, ответы, пересылка, папки, топики, истории.",
+ "permissions":["Полный доступ к вашему аккаунту Telegram","Отправка сообщений от вашего имени"],
+ "fields":[{"key":"apiId","label":"api_id","env":"TELEGRAM_API_ID","required":true,"placeholder":"1234567"},
+           {"key":"apiHash","label":"api_hash","secret":true,"env":"TELEGRAM_API_HASH","required":true},
+           {"key":"password2fa","label":"Облачный пароль (если включён)","secret":true,"env":"TELEGRAM_2FA_PASSWORD"}],
+ "setup":"Получите api_id и api_hash на https://my.telegram.org → API development tools. После включения вызовите инструмент telegram-login: появится QR-код, отсканируйте его в Telegram (Настройки → Устройства → Подключить устройство). Требуется Node.js (npx).",
+ "login":"telegram-login","confirm":"writes","requires":"node"},
+{"id":"discord","name":"Discord","icon":"chat","transport":"stdio","command":"npx","args":["-y","@pasympa/discord-mcp@2.2.0"],
+ "description":"Discord через вашего бота: серверы, каналы, сообщения, вложения, упоминания, реакции, треды, роли.",
+ "permissions":["Чтение и отправка сообщений на серверах, куда добавлен бот"],
+ "fields":[{"key":"token","label":"Bot token","secret":true,"env":"DISCORD_TOKEN","required":true}],
+ "setup":"https://discord.com/developers/applications → New Application → Bot → Reset Token (включите Message Content Intent) → OAuth2 → URL Generator (bot) → пригласите бота на сервер. Требуется Node.js (npx).",
+ "confirm":"writes","requires":"node"},
+{"id":"steam","name":"Steam","icon":"game","transport":"stdio","command":"npx","args":["-y","steam-local-mcp@0.2.2"],
+ "description":"Steam: локальный клиент (библиотека, запуск/установка игр, статус) и Steam Web API (профиль, друзья, достижения).",
+ "permissions":["Управление локальным клиентом Steam","Чтение профиля через Web API"],
+ "fields":[{"key":"apiKey","label":"Steam Web API key","secret":true,"env":"STEAM_API_KEY"},
+           {"key":"steamId","label":"SteamID64","env":"STEAM_ID","placeholder":"7656119…"}],
+ "setup":"Ключ: https://steamcommunity.com/dev/apikey. SteamID64 виден в адресе профиля steamcommunity.com/profiles/<число>. Без ключа работают только локальные функции. Требуется Node.js (npx).",
+ "confirm":"writes","requires":"node"},
+{"id":"zcode","name":"ZCode","icon":"code","transport":"stdio","command":"node","args":["{exeDir}\\mcp\\zcode-mcp.mjs"],
+ "description":"Задачи для агента ZCode (GLM): написать модуль, код, исправление — и получить результат и изменённые файлы.",
+ "permissions":["ZCode выполняет команды и меняет файлы в выбранной папке"],
+ "fields":[{"key":"workdir","label":"Рабочая папка","env":"ZCODE_WORKDIR","placeholder":"C:\\Users\\…\\projects"},
+           {"key":"bin","label":"Путь к zcode.cjs (если не в PATH)","env":"ZCODE_BIN","placeholder":"%LOCALAPPDATA%\\Programs\\ZCode\\resources\\glm\\zcode.cjs"}],
+ "setup":"Установите ZCode Desktop и войдите в аккаунт (учётные данные в ~/.zcode). Обёртка ROOTED запускает его через zcode-acp-server (npx). Требуется Node.js 22+.",
+ "confirm":"all","requires":"node"}
+])JSON";
+
+CefRefPtr<CefListValue> Presets() {
+  static CefRefPtr<CefListValue> cached;
+  if (!cached) {
+    auto v = CefParseJSON(kPresets, JSON_PARSER_RFC);
+    cached = v && v->GetType() == VTYPE_LIST ? v->GetList()->Copy() : CefListValue::Create();
+  }
+  return cached;
+}
+
+CefRefPtr<CefDictionaryValue> Preset(const std::string& id) {
+  auto list = Presets();
+  for (size_t i = 0; i < list->GetSize(); ++i)
+    if (auto p = list->GetDictionary(i); p && p->GetString("id").ToString() == id) return p;
+  return nullptr;
+}
+
+std::string Json(CefRefPtr<CefDictionaryValue> d) { return RootedPrivate::Json(d); }
+std::string JsonValue(CefRefPtr<CefValue> v) { return CefWriteJSON(v, JSON_WRITER_DEFAULT); }
+
+std::wstring W(const std::string& s) { return CefString(s).ToWString(); }
+std::string U(const std::wstring& s) { return CefString(s).ToString(); }
+
+// ---------------------------------------------------------------- config
+std::mutex g_config_mutex;
+CefRefPtr<CefDictionaryValue> g_config;
+
+std::filesystem::path ConfigPath() { return std::filesystem::path(RootedStorage::DataDir()) / L"mcp.dat"; }
+
+CefRefPtr<CefDictionaryValue> Config() {
+  if (!g_config) {
+    bool healthy = true;
+    g_config = RootedPrivate::Read(ConfigPath(), healthy);
+    if (!g_config) g_config = CefDictionaryValue::Create();
+    if (!g_config->HasKey("servers")) g_config->SetList("servers", CefListValue::Create());
+  }
+  return g_config;
+}
+
+bool SaveConfig() { return RootedPrivate::Write(ConfigPath(), Config()); }
+
+CefRefPtr<CefDictionaryValue> FindServer(const std::string& id, size_t* index = nullptr) {
+  auto list = Config()->GetList("servers");
+  for (size_t i = 0; list && i < list->GetSize(); ++i)
+    if (auto s = list->GetDictionary(i); s && s->GetString("id").ToString() == id) {
+      if (index) *index = i;
+      return s;
+    }
+  return nullptr;
+}
+
+bool ValidId(const std::string& id) {
+  if (id.empty() || id.size() > 32) return false;
+  for (char c : id) if (!(isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) return false;
+  return true;
+}
+
+std::string Expand(std::string value) {
+  auto replace = [&](const std::string& from, const std::string& to) {
+    for (size_t at = value.find(from); at != std::string::npos; at = value.find(from, at + to.size())) value.replace(at, from.size(), to);
+  };
+  replace("{exeDir}", U(ExeDirW()));
+  replace("{dataDir}", U(RootedStorage::DataDir()));
+  return value;
+}
+
+// Masked copy for pages/model: secrets → {"set":true}; nothing else hidden.
+CefRefPtr<CefDictionaryValue> Masked(CefRefPtr<CefDictionaryValue> s) {
+  auto out = s->Copy(false);
+  auto secrets = s->GetDictionary("secrets");
+  out->Remove("secrets");
+  auto set = CefListValue::Create();
+  if (secrets) {
+    CefDictionaryValue::KeyList keys;
+    secrets->GetKeys(keys);
+    for (const auto& k : keys) if (!secrets->GetString(k).empty()) set->SetString(set->GetSize(), k);
+  }
+  out->SetList("secretsSet", set);
+  return out;
+}
+
+// ---------------------------------------------------------------- sessions
+struct Session {
+  std::string id;
+  CefRefPtr<CefDictionaryValue> config;  // snapshot incl. secrets
+  std::mutex m;
+  std::condition_variable cv;
+  std::map<int64_t, std::string> responses;
+  std::atomic<int64_t> next_id{1};
+  bool dead = false, initialized = false;
+  std::string error, stderr_tail, tools_json, server_name;
+  // stdio
+  HANDLE job = nullptr, process = nullptr, in_w = nullptr;
+  std::mutex write_m;
+  // http
+  std::string session_header;
+  HINTERNET http_session = nullptr;
+  std::mutex init_m;
+  ~Session() { Kill(); }
+  void Kill() {
+    std::lock_guard<std::mutex> lock(m);
+    dead = true;
+    if (in_w) { ::CloseHandle(in_w); in_w = nullptr; }
+    if (job) { ::CloseHandle(job); job = nullptr; }  // KILL_ON_JOB_CLOSE
+    if (process) { ::CloseHandle(process); process = nullptr; }
+    if (http_session) { ::WinHttpCloseHandle(http_session); http_session = nullptr; }
+    cv.notify_all();
+  }
+};
+
+std::mutex g_sessions_mutex;
+std::map<std::string, std::shared_ptr<Session>> g_sessions;
+std::atomic<bool> g_shutdown{false};
+
+std::string Quote(const std::wstring& arg) {
+  if (!arg.empty() && arg.find_first_of(L" \t\"") == std::wstring::npos) return U(arg);
+  std::wstring out = L"\"";
+  size_t slashes = 0;
+  for (wchar_t c : arg) {
+    if (c == L'\\') { ++slashes; continue; }
+    if (c == L'"') out.append(slashes * 2 + 1, L'\\');
+    else out.append(slashes, L'\\');
+    slashes = 0;
+    out += c;
+  }
+  out.append(slashes * 2, L'\\');
+  out += L"\"";
+  return U(out);
+}
+
+std::wstring Resolve(const std::wstring& command) {
+  if (command.find_first_of(L"\\/") != std::wstring::npos) return command;
+  for (const wchar_t* ext : {L".exe", L".cmd", L".bat", L".com"}) {
+    wchar_t found[MAX_PATH] = {};
+    if (::SearchPathW(nullptr, command.c_str(), ext, MAX_PATH, found, nullptr)) return found;
+  }
+  return L"";
+}
+
+void HandleLine(const std::shared_ptr<Session>& s, const std::string& line);
+
+void WriteLine(const std::shared_ptr<Session>& s, const std::string& json) {
+  std::lock_guard<std::mutex> lock(s->write_m);
+  HANDLE h = nullptr;
+  { std::lock_guard<std::mutex> l2(s->m); h = s->in_w; }
+  if (!h) return;
+  const std::string line = json + "\n";
+  DWORD written = 0;
+  ::WriteFile(h, line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+}
+
+bool StartProcess(const std::shared_ptr<Session>& s, std::string* error) {
+  auto c = s->config;
+  const std::wstring command = W(Expand(c->GetString("command").ToString()));
+  std::wstring exe = Resolve(command);
+  if (exe.empty()) {
+    *error = "Команда не найдена: " + U(command) + (command == L"npx" || command == L"node" ? ". Установите Node.js (https://nodejs.org) и перезапустите браузер." : "");
+    return false;
+  }
+  std::string args;
+  bool unsafe_for_cmd = false;
+  if (auto list = c->GetList("args"))
+    for (size_t i = 0; i < list->GetSize(); ++i) {
+      const std::wstring a = W(Expand(list->GetString(i).ToString()));
+      if (a.find_first_of(L"&|<>^%\r\n") != std::wstring::npos) unsafe_for_cmd = true;
+      args += " " + Quote(a);
+    }
+  std::wstring lower = exe;
+  std::transform(lower.begin(), lower.end(), lower.begin(), ::towlower);
+  const bool batch = lower.size() > 4 && (lower.compare(lower.size() - 4, 4, L".cmd") == 0 || lower.compare(lower.size() - 4, 4, L".bat") == 0);
+  std::wstring cmdline;
+  if (batch) {
+    if (unsafe_for_cmd) { *error = "Аргументы содержат символы оболочки (& | < > ^ %), запуск через .cmd запрещён."; return false; }
+    wchar_t comspec[MAX_PATH] = L"cmd.exe";
+    ::GetEnvironmentVariableW(L"ComSpec", comspec, MAX_PATH);
+    cmdline = L"\"" + std::wstring(comspec) + L"\" /d /s /c \"" + W(Quote(exe)) + W(args) + L"\"";
+  } else {
+    cmdline = W(Quote(exe)) + W(args);
+  }
+  // Environment: inherited + config env + secret env.
+  std::map<std::wstring, std::wstring, bool (*)(const std::wstring&, const std::wstring&)> env(
+      [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
+  if (wchar_t* block = ::GetEnvironmentStringsW()) {
+    for (const wchar_t* p = block; *p; p += wcslen(p) + 1) {
+      std::wstring entry = p;
+      const size_t eq = entry.find(L'=', 1);
+      if (eq != std::wstring::npos) env[entry.substr(0, eq)] = entry.substr(eq + 1);
+    }
+    ::FreeEnvironmentStringsW(block);
+  }
+  auto apply = [&](CefRefPtr<CefDictionaryValue> d) {
+    if (!d) return;
+    CefDictionaryValue::KeyList keys;
+    d->GetKeys(keys);
+    for (const auto& k : keys) env[k.ToWString()] = W(Expand(d->GetString(k).ToString()));
+  };
+  apply(c->GetDictionary("env"));
+  apply(c->GetDictionary("secretEnv"));
+  std::wstring env_block;
+  for (const auto& [k, v] : env) { env_block += k + L"=" + v; env_block.push_back(L'\0'); }
+  env_block.push_back(L'\0');
+
+  SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+  HANDLE in_r = nullptr, in_w = nullptr, out_r = nullptr, out_w = nullptr, err_r = nullptr, err_w = nullptr;
+  if (!::CreatePipe(&in_r, &in_w, &sa, 0) || !::CreatePipe(&out_r, &out_w, &sa, 0) || !::CreatePipe(&err_r, &err_w, &sa, 0)) {
+    *error = "Не удалось создать каналы процесса";
+    for (HANDLE h : {in_r, in_w, out_r, out_w, err_r, err_w}) if (h) ::CloseHandle(h);
+    return false;
+  }
+  ::SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);
+  ::SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
+  ::SetHandleInformation(err_r, HANDLE_FLAG_INHERIT, 0);
+  STARTUPINFOW si{sizeof(si)};
+  si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+  si.wShowWindow = SW_HIDE;
+  si.hStdInput = in_r; si.hStdOutput = out_w; si.hStdError = err_w;
+  PROCESS_INFORMATION pi{};
+  const std::wstring cwd = RootedStorage::DataDir() + L"\\mcp\\" + W(s->id);
+  std::error_code ec;
+  std::filesystem::create_directories(cwd, ec);
+  std::filesystem::create_directories(std::filesystem::path(RootedStorage::DataDir()) / L"mcp" / L"telegram", ec);
+  std::vector<wchar_t> mutable_cmd(cmdline.begin(), cmdline.end());
+  mutable_cmd.push_back(L'\0');
+  const BOOL ok = ::CreateProcessW(nullptr, mutable_cmd.data(), nullptr, nullptr, TRUE,
+      CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED, env_block.data(), cwd.c_str(), &si, &pi);
+  ::CloseHandle(in_r); ::CloseHandle(out_w); ::CloseHandle(err_w);
+  if (!ok) {
+    *error = "Не удалось запустить " + U(exe) + " (код " + std::to_string(::GetLastError()) + ")";
+    ::CloseHandle(in_w); ::CloseHandle(out_r); ::CloseHandle(err_r);
+    return false;
+  }
+  HANDLE job = ::CreateJobObjectW(nullptr, nullptr);
+  if (job) {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    ::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
+    ::AssignProcessToJobObject(job, pi.hProcess);
+  }
+  ::ResumeThread(pi.hThread);
+  ::CloseHandle(pi.hThread);
+  {
+    std::lock_guard<std::mutex> lock(s->m);
+    s->job = job; s->process = pi.hProcess; s->in_w = in_w;
+  }
+  std::weak_ptr<Session> weak = s;
+  std::thread([weak, out_r] {
+    std::string buffer;
+    char chunk[16384];
+    DWORD n = 0;
+    while (::ReadFile(out_r, chunk, sizeof(chunk), &n, nullptr) && n) {
+      buffer.append(chunk, n);
+      for (size_t nl = buffer.find('\n'); nl != std::string::npos; nl = buffer.find('\n')) {
+        std::string line = buffer.substr(0, nl);
+        buffer.erase(0, nl + 1);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (auto s = weak.lock(); s && !line.empty()) HandleLine(s, line);
+      }
+      if (buffer.size() > 64 * 1024 * 1024) buffer.clear();
+    }
+    ::CloseHandle(out_r);
+    if (auto s = weak.lock()) {
+      std::lock_guard<std::mutex> lock(s->m);
+      s->dead = true;
+      if (s->error.empty()) s->error = "Процесс MCP-сервера завершился";
+      s->cv.notify_all();
+    }
+  }).detach();
+  std::thread([weak, err_r] {
+    char chunk[4096];
+    DWORD n = 0;
+    while (::ReadFile(err_r, chunk, sizeof(chunk), &n, nullptr) && n) {
+      if (auto s = weak.lock()) {
+        std::lock_guard<std::mutex> lock(s->m);
+        s->stderr_tail.append(chunk, n);
+        if (s->stderr_tail.size() > 4000) s->stderr_tail.erase(0, s->stderr_tail.size() - 4000);
+      } else break;
+    }
+    ::CloseHandle(err_r);
+  }).detach();
+  return true;
+}
+
+int64_t IdOf(CefRefPtr<CefDictionaryValue> d) {
+  if (!d->HasKey("id")) return -1;
+  if (d->GetType("id") == VTYPE_INT) return d->GetInt("id");
+  if (d->GetType("id") == VTYPE_DOUBLE) return static_cast<int64_t>(d->GetDouble("id"));
+  if (d->GetType("id") == VTYPE_STRING) { try { return std::stoll(d->GetString("id").ToString()); } catch (...) {} }
+  return -1;
+}
+
+std::string Reply(CefRefPtr<CefValue> id, const std::string& body) {
+  return "{\"jsonrpc\":\"2.0\",\"id\":" + JsonValue(id) + "," + body + "}";
+}
+
+// Server → client requests: answer the harmless ones, refuse sampling.
+std::string AnswerServerRequest(CefRefPtr<CefDictionaryValue> d) {
+  const std::string method = d->GetString("method");
+  auto id = d->GetValue("id");
+  if (method == "ping") return Reply(id, "\"result\":{}");
+  if (method == "roots/list") return Reply(id, "\"result\":{\"roots\":[]}");
+  if (method == "elicitation/create") return Reply(id, "\"result\":{\"action\":\"decline\"}");
+  return Reply(id, "\"error\":{\"code\":-32601,\"message\":\"Not supported by ROOTED\"}");
+}
+
+void HandleLine(const std::shared_ptr<Session>& s, const std::string& line) {
+  auto v = CefParseJSON(line, JSON_PARSER_RFC);
+  if (!v || v->GetType() != VTYPE_DICTIONARY) return;  // logs on stdout are ignored
+  auto d = v->GetDictionary();
+  if (d->HasKey("method")) {
+    if (d->HasKey("id")) WriteLine(s, AnswerServerRequest(d));
+    else if (d->GetString("method").ToString() == "notifications/tools/list_changed") {
+      std::lock_guard<std::mutex> lock(s->m);
+      s->tools_json.clear();
+    }
+    return;
+  }
+  const int64_t id = IdOf(d);
+  if (id < 0) return;
+  std::lock_guard<std::mutex> lock(s->m);
+  s->responses[id] = line;
+  s->cv.notify_all();
+}
+
+// ---------------------------------------------------------------- HTTP
+struct HttpResult { DWORD status = 0; std::string body, content_type, session; std::string error; };
+
+bool HttpPost(const std::shared_ptr<Session>& s, const std::string& payload, int64_t want_id, HttpResult* out, int timeout_ms) {
+  const std::wstring url = W(Expand(s->config->GetString("url").ToString()));
+  URL_COMPONENTS parts{sizeof(parts)};
+  wchar_t host[256] = {}, path[2048] = {};
+  parts.lpszHostName = host; parts.dwHostNameLength = 256;
+  parts.lpszUrlPath = path; parts.dwUrlPathLength = 2048;
+  wchar_t extra[2048] = {};
+  parts.lpszExtraInfo = extra; parts.dwExtraInfoLength = 2048;
+  if (!::WinHttpCrackUrl(url.c_str(), 0, 0, &parts)) { out->error = "Некорректный URL сервера"; return false; }
+  const bool https = parts.nScheme == INTERNET_SCHEME_HTTPS;
+  if (!https && wcscmp(host, L"localhost") != 0 && wcscmp(host, L"127.0.0.1") != 0) { out->error = "Удалённый MCP только по HTTPS (http разрешён для localhost)"; return false; }
+  HINTERNET session = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(s->m);
+    if (s->dead) { out->error = "Остановлено"; return false; }
+    if (!s->http_session) s->http_session = ::WinHttpOpen(L"ROOTED-MCP/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    session = s->http_session;
+  }
+  if (!session) { out->error = "WinHTTP недоступен"; return false; }
+  ::WinHttpSetTimeouts(session, 15000, 15000, 30000, timeout_ms);
+  HINTERNET connect = ::WinHttpConnect(session, host, parts.nPort, 0);
+  if (!connect) { out->error = "Нет соединения с сервером"; return false; }
+  const std::wstring full = std::wstring(path) + extra;
+  HINTERNET request = ::WinHttpOpenRequest(connect, L"POST", full.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, https ? WINHTTP_FLAG_SECURE : 0);
+  if (!request) { ::WinHttpCloseHandle(connect); out->error = "Не удалось создать запрос"; return false; }
+  std::wstring headers = L"Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMCP-Protocol-Version: " + W(kProtocol) + L"\r\n";
+  {
+    std::lock_guard<std::mutex> lock(s->m);
+    if (!s->session_header.empty()) headers += L"Mcp-Session-Id: " + W(s->session_header) + L"\r\n";
+  }
+  auto add = [&](CefRefPtr<CefDictionaryValue> d) {
+    if (!d) return;
+    CefDictionaryValue::KeyList keys;
+    d->GetKeys(keys);
+    for (const auto& k : keys) {
+      const std::string value = Expand(d->GetString(k).ToString());
+      if (value.find_first_of("\r\n") != std::string::npos || k.ToString().find_first_of("\r\n:") != std::string::npos) continue;
+      headers += k.ToWString() + L": " + W(value) + L"\r\n";
+    }
+  };
+  add(s->config->GetDictionary("headers"));
+  add(s->config->GetDictionary("secretHeaders"));
+  bool ok = ::WinHttpSendRequest(request, headers.c_str(), static_cast<DWORD>(-1L), const_cast<char*>(payload.data()), static_cast<DWORD>(payload.size()), static_cast<DWORD>(payload.size()), 0) &&
+            ::WinHttpReceiveResponse(request, nullptr);
+  if (ok) {
+    DWORD status = 0, size = sizeof(status);
+    ::WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX);
+    out->status = status;
+    auto header = [&](const wchar_t* name) {
+      DWORD bytes = 0;
+      ::WinHttpQueryHeaders(request, WINHTTP_QUERY_CUSTOM, name, WINHTTP_NO_OUTPUT_BUFFER, &bytes, WINHTTP_NO_HEADER_INDEX);
+      if (!bytes) return std::string();
+      std::wstring value(bytes / sizeof(wchar_t), L'\0');
+      if (!::WinHttpQueryHeaders(request, WINHTTP_QUERY_CUSTOM, name, value.data(), &bytes, WINHTTP_NO_HEADER_INDEX)) return std::string();
+      value.resize(bytes / sizeof(wchar_t));
+      return U(value);
+    };
+    out->content_type = header(L"Content-Type");
+    out->session = header(L"Mcp-Session-Id");
+    const bool sse = out->content_type.find("text/event-stream") != std::string::npos;
+    std::string pending;
+    for (;;) {
+      DWORD available = 0;
+      if (!::WinHttpQueryDataAvailable(request, &available) || !available) break;
+      std::string chunk(available, '\0');
+      DWORD read = 0;
+      if (!::WinHttpReadData(request, chunk.data(), available, &read) || !read) break;
+      chunk.resize(read);
+      if (!sse) { out->body += chunk; if (out->body.size() > 32 * 1024 * 1024) break; continue; }
+      // SSE: events are separated by a blank line; "data:" lines concatenate.
+      pending += chunk;
+      bool found = false;
+      for (size_t end = pending.find("\n\n"); end != std::string::npos; end = pending.find("\n\n")) {
+        std::string event = pending.substr(0, end);
+        pending.erase(0, end + 2);
+        std::string data;
+        size_t at = 0;
+        while (at <= event.size()) {
+          size_t nl = event.find('\n', at);
+          std::string line = event.substr(at, nl == std::string::npos ? std::string::npos : nl - at);
+          if (!line.empty() && line.back() == '\r') line.pop_back();
+          if (line.rfind("data:", 0) == 0) { if (!data.empty()) data += "\n"; data += line.substr(line.size() > 5 && line[5] == ' ' ? 6 : 5); }
+          if (nl == std::string::npos) break;
+          at = nl + 1;
+        }
+        if (data.empty()) continue;
+        auto v = CefParseJSON(data, JSON_PARSER_RFC);
+        if (v && v->GetType() == VTYPE_DICTIONARY && !v->GetDictionary()->HasKey("method") && IdOf(v->GetDictionary()) == want_id) {
+          out->body = data;
+          found = true;
+          break;
+        }
+      }
+      // Normalise CRLF event separators.
+      for (size_t crlf = pending.find("\r\n\r\n"); crlf != std::string::npos; crlf = pending.find("\r\n\r\n")) pending.replace(crlf, 4, "\n\n");
+      if (found) break;
+    }
+  } else {
+    out->error = "Сервер не отвечает (WinHTTP " + std::to_string(::GetLastError()) + ")";
+  }
+  ::WinHttpCloseHandle(request);
+  ::WinHttpCloseHandle(connect);
+  return ok;
+}
+
+// ---------------------------------------------------------------- JSON-RPC
+std::string Request(const std::shared_ptr<Session>& s, const std::string& method, const std::string& params, int timeout_ms, std::string* error) {
+  const int64_t id = s->next_id++;
+  const std::string payload = "{\"jsonrpc\":\"2.0\",\"id\":" + std::to_string(id) + ",\"method\":\"" + method + "\",\"params\":" + (params.empty() ? "{}" : params) + "}";
+  std::string raw;
+  if (s->config->GetString("transport").ToString() == "http") {
+    HttpResult r;
+    if (!HttpPost(s, payload, id, &r, timeout_ms)) { *error = r.error; return ""; }
+    if (!r.session.empty()) { std::lock_guard<std::mutex> lock(s->m); s->session_header = r.session; }
+    if (r.status == 401 || r.status == 403) { *error = "Сервер отклонил авторизацию (HTTP " + std::to_string(r.status) + "): проверьте токен"; return ""; }
+    if (r.status == 404 && method != "initialize") { std::lock_guard<std::mutex> lock(s->m); s->initialized = false; s->session_header.clear(); *error = "Сессия MCP истекла, повторите"; return ""; }
+    if (r.status >= 400) { *error = "HTTP " + std::to_string(r.status) + ": " + r.body.substr(0, 300); return ""; }
+    raw = r.body;
+    // A JSON batch answer: pick ours.
+    if (!raw.empty() && raw[0] == '[') {
+      auto v = CefParseJSON(raw, JSON_PARSER_RFC);
+      raw.clear();
+      if (v && v->GetType() == VTYPE_LIST)
+        for (size_t i = 0; i < v->GetList()->GetSize(); ++i)
+          if (auto d = v->GetList()->GetDictionary(i); d && IdOf(d) == id) { auto one = CefValue::Create(); one->SetDictionary(d->Copy(false)); raw = JsonValue(one); }
+    }
+    if (raw.empty()) { *error = "Пустой ответ сервера"; return ""; }
+  } else {
+    WriteLine(s, payload);
+    std::unique_lock<std::mutex> lock(s->m);
+    const bool done = s->cv.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return s->dead || s->responses.count(id); });
+    if (s->responses.count(id)) { raw = s->responses[id]; s->responses.erase(id); }
+    else {
+      std::string tail = s->stderr_tail.size() > 600 ? s->stderr_tail.substr(s->stderr_tail.size() - 600) : s->stderr_tail;
+      *error = (done ? (s->error.empty() ? std::string("Процесс MCP-сервера завершился") : s->error) : "Таймаут ответа MCP (" + std::to_string(timeout_ms / 1000) + " с)") + (tail.empty() ? "" : ". stderr: " + tail);
+      return "";
+    }
+  }
+  auto v = CefParseJSON(raw, JSON_PARSER_RFC);
+  if (!v || v->GetType() != VTYPE_DICTIONARY) { *error = "Некорректный JSON-RPC ответ"; return ""; }
+  auto d = v->GetDictionary();
+  if (auto e = d->GetDictionary("error")) { *error = "MCP " + std::to_string(e->GetInt("code")) + ": " + e->GetString("message").ToString(); return ""; }
+  auto result = d->GetValue("result");
+  return result ? JsonValue(result) : "{}";
+}
+
+void Notify(const std::shared_ptr<Session>& s, const std::string& method) {
+  const std::string payload = "{\"jsonrpc\":\"2.0\",\"method\":\"" + method + "\"}";
+  if (s->config->GetString("transport").ToString() == "http") { HttpResult r; HttpPost(s, payload, -2, &r, 15000); }
+  else WriteLine(s, payload);
+}
+
+// Runtime copy: config + secrets mapped onto env / headers.
+CefRefPtr<CefDictionaryValue> Runtime(CefRefPtr<CefDictionaryValue> server) {
+  auto c = server->Copy(false);
+  auto secrets = server->GetDictionary("secrets");
+  auto secret_env = CefDictionaryValue::Create(), secret_headers = CefDictionaryValue::Create();
+  auto fields = server->GetList("fields");
+  if (secrets && fields)
+    for (size_t i = 0; i < fields->GetSize(); ++i) {
+      auto f = fields->GetDictionary(i);
+      if (!f) continue;
+      const std::string key = f->GetString("key"), value = secrets->GetString(key);
+      if (value.empty()) continue;
+      std::string tpl = f->GetString("template");
+      std::string final_value = value;
+      if (!tpl.empty()) { const size_t at = tpl.find("{value}"); final_value = at == std::string::npos ? tpl : tpl.replace(at, 7, value); }
+      if (f->HasKey("env")) secret_env->SetString(f->GetString("env"), final_value);
+      if (f->HasKey("header")) secret_headers->SetString(f->GetString("header"), final_value);
+    }
+  // Custom servers: secrets keyed "env:NAME" / "header:NAME".
+  if (secrets) {
+    CefDictionaryValue::KeyList keys;
+    secrets->GetKeys(keys);
+    for (const auto& k : keys) {
+      const std::string key = k;
+      if (key.rfind("env:", 0) == 0) secret_env->SetString(key.substr(4), secrets->GetString(k));
+      if (key.rfind("header:", 0) == 0) secret_headers->SetString(key.substr(7), secrets->GetString(k));
+    }
+  }
+  c->SetDictionary("secretEnv", secret_env);
+  c->SetDictionary("secretHeaders", secret_headers);
+  c->Remove("secrets");
+  return c;
+}
+
+std::shared_ptr<Session> Connect(const std::string& id, std::string* error) {
+  std::shared_ptr<Session> s;
+  {
+    std::lock_guard<std::mutex> lock(g_sessions_mutex);
+    if (g_shutdown) { *error = "Браузер закрывается"; return nullptr; }
+    auto it = g_sessions.find(id);
+    if (it != g_sessions.end() && !it->second->dead) s = it->second;
+    if (!s) {
+      CefRefPtr<CefDictionaryValue> server;
+      { std::lock_guard<std::mutex> c(g_config_mutex); server = FindServer(id); if (server) server = Runtime(server); }
+      if (!server) { *error = "MCP-сервер не найден: " + id; return nullptr; }
+      if (!server->GetBool("enabled")) { *error = "MCP-сервер выключен: " + id + ". Пользователь должен включить его (кнопка в чате или Настройки → MCP)."; return nullptr; }
+      s = std::make_shared<Session>();
+      s->id = id;
+      s->config = server;
+      s->server_name = server->GetString("name");
+      g_sessions[id] = s;
+    }
+  }
+  std::lock_guard<std::mutex> init(s->init_m);
+  if (s->initialized) return s;
+  if (s->config->GetString("transport").ToString() != "http" && !s->process) {
+    if (!StartProcess(s, error)) { s->Kill(); return nullptr; }
+  }
+  // First npx start downloads the package: allow a long first handshake.
+  const std::string result = Request(s, "initialize",
+      std::string("{\"protocolVersion\":\"") + kProtocol + "\",\"capabilities\":{},\"clientInfo\":{\"name\":\"ROOTED Browser\",\"version\":\"1.0\"}}", 180000, error);
+  if (result.empty()) { s->Kill(); return nullptr; }
+  Notify(s, "notifications/initialized");
+  s->initialized = true;
+  return s;
+}
+
+std::string ListTools(const std::shared_ptr<Session>& s, std::string* error) {
+  { std::lock_guard<std::mutex> lock(s->m); if (!s->tools_json.empty()) return s->tools_json; }
+  auto all = CefListValue::Create();
+  std::string cursor;
+  for (int page = 0; page < 10; ++page) {
+    const std::string params = cursor.empty() ? "{}" : "{\"cursor\":" + JsonValue([&] { auto v = CefValue::Create(); v->SetString(cursor); return v; }()) + "}";
+    const std::string raw = Request(s, "tools/list", params, 60000, error);
+    if (raw.empty()) return "";
+    auto v = CefParseJSON(raw, JSON_PARSER_RFC);
+    if (!v || v->GetType() != VTYPE_DICTIONARY) break;
+    auto tools = v->GetDictionary()->GetList("tools");
+    for (size_t i = 0; tools && i < tools->GetSize() && all->GetSize() < 256; ++i) all->SetDictionary(all->GetSize(), tools->GetDictionary(i)->Copy(false));
+    cursor = v->GetDictionary()->GetString("nextCursor");
+    if (cursor.empty()) break;
+  }
+  auto v = CefValue::Create();
+  v->SetList(all);
+  const std::string json = JsonValue(v);
+  std::lock_guard<std::mutex> lock(s->m);
+  s->tools_json = json;
+  return json;
+}
+
+void Drop(const std::string& id) {
+  std::shared_ptr<Session> s;
+  {
+    std::lock_guard<std::mutex> lock(g_sessions_mutex);
+    auto it = g_sessions.find(id);
+    if (it != g_sessions.end()) { s = it->second; g_sessions.erase(it); }
+  }
+  if (s) s->Kill();
+}
+
+void Fail(CefRefPtr<Callback> cb, const std::string& message) { cb->Failure(-1, message); }
+
+void Worker(std::function<void()> work) {
+  std::thread([work = std::move(work)] { try { work(); } catch (...) {} }).detach();
+}
+
+// ---------------------------------------------------------------- commands
+CefRefPtr<CefDictionaryValue> ListPayload() {
+  auto out = CefDictionaryValue::Create();
+  auto servers = CefListValue::Create();
+  {
+    std::lock_guard<std::mutex> lock(g_config_mutex);
+    auto list = Config()->GetList("servers");
+    for (size_t i = 0; list && i < list->GetSize(); ++i) {
+      auto masked = Masked(list->GetDictionary(i));
+      const std::string id = masked->GetString("id");
+      std::lock_guard<std::mutex> s(g_sessions_mutex);
+      auto it = g_sessions.find(id);
+      masked->SetString("status", it == g_sessions.end() ? "idle" : it->second->dead ? "stopped" : it->second->initialized ? "connected" : "starting");
+      servers->SetDictionary(servers->GetSize(), masked);
+    }
+  }
+  out->SetList("servers", servers);
+  out->SetList("presets", Presets()->Copy());
+  out->SetBool("node", !Resolve(L"npx").empty());
+  return out;
+}
+
+bool SaveServer(CefRefPtr<CefDictionaryValue> d, std::string* id_out, std::string* error) {
+  auto in = d->GetDictionary("server");
+  if (!in) { *error = "Нет данных сервера"; return false; }
+  const bool consent = d->GetBool("consent");
+  std::string preset_id = in->GetString("preset");
+  auto preset = preset_id.empty() ? nullptr : Preset(preset_id);
+  if (!preset_id.empty() && !preset) { *error = "Неизвестный пресет"; return false; }
+  std::string id = in->GetString("id");
+  if (id.empty()) id = preset ? preset_id : "custom-" + std::to_string(::GetTickCount64() % 1000000);
+  if (!ValidId(id)) { *error = "Некорректный id (латиница, цифры, - и _)"; return false; }
+  std::lock_guard<std::mutex> lock(g_config_mutex);
+  size_t index = 0;
+  auto existing = FindServer(id, &index);
+  auto server = CefDictionaryValue::Create();
+  server->SetString("id", id);
+  if (preset) {
+    server->SetString("preset", preset_id);
+    server->SetString("name", preset->GetString("name"));
+    server->SetString("transport", preset->GetString("transport"));
+    for (const char* k : {"command", "url"}) if (preset->HasKey(k)) server->SetString(k, preset->GetString(k));
+    if (auto a = preset->GetList("args")) server->SetList("args", a->Copy());
+    server->SetList("fields", preset->GetList("fields")->Copy());
+    auto env = preset->GetDictionary("env") ? preset->GetDictionary("env")->Copy(false) : CefDictionaryValue::Create();
+    auto values = in->GetDictionary("values");
+    auto fields = preset->GetList("fields");
+    auto secrets = existing && existing->GetDictionary("secrets") ? existing->GetDictionary("secrets")->Copy(false) : CefDictionaryValue::Create();
+    for (size_t i = 0; fields && i < fields->GetSize(); ++i) {
+      auto f = fields->GetDictionary(i);
+      const std::string key = f->GetString("key");
+      std::string value = values ? values->GetString(key).ToString() : "";
+      if (value.size() > 8192 || value.find_first_of("\r\n") != std::string::npos) { *error = "Слишком длинное или многострочное значение: " + key; return false; }
+      if (f->GetBool("secret")) {
+        if (value == kKeep) continue;
+        if (value.empty()) secrets->Remove(key); else secrets->SetString(key, value);
+        if (f->GetBool("required") && !secrets->HasKey(key)) { *error = "Заполните поле «" + f->GetString("label").ToString() + "»"; return false; }
+      } else {
+        if (f->GetBool("required") && value.empty()) { *error = "Заполните поле «" + f->GetString("label").ToString() + "»"; return false; }
+        if (f->HasKey("env") && !value.empty()) env->SetString(f->GetString("env"), value);
+        if (f->HasKey("header") && !value.empty()) {
+          auto h = server->GetDictionary("headers") ? server->GetDictionary("headers") : CefDictionaryValue::Create();
+          h->SetString(f->GetString("header"), value); server->SetDictionary("headers", h);
+        }
+      }
+    }
+    // Non-secret values are echoed back to the form on edit.
+    auto plain = CefDictionaryValue::Create();
+    for (size_t i = 0; fields && i < fields->GetSize(); ++i) {
+      auto f = fields->GetDictionary(i);
+      if (!f->GetBool("secret") && values && values->HasKey(f->GetString("key"))) plain->SetString(f->GetString("key"), values->GetString(f->GetString("key")));
+    }
+    server->SetDictionary("values", plain);
+    server->SetDictionary("env", env);
+    server->SetDictionary("secrets", secrets);
+    server->SetList("permissions", preset->GetList("permissions") ? preset->GetList("permissions")->Copy() : CefListValue::Create());
+  } else {
+    const std::string transport = in->GetString("transport") == "http" ? "http" : "stdio";
+    std::string name = in->GetString("name");
+    if (name.empty() || name.size() > 80) { *error = "Укажите имя сервера (до 80 символов)"; return false; }
+    server->SetString("name", name);
+    server->SetString("transport", transport);
+    if (transport == "http") {
+      const std::string url = in->GetString("url");
+      if (url.rfind("https://", 0) != 0 && url.rfind("http://localhost", 0) != 0 && url.rfind("http://127.0.0.1", 0) != 0) { *error = "URL должен начинаться с https:// (http — только localhost)"; return false; }
+      server->SetString("url", url);
+    } else {
+      const std::string command = in->GetString("command");
+      if (command.empty() || command.size() > 1024) { *error = "Укажите команду запуска"; return false; }
+      server->SetString("command", command);
+      auto args = CefListValue::Create();
+      if (auto a = in->GetList("args")) for (size_t i = 0; i < a->GetSize() && i < 64; ++i) args->SetString(i, a->GetString(i));
+      server->SetList("args", args);
+    }
+    // env/headers: {NAME:{value, secret}}; secret values go to the DPAPI map.
+    auto secrets = existing && existing->GetDictionary("secrets") ? existing->GetDictionary("secrets")->Copy(false) : CefDictionaryValue::Create();
+    for (const char* kind : {"env", "headers"}) {
+      auto plain = CefDictionaryValue::Create();
+      const std::string prefix = std::string(kind) == "env" ? "env:" : "header:";
+      std::set<std::string> keep;
+      if (auto m = in->GetDictionary(kind)) {
+        CefDictionaryValue::KeyList keys;
+        m->GetKeys(keys);
+        for (const auto& k : keys) {
+          auto item = m->GetDictionary(k);
+          if (!item) continue;
+          const std::string name_k = k, value = item->GetString("value");
+          if (name_k.empty() || name_k.size() > 128 || name_k.find_first_of("=\r\n:") != std::string::npos) { *error = "Некорректное имя: " + name_k; return false; }
+          if (value.find_first_of("\r\n") != std::string::npos) { *error = "Многострочное значение: " + name_k; return false; }
+          if (item->GetBool("secret")) {
+            keep.insert(prefix + name_k);
+            if (value != kKeep) secrets->SetString(prefix + name_k, value);
+          } else plain->SetString(name_k, value);
+        }
+      }
+      // Removed secret rows disappear from the store.
+      CefDictionaryValue::KeyList all;
+      secrets->GetKeys(all);
+      for (const auto& k : all) if (k.ToString().rfind(prefix, 0) == 0 && !keep.count(k)) secrets->Remove(k);
+      server->SetDictionary(kind, plain);
+    }
+    server->SetDictionary("secrets", secrets);
+  }
+  const std::string confirm = in->GetString("confirm");
+  server->SetString("confirm", confirm == "all" || confirm == "none" ? confirm : (preset && preset->HasKey("confirm") ? preset->GetString("confirm").ToString() : "writes"));
+  // Launch target changed (or new server): explicit consent is mandatory.
+  const bool target_changed = !existing || existing->GetString("command") != server->GetString("command") || existing->GetString("url") != server->GetString("url") ||
+      JsonValue([&] { auto v = CefValue::Create(); v->SetList(existing ? (existing->GetList("args") ? existing->GetList("args")->Copy() : CefListValue::Create()) : CefListValue::Create()); return v; }()) !=
+      JsonValue([&] { auto v = CefValue::Create(); v->SetList(server->GetList("args") ? server->GetList("args")->Copy() : CefListValue::Create()); return v; }());
+  if (target_changed && !consent) { *error = "Нужно явное согласие пользователя на запуск этого MCP-сервера"; return false; }
+  server->SetBool("enabled", consent ? true : existing && existing->GetBool("enabled"));
+  server->SetDouble("consentAt", consent ? static_cast<double>(std::time(nullptr)) : existing ? existing->GetDouble("consentAt") : 0);
+  auto list = Config()->GetList("servers");
+  if (existing) list->SetDictionary(index, server); else list->SetDictionary(list->GetSize(), server);
+  if (!SaveConfig()) { *error = "Не удалось сохранить (DPAPI)"; return false; }
+  *id_out = id;
+  return true;
+}
+
+void ToolsCommand(CefRefPtr<Callback> cb) {
+  std::vector<std::string> ids;
+  {
+    std::lock_guard<std::mutex> lock(g_config_mutex);
+    auto list = Config()->GetList("servers");
+    for (size_t i = 0; list && i < list->GetSize(); ++i)
+      if (auto s = list->GetDictionary(i); s && s->GetBool("enabled")) ids.push_back(s->GetString("id"));
+  }
+  Worker([cb, ids] {
+    auto tools = CefListValue::Create(), errors = CefListValue::Create();
+    std::vector<std::thread> threads;
+    std::mutex out_m;
+    for (const auto& id : ids)
+      threads.emplace_back([&, id] {
+        std::string error;
+        auto s = Connect(id, &error);
+        std::string list = s ? ListTools(s, &error) : "";
+        std::lock_guard<std::mutex> lock(out_m);
+        if (list.empty()) {
+          auto e = CefDictionaryValue::Create(); e->SetString("server", id); e->SetString("error", error); errors->SetDictionary(errors->GetSize(), e);
+          return;
+        }
+        std::string confirm;
+        { std::lock_guard<std::mutex> c(g_config_mutex); if (auto cfg = FindServer(id)) confirm = cfg->GetString("confirm"); }
+        auto v = CefParseJSON(list, JSON_PARSER_RFC);
+        for (size_t i = 0; v && v->GetType() == VTYPE_LIST && i < v->GetList()->GetSize(); ++i) {
+          auto t = v->GetList()->GetDictionary(i);
+          auto item = CefDictionaryValue::Create();
+          item->SetString("server", id);
+          item->SetString("serverName", s->server_name);
+          item->SetString("confirm", confirm);
+          item->SetString("name", t->GetString("name"));
+          item->SetString("description", t->GetString("description").ToString().substr(0, 2000));
+          if (auto schema = t->GetDictionary("inputSchema")) item->SetDictionary("inputSchema", schema->Copy(false));
+          auto ann = t->GetDictionary("annotations");
+          item->SetBool("readOnly", ann && ann->GetBool("readOnlyHint"));
+          item->SetBool("destructive", ann && ann->HasKey("destructiveHint") ? ann->GetBool("destructiveHint") : !(ann && ann->GetBool("readOnlyHint")));
+          tools->SetDictionary(tools->GetSize(), item);
+        }
+      });
+    for (auto& t : threads) t.join();
+    auto out = CefDictionaryValue::Create();
+    out->SetList("tools", tools);
+    out->SetList("errors", errors);
+    cb->Success(Json(out));
+  });
+}
+
+void CallCommand(CefRefPtr<CefDictionaryValue> d, CefRefPtr<Callback> cb) {
+  const std::string id = d->GetString("server"), tool = d->GetString("tool");
+  auto args = d->GetDictionary("args");
+  const std::string args_json = Json(args ? args->Copy(false) : CefDictionaryValue::Create());
+  Worker([cb, id, tool, args_json] {
+    std::string error;
+    auto s = Connect(id, &error);
+    if (!s) { Fail(cb, error); return; }
+    auto name = CefValue::Create();
+    name->SetString(tool);
+    const std::string result = Request(s, "tools/call", "{\"name\":" + JsonValue(name) + ",\"arguments\":" + args_json + "}", 600000, &error);
+    if (result.empty()) { Fail(cb, error); return; }
+    if (result.size() > 24 * 1024 * 1024) { Fail(cb, "Ответ MCP слишком большой"); return; }
+    cb->Success(result);
+  });
+}
+
+}  // namespace
+
+bool RootedMcpQuery(const std::string& cmd, CefRefPtr<CefDictionaryValue> d, CefRefPtr<Callback> cb, bool from_ai, bool from_settings) {
+  if (cmd.rfind("mcp", 0) != 0) return false;
+  if (!from_ai && !from_settings) { cb->Failure(-3, "MCP is available to the AI panel and settings only"); return true; }
+  if (cmd == "mcpList") { cb->Success(Json(ListPayload())); return true; }
+  if (cmd == "mcpTools") { ToolsCommand(cb); return true; }
+  if (cmd == "mcpCall") { if (!from_ai) { cb->Failure(-3, "Tools run from the AI chat"); return true; } CallCommand(d, cb); return true; }
+  if (cmd == "mcpSave") {
+    // ai.html sends this only from the user's own setup card (never from a
+    // model tool call); consent is the user's checkbox.
+    std::string id, error;
+    if (!SaveServer(d, &id, &error)) { cb->Failure(-1, error); return true; }
+    Drop(id);
+    auto out = ListPayload(); out->SetString("id", id);
+    cb->Success(Json(out));
+    return true;
+  }
+  if (cmd == "mcpEnable") {
+    const std::string id = d->GetString("id");
+    const bool enabled = d->GetBool("enabled");
+    {
+      std::lock_guard<std::mutex> lock(g_config_mutex);
+      auto s = FindServer(id);
+      if (!s) { cb->Failure(-1, "Сервер не найден"); return true; }
+      if (enabled && !d->GetBool("consent") && !s->GetDouble("consentAt")) { cb->Failure(-1, "Нужно согласие пользователя"); return true; }
+      s->SetBool("enabled", enabled);
+      if (enabled && d->GetBool("consent")) s->SetDouble("consentAt", static_cast<double>(std::time(nullptr)));
+      SaveConfig();
+    }
+    if (!enabled) Drop(id);
+    cb->Success(Json(ListPayload()));
+    return true;
+  }
+  if (cmd == "mcpRemove") {
+    const std::string id = d->GetString("id");
+    Drop(id);
+    std::lock_guard<std::mutex> lock(g_config_mutex);
+    size_t index = 0;
+    if (FindServer(id, &index)) { Config()->GetList("servers")->Remove(index); SaveConfig(); }
+    cb->Success(Json(ListPayload()));
+    return true;
+  }
+  if (cmd == "mcpTest") {
+    const std::string id = d->GetString("id");
+    Drop(id);  // fresh start: picks up the saved config
+    Worker([cb, id] {
+      std::string error;
+      auto s = Connect(id, &error);
+      std::string list = s ? ListTools(s, &error) : "";
+      auto out = CefDictionaryValue::Create();
+      out->SetBool("ok", !list.empty());
+      out->SetString("error", error);
+      if (!list.empty()) {
+        auto names = CefListValue::Create();
+        auto v = CefParseJSON(list, JSON_PARSER_RFC);
+        for (size_t i = 0; v && v->GetType() == VTYPE_LIST && i < v->GetList()->GetSize(); ++i) {
+          auto t = v->GetList()->GetDictionary(i);
+          auto item = CefDictionaryValue::Create();
+          item->SetString("name", t->GetString("name"));
+          item->SetString("description", t->GetString("description").ToString().substr(0, 300));
+          names->SetDictionary(names->GetSize(), item);
+        }
+        out->SetList("tools", names);
+      }
+      cb->Success(Json(out));
+    });
+    return true;
+  }
+  cb->Failure(-1, "Unknown MCP command");
+  return true;
+}
+
+void RootedMcpShutdown() {
+  g_shutdown = true;
+  std::map<std::string, std::shared_ptr<Session>> sessions;
+  {
+    std::lock_guard<std::mutex> lock(g_sessions_mutex);
+    sessions.swap(g_sessions);
+  }
+  for (auto& [id, s] : sessions) s->Kill();
+}

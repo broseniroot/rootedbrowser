@@ -1536,3 +1536,21 @@ html.vt-arrive .page-main .page-inner>*,html.vt-arrive .nav-link[aria-current="p
    (common.js). */
 input[type=range]:focus{outline:none;box-shadow:none}
 input[type=range]:focus-visible{outline:none;box-shadow:none;filter:drop-shadow(0 0 3px color-mix(in srgb,var(--accent) 55%,transparent))}
+
+/* BUGS-r8955 §3: a wide AI panel leaves the system page ~320–700px wide. The
+   top chip row must never overlap: fixed-size brand, a shrinkable chip strip
+   and no absolutely positioned glow inside the row layout. */
+@media (max-width: 700px) {
+  .sidebar { min-width: 0; max-width: 100%; overflow: hidden; flex-wrap: nowrap; box-sizing: border-box; }
+  .sidebar > * { min-width: 0; }
+  .sidebar .brand { flex: 0 0 auto; }
+  .nav-list { flex: 1 1 0; width: 0; }
+  .sidebar .nav-link { position: relative; white-space: nowrap; }
+  .sidebar .nav-glow { display: none; }
+  .page-main { min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+}
+@media (max-width: 440px) {
+  .sidebar .brand { display: none; }
+}
+/* rooted://settings#mcp (mcp-settings.js) */
+.mcp-settings{padding-bottom:6px}.mcp-list{display:grid}.mcp-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 18px;border-top:1px solid var(--line)}.mcp-row-info{flex:1 1 260px;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.mcp-row-info small{flex-basis:100%;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mcp-row-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;margin-left:auto}.mcp-empty{margin:0;padding:14px 18px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}.mcp-subtitle{margin:0;padding:14px 18px 6px;border-top:1px solid var(--line);color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}.mcp-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;padding:6px 18px 14px}.mcp-preset{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:64px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);text-align:left}.mcp-preset:hover{border-color:var(--accent)}.mcp-preset small{color:var(--muted);font-size:12px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.mcp-form-panel{display:grid;gap:12px;margin:0 18px 14px;padding:16px;border:1px solid var(--control-line);border-radius:12px;background:var(--bg)}.mcp-form-panel h3{margin:0;font-size:16px}.mcp-form-field{display:grid;gap:5px;font-size:13px}.mcp-form-field>span{color:var(--muted)}.mcp-form-field textarea{resize:vertical;font-family:Consolas,"Courier New",monospace;font-size:12px}#mcpPresetFields,#mcpCustomBox,#mcpStdioBox,#mcpHttpBox{display:grid;gap:10px}.mcp-preset-info p{margin:0 0 6px;color:var(--muted);font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}.mcp-preset-info .mcp-warn{color:#ed9b71}.mcp-radio{display:flex;flex-wrap:wrap;gap:14px;font-size:13px}.mcp-kv-head{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted)}.mcp-kv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto auto;gap:6px;align-items:center}.mcp-secret{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--muted);white-space:nowrap}.mcp-consent-row{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.5}.mcp-consent-row input{margin-top:3px;accent-color:var(--accent)}.mcp-status{margin:0;padding:10px 18px;font-size:13px;color:var(--accent);overflow-wrap:anywhere}.mcp-status.error{color:#ed9b8d}@media(max-width:700px){.mcp-row{flex-direction:column;align-items:stretch}.mcp-row-actions{flex-wrap:wrap}.mcp-kv{grid-template-columns:1fr 1fr}.mcp-form-panel{margin-inline:10px}}

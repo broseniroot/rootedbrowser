@@ -25,6 +25,7 @@
 #include "include/cef_keyboard_handler.h"
 #include "include/cef_life_span_handler.h"
 #include "include/cef_load_handler.h"
+#include "include/cef_request_context.h"
 #include "include/cef_request_handler.h"
 #include "include/cef_resource_request_handler.h"
 #include "include/wrapper/cef_helpers.h"
@@ -438,7 +439,12 @@ class RootedShell {
   static void ForceQuit() { CefQuitMessageLoop(); }
  public:
   void Init(HWND main_window);
+  // Private window: in-memory request context (no disk cookies/cache), no
+  // history, session, closed-tab or jump-list records. Call before Init().
+  void SetIncognito(bool incognito);
+  bool incognito() const { return incognito_; }
   void Layout();
+  void RaiseContent(HWND hwnd);
   void CloseAll();
 
   // Commands from the UI page (UiCommandHandler):
@@ -499,6 +505,7 @@ class RootedShell {
   // DPI-scaled rect of a centered card dialog (wCss x hCss in CSS px).
   CefRect CenteredRect(int w_css, int h_css) const;
   CefRect SessionRect() const;
+  void NewPrivateWindow();  // same handoff, "private|" payload
   void NewWindow();  // spawns a second Rooted window via the WM_COPYDATA path
   void ShowDevTools(int inspectX=-1,int inspectY=-1);
   void PromptNextDownload();  // следующая загрузка спросит путь
@@ -650,6 +657,8 @@ class RootedShell {
   static std::map<HWND, RootedShell*> g_shells;
 
   std::deque<std::string> closed_tabs_;
+  bool incognito_ = false;
+  CefRefPtr<CefRequestContext> private_context_;
   struct Tab {
     int nav_version = 0;
     int64_t id = 0;

@@ -2,7 +2,7 @@
 (function(root) {
   "use strict";
   const contract = {
-  "apiRevision": "api-ff6d06353048d56ac423",
+  "apiRevision": "api-238860b5d66d4326aaa0",
   "aiTools": [
     {
       "name": "askUser",
@@ -588,6 +588,39 @@
         "required": [
           "url"
         ]
+      }
+    },
+    {
+      "name": "closeTab",
+      "description": "Close tabs this agent opened with openTab (tabId, tabIds, or scope:\"task\" for all of them). User tabs are refused. Use when research tabs are no longer needed; collapse duplicates immediately.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "description": "Tab ID returned by openTab"
+          },
+          "tabIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Up to 100 tab IDs returned by openTab"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "task"
+            ],
+            "description": "task = every tab this agent opened and has not closed yet"
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": []
       }
     },
     {

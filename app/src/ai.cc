@@ -120,6 +120,8 @@ void Stream(RootedShell* s,std::shared_ptr<Run> run,std::string id,std::string u
 // One observer per operation, timeout and cancellation-bound; never a public CDP socket.
 class Cdp;
 std::set<Cdp*> cdpJobs;
+// Tabs created by the agent's openTab in this session (closeTab allowlist).
+std::set<int> agentTabs;
 class Cdp : public CefDevToolsMessageObserver {
  public:
   using Done=std::function<void(bool,CefRefPtr<CefDictionaryValue>)>;
@@ -169,6 +171,17 @@ std::string SliceResult(CefRefPtr<CefDictionaryValue> r,const std::string& key,C
   std::string text=r->GetString(key);size_t offset=static_cast<size_t>((std::max)(0,a->GetInt("offset")));size_t limit=static_cast<size_t>((std::max)(1,(std::min)(200000,a->HasKey("limit")?a->GetInt("limit"):60000)));
   auto out=CefDictionaryValue::Create();out->SetString(key,text.substr((std::min)(offset,text.size()),limit));out->SetInt("totalCharacters",static_cast<int>(text.size()));if(offset+limit<text.size())out->SetInt("nextOffset",static_cast<int>(offset+limit));else out->SetNull("nextOffset");out->SetBool("base64Encoded",r->GetBool("base64Encoded"));out->SetBool("untrusted",true);return J(out);
 }
+// BUGS-r8955 §20: explain WHY a DevTools call failed. «Page changed or tool
+// cancelled» after exactly 10 s was really a timeout: with Debugger enabled a
+// site's `debugger;` statement paused the renderer, so every later
+// getFrameTree/evaluate hung. Pauses are now skipped (setSkipAllPauses) and a
+// real navigation is reported immediately and distinctly.
+std::string CdpWhy(CefRefPtr<CefDictionaryValue> r,bool nav_changed,const std::string& base){
+  if(nav_changed)return base+": the page navigated (document changed) during the call; re-read the page before retrying";
+  std::string e=r?r->GetString("error"):std::string();if(e.empty()&&r)e=r->GetString("message");
+  if(e=="Tool timeout")return base+": the page did not answer DevTools within 10 s (renderer busy or paused); retry re-reads the current state";
+  return e.empty()?base:base+": "+e;
+}
 bool AdvancedTool(RootedShell* s,CefRefPtr<CefBrowser> b,std::shared_ptr<Run> run,const std::string& op,CefRefPtr<CefDictionaryValue> a,CefRefPtr<AiCallback> cb,int tab){
   if(op=="devtools"){s->ActivateTab(tab);s->ShowDevTools();cb->Success("{\"opened\":true}");return true;}
   const int bid=b->GetIdentifier();
@@ -191,7 +204,7 @@ bool AdvancedTool(RootedShell* s,CefRefPtr<CefBrowser> b,std::shared_ptr<Run> ru
   if(op=="networkStart"){
     if(!monitors.count(bid)){if(monitors.size()>=16){auto oldest=monitors.begin();oldest->second->registration=nullptr;monitors.erase(oldest);}CefRefPtr<PageMonitor> m=new PageMonitor();m->registration=b->GetHost()->AddDevToolsMessageObserver(m);monitors[bid]=m;}
     CefRefPtr<Cdp> job=new Cdp(b,run);
-    job->Call("Network.enable",D("{\"maxTotalBufferSize\":16000000,\"maxResourceBufferSize\":2000000}"),[job,cb](bool ok,CefRefPtr<CefDictionaryValue>){if(!ok){cb->Failure(-1,"Network monitor unavailable");return;}job->Call("Runtime.enable",nullptr,[job,cb](bool ok,CefRefPtr<CefDictionaryValue>){if(!ok){cb->Failure(-1,"Console monitor unavailable");return;}job->Call("Debugger.enable",nullptr,[cb](bool ok,CefRefPtr<CefDictionaryValue>){if(ok)cb->Success("{\"monitoring\":true,\"note\":\"Only subsequent events; reload to capture page load\"}");else cb->Failure(-1,"Script monitor unavailable");});});});return true;
+    job->Call("Network.enable",D("{\"maxTotalBufferSize\":16000000,\"maxResourceBufferSize\":2000000}"),[job,cb](bool ok,CefRefPtr<CefDictionaryValue>){if(!ok){cb->Failure(-1,"Network monitor unavailable");return;}job->Call("Runtime.enable",nullptr,[job,cb](bool ok,CefRefPtr<CefDictionaryValue>){if(!ok){cb->Failure(-1,"Console monitor unavailable");return;}job->Call("Debugger.enable",nullptr,[job,cb](bool ok,CefRefPtr<CefDictionaryValue>){if(ok)job->Call("Debugger.setSkipAllPauses",D("{\"skip\":true}"),[](bool,CefRefPtr<CefDictionaryValue>){});if(ok)cb->Success("{\"monitoring\":true,\"note\":\"Only subsequent events; reload to capture page load\"}");else cb->Failure(-1,"Script monitor unavailable");});});});return true;
   }
   if(op=="evaluate"){method="Runtime.evaluate";std::string expr=a->GetString("expression");if(expr.empty()||expr.size()>512000){cb->Failure(-2,"Expression must be 1–512000 bytes");return true;}params->SetString("expression",expr);params->SetBool("awaitPromise",true);params->SetBool("returnByValue",true);params->SetBool("userGesture",true);params->SetDouble("timeout",8000);}
   else if(op=="cookies"){method="Network.getCookies";auto urls=CefListValue::Create();urls->SetString(0,b->GetMainFrame()->GetURL());params->SetList("urls",urls);}
@@ -203,12 +216,12 @@ bool AdvancedTool(RootedShell* s,CefRefPtr<CefBrowser> b,std::shared_ptr<Run> ru
     // Do not expose browser targets, native storage, files or password-manager APIs.
     const auto dot=method.find('.');std::string domain=method.substr(0,dot);
     static const std::set<std::string> domains={"Runtime","DOM","CSS","Network","Page","Debugger","Log","Input","Emulation","Accessibility","DOMSnapshot","Animation","Overlay","Performance"};
-    static const std::set<std::string> blocked={"Page.setDownloadBehavior","Page.navigate","Page.navigateToHistoryEntry","Page.createIsolatedWorld","Page.addScriptToEvaluateOnNewDocument","Page.crash","Page.close","Network.getAllCookies","Network.setCookies","Network.clearBrowserCookies","Network.clearBrowserCache","Emulation.setAutomationOverride"};
+    static const std::set<std::string> blocked={"Page.setDownloadBehavior","Page.navigate","Page.navigateToHistoryEntry","Page.createIsolatedWorld","Page.addScriptToEvaluateOnNewDocument","Page.crash","Page.close","Debugger.pause","Network.getAllCookies","Network.setCookies","Network.clearBrowserCookies","Network.clearBrowserCache","Emulation.setAutomationOverride"};
     if(!domains.count(domain)||blocked.count(method)){cb->Failure(-3,"Method is outside this web tab capability. Use navigate/cookies/setCookie tools for scoped operations.");return true;}
     if(method=="Network.getCookies"||method=="Network.setCookie"||method=="Network.deleteCookies"){cb->Failure(-3,"Use scoped cookies/setCookie/deleteCookie tools");return true;}
   }else return false;
   CefRefPtr<Cdp> job=new Cdp(b,run);int version=s->NavVersion(tab);
-  job->Call(method,params,[s,tab,version,cb,a,op](bool ok,CefRefPtr<CefDictionaryValue> r){if(!ok||s->NavVersion(tab)!=version){cb->Failure(-1,"DevTools failed, was cancelled or document changed; verify before retrying");return;}if(op=="responseBody"||op=="scriptSource"){cb->Success(SliceResult(r,op=="responseBody"?"body":"scriptSource",a));return;}if(op=="evaluate"&&r->HasKey("exceptionDetails")){cb->Failure(-1,J(r));return;}cb->Success(J(r));});return true;
+  job->Call(method,params,[s,tab,version,cb,a,op,job,method](bool ok,CefRefPtr<CefDictionaryValue> r){if(!ok||s->NavVersion(tab)!=version){cb->Failure(-1,CdpWhy(r,s->NavVersion(tab)!=version,"DevTools failed, was cancelled or document changed; verify before retrying"));return;}if(method=="Debugger.enable")job->Call("Debugger.setSkipAllPauses",D("{\"skip\":true}"),[](bool,CefRefPtr<CefDictionaryValue>){});if(op=="responseBody"||op=="scriptSource"){cb->Success(SliceResult(r,op=="responseBody"?"body":"scriptSource",a));return;}if(op=="evaluate"&&r->HasKey("exceptionDetails")){cb->Failure(-1,J(r));return;}cb->Success(J(r));});return true;
 }
 
 void JsonReplyOnUI(std::shared_ptr<Run> run,CefRefPtr<AiCallback> cb,std::string result,std::string error){if(shuttingDown)return;if(run->cancel){cb->Failure(-1,"Cancelled");return;}if(error.empty())cb->Success(result);else cb->Failure(-1,error);}
@@ -300,7 +313,29 @@ void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> c
     const bool background=a->HasKey("background") ? a->GetBool("background")
       : (a->GetBool("silent") || state.interaction!="visible");
     const auto id=s->NewTab(url,!background);if(!id){cb->Failure(-1,"Could not create tab");return;}
+    agentTabs.insert(static_cast<int>(id));
     auto out=CefDictionaryValue::Create();out->SetInt("tabId",static_cast<int>(id));out->SetBool("background",background);out->SetString("note","Tab created; navigation is asynchronous. Refresh snapshot; do not create another tab as a loading retry.");cb->Success(J(out));return;
+  }
+  if(op=="closeTab"){
+    // BUGS-r8955 §14: agents may close ONLY tabs they opened via openTab in
+    // this browser session. User tabs are refused, never silently closed.
+    if(state.mode=="read"){cb->Failure(-3,"Read-only mode");return;}
+    std::vector<int> ids;
+    if(a->GetString("scope")=="task")for(int id:agentTabs)ids.push_back(id);
+    if(auto list=a->GetList("tabIds"))for(size_t i=0;i<list->GetSize()&&i<100;++i)ids.push_back(list->GetInt(i));
+    if(a->HasKey("tabId"))ids.push_back(a->GetInt("tabId"));
+    std::sort(ids.begin(),ids.end());ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
+    if(ids.empty()){cb->Failure(-2,"Pass tabId, tabIds or scope:\"task\"");return;}
+    if(state.mode=="confirm"){CefSetOSModalLoop(true);int yes=MessageBoxW(nullptr,CefString("ИИ хочет закрыть открытые им вкладки: "+std::to_string(ids.size())).ToWString().c_str(),L"ROOTED — закрыть вкладки",MB_YESNO|MB_DEFBUTTON2);CefSetOSModalLoop(false);if(yes!=IDYES){cb->Failure(-3,"User denied action");return;}}
+    if(run->cancel){cb->Failure(-1,"Cancelled");return;}
+    auto closed=CefListValue::Create(),refused=CefListValue::Create();int nc=0,nr=0;
+    for(int id:ids){
+      auto o=RootedShell::OwnerForTab(id);
+      auto why=!o?"missing or already closed":!agentTabs.count(id)?"not opened by the agent: ask the user to close it":"";
+      if(*why){auto x=CefDictionaryValue::Create();x->SetInt("tabId",id);x->SetString("reason",why);refused->SetDictionary(nr++,x);if(!o)agentTabs.erase(id);continue;}
+      o->CloseTab(id);agentTabs.erase(id);closed->SetInt(nc++,id);
+    }
+    auto out=CefDictionaryValue::Create();out->SetList("closed",closed);out->SetList("refused",refused);out->SetInt("remainingAgentTabs",static_cast<int>(agentTabs.size()));cb->Success(J(out));return;
   }
   const int tab=d->GetInt("tabId");auto owner=RootedShell::OwnerForTab(tab);
   if(!owner){cb->Failure(-4,"TAB_CLOSED_OR_MISSING: task continues. Call tabs and explicitly choose a tabId, or openTab. Never substitute the user's active tab.");return;}
@@ -341,7 +376,7 @@ void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> c
     });return;
   }
   job->Call("Page.getFrameTree",nullptr,[job,b,run,op,a,cb,original,s,tab,version](bool ok,CefRefPtr<CefDictionaryValue> r){
-    if(!ok||run->cancel||!WebTab(b)||s->NavVersion(tab)!=version||b->GetMainFrame()->GetURL()!=original){cb->Failure(-1,"Page changed or tool cancelled");return;}
+    if(!ok||run->cancel||!WebTab(b)||s->NavVersion(tab)!=version||b->GetMainFrame()->GetURL()!=original){cb->Failure(-1,run->cancel?std::string("Page changed or tool cancelled: cancelled"):CdpWhy(r,s->NavVersion(tab)!=version||!WebTab(b)||b->GetMainFrame()->GetURL()!=original,"Page changed or tool cancelled"));return;}
     auto tree=r->GetDictionary("frameTree");if(!tree){cb->Failure(-1,"Missing frame tree");return;}
     std::string frameId=a->GetString("frameId");std::string frameUrl=a->GetString("frameUrl");
     if(frameId.empty()&&!frameUrl.empty()){std::vector<std::string> matches;std::function<void(CefRefPtr<CefDictionaryValue>)> find=[&](auto n){if(!n)return;auto f=n->GetDictionary("frame");if(f&&f->GetString("url")==frameUrl)matches.push_back(f->GetString("id"));auto ch=n->GetList("childFrames");for(size_t i=0;ch&&i<ch->GetSize();++i)find(ch->GetDictionary(i));};find(tree);if(matches.size()!=1){cb->Failure(-1,"Source frame changed or is ambiguous; select text again");return;}frameId=matches[0];}

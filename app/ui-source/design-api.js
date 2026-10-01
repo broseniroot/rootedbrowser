@@ -296,6 +296,8 @@
       if (raw.hidden === true) item.hidden = true;
       if (raw.motion === "none") item.motion = "none";
       if (Number.isFinite(Number(raw.order))) item.order = Math.trunc(Number(raw.order));
+      // §9: per-element DPI/size — percent, applied as CSS zoom (layout-aware).
+      if (raw.scale != null && Number.isFinite(Number(raw.scale)) && Number(raw.scale) !== 100) item.scale = clamp(raw.scale, 50, 300, 100);
       const transition = cleanString(raw.transition, 2048), animation = cleanString(raw.animation, 2048);
       if (transition) item.transition = transition;
       if (animation) item.animation = animation;
@@ -422,8 +424,18 @@
     if (/newtab/.test(path) || document.getElementById("greetingTitle")) return "newtab";
     return "internal";
   }
+  // BUGS-r8955 §15: a document keeps the concrete scope it first resolved with
+  // a <body>. A transient re-detect (body class churn during heavy chat
+  // re-renders) fell back to "internal" and flashed the default palette.
+  let stickyScope = "";
+  function stableScope() {
+    const scope = detectScope();
+    if (!document.body) return scope;
+    if (scope !== "internal" || !stickyScope) { if (scope !== "internal") stickyScope = scope; return scope; }
+    return stickyScope;
+  }
   function effective(value, forcedScope = "") {
-    const scope = forcedScope || detectScope();
+    const scope = forcedScope || stableScope();
     const base = clone(value); base.scopes = {};
     let out = base;
     const errorSurface = scope.startsWith("error");
@@ -501,12 +513,14 @@
     css.push(`body{font-family:var(--rooted-font)!important;font-size:calc(100% * var(--rooted-font-scale));line-height:var(--rooted-line-height)}`);
     css.push(`.panel,.popup-body,dialog{border-radius:var(--rooted-radius)}button,input,select,textarea,.button{border-radius:var(--rooted-control-radius)}`);
     css.push(`body.chrome .tab{border-radius:var(--rooted-tab-radius);min-width:var(--rooted-tab-min);max-width:var(--rooted-tab-max)}`);
-    css.push(`.sidebar{width:var(--rooted-sidebar-width);flex-basis:var(--rooted-sidebar-width)}.page-inner{max-width:var(--rooted-page-width)}`);
+    // BUGS-r8955 §3 (screenshot s03): the fixed Design width also hit the narrow
+    // (<=700px) chip-row layout, clipping it to 248px next to a wide AI panel.
+    css.push(`@media (min-width:701px){.sidebar{width:var(--rooted-sidebar-width);flex-basis:var(--rooted-sidebar-width)}}@media (max-width:700px){.sidebar{width:auto;flex-basis:auto}}.page-inner{max-width:var(--rooted-page-width)}`);
     css.push(`html[data-rooted-density="compact"]{--rooted-density-space:.78}html[data-rooted-density="comfortable"]{--rooted-density-space:1}html[data-rooted-density="spacious"]{--rooted-density-space:1.22}`);
     for (const [id, item] of Object.entries(value.elements)) {
       const rules = declaration(item.style);
       const motionRules = item.motion === "none" ? "transition:none!important;animation:none!important;" : motion.enabled ? `${item.transition ? `transition:${String(item.transition).replace(/[;}]/g, "")};` : ""}${item.animation ? `animation:${String(item.animation).replace(/[;}]/g, "")};` : ""}` : "";
-      const extra = `${item.hidden ? "display:none!important;" : ""}${Number.isFinite(item.order) ? `order:${item.order};` : ""}${motionRules}`;
+      const extra = `${item.hidden ? "display:none!important;" : ""}${Number.isFinite(item.order) ? `order:${item.order};` : ""}${Number.isFinite(item.scale) && item.scale !== 100 ? `zoom:${item.scale}%;` : ""}${motionRules}`;
       if (rules || extra) css.push(`${ELEMENTS[id]}{${rules}${rules && extra ? ";" : ""}${extra}}`);
     }
     value.layout.toolbarOrder.forEach((part, order) => {
@@ -679,10 +693,19 @@
   function readCache() { try { return JSON.parse(localStorage.getItem(CACHE_KEY) || "null"); } catch (_) { return null; } }
   let nativeRevision = -1;
   let loadPending = null;
+  // §15 diagnostics: the last applies (source, revision, scope, theme) stay
+  // inspectable as window.__rootedDesignLog without spamming the console.
+  const applyLog = [];
+  Object.defineProperty(window, "__rootedDesignLog", { value: applyLog, configurable: true });
   function apply(input, options = {}) {
     const report = validate(input);
     if (!report.valid) throw new Error(report.errors.join("\n"));
     const authority = R.native && ['native','native-event','save','reset','profile-save','profile-activate'].includes(options.source);
+    // Once the native design is known, a cached/default copy must never win
+    // mid-session (the "random default theme" flash in the AI panel).
+    if (R.native && nativeRevision >= 0 && ['startup-cache','fallback','cache','storage'].includes(options.source)) return clone(state);
+    applyLog.push({ at: Date.now(), source: options.source || "apply", revision: report.value.revision, theme: report.value.appearance?.theme, accent: report.value.appearance?.accent });
+    if (applyLog.length > 40) applyLog.shift();
     if (authority && report.value.revision < nativeRevision) return clone(state);
     if (authority && ['native','native-event'].includes(options.source) && report.value.revision === nativeRevision) return clone(state);
     if (authority) nativeRevision = report.value.revision;

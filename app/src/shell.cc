@@ -1,4 +1,6 @@
 #include "process_lifecycle.h"
+#include "jumplist.h"
+#include "mcp.h"
 #include "shell.h"
 void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "automation.h"
@@ -46,12 +48,10 @@ int RootedShell::g_pendingImports = 0;
 
 namespace {
 
-// A window region can only cut hard pixels, so surfaces that paint their own
-// rounded card must stay rectangular and let the renderer anti-alias corners.
-
-void RootedClipPopupWindow(HWND hwnd) {
-  if(!hwnd||!::IsWindow(hwnd))return;RECT r{};::GetClientRect(hwnd,&r);const int radius=::MulDiv(16,::GetDpiForWindow(hwnd),96);HRGN region=::CreateRoundRectRgn(0,0,r.right+1,r.bottom+1,radius*2,radius*2);if(!::SetWindowRgn(hwnd,region,TRUE))::DeleteObject(region);
-}
+// BUGS-r8955 §1: a window region can only cut hard pixels, so NO popup
+// (downloads, shields, overlay/confirm, session) gets a SetWindowRgn clip any
+// more. The HWNDs stay rectangular; each page paints its own anti-aliased
+// rounded card over a themed html background (see common.css "popup-surface").
 
 // BUGS-r8954: вариант (а) из BUGS-r8953 §3 ОТМЕНЁН владельцем — жёсткий
 // round-регион режет антиалиасинг CSS-углов («пиксельная дуга», подтверждено
@@ -762,6 +762,11 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
     if(RootedModulesUiQuery(dict,callback))return true;
   }
 
+  if(cmd.rfind("mcp",0)==0){
+    const std::string url=frame->GetURL();
+    if(shell_->IsAI(browser)||(url!="rooted://settings"&&url!="rooted://settings/"&&url.rfind("rooted://app/settings.html",0)!=0)){callback->Failure(-3,"MCP settings are user-only");return true;}
+    return RootedMcpQuery(cmd,dict,callback,false,true);
+  }
   if(cmd.rfind("notifications",0)==0){
     const std::string url=frame->GetURL();
     if(shell_->IsAI(browser)||(url!="rooted://settings"&&url!="rooted://settings/"&&url!="rooted://app/settings.html")){callback->Failure(-3,"Notification settings are user-only");return true;}
@@ -865,6 +870,9 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
   } else if (cmd == "newWindow") {
     shell_->HideMenu();
     shell_->NewWindow();
+  } else if (cmd == "newPrivateWindow") {
+    shell_->HideMenu();
+    shell_->NewPrivateWindow();
   } else if (cmd == "newtabData") {
     callback->Success(RootedStorage::NewtabJson(8));
     return true;
@@ -1269,6 +1277,18 @@ int RootedShell::SessionMotionY(const CefRect& r) const{
   const int closed=r.y-r.height;
   return closed+static_cast<int>(std::llround((r.y-closed)*p));
 }
+// BUGS-r8955 §15: a tab browser raised with HWND_TOP sat ABOVE the AI panel
+// until the next Layout() re-raised the panel. Its stale full-width surface
+// (a fresh page paints the default theme colour first) covered the chat for a
+// composition frame — the "random default-theme flash" whenever the agent
+// opened, activated or closed a tab mid-task. Content now goes directly under
+// the panel, so the panel is never covered, not even for one frame.
+void RootedShell::RaiseContent(HWND hwnd){
+  if(!hwnd)return;
+  HWND after=HWND_TOP;
+  if(ai_browser_&&(ai_visible_||ai_motion_active_))if(HWND ai=ai_browser_->GetHost()->GetWindowHandle();ai&&ai!=hwnd&&::IsWindowVisible(ai))after=ai;
+  ::SetWindowPos(hwnd,after,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+}
 void RootedShell::StackSessionWindow(){
   // Page < bar < toolbar: the bar slides out from under the toolbar instead
   // of across it. Layout() raises popups (menu, omnibox, downloads) after
@@ -1398,6 +1418,18 @@ CefRect RootedShell::ChromeRect() const {
   return CefRect(design.tabs_position=="right"?rc.right-width:0,0,width,rc.bottom);
 }
 
+void RootedShell::SetIncognito(bool incognito) {
+  incognito_ = incognito;
+  if (!incognito_ || private_context_) return;
+  // Empty cache_path = Chromium's off-the-record context: cookies, cache,
+  // localStorage and IndexedDB live in memory and vanish with the window.
+  CefRequestContextSettings settings;
+  private_context_ = CefRequestContext::CreateContext(settings, nullptr);
+  // rooted:// pages (new tab, settings) must work in the private context too.
+  if (private_context_)
+    private_context_->RegisterSchemeHandlerFactory("rooted", "", new UiSchemeFactory(ExeDirW() + L"\\ui"));
+}
+
 void RootedShell::Init(HWND main_window) {
   NoteWindowOpened();
   RootedCancelExitDeadline();
@@ -1423,7 +1455,7 @@ void RootedShell::Init(HWND main_window) {
   CefBrowserSettings settings;
   settings.background_color = RootedThemeSurfaceArgb();
   if(CefBrowserHost::CreateBrowser(window_info, new UIClient(this),
-                                "rooted://app/index.html", settings, nullptr,
+                                incognito_ ? "rooted://app/index.html?private=1" : "rooted://app/index.html", settings, nullptr,
                                 nullptr)) NoteBrowserCreated();
 }
 
@@ -1486,11 +1518,17 @@ void RootedShell::Layout() {
     if(ai_hwnd&&show_ai)::SetWindowPos(ai_hwnd,HWND_TOP,content_right-panel_w,top,panel_target,(std::max)(0,h-top),SWP_NOACTIVATE);
   }
   if(ai_hwnd) {
-    const int clip_w=show_ai?panel_w:0,clip_h=(std::max)(0,h-top);
+    // BUGS-r8955 §21: a region rebuilt with bRedraw=TRUE on every 16 ms tick
+    // erased the whole panel each frame (visible flashing while it slides).
+    // The parent already clips a child at its client edge, so a region is only
+    // needed when a right-side vertical tab strip sits beyond content_right.
+    const bool need_clip=show_ai&&content_right<w;
+    const int clip_w=need_clip?panel_w:-1,clip_h=need_clip?(std::max)(0,h-top):-1;
     if(ai_clip_width_!=clip_w||ai_clip_height_!=clip_h) {
-      HRGN region=CreateRectRgn(0,0,clip_w,clip_h);
-      if(region) {
-        if(SetWindowRgn(ai_hwnd,region,TRUE)) {ai_clip_width_=clip_w;ai_clip_height_=clip_h;}
+      if(!need_clip) {
+        if(SetWindowRgn(ai_hwnd,nullptr,FALSE)) {ai_clip_width_=-1;ai_clip_height_=-1;}
+      } else if(HRGN region=CreateRectRgn(0,0,clip_w,clip_h)) {
+        if(SetWindowRgn(ai_hwnd,region,FALSE)) {ai_clip_width_=clip_w;ai_clip_height_=clip_h;}
         else DeleteObject(region);
       }
     }
@@ -1511,10 +1549,10 @@ void RootedShell::Layout() {
     ::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (downloads_browser_ && downloads_visible_) {
-    auto r=DownloadsRect();auto hwnd=downloads_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
+    auto r=DownloadsRect();auto hwnd=downloads_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
   }
   if (shields_browser_ && shields_visible_) {
-    auto r=ShieldsRect();auto hwnd=shields_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
+    auto r=ShieldsRect();auto hwnd=shields_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
   }
   RootedOmniboxLayout(this);
   if(menu_browser_&&(menu_visible_||menu_motion_active_)){
@@ -1522,7 +1560,7 @@ void RootedShell::Layout() {
     const double p=(std::max)(0.0,(std::min)(1.0,menu_motion_progress_));const int minw=(std::max)(8,::MulDiv(22,::GetDpiForWindow(main_window_),96));const int minh=(std::max)(8,::MulDiv(16,::GetDpiForWindow(main_window_),96));const int rw=minw+static_cast<int>((r.width-minw)*p);const int rh=minh+static_cast<int>((r.height-minh)*p);HRGN region=CreateRoundRectRgn(r.width-rw,0,r.width+1,rh+1,(std::max)(4,static_cast<int>(16*p)),(std::max)(4,static_cast<int>(16*p)));SetWindowRgn(hwnd,region,TRUE);::ShowWindow(hwnd,menu_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(menu_browser_)::ShowWindow(menu_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (overlay_browser_ && overlay_visible_) {
-    auto r=CenteredRect(460,240);auto hwnd=overlay_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);RootedClipPopupWindow(hwnd);
+    auto r=CenteredRect(460,240);auto hwnd=overlay_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
   }
 }
 
@@ -1549,7 +1587,7 @@ void RootedShell::ShowCloseConfirm() {
     const CefRect rect = CenteredRect(460, 240);
     ::ShowWindow(oh, SW_SHOW);
     ::SetWindowPos(oh, HWND_TOP, rect.x, rect.y, rect.width, rect.height,
-                   SWP_NOACTIVATE); RootedClipPopupWindow(oh);
+                   SWP_NOACTIVATE);
     overlay_visible_ = true;RootedRequestDevToolsLayout(this);Layout();
     PushEventTo(overlay_browser_, payload);
     overlay_browser_->GetHost()->SetFocus(true);
@@ -1605,7 +1643,7 @@ CefRect RootedShell::MenuRect() const {
   RECT rc;
   ::GetClientRect(main_window_, &rc);
   const int w = ::MulDiv(322, scale, 96);
-  const int h = (std::min)(static_cast<int>(rc.bottom)-40, ::MulDiv(404, scale, 96));
+  const int h = (std::min)(static_cast<int>(rc.bottom)-40, ::MulDiv(444, scale, 96));
   // Anchor the menu right under the ≡ button (no huge gap, macOS-style):
   //   • right edge aligned with ≡'s right edge — ≡ is the first of four
   //     46-px-wide win-controls, so its right edge is 3×46 CSS px in.
@@ -1660,6 +1698,18 @@ void RootedShell::OnMenuClosed(CefRefPtr<CefBrowser> browser) {
   menu_browser_=nullptr;menu_visible_=false;menu_ready_=false;menu_motion_active_=false;RootedRequestDevToolsLayout(this);
   NoteBrowserClosed();
   FocusContent();
+}
+
+void RootedShell::NewPrivateWindow() {
+  if (!main_window_) return;
+  static const ULONG_PTR kMagic = 0x524F4F54;  // must match rooted_main.cc
+  const std::wstring payload = L"private|";
+  COPYDATASTRUCT cds;
+  cds.dwData = kMagic;
+  cds.cbData = static_cast<DWORD>((payload.size() + 1) * sizeof(wchar_t));
+  cds.lpData = (PVOID)payload.c_str();
+  ::SendMessageTimeoutW(main_window_, WM_COPYDATA, 0, (LPARAM)&cds,
+                        SMTO_NORMAL, 2000, nullptr);
 }
 
 void RootedShell::NewWindow() {
@@ -1724,7 +1774,8 @@ void RootedShell::CloseAll() {
   RootedCloseDevTools(this);
   // Window destruction is asynchronous; all remaining HWNDs may already be closing.
   const bool last_window = (Primary() == nullptr);
-  if(last_window)SaveSession(); // Do not overwrite the surviving window session with an empty transfer source.
+  bool other_normal=false;for(const auto& [hwnd,other]:g_shells)other_normal=other_normal||(other&&other!=this&&!other->closing_&&!other->incognito_);
+  if(!incognito_&&!other_normal)SaveSession(); // Do not overwrite the surviving window session with an empty transfer source.
   if(last_window){AiBeginShutdown();if(g_pendingImports==0)RootedArmExitDeadline();}
   if (main_window_) {
     ::ShowWindow(main_window_, SW_HIDE);  // instant visual close
@@ -1917,7 +1968,7 @@ int64_t RootedShell::NewTab(std::string url, bool activate) {
     active_id_ = tab.id;
   }
 
-  if (!browser_pool_.empty()) {
+  if (!browser_pool_.empty() && !incognito_) {
     // Reuse a parked browser: no CreateBrowser, no CloseBrowser mid-session.
     tab.browser = browser_pool_.back();
     tab.client = pool_clients_.back();
@@ -1927,8 +1978,7 @@ int64_t RootedShell::NewTab(std::string url, bool activate) {
     tabs_.push_back(std::move(tab));
     HWND hwnd = tabs_.back().browser->GetHost()->GetWindowHandle();
     ::ShowWindow(hwnd, activate?SW_SHOWNOACTIVATE:SW_HIDE);
-    ::SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
-                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    RaiseContent(hwnd);
     tabs_.back().browser->GetMainFrame()->LoadURL(load_url);
     if(activate)tabs_.back().browser->GetHost()->SetFocus(true);
     Layout();
@@ -1955,7 +2005,8 @@ int64_t RootedShell::NewTab(std::string url, bool activate) {
   settings.background_color = RootedThemeSurfaceArgb();
   window_info.style &= ~WS_VISIBLE;
   const bool created = CefBrowserHost::CreateBrowser(
-      window_info, tabs_.back().client, load_url, settings, nullptr, nullptr);
+      window_info, tabs_.back().client, load_url, settings, nullptr,
+      incognito_ ? private_context_ : nullptr);
   if (!created) {
     // Roll the placeholder back out instead of leaving a ghost tab.
     LOG(ERROR) << "rooted: CreateBrowser failed for " << load_url;
@@ -1985,7 +2036,7 @@ void RootedShell::CloseTab(int64_t id) {
   }
   if(id==content_fullscreen_tab_)ExitContentFullscreen();
   LOG(INFO) << "rooted tabs: close id=" << id;
-  if(!it->url.empty()&&it->url!="about:blank"){closed_tabs_.push_front(it->url);if(closed_tabs_.size()>32)closed_tabs_.pop_back();}
+  if(!it->url.empty()&&it->url!="about:blank"){closed_tabs_.push_front(it->url);if(closed_tabs_.size()>32)closed_tabs_.pop_back();if(!incognito_)RootedJumpListScheduleUpdate(closed_tabs_);}
   const bool was_active = (id == active_id_);
   // Closing the final tab opens a new-tab page; only explicit window close exits.
   if(tabs_.size()==1){NewTab("rooted://app/newtab.html");it=Find(id);if(tabs_.size()==1||it==tabs_.end())return;}
@@ -2015,8 +2066,7 @@ void RootedShell::CloseTab(int64_t id) {
     if (next->browser) {
       HWND hwnd = next->browser->GetHost()->GetWindowHandle();
       ::ShowWindow(hwnd, SW_SHOW);
-      ::SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+      RaiseContent(hwnd);
       next->browser->GetHost()->SetFocus(true);
     }
   }
@@ -2027,7 +2077,7 @@ void RootedShell::CloseTab(int64_t id) {
     ::ShowWindow(browser->GetHost()->GetWindowHandle(), SW_HIDE);
     browser->GetHost()->SetAudioMuted(false);
     // CEF 144 crashes destroying browsers mid-session; park for reuse.
-    if (browser_pool_.size() < 1 && client && !browser->IsPopup()) {
+    if (!incognito_ && browser_pool_.size() < 1 && client && !browser->IsPopup()) {
       browser->StopLoad();
       browser->GetMainFrame()->LoadURL("about:blank");
       browser_pool_.push_back(browser);
@@ -2057,8 +2107,7 @@ void RootedShell::ActivateTab(int64_t id, bool focus) {
   if (it != tabs_.end() && it->browser) {
     HWND hwnd = it->browser->GetHost()->GetWindowHandle();
     ::ShowWindow(hwnd, focus ? SW_SHOW : SW_SHOWNOACTIVATE);
-    ::SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
-                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    RaiseContent(hwnd);
     if(focus)it->browser->GetHost()->SetFocus(true);
   }
   SyncErrorOverlay();
@@ -2180,8 +2229,7 @@ void RootedShell::AttachBrowser(int64_t id, CefRefPtr<CefBrowser> browser) {
   it->browser = browser;
   HWND hwnd = browser->GetHost()->GetWindowHandle();
   ::ShowWindow(hwnd, id == active_id_ ? SW_SHOW : SW_HIDE);
-  ::SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  RaiseContent(hwnd);
   Layout();
 }
 
@@ -2368,9 +2416,10 @@ void RootedShell::OnLoading(int64_t id, bool loading, bool can_back,
         (t & TT_IS_REDIRECT_MASK) && !(t & TT_CHAIN_END_FLAG);
     if (!it->nav_failed && !it->nav_url.empty() &&
         it->nav_url.rfind("rooted://", 0) != 0 &&
-        it->url != it->hist_url && !redirect_hop) {
+        it->url != it->hist_url && !redirect_hop && !incognito_) {
       it->hist_url = it->url;
       RootedStorage::AddVisit(it->url, it->title, it->fav);
+      RootedJumpListTouch();  // «Часто посещаемые»
       LOG(INFO) << "rooted: visit recorded " << it->url;
     }
     it->nav_failed = false;

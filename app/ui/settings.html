@@ -1538,6 +1538,24 @@ html.vt-arrive .page-main .page-inner>*,html.vt-arrive .nav-link[aria-current="p
 input[type=range]:focus{outline:none;box-shadow:none}
 input[type=range]:focus-visible{outline:none;box-shadow:none;filter:drop-shadow(0 0 3px color-mix(in srgb,var(--accent) 55%,transparent))}
 
+/* BUGS-r8955 §3: a wide AI panel leaves the system page ~320–700px wide. The
+   top chip row must never overlap: fixed-size brand, a shrinkable chip strip
+   and no absolutely positioned glow inside the row layout. */
+@media (max-width: 700px) {
+  .sidebar { min-width: 0; max-width: 100%; overflow: hidden; flex-wrap: nowrap; box-sizing: border-box; }
+  .sidebar > * { min-width: 0; }
+  .sidebar .brand { flex: 0 0 auto; }
+  .nav-list { flex: 1 1 0; width: 0; }
+  .sidebar .nav-link { position: relative; white-space: nowrap; }
+  .sidebar .nav-glow { display: none; }
+  .page-main { min-width: 0; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+}
+@media (max-width: 440px) {
+  .sidebar .brand { display: none; }
+}
+/* rooted://settings#mcp (mcp-settings.js) */
+.mcp-settings{padding-bottom:6px}.mcp-list{display:grid}.mcp-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 18px;border-top:1px solid var(--line)}.mcp-row-info{flex:1 1 260px;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.mcp-row-info small{flex-basis:100%;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mcp-row-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;margin-left:auto}.mcp-empty{margin:0;padding:14px 18px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}.mcp-subtitle{margin:0;padding:14px 18px 6px;border-top:1px solid var(--line);color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}.mcp-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;padding:6px 18px 14px}.mcp-preset{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:64px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);text-align:left}.mcp-preset:hover{border-color:var(--accent)}.mcp-preset small{color:var(--muted);font-size:12px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.mcp-form-panel{display:grid;gap:12px;margin:0 18px 14px;padding:16px;border:1px solid var(--control-line);border-radius:12px;background:var(--bg)}.mcp-form-panel h3{margin:0;font-size:16px}.mcp-form-field{display:grid;gap:5px;font-size:13px}.mcp-form-field>span{color:var(--muted)}.mcp-form-field textarea{resize:vertical;font-family:Consolas,"Courier New",monospace;font-size:12px}#mcpPresetFields,#mcpCustomBox,#mcpStdioBox,#mcpHttpBox{display:grid;gap:10px}.mcp-preset-info p{margin:0 0 6px;color:var(--muted);font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}.mcp-preset-info .mcp-warn{color:#ed9b71}.mcp-radio{display:flex;flex-wrap:wrap;gap:14px;font-size:13px}.mcp-kv-head{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted)}.mcp-kv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto auto;gap:6px;align-items:center}.mcp-secret{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--muted);white-space:nowrap}.mcp-consent-row{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.5}.mcp-consent-row input{margin-top:3px;accent-color:var(--accent)}.mcp-status{margin:0;padding:10px 18px;font-size:13px;color:var(--accent);overflow-wrap:anywhere}.mcp-status.error{color:#ed9b8d}@media(max-width:700px){.mcp-row{flex-direction:column;align-items:stretch}.mcp-row-actions{flex-wrap:wrap}.mcp-kv{grid-template-columns:1fr 1fr}.mcp-form-panel{margin-inline:10px}}
+
 /* V6.1 notifications: same palette and geometry as the rest of Settings. */
 .notification-settings{padding:0}.notify-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin:0 0 20px}.notify-intro h3{font-size:22px;font-weight:550;line-height:1.35;letter-spacing:-.025em;margin:0 0 8px}.notify-intro p{font-size:14px;line-height:1.65;margin:0;color:var(--muted);max-width:520px}.notify-private{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;white-space:nowrap;padding:6px 8px;flex:none}
 .notify-section-heading{font-size:14px;font-weight:550;margin:24px 0 12px;color:var(--text)}.notification-settings .notify-toggle-row{display:flex;align-items:center;gap:16px;margin:0;padding:16px 20px;cursor:pointer;position:relative;font-size:14px}.notify-toggle-row+.notify-toggle-row{border-top:1px solid var(--line)}.notify-toggle-row>span:first-child{flex:1;min-width:0}.notify-toggle-row strong{font-size:14px;font-weight:500;display:block;line-height:1.5}.notify-toggle-row small{display:block;color:var(--muted);font-size:12px;line-height:1.6;margin-top:4px}.notification-settings .notify-toggle-row>input{position:absolute;right:20px;width:40px;height:24px;opacity:0;margin:0;cursor:pointer;z-index:1}.notify-switch{display:block;width:36px;height:21px;flex:none;border:1px solid var(--control-line);border-radius:12px;background:var(--raised);position:relative;transition:background .2s}.notify-switch:after{content:'';position:absolute;left:3px;top:3px;width:13px;height:13px;background:var(--muted);border-radius:50%;transition:transform .2s,background .2s}.notify-toggle-row input:checked+.notify-switch{background:var(--accent);border-color:var(--accent)}.notify-toggle-row input:checked+.notify-switch:after{transform:translateX(15px);background:var(--accent-ink,var(--bg))}.notify-toggle-row input:focus-visible+.notify-switch{outline:2px solid var(--accent);outline-offset:4px}.notify-toggle-row input:disabled+.notify-switch{opacity:.45}
@@ -1684,6 +1702,14 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
 .design-page .file-button>span,.design-page .file-button{overflow:hidden;text-overflow:ellipsis}
 @media(max-width:1100px){.design-page .design-row{grid-template-columns:minmax(0,1fr);gap:8px}.design-profile-bar{grid-template-columns:minmax(0,1fr)}.surface-motion-editor>label{grid-template-columns:minmax(0,1fr)}.surface-motion-editor output{text-align:left}}
 @media(max-width:1100px) and (min-width:781px){.design-page .preset-grid{grid-template-columns:repeat(3,1fr)}}
+/* BUGS-r8955 §4: custom slider — fill starts at the real minimum, so 0 is an
+   empty track with the thumb flush left; no glow ring after a mouse click. */
+.design-page input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;cursor:pointer;margin:0;padding:0;--range-fill:0%}
+.design-page input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:999px;background:linear-gradient(to right,var(--accent) 0,var(--accent) var(--range-fill),var(--control-line,var(--line)) var(--range-fill),var(--control-line,var(--line)) 100%)}
+.design-page input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;background:var(--accent);border:2px solid var(--dialog,var(--surface));box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.design-page input[type=range]:focus,.design-page input[type=range][data-pointer-focus]:focus-visible{outline:none;box-shadow:none;filter:none}
+.design-page input[type=range]:not([data-pointer-focus]):focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}
+.design-page input[type=range]:disabled{cursor:default;opacity:.5}
 
 .p6-hero{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(260px,.8fr);gap:16px;align-items:stretch;margin-bottom:28px}.p6-hero-card{position:relative;overflow:hidden;min-height:184px;padding:26px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 12%,var(--surface)) 0,var(--surface) 58%)}.p6-hero-card:after{content:"";position:absolute;width:220px;height:220px;right:-90px;top:-100px;border:1px solid color-mix(in srgb,var(--accent) 25%,transparent);border-radius:50%;box-shadow:0 0 0 28px color-mix(in srgb,var(--accent) 4%,transparent),0 0 0 58px color-mix(in srgb,var(--accent) 3%,transparent)}.p6-kicker{display:flex;align-items:center;gap:8px;margin:0 0 18px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}.p6-kicker .dot,.status-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 3px color-mix(in srgb,var(--muted) 14%,transparent)}.p6-kicker .dot.on,.status-dot.on{background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}.p6-hero-card h2{position:relative;z-index:1;margin:0 0 9px;font-size:25px;line-height:1.18}.p6-hero-card>p{position:relative;z-index:1;max-width:560px;margin:0;color:var(--muted);line-height:1.65}.p6-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.p6-stat{padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.p6-stat span{display:block;color:var(--muted);font-size:12px;margin-bottom:8px}.p6-stat strong{display:block;font-size:17px;overflow-wrap:anywhere}.p6-stat.wide{grid-column:1/-1}.p6-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.p6-actions .button{min-height:38px}.p6-stack{display:flex;flex-direction:column;gap:14px}.p6-note{margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:13px;line-height:1.65;background:color-mix(in srgb,var(--surface) 86%,transparent)}.p6-note.warning{border-color:color-mix(in srgb,#ed9b71 42%,var(--line));background:color-mix(in srgb,#ed9b71 7%,var(--surface));color:var(--text)}.p6-note strong{color:var(--text)}.p6-token{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;width:min(100%,640px)}.p6-token input,.p6-field,.p6-console-input{width:100%;min-width:0;border:1px solid var(--control-line);border-radius:8px;background:var(--bg);color:var(--text);padding:10px 12px;font:inherit}.p6-token input{font-family:Consolas,"Courier New",monospace;font-size:13px}.p6-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,.9fr);gap:16px}.p6-console{min-height:420px;display:flex;flex-direction:column}.p6-console-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}.p6-console-head strong{margin-right:auto}.p6-console-log{flex:1;min-height:260px;max-height:460px;overflow:auto;margin:0;padding:16px;background:#0b100d;color:#bce0c8;font:12px/1.65 Consolas,"Courier New",monospace;white-space:pre-wrap;overflow-wrap:anywhere}.p6-console-form{display:grid;grid-template-columns:170px minmax(0,1fr) auto;gap:8px;padding:12px;border-top:1px solid var(--line)}.p6-console-input{font-family:Consolas,"Courier New",monospace;font-size:12px}.p6-methods{max-height:590px;overflow:auto}.p6-method{padding:13px 16px;border-bottom:1px solid var(--line)}.p6-method:last-child{border-bottom:0}.p6-method code{font:600 13px/1.3 Consolas,"Courier New",monospace;color:var(--accent)}.p6-method p{margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.5}.p6-method-group{padding:12px 16px 7px;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}.p6-modules-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin-bottom:18px}.p6-modules-toolbar .host-state{display:flex;align-items:center;gap:9px;margin-right:auto;color:var(--muted);font-size:13px}.module-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.module-card{position:relative;min-width:0;border:1px solid var(--line);border-radius:13px;background:var(--surface);overflow:hidden}.module-card.is-error{border-color:color-mix(in srgb,#ed8674 45%,var(--line))}.module-card-head{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:12px;align-items:center;padding:17px}.module-glyph{display:grid;place-items:center;width:42px;height:42px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:11px;background:color-mix(in srgb,var(--accent) 9%,var(--bg));font-weight:800;color:var(--accent)}.module-title{min-width:0}.module-title h3{margin:0;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.module-title p{margin:5px 0 0;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.p6-chip{display:inline-flex;align-items:center;min-height:24px;padding:3px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:11px;line-height:1}.p6-chip.on{border-color:color-mix(in srgb,var(--accent) 40%,var(--line));background:color-mix(in srgb,var(--accent) 9%,transparent);color:var(--accent)}.p6-chip.error{border-color:color-mix(in srgb,#ed8674 45%,var(--line));color:#ed9b8d}.module-body{padding:0 17px 17px}.module-description{min-height:38px;margin:0 0 13px;color:var(--muted);font-size:13px;line-height:1.55}.module-meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:13px}.module-error{margin:0 0 13px;padding:10px;border-radius:8px;background:color-mix(in srgb,#ed8674 9%,var(--bg));color:#eaa79c;font-size:12px;line-height:1.5;overflow-wrap:anywhere}.module-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:13px;border-top:1px solid var(--line)}.module-settings{margin-top:14px;padding-top:4px;border-top:1px solid var(--line)}.module-settings summary{cursor:pointer;padding:12px 0 5px;font-size:13px;font-weight:650}.module-setting{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,190px);gap:12px;align-items:center;padding:9px 0}.module-setting label span{display:block;font-size:13px;font-weight:600}.module-setting label small{display:block;margin-top:3px;color:var(--muted);font-size:11px;line-height:1.35}.module-setting input[type=checkbox]{justify-self:end;width:18px;height:18px;accent-color:var(--accent)}.module-setting input[type=color]{justify-self:end;width:52px;height:34px;padding:3px}.p6-log{min-height:160px;max-height:360px;overflow:auto;margin:0;padding:16px;border-radius:10px;background:#0b100d;color:#bce0c8;font:12px/1.65 Consolas,"Courier New",monospace;white-space:pre-wrap;overflow-wrap:anywhere}.p6-empty{grid-column:1/-1;padding:44px 24px;border:1px dashed var(--line);border-radius:13px;text-align:center;color:var(--muted)}.p6-empty strong{display:block;margin-bottom:7px;color:var(--text);font-size:17px}.p6-settings-links{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px}.p6-settings-link{display:flex;align-items:center;gap:10px;padding:13px;border:1px solid var(--line);border-radius:10px;color:var(--text);text-decoration:none;background:var(--bg)}.p6-settings-link:hover{border-color:var(--control-line);background:var(--hover)}.p6-settings-link .icon{color:var(--accent)}@media(max-width:1000px){.p6-hero,.p6-grid{grid-template-columns:1fr}.module-grid{grid-template-columns:1fr}.p6-console-log{max-height:360px}}@media(max-width:700px){.p6-hero-card{padding:20px;min-height:165px}.p6-token{grid-template-columns:1fr 1fr}.p6-token input{grid-column:1/-1}.p6-console-form{grid-template-columns:1fr}.module-card-head{grid-template-columns:38px minmax(0,1fr)}.module-card-head>.p6-chip{grid-column:2}.module-setting{grid-template-columns:1fr}.module-setting input,.module-setting select{width:100%}.module-setting input[type=checkbox]{justify-self:start}.p6-settings-links{grid-template-columns:1fr}.p6-actions>.button{flex:1 1 auto}}
 
@@ -2168,8 +2194,10 @@ html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-conten
     const nav = document.querySelector(".sidebar .nav-list");
     if (nav) {
       const scroll = Math.round(nav.scrollTop);
+      // Same-origin sections share this tab's sessionStorage: the next page
+      // restores synchronously (build.py SIDEBAR_SCROLL); native is the backup.
+      try { sessionStorage.setItem("rooted.sidebar.scroll", String(scroll)); } catch (_) {}
       if (native) send({ cmd: "sidebarState", scroll });
-      else try { sessionStorage.setItem("rooted.sidebar.scroll", String(scroll)); } catch (_) {}
     }
     const url = ["newtab", "providers"].includes(section)
       ? "rooted://app/" + section + ".html"
@@ -2337,7 +2365,24 @@ html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-conten
       else a.removeAttribute("aria-current");
     });
   }
+  // BUGS-r8955 §7: one mapping from internal rooted://app/<page>.html URLs to
+  // the clean routes users type (rooted://shields, rooted://passwords, ...).
+  // Mirrors RootedCanonicalUiUrl() in src/scheme.cc (route -> page).
+  const CLEAN_UI_ROUTES = {"settings.html":"settings","design.html":"design","automation.html":"automation","modules.html":"modules","import.html":"import","hotkeys.html":"hotkeys","downloads.html":"downloads","shields.html":"shields","providers.html":"providers","password-manager.html":"passwords","history.html":"history","bookmarks.html":"bookmarks"};
+  function cleanUiUrl(url) {
+    const text = String(url || "");
+    const m = /^rooted:\/\/app\/([a-z0-9-]+\.html)(\?[^#]*)?(#.*)?$/i.exec(text);
+    if (!m) return text.replace(/^rooted:\/\/(history|bookmarks|settings|downloads|shields|passwords)\/$/, "rooted://$1");
+    const page = m[1].toLowerCase(), query = m[2] || "", hash = m[3] || "";
+    if (page === "data.html") {
+      const tab = /[?&]tab=(history|bookmarks)\b/.exec(query);
+      if (tab) return "rooted://" + tab[1] + hash;
+    }
+    const route = CLEAN_UI_ROUTES[page];
+    return route ? "rooted://" + route + query + hash : text;
+  }
   window.RootedUI = {
+    cleanUiUrl,
     native,
     preview,
     query,
@@ -2384,8 +2429,19 @@ html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-conten
           else if (a.bottom > n.bottom) nav.scrollTop += a.bottom - n.bottom;
         }
       };
-      if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
-      else { try { restore(sessionStorage.getItem("rooted.sidebar.scroll")); } catch (_) { restore(0); } }
+      // §18: already restored before the first frame — a late async restore
+      // would move the list again (the visible jump).
+      // sessionStorage is same-tab and synchronous (every section lives on
+      // rooted://app), so the list is in place before the first frame; the
+      // async native state is only a fallback for a fresh tab.
+      let saved = null;
+      try { saved = sessionStorage.getItem("rooted.sidebar.scroll"); } catch (_) {}
+      if (saved !== null) {
+        restore(saved);
+        // Late layout (fonts, icons) can clamp the first attempt: settle once more.
+        requestAnimationFrame(() => { if (Math.abs(nav.scrollTop - (Number(saved) || 0)) > 1) restore(saved); });
+      } else if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
+      else restore(0);
     }
     document.querySelectorAll("[data-go]").forEach((a) =>
       a.addEventListener("click", (e) => {
@@ -3460,6 +3516,8 @@ html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-conten
       if (raw.hidden === true) item.hidden = true;
       if (raw.motion === "none") item.motion = "none";
       if (Number.isFinite(Number(raw.order))) item.order = Math.trunc(Number(raw.order));
+      // §9: per-element DPI/size — percent, applied as CSS zoom (layout-aware).
+      if (raw.scale != null && Number.isFinite(Number(raw.scale)) && Number(raw.scale) !== 100) item.scale = clamp(raw.scale, 50, 300, 100);
       const transition = cleanString(raw.transition, 2048), animation = cleanString(raw.animation, 2048);
       if (transition) item.transition = transition;
       if (animation) item.animation = animation;
@@ -3586,8 +3644,18 @@ html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-conten
     if (/newtab/.test(path) || document.getElementById("greetingTitle")) return "newtab";
     return "internal";
   }
+  // BUGS-r8955 §15: a document keeps the concrete scope it first resolved with
+  // a <body>. A transient re-detect (body class churn during heavy chat
+  // re-renders) fell back to "internal" and flashed the default palette.
+  let stickyScope = "";
+  function stableScope() {
+    const scope = detectScope();
+    if (!document.body) return scope;
+    if (scope !== "internal" || !stickyScope) { if (scope !== "internal") stickyScope = scope; return scope; }
+    return stickyScope;
+  }
   function effective(value, forcedScope = "") {
-    const scope = forcedScope || detectScope();
+    const scope = forcedScope || stableScope();
     const base = clone(value); base.scopes = {};
     let out = base;
     const errorSurface = scope.startsWith("error");
@@ -3665,12 +3733,14 @@ html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-conten
     css.push(`body{font-family:var(--rooted-font)!important;font-size:calc(100% * var(--rooted-font-scale));line-height:var(--rooted-line-height)}`);
     css.push(`.panel,.popup-body,dialog{border-radius:var(--rooted-radius)}button,input,select,textarea,.button{border-radius:var(--rooted-control-radius)}`);
     css.push(`body.chrome .tab{border-radius:var(--rooted-tab-radius);min-width:var(--rooted-tab-min);max-width:var(--rooted-tab-max)}`);
-    css.push(`.sidebar{width:var(--rooted-sidebar-width);flex-basis:var(--rooted-sidebar-width)}.page-inner{max-width:var(--rooted-page-width)}`);
+    // BUGS-r8955 §3 (screenshot s03): the fixed Design width also hit the narrow
+    // (<=700px) chip-row layout, clipping it to 248px next to a wide AI panel.
+    css.push(`@media (min-width:701px){.sidebar{width:var(--rooted-sidebar-width);flex-basis:var(--rooted-sidebar-width)}}@media (max-width:700px){.sidebar{width:auto;flex-basis:auto}}.page-inner{max-width:var(--rooted-page-width)}`);
     css.push(`html[data-rooted-density="compact"]{--rooted-density-space:.78}html[data-rooted-density="comfortable"]{--rooted-density-space:1}html[data-rooted-density="spacious"]{--rooted-density-space:1.22}`);
     for (const [id, item] of Object.entries(value.elements)) {
       const rules = declaration(item.style);
       const motionRules = item.motion === "none" ? "transition:none!important;animation:none!important;" : motion.enabled ? `${item.transition ? `transition:${String(item.transition).replace(/[;}]/g, "")};` : ""}${item.animation ? `animation:${String(item.animation).replace(/[;}]/g, "")};` : ""}` : "";
-      const extra = `${item.hidden ? "display:none!important;" : ""}${Number.isFinite(item.order) ? `order:${item.order};` : ""}${motionRules}`;
+      const extra = `${item.hidden ? "display:none!important;" : ""}${Number.isFinite(item.order) ? `order:${item.order};` : ""}${Number.isFinite(item.scale) && item.scale !== 100 ? `zoom:${item.scale}%;` : ""}${motionRules}`;
       if (rules || extra) css.push(`${ELEMENTS[id]}{${rules}${rules && extra ? ";" : ""}${extra}}`);
     }
     value.layout.toolbarOrder.forEach((part, order) => {
@@ -3843,10 +3913,19 @@ html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-conten
   function readCache() { try { return JSON.parse(localStorage.getItem(CACHE_KEY) || "null"); } catch (_) { return null; } }
   let nativeRevision = -1;
   let loadPending = null;
+  // §15 diagnostics: the last applies (source, revision, scope, theme) stay
+  // inspectable as window.__rootedDesignLog without spamming the console.
+  const applyLog = [];
+  Object.defineProperty(window, "__rootedDesignLog", { value: applyLog, configurable: true });
   function apply(input, options = {}) {
     const report = validate(input);
     if (!report.valid) throw new Error(report.errors.join("\n"));
     const authority = R.native && ['native','native-event','save','reset','profile-save','profile-activate'].includes(options.source);
+    // Once the native design is known, a cached/default copy must never win
+    // mid-session (the "random default theme" flash in the AI panel).
+    if (R.native && nativeRevision >= 0 && ['startup-cache','fallback','cache','storage'].includes(options.source)) return clone(state);
+    applyLog.push({ at: Date.now(), source: options.source || "apply", revision: report.value.revision, theme: report.value.appearance?.theme, accent: report.value.appearance?.accent });
+    if (applyLog.length > 40) applyLog.shift();
     if (authority && report.value.revision < nativeRevision) return clone(state);
     if (authority && ['native','native-event'].includes(options.source) && report.value.revision === nativeRevision) return clone(state);
     if (authority) nativeRevision = report.value.revision;
@@ -4061,12 +4140,12 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   // Begin in <head>, before the first body paint, rather than after DOMContentLoaded.
   if (!booted) load();
 })();
-</script></head><body class="" data-page="settings"><aside class="sidebar"><div class="brand"><span class="brand-word">Rooted</span></div><p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера"><a class="nav-link" href="rooted://settings" data-go="settings" aria-current="page"><span class="nav-glow" aria-hidden="true"></span><span data-icon="settings" aria-hidden="true"></span><span class="nav-label">Настройки</span></a><a class="nav-link" href="rooted://import" data-go="import"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Импорт данных</span></a><a class="nav-link" href="rooted://passwords" data-go="passwords"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Пароли</span></a><a class="nav-link" href="rooted://hotkeys" data-go="hotkeys"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Горячие клавиши</span></a><a class="nav-link" href="rooted://design" data-go="design"><span class="nav-glow" aria-hidden="true"></span><span data-icon="palette" aria-hidden="true"></span><span class="nav-label">Дизайн</span></a><a class="nav-link" href="rooted://automation" data-go="automation"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Automation API</span></a><a class="nav-link" href="rooted://modules" data-go="modules"><span class="nav-glow" aria-hidden="true"></span><span data-icon="modules" aria-hidden="true"></span><span class="nav-label">Модули</span></a><a class="nav-link" href="rooted://history" data-go="history"><span class="nav-glow" aria-hidden="true"></span><span data-icon="history" aria-hidden="true"></span><span class="nav-label">История</span></a><a class="nav-link" href="rooted://bookmarks" data-go="bookmarks"><span class="nav-glow" aria-hidden="true"></span><span data-icon="bookmark" aria-hidden="true"></span><span class="nav-label">Закладки</span></a><a class="nav-link" href="rooted://downloads" data-go="downloads"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Загрузки</span></a><a class="nav-link" href="rooted://shields" data-go="shields"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Блокировщик</span></a></nav><div class="sidebar-bottom"><a class="button" href="rooted://app/newtab.html" data-go="newtab"><span data-icon="plus" aria-hidden="true"></span>Новая вкладка</a><p class="sidebar-note">Всё на своём месте.</p></div></aside><main class="page-main"><div class="page-inner"><header class="page-header"><h1 id="pageTitle">Настройки</h1><p id="pageSubtitle">Небольшие детали. Ваш характер.</p></header><div class="settings-layout"><aside class="settings-subnav" aria-label="Категории настроек"><div class="settings-subnav-search"><label class="search-field"><span data-icon="search" aria-hidden="true"></span><span class="sr-only">Поиск по настройкам</span><input id="settingsSearch" type="search" placeholder="Поиск по настройкам" autocomplete="off" spellcheck="false"></label></div><nav class="settings-subnav-list" aria-label="Категории"><a class="settings-subnav-link" href="#s-main" data-snav="s-main"><span data-icon="search" aria-hidden="true"></span><span>Основное</span></a><a class="settings-subnav-link" href="#s-appearance" data-snav="s-appearance"><span data-icon="palette" aria-hidden="true"></span><span>Внешний вид</span></a><a class="settings-subnav-link" href="#s-ai" data-snav="s-ai"><span data-icon="automation" aria-hidden="true"></span><span>ИИ и модули</span></a><a class="settings-subnav-link" href="#s-browser" data-snav="s-browser"><span data-icon="downloads" aria-hidden="true"></span><span>Загрузки и данные</span></a><a class="settings-subnav-link" href="#s-danger" data-snav="s-danger"><span data-icon="trash" aria-hidden="true"></span><span>Сброс</span></a></nav><p class="settings-subnote">Настройки сохраняются сразу.</p><p class="settings-subempty" id="settingsEmpty" role="status" hidden>Ничего не найдено. Попробуйте другой запрос.</p></aside><div class="settings-content"><section class="settings-group" id="s-main" aria-label="Основное"><div class="settings-group-head"><p class="settings-group-kicker">Основное</p></div><h2 class="section-title">Личное</h2><section class="panel"><div class="setting-row"><label class="setting-label" for="displayName"><strong>Как к вам обращаться</strong><p>Имя или никнейм в приветствии и обращениях ИИ</p></label><input id="displayName" class="select" maxlength="80" placeholder="Ваше имя" autocomplete="nickname"></div><div class="setting-row"><label class="setting-label" for="motion"><strong>Анимация панелей и меню</strong><p>Системное уменьшение движения имеет приоритет</p></label><select id="motion" class="select"><option value="macos">Soft scale · macOS</option><option value="fade">Fade</option><option value="slide">Slide</option><option value="none">Без анимации</option></select></div><p id="personalStatus" role="status" style="padding:0 20px 12px"></p></section><div class="status" id="settingsStatus" role="status" hidden></div>
+</script></head><body class="" data-page="settings"><aside class="sidebar"><div class="brand"><span class="brand-word">Rooted</span></div><p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера"><a class="nav-link" href="rooted://settings" data-go="settings" aria-current="page"><span class="nav-glow" aria-hidden="true"></span><span data-icon="settings" aria-hidden="true"></span><span class="nav-label">Настройки</span></a><a class="nav-link" href="rooted://import" data-go="import"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Импорт данных</span></a><a class="nav-link" href="rooted://passwords" data-go="passwords"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Пароли</span></a><a class="nav-link" href="rooted://hotkeys" data-go="hotkeys"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Горячие клавиши</span></a><a class="nav-link" href="rooted://design" data-go="design"><span class="nav-glow" aria-hidden="true"></span><span data-icon="palette" aria-hidden="true"></span><span class="nav-label">Дизайн</span></a><a class="nav-link" href="rooted://automation" data-go="automation"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Automation API</span></a><a class="nav-link" href="rooted://modules" data-go="modules"><span class="nav-glow" aria-hidden="true"></span><span data-icon="modules" aria-hidden="true"></span><span class="nav-label">Модули</span></a><a class="nav-link" href="rooted://history" data-go="history"><span class="nav-glow" aria-hidden="true"></span><span data-icon="history" aria-hidden="true"></span><span class="nav-label">История</span></a><a class="nav-link" href="rooted://bookmarks" data-go="bookmarks"><span class="nav-glow" aria-hidden="true"></span><span data-icon="bookmark" aria-hidden="true"></span><span class="nav-label">Закладки</span></a><a class="nav-link" href="rooted://downloads" data-go="downloads"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Загрузки</span></a><a class="nav-link" href="rooted://shields" data-go="shields"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Блокировщик</span></a></nav><div class="sidebar-bottom"><a class="button" href="rooted://app/newtab.html" data-go="newtab"><span data-icon="plus" aria-hidden="true"></span>Новая вкладка</a><p class="sidebar-note">Всё на своём месте.</p></div><script>(()=>{try{const n=document.currentScript.parentNode.querySelector(".nav-list"),v=sessionStorage.getItem("rooted.sidebar.scroll");if(!n||v===null)return;n.scrollTop=Math.max(0,+v||0);const a=n.querySelector('[aria-current="page"]');if(a){const r=a.getBoundingClientRect(),b=n.getBoundingClientRect();if(r.top<b.top)n.scrollTop-=b.top-r.top;else if(r.bottom>b.bottom)n.scrollTop+=r.bottom-b.bottom;}}catch(_){}})()</script></aside><main class="page-main"><div class="page-inner"><header class="page-header"><h1 id="pageTitle">Настройки</h1><p id="pageSubtitle">Небольшие детали. Ваш характер.</p></header><div class="settings-layout"><aside class="settings-subnav" aria-label="Категории настроек"><div class="settings-subnav-search"><label class="search-field"><span data-icon="search" aria-hidden="true"></span><span class="sr-only">Поиск по настройкам</span><input id="settingsSearch" type="search" placeholder="Поиск по настройкам" autocomplete="off" spellcheck="false"></label></div><nav class="settings-subnav-list" aria-label="Категории"><a class="settings-subnav-link" href="#s-main" data-snav="s-main"><span data-icon="search" aria-hidden="true"></span><span>Основное</span></a><a class="settings-subnav-link" href="#s-appearance" data-snav="s-appearance"><span data-icon="palette" aria-hidden="true"></span><span>Внешний вид</span></a><a class="settings-subnav-link" href="#s-ai" data-snav="s-ai"><span data-icon="automation" aria-hidden="true"></span><span>ИИ и модули</span></a><a class="settings-subnav-link" href="#s-browser" data-snav="s-browser"><span data-icon="downloads" aria-hidden="true"></span><span>Загрузки и данные</span></a><a class="settings-subnav-link" href="#s-danger" data-snav="s-danger"><span data-icon="trash" aria-hidden="true"></span><span>Сброс</span></a></nav><p class="settings-subnote">Настройки сохраняются сразу.</p><p class="settings-subempty" id="settingsEmpty" role="status" hidden>Ничего не найдено. Попробуйте другой запрос.</p></aside><div class="settings-content"><section class="settings-group" id="s-main" aria-label="Основное"><div class="settings-group-head"><p class="settings-group-kicker">Основное</p></div><h2 class="section-title">Личное</h2><section class="panel"><div class="setting-row"><label class="setting-label" for="displayName"><strong>Как к вам обращаться</strong><p>Имя или никнейм в приветствии и обращениях ИИ</p></label><input id="displayName" class="select" maxlength="80" placeholder="Ваше имя" autocomplete="nickname"></div><div class="setting-row"><label class="setting-label" for="motion"><strong>Анимация панелей и меню</strong><p>Системное уменьшение движения имеет приоритет</p></label><select id="motion" class="select"><option value="macos">Soft scale · macOS</option><option value="fade">Fade</option><option value="slide">Slide</option><option value="none">Без анимации</option></select></div><p id="personalStatus" role="status" style="padding:0 20px 12px"></p></section><div class="status" id="settingsStatus" role="status" hidden></div>
 <h2 class="section-title">Поиск</h2><section class="panel"><div class="setting-row"><label class="setting-label" for="search"><strong>Поисковая система</strong><p>Для адресной строки и новой вкладки</p></label><select class="select" id="search"><option value="ddg">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option><option value="brave">Brave Search</option></select></div><div class="setting-row"><label class="setting-label" for="searchSuggestions"><strong>Поисковые подсказки в адресной строке</strong><p>Локальные — всегда, сетевые — только с вашего согласия.</p><details class="setting-more"><summary>Подробнее о приватности</summary><p>При включении поисковые фразы отправляются выбранному поисковику во время ввода. Адреса и похожие на секреты строки остаются локально. История, закладки и вкладки работают без сети. Подсказки включены по умолчанию и приходят с бесплатных публичных endpoint-ов поисковика (Brave Search использует автодополнение DuckDuckGo). В списке не более трёх сетевых подсказок.</p></details></label><select class="select" id="searchSuggestions"><option value="0">Только локальные</option><option value="1">Добавлять поисковые</option></select></div></section>
 <h2 class="section-title">Страницы ошибок</h2><section class="panel"><div class="setting-row"><label class="setting-label" for="errorPages"><strong>Ошибки загрузки сайтов</strong><p>Кастомный экран не меняет адрес и историю; F5 повторяет исходный запрос</p></label><select id="errorPages" class="select"><option value="custom">Экран ROOTED</option><option value="chromium">Стандартная страница Chromium</option></select></div></section>
 </section><section class="settings-group" id="s-appearance" aria-label="Внешний вид"><div class="settings-group-head"><p class="settings-group-kicker">Внешний вид</p></div><h2 class="section-title">Оформление</h2><section class="panel"><div class="setting-row"><label class="setting-label" for="theme"><strong>Тема интерфейса</strong><p>Спокойный фон для вашего пространства</p></label><div class="appearance-control"><select class="select" id="theme"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Как в системе</option><option value="custom" disabled>Кастомная Design-тема</option></select><small id="customAppearanceNote" hidden>Управляется активным пресетом в разделе «Дизайн».</small></div></div><div class="setting-row"><div class="setting-label"><strong>Цвет акцента</strong><p>Только там, где он нужен</p></div><div class="accent-options" role="group" aria-label="Цвет акцента"><button type="button" class="accent-option" data-accent-choice="mint" aria-label="Мята" title="Мята" aria-pressed="false"><span class="accent-dot" style="--swatch:#b6e9c7"><span data-icon="check" aria-hidden="true"></span></span></button><button type="button" class="accent-option" data-accent-choice="ice" aria-label="Лёд" title="Лёд" aria-pressed="false"><span class="accent-dot" style="--swatch:#b3d3ff"><span data-icon="check" aria-hidden="true"></span></span></button><button type="button" class="accent-option" data-accent-choice="sand" aria-label="Песок" title="Песок" aria-pressed="false"><span class="accent-dot" style="--swatch:#edc8a0"><span data-icon="check" aria-hidden="true"></span></span></button><button type="button" class="accent-option" data-accent-choice="lilac" aria-label="Сирень" title="Сирень" aria-pressed="false"><span class="accent-dot" style="--swatch:#d2c3f5"><span data-icon="check" aria-hidden="true"></span></span></button></div></div><div class="setting-row switch-row"><div class="setting-label" id="barLabel"><strong>Панель закладок</strong><p>Быстрый доступ под адресной строкой</p></div><button type="button" class="switch" id="showBar" role="switch" aria-checked="true" aria-labelledby="barLabel"><span class="switch-track"></span></button></div></section>
 <h2 class="section-title">Rooted Design API</h2><section class="panel"><div class="setting-row"><div class="setting-label"><strong>Полная кастомизация</strong><p>Палитра, фон и фото, размеры, вертикальные вкладки, element overrides и customCSS</p></div><a class="button" href="rooted://design" data-go="design">Открыть редактор</a></div></section>
-</section><section class="settings-group" id="s-ai" aria-label="ИИ и модули"><div class="settings-group-head"><p class="settings-group-kicker">ИИ и модули</p></div><h2 class="section-title">ИИ-помощник</h2><section class="panel"><div class="setting-row"><div class="setting-label"><strong>Подключения и модели</strong><p>Custom providers, API-формат, контекст и возможности</p></div><a class="button" href="rooted://app/providers.html" data-go="providers">Настроить</a></div></section><h2 class="section-title">Автоматизация и расширения</h2><section class="panel"><div class="p6-settings-links"><a class="p6-settings-link" href="rooted://automation" data-go="automation"><span data-icon="automation" aria-hidden="true"></span><span><strong>Automation API</strong><br><small>WebSocket, JSON-RPC и CDP</small></span></a><a class="p6-settings-link" href="rooted://modules" data-go="modules"><span data-icon="modules" aria-hidden="true"></span><span><strong>Модули</strong><br><small>Разрешения, настройки и журнал</small></span></a></div></section><div id="moduleSettingsRoot" hidden><h2 class="section-title">Настройки модулей</h2><div class="p6-stack" id="settingsModuleSections"></div></div><h2 class="section-title" id="notifications-title">Уведомления ИИ</h2>
+</section><section class="settings-group" id="s-ai" aria-label="ИИ и модули"><div class="settings-group-head"><p class="settings-group-kicker">ИИ и модули</p></div><h2 class="section-title">ИИ-помощник</h2><section class="panel"><div class="setting-row"><div class="setting-label"><strong>Подключения и модели</strong><p>Custom providers, API-формат, контекст и возможности</p></div><a class="button" href="rooted://app/providers.html" data-go="providers">Настроить</a></div></section><h2 class="section-title" id="mcp">MCP-серверы</h2><section class="panel mcp-settings" id="mcpSettings"><div class="setting-row"><div class="setting-label"><strong>Инструменты для ИИ</strong><p>Model Context Protocol: GitHub, почта, Telegram, Discord, Steam, Z Code или свой сервер. Ключи шифруются DPAPI и не показываются странице и модели.</p></div><button type="button" class="button" id="mcpAddCustom">Свой сервер</button></div><p class="p6-note warning" id="mcpNode" hidden>Для пресетов через npx нужен Node.js — установите с nodejs.org и перезапустите ROOTED.</p><div id="mcpList" class="mcp-list" aria-live="polite"></div><p class="mcp-subtitle">Готовые подключения</p><div id="mcpPresets" class="mcp-presets"></div><form id="mcpForm" class="mcp-form-panel" hidden><h3 id="mcpFormTitle">MCP</h3><div id="mcpPresetBox"><div id="mcpPresetInfo" class="mcp-preset-info"></div><div id="mcpPresetFields"></div></div><div id="mcpCustomBox"><label class="mcp-form-field"><span>Имя *</span><input class="p6-field" id="mcpName" maxlength="80" autocomplete="off"></label><div class="mcp-radio" role="radiogroup" aria-label="Транспорт"><label><input type="radio" name="transport" value="stdio" checked> Локальная команда (stdio)</label><label><input type="radio" name="transport" value="http"> Удалённый HTTP</label></div><div id="mcpStdioBox"><label class="mcp-form-field"><span>Команда *</span><input class="p6-field" id="mcpCommand" placeholder="npx, node, uvx или путь к .exe" spellcheck="false" autocomplete="off"></label><label class="mcp-form-field"><span>Аргументы — по одному в строке</span><textarea class="p6-field" id="mcpArgs" rows="3" spellcheck="false" placeholder="-y&#10;@scope/server@1.0.0"></textarea></label><div class="mcp-kv-head"><span>Переменные окружения</span><button type="button" class="quiet-button" id="mcpAddEnv">+ добавить</button></div><div id="mcp-env"></div></div><div id="mcpHttpBox" hidden><label class="mcp-form-field"><span>URL *</span><input class="p6-field" id="mcpUrl" placeholder="https://example.com/mcp" spellcheck="false" autocomplete="off"></label><div class="mcp-kv-head"><span>Заголовки</span><button type="button" class="quiet-button" id="mcpAddHeader">+ добавить</button></div><div id="mcp-headers"></div></div></div><label class="mcp-form-field"><span>Спрашивать подтверждение</span><select class="select" name="confirm"><option value="writes">Для изменяющих действий</option><option value="all">Для всех вызовов</option><option value="none">Не спрашивать</option></select></label><label class="mcp-consent-row"><input type="checkbox" id="mcpConsent"><span id="mcpConsentText">Разрешаю ROOTED запускать этот MCP-сервер.</span></label><div class="p6-actions"><button type="submit" class="button primary">Сохранить и проверить</button><button type="button" class="quiet-button" id="mcpCancel">Отмена</button></div></form><p class="mcp-status" id="mcpStatus" role="status" hidden></p></section><h2 class="section-title">Автоматизация и расширения</h2><section class="panel"><div class="p6-settings-links"><a class="p6-settings-link" href="rooted://automation" data-go="automation"><span data-icon="automation" aria-hidden="true"></span><span><strong>Automation API</strong><br><small>WebSocket, JSON-RPC и CDP</small></span></a><a class="p6-settings-link" href="rooted://modules" data-go="modules"><span data-icon="modules" aria-hidden="true"></span><span><strong>Модули</strong><br><small>Разрешения, настройки и журнал</small></span></a></div></section><div id="moduleSettingsRoot" hidden><h2 class="section-title">Настройки модулей</h2><div class="p6-stack" id="settingsModuleSections"></div></div><h2 class="section-title" id="notifications-title">Уведомления ИИ</h2>
 <section id="notificationSettings" class="notification-settings">
   <div class="notify-intro"><div><h3>Задача готова. Вы в курсе.</h3><p>Узнавайте о результатах и уточнениях, даже когда панель ИИ закрыта.</p></div><span class="notify-private">Локальные настройки</span></div>
   <div class="panel notify-preferences">
@@ -4642,6 +4721,11 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
             mark(target.closest('.settings-group')?.id || 's-ai');
             setTimeout(() => target.scrollIntoView({ block: "start" }), 60);
           }
+        } else if (hash && document.getElementById(hash)?.closest(".settings-group")) {
+          // Any anchor inside a group (e.g. #mcp from the AI setup card).
+          const target = document.getElementById(hash);
+          mark(target.closest(".settings-group").id);
+          setTimeout(() => target.scrollIntoView({ block: "start" }), 60);
         } else if (groups.length) mark(groups[0].id);
       }
       // Табы Telegram/Discord: стрелки + клик, выбор запоминается локально.
@@ -4706,6 +4790,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
     const commands = {
       newtab: { cmd: "newTab", url: "" },
       newwindow: { cmd: "newWindow" },
+      newprivate: { cmd: "newPrivateWindow" },
       history: { cmd: "navigate", url: "rooted://history" },
       bookmarks: { cmd: "navigate", url: "rooted://bookmarks" },
       downloads: { cmd: "navigate", url: "rooted://downloads" },
@@ -5248,5 +5333,153 @@ load().catch(e=>status(e.message||String(e)));
       root.hidden=count===0;
     }).catch((error)=>{root.hidden=false;container.replaceChildren(make("p","p6-note",`Не удалось загрузить настройки модулей: ${error.message}`));});
   }
+})();
+</script><script>// rooted://settings#mcp — MCP servers (native: mcp.cc). Secrets never come
+// back to the page: the list contains only "secretsSet" names; empty secret
+// inputs on edit mean "keep the stored value".
+(() => {
+  const root = document.getElementById("mcpSettings");
+  if (!root || !window.RootedUI) return;
+  const KEEP = "__rooted_keep__";
+  const $ = (s, el = root) => el.querySelector(s);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const call = (cmd, extra = {}, timeout) => RootedUI.json({ cmd, ...extra }, {}, { timeout: timeout || 6500 });
+  let state = { servers: [], presets: [], node: true };
+  const status = $("#mcpStatus");
+  function say(text, error) { status.hidden = !text; status.textContent = text || ""; status.classList.toggle("error", !!error); }
+  const STATUS = { connected: ["Подключён", "on"], starting: ["Запускается", ""], stopped: ["Остановлен", "error"], idle: ["Не запущен", ""] };
+
+  async function refresh() {
+    try { state = await call("mcpList"); render(); }
+    catch (e) { say(e.message, true); }
+  }
+  function render() {
+    $("#mcpNode").hidden = state.node !== false;
+    const list = $("#mcpList");
+    list.replaceChildren();
+    if (!state.servers?.length) list.append(el("p", "mcp-empty", "Серверы не подключены. Добавьте готовый пресет или свой сервер — либо попросите ИИ, он сам предложит подключение."));
+    for (const s of state.servers || []) {
+      const row = el("div", "mcp-row");
+      const info = el("div", "mcp-row-info");
+      const title = el("strong", "", s.name || s.id);
+      const [label, cls] = s.enabled ? (STATUS[s.status] || STATUS.idle) : ["Выключен", ""];
+      const chip = el("span", "p6-chip " + cls, label);
+      info.append(title, chip, el("small", "", (s.transport === "http" ? s.url : [s.command, ...(s.args || [])].join(" ")) + " · подтверждение: " + ({ all: "всех действий", none: "не спрашивать", writes: "изменяющих действий" }[s.confirm] || "изменяющих действий")));
+      const actions = el("div", "mcp-row-actions");
+      const toggle = el("button", "switch", ""); toggle.type = "button"; toggle.setAttribute("role", "switch"); toggle.setAttribute("aria-checked", String(!!s.enabled)); toggle.setAttribute("aria-label", "Включить " + (s.name || s.id)); toggle.append(el("span", "switch-track"));
+      toggle.onclick = async () => { try { state = await call("mcpEnable", { id: s.id, enabled: !s.enabled }); render(); } catch (e) { say(e.message, true); } };
+      const test = el("button", "quiet-button", "Проверить"); test.type = "button";
+      test.onclick = async () => { say("Проверяю " + (s.name || s.id) + "… первый запуск может скачивать пакет."); try { const r = await call("mcpTest", { id: s.id }, 130000); say(r.ok ? (s.name || s.id) + ": " + (r.tools || []).length + " инструментов — " + (r.tools || []).slice(0, 12).map((t) => t.name).join(", ") : "Ошибка: " + r.error, !r.ok); refresh(); } catch (e) { say(e.message, true); } };
+      const edit = el("button", "quiet-button", "Изменить"); edit.type = "button"; edit.onclick = () => openForm(s);
+      const del = el("button", "quiet-button danger", "Удалить"); del.type = "button";
+      del.onclick = async () => { if (!(await RootedUI.confirm({ title: "Удалить MCP-сервер?", text: "«" + (s.name || s.id) + "» и его сохранённые ключи будут удалены.", accept: "Удалить" }))) return; try { state = await call("mcpRemove", { id: s.id }); render(); say("Удалено."); } catch (e) { say(e.message, true); } };
+      actions.append(test, edit, del, toggle);
+      row.append(info, actions);
+      list.append(row);
+    }
+    const presets = $("#mcpPresets");
+    presets.replaceChildren();
+    for (const p of state.presets || []) {
+      const used = (state.servers || []).some((s) => s.preset === p.id);
+      const b = el("button", "mcp-preset", ""); b.type = "button";
+      b.append(el("strong", "", p.name), el("small", "", used ? "Уже добавлен — изменить" : p.description || ""));
+      b.onclick = () => openForm((state.servers || []).find((s) => s.preset === p.id) || { preset: p.id });
+      presets.append(b);
+    }
+  }
+
+  // ---- form: preset fields or a custom stdio/http server.
+  const form = $("#mcpForm");
+  let editing = null;
+  function kvRow(kind, name = "", value = "", secret = false, saved = false) {
+    const row = el("div", "mcp-kv");
+    row.innerHTML = '<input class="p6-field" data-k="name" spellcheck="false" placeholder="' + (kind === "env" ? "ИМЯ_ПЕРЕМЕННОЙ" : "Header-Name") + '"><input class="p6-field" data-k="value" spellcheck="false" autocomplete="off"><label class="mcp-secret"><input type="checkbox" data-k="secret"> секрет</label><button type="button" class="quiet-button" aria-label="Удалить строку">×</button>';
+    const [n, v, sec] = row.querySelectorAll("input");
+    n.value = name; v.value = secret ? "" : value; sec.checked = secret;
+    v.type = secret ? "password" : "text"; v.placeholder = saved ? "сохранено — оставьте пустым" : "значение";
+    v.dataset.saved = saved ? "1" : "";
+    sec.onchange = () => { v.type = sec.checked ? "password" : "text"; };
+    row.querySelector("button").onclick = () => row.remove();
+    $("#mcp-" + kind).append(row);
+  }
+  function openForm(server) {
+    editing = server || {};
+    const preset = (state.presets || []).find((p) => p.id === editing.preset);
+    form.hidden = false; form.reset();
+    $("#mcpFormTitle").textContent = editing.id ? "Изменить: " + (editing.name || editing.id) : preset ? "Подключить: " + preset.name : "Свой MCP-сервер";
+    $("#mcpPresetBox").hidden = !preset; $("#mcpCustomBox").hidden = !!preset;
+    const fields = $("#mcpPresetFields"); fields.replaceChildren();
+    if (preset) {
+      $("#mcpPresetInfo").replaceChildren(el("p", "", preset.description || ""), ...(preset.setup ? [el("p", "mcp-setup", preset.setup)] : []), ...(preset.requires === "node" && state.node === false ? [el("p", "mcp-warn", "Нужен Node.js (nodejs.org) — установите и перезапустите браузер.")] : []));
+      for (const f of preset.fields || []) {
+        const label = el("label", "mcp-form-field"); label.append(el("span", "", f.label + (f.required ? " *" : "")));
+        const input = el("input", "p6-field"); input.type = f.secret ? "password" : "text"; input.autocomplete = "off"; input.spellcheck = false;
+        const saved = f.secret && (editing.secretsSet || []).includes(f.key);
+        input.placeholder = saved ? "сохранено — оставьте пустым" : f.placeholder || "";
+        if (!f.secret && editing.values?.[f.key]) input.value = editing.values[f.key];
+        input.dataset.key = f.key; input.dataset.secret = f.secret ? "1" : ""; input.dataset.saved = saved ? "1" : "";
+        label.append(input); fields.append(label);
+      }
+    } else {
+      $("#mcpName").value = editing.name || "";
+      form.elements.transport.value = editing.transport === "http" ? "http" : "stdio";
+      $("#mcpCommand").value = editing.command || "";
+      $("#mcpArgs").value = (editing.args || []).join("\n");
+      $("#mcpUrl").value = editing.url || "";
+      for (const kind of ["env", "headers"]) {
+        $("#mcp-" + kind).replaceChildren();
+        const prefix = kind === "env" ? "env:" : "header:";
+        for (const [k, v] of Object.entries(editing[kind] || {})) kvRow(kind, k, v);
+        for (const k of editing.secretsSet || []) if (k.startsWith(prefix)) kvRow(kind, k.slice(prefix.length), "", true, true);
+      }
+      syncTransport();
+    }
+    form.elements.confirm.value = editing.confirm || "writes";
+    $("#mcpConsent").checked = false;
+    $("#mcpConsentText").textContent = "Разрешаю ROOTED запускать этот MCP-сервер" + (preset?.permissions?.length ? ": " + preset.permissions.join("; ") : " (команда выполняется с правами вашего пользователя Windows)") + ".";
+    form.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    (form.querySelector("#mcpPresetFields input") || $("#mcpName")).focus?.();
+  }
+  function syncTransport() {
+    const http = form.elements.transport.value === "http";
+    $("#mcpStdioBox").hidden = http; $("#mcpHttpBox").hidden = !http;
+  }
+  form.addEventListener("change", (e) => { if (e.target.name === "transport") syncTransport(); });
+  $("#mcpAddEnv").onclick = () => kvRow("env");
+  $("#mcpAddHeader").onclick = () => kvRow("headers");
+  $("#mcpCancel").onclick = () => { form.hidden = true; editing = null; };
+  $("#mcpAddCustom").onclick = () => openForm(null);
+  function collectKv(kind) {
+    const out = {};
+    for (const row of $("#mcp-" + kind).children) {
+      const [n, v, sec] = row.querySelectorAll("input");
+      const name = n.value.trim(); if (!name) continue;
+      out[name] = { value: sec.checked && !v.value && v.dataset.saved ? KEEP : v.value, secret: sec.checked };
+    }
+    return out;
+  }
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const consent = $("#mcpConsent").checked;
+    const preset = (state.presets || []).find((p) => p.id === editing?.preset);
+    const server = { id: editing?.id || "", confirm: form.elements.confirm.value };
+    if (preset) {
+      server.preset = preset.id; server.values = {};
+      for (const input of $("#mcpPresetFields").querySelectorAll("input")) server.values[input.dataset.key] = input.dataset.secret && !input.value && input.dataset.saved ? KEEP : input.value.trim();
+    } else {
+      Object.assign(server, { name: $("#mcpName").value.trim(), transport: form.elements.transport.value, command: $("#mcpCommand").value.trim(), args: $("#mcpArgs").value.split(/\r?\n/).map((a) => a.trim()).filter(Boolean), url: $("#mcpUrl").value.trim(), env: collectKv("env"), headers: collectKv("headers") });
+    }
+    say("Сохраняю…");
+    try {
+      const saved = await call("mcpSave", { server, consent });
+      for (const input of form.querySelectorAll('input[type="password"]')) input.value = "";
+      state = saved; form.hidden = true; editing = null; render();
+      say("Сохранено. Проверяю подключение…");
+      const r = await call("mcpTest", { id: saved.id }, 130000);
+      say(r.ok ? "Готово: " + (r.tools || []).length + " инструментов доступно ИИ." : "Сохранено, но не подключилось: " + r.error, !r.ok);
+      refresh();
+    } catch (err) { say(err.message, true); }
+  };
+  refresh();
 })();
 </script></body></html>
