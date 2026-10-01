@@ -29,3 +29,4 @@ html[data-rooted-density="compact"] .suggestion-row{min-height:32px;padding-top:
 html[data-rooted-density="spacious"] .suggestion-row{min-height:46px;padding-top:8px;padding-bottom:8px}
 @media(max-width:420px){.suggestion-kind{display:none}.suggestion-keys span{display:none}.suggestion-row{gap:7px;padding-left:7px;padding-right:7px}}
 @media(prefers-reduced-motion:reduce){.suggestion-row{transition:none}#suggestion-card.opening .suggestion-row,#suggestion-card.opening #suggestion-footer{animation:none}#suggestion-card.folding{transition:none;transform:none}}
+html[data-placement=up] body.omnibox-popup{display:flex;flex-direction:column;justify-content:flex-end}html[data-placement=up] #suggestion-card{flex:none}
