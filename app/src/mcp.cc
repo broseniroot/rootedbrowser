@@ -182,7 +182,42 @@ CefRefPtr<CefDictionaryValue> Masked(CefRefPtr<CefDictionaryValue> s) {
     for (const auto& k : keys) if (!secrets->GetString(k).empty()) set->SetString(set->GetSize(), k);
   }
   out->SetList("secretsSet", set);
+  // Multi-account: every extra account is masked the same way.
+  if (auto accounts = s->GetList("accounts")) {
+    auto masked = CefListValue::Create();
+    for (size_t i = 0; i < accounts->GetSize(); ++i) {
+      auto a = accounts->GetDictionary(i);
+      if (!a) continue;
+      auto m = a->Copy(false);
+      m->Remove("secrets");
+      auto keys_set = CefListValue::Create();
+      if (auto sec = a->GetDictionary("secrets")) {
+        CefDictionaryValue::KeyList keys;
+        sec->GetKeys(keys);
+        for (const auto& k : keys) if (!sec->GetString(k).empty()) keys_set->SetString(keys_set->GetSize(), k);
+      }
+      m->SetList("secretsSet", keys_set);
+      masked->SetDictionary(masked->GetSize(), m);
+    }
+    out->SetList("accounts", masked);
+  }
+  if (!out->HasKey("activeAccount")) out->SetString("activeAccount", "main");
+  if (!out->HasKey("accountLabel")) out->SetString("accountLabel", "Основной");
+  out->SetBool("aiSwitch", s->GetBool("aiSwitch"));
   return out;
+}
+
+// Multi-account: the extra account currently selected for a server, or null
+// for the primary ("main") account stored at the server's top level.
+CefRefPtr<CefDictionaryValue> FindAccount(CefRefPtr<CefDictionaryValue> server, const std::string& account, size_t* index = nullptr) {
+  if (!server || account.empty() || account == "main") return nullptr;
+  auto list = server->GetList("accounts");
+  for (size_t i = 0; list && i < list->GetSize(); ++i)
+    if (auto a = list->GetDictionary(i); a && a->GetString("id").ToString() == account) {
+      if (index) *index = i;
+      return a;
+    }
+  return nullptr;
 }
 
 // ---------------------------------------------------------------- sessions
@@ -617,6 +652,43 @@ void Notify(const std::shared_ptr<Session>& s, const std::string& method) {
 
 // Runtime copy: config + secrets mapped onto env / headers.
 CefRefPtr<CefDictionaryValue> Runtime(CefRefPtr<CefDictionaryValue> server) {
+  // Multi-account: overlay the active extra account (secrets, plain values,
+  // env/headers) over the server definition. Primary = top-level fields.
+  const std::string active_account = server->GetString("activeAccount");
+  if (auto acc = FindAccount(server, active_account)) {
+    auto merged = server->Copy(false);
+    auto env = merged->GetDictionary("env") ? merged->GetDictionary("env")->Copy(false) : CefDictionaryValue::Create();
+    auto headers = merged->GetDictionary("headers") ? merged->GetDictionary("headers")->Copy(false) : CefDictionaryValue::Create();
+    // The primary account's plain field values must not leak into another account.
+    if (auto fields = merged->GetList("fields"))
+      for (size_t i = 0; i < fields->GetSize(); ++i)
+        if (auto f = fields->GetDictionary(i); f && !f->GetBool("secret")) {
+          if (f->HasKey("env")) env->Remove(f->GetString("env"));
+          if (f->HasKey("header")) headers->Remove(f->GetString("header"));
+        }
+    // Per-account state (e.g. the Telegram session file) lives next to the
+    // primary one: "{dataDir}\mcp\telegram\session-<account>".
+    {
+      CefDictionaryValue::KeyList keys;
+      env->GetKeys(keys);
+      for (const auto& k : keys) {
+        const std::string v = env->GetString(k);
+        if (v.find("{dataDir}") != std::string::npos) env->SetString(k, v + "-" + active_account);
+      }
+    }
+    for (const char* kind : {"env", "headers"})
+      if (auto plain = acc->GetDictionary(kind)) {
+        CefDictionaryValue::KeyList keys;
+        plain->GetKeys(keys);
+        for (const auto& k : keys) (std::string(kind) == "env" ? env : headers)->SetString(k, plain->GetString(k));
+      }
+    merged->SetDictionary("env", env);
+    merged->SetDictionary("headers", headers);
+    merged->SetDictionary("secrets", acc->GetDictionary("secrets") ? acc->GetDictionary("secrets")->Copy(false) : CefDictionaryValue::Create());
+    merged->SetDictionary("values", acc->GetDictionary("values") ? acc->GetDictionary("values")->Copy(false) : CefDictionaryValue::Create());
+    merged->SetString("accountName", acc->GetString("label"));
+    server = merged;
+  }
   auto c = server->Copy(false);
   // Built-in presets always launch the target shipped with this browser
   // (e.g. Steam moved from a third-party npm package to mcp\steam-mcp.mjs).
@@ -899,6 +971,13 @@ bool SaveServer(CefRefPtr<CefDictionaryValue> d, std::string* id_out, std::strin
       JsonValue([&] { auto v = CefValue::Create(); v->SetList(existing ? (existing->GetList("args") ? existing->GetList("args")->Copy() : CefListValue::Create()) : CefListValue::Create()); return v; }()) !=
       JsonValue([&] { auto v = CefValue::Create(); v->SetList(server->GetList("args") ? server->GetList("args")->Copy() : CefListValue::Create()); return v; }());
   if (target_changed && !consent) { *error = "Нужно явное согласие пользователя на запуск этого MCP-сервера"; return false; }
+  // Multi-account: editing the primary account keeps the extra accounts,
+  // the active selection and the AI-switch option.
+  if (existing) {
+    if (auto accounts = existing->GetList("accounts")) server->SetList("accounts", accounts->Copy());
+    for (const char* k : {"activeAccount", "accountLabel"}) if (existing->HasKey(k)) server->SetString(k, existing->GetString(k));
+    if (existing->HasKey("aiSwitch")) server->SetBool("aiSwitch", existing->GetBool("aiSwitch"));
+  }
   server->SetBool("enabled", consent ? true : existing && existing->GetBool("enabled"));
   server->SetDouble("consentAt", consent ? static_cast<double>(std::time(nullptr)) : existing ? existing->GetDouble("consentAt") : 0);
   auto list = Config()->GetList("servers");
@@ -906,6 +985,127 @@ bool SaveServer(CefRefPtr<CefDictionaryValue> d, std::string* id_out, std::strin
   if (!SaveConfig()) { *error = "Не удалось сохранить (DPAPI)"; return false; }
   *id_out = id;
   return true;
+}
+
+// Multi-account: add or edit one extra account of an existing server. The
+// launch target does not change, so the server's consent stays valid.
+bool SaveAccount(CefRefPtr<CefDictionaryValue> d, std::string* error) {
+  const std::string id = d->GetString("id");
+  auto in = d->GetDictionary("account");
+  if (!in) { *error = "Нет данных аккаунта"; return false; }
+  std::string label = in->GetString("label");
+  if (label.empty() || label.size() > 120) { *error = "Укажите название аккаунта (до 120 символов)"; return false; }
+  if (label.find_first_of("\r\n") != std::string::npos) { *error = "Название аккаунта в одну строку"; return false; }
+  std::lock_guard<std::mutex> lock(g_config_mutex);
+  auto server = FindServer(id);
+  if (!server) { *error = "Сервер не найден"; return false; }
+  std::string account = in->GetString("id");
+  if (account == "main") { server->SetString("accountLabel", label); if (!SaveConfig()) { *error = "Не удалось сохранить (DPAPI)"; return false; } return true; }
+  if (account.empty()) account = "acc" + std::to_string(::GetTickCount64() % 100000000);
+  if (!ValidId(account)) { *error = "Некорректный id аккаунта"; return false; }
+  auto list = server->GetList("accounts") ? server->GetList("accounts")->Copy() : CefListValue::Create();
+  size_t index = 0;
+  auto existing = FindAccount(server, account, &index);
+  if (!existing && list->GetSize() >= 32) { *error = "Не больше 32 аккаунтов на сервер"; return false; }
+  auto acc = CefDictionaryValue::Create();
+  acc->SetString("id", account);
+  acc->SetString("label", label);
+  auto secrets = existing && existing->GetDictionary("secrets") ? existing->GetDictionary("secrets")->Copy(false) : CefDictionaryValue::Create();
+  auto env = CefDictionaryValue::Create(), headers = CefDictionaryValue::Create(), plain = CefDictionaryValue::Create();
+  auto fields = server->GetList("fields");
+  if (!server->GetString("preset").empty() && fields) {
+    auto values = in->GetDictionary("values");
+    for (size_t i = 0; i < fields->GetSize(); ++i) {
+      auto f = fields->GetDictionary(i);
+      if (!f) continue;
+      const std::string key = f->GetString("key");
+      const std::string value = values ? values->GetString(key).ToString() : "";
+      if (value.size() > 8192 || value.find_first_of("\r\n") != std::string::npos) { *error = "Слишком длинное или многострочное значение: " + key; return false; }
+      if (f->GetBool("secret")) {
+        if (value == kKeep) continue;
+        if (value.empty()) secrets->Remove(key); else secrets->SetString(key, value);
+        if (f->GetBool("required") && !secrets->HasKey(key)) { *error = "Заполните поле «" + f->GetString("label").ToString() + "»"; return false; }
+      } else {
+        if (f->GetBool("required") && value.empty()) { *error = "Заполните поле «" + f->GetString("label").ToString() + "»"; return false; }
+        if (!value.empty()) {
+          plain->SetString(key, value);
+          if (f->HasKey("env")) env->SetString(f->GetString("env"), value);
+          if (f->HasKey("header")) headers->SetString(f->GetString("header"), value);
+        }
+      }
+    }
+  } else {
+    for (const char* kind : {"env", "headers"}) {
+      const std::string prefix = std::string(kind) == "env" ? "env:" : "header:";
+      std::set<std::string> keep;
+      auto target = std::string(kind) == "env" ? env : headers;
+      if (auto m = in->GetDictionary(kind)) {
+        CefDictionaryValue::KeyList keys;
+        m->GetKeys(keys);
+        for (const auto& k : keys) {
+          auto item = m->GetDictionary(k);
+          if (!item) continue;
+          const std::string name_k = k, value = item->GetString("value");
+          if (name_k.empty() || name_k.size() > 128 || name_k.find_first_of("=\r\n:") != std::string::npos) { *error = "Некорректное имя: " + name_k; return false; }
+          if (value.find_first_of("\r\n") != std::string::npos) { *error = "Многострочное значение: " + name_k; return false; }
+          if (item->GetBool("secret")) { keep.insert(prefix + name_k); if (value != kKeep) secrets->SetString(prefix + name_k, value); }
+          else target->SetString(name_k, value);
+        }
+      }
+      CefDictionaryValue::KeyList all;
+      secrets->GetKeys(all);
+      for (const auto& k : all) if (k.ToString().rfind(prefix, 0) == 0 && !keep.count(k)) secrets->Remove(k);
+    }
+  }
+  acc->SetDictionary("secrets", secrets);
+  acc->SetDictionary("env", env);
+  acc->SetDictionary("headers", headers);
+  acc->SetDictionary("values", plain);
+  if (existing) list->SetDictionary(index, acc); else list->SetDictionary(list->GetSize(), acc);
+  server->SetList("accounts", list);
+  if (d->GetBool("activate")) server->SetString("activeAccount", account);
+  if (!SaveConfig()) { *error = "Не удалось сохранить (DPAPI)"; return false; }
+  return true;
+}
+
+// Account list for the model: labels and plain values only, never secrets.
+CefRefPtr<CefDictionaryValue> AccountsPayload(const std::string& only) {
+  auto out = CefDictionaryValue::Create();
+  auto servers = CefListValue::Create();
+  std::lock_guard<std::mutex> lock(g_config_mutex);
+  auto list = Config()->GetList("servers");
+  for (size_t i = 0; list && i < list->GetSize(); ++i) {
+    auto s = list->GetDictionary(i);
+    if (!s || (!only.empty() && s->GetString("id").ToString() != only)) continue;
+    auto item = CefDictionaryValue::Create();
+    item->SetString("server", s->GetString("id"));
+    item->SetString("name", s->GetString("name"));
+    item->SetBool("enabled", s->GetBool("enabled"));
+    item->SetBool("aiCanSwitch", s->GetBool("aiSwitch"));
+    const std::string active = FindAccount(s, s->GetString("activeAccount")) ? s->GetString("activeAccount").ToString() : "main";
+    item->SetString("active", active);
+    auto accounts = CefListValue::Create();
+    auto primary = CefDictionaryValue::Create();
+    primary->SetString("id", "main");
+    primary->SetString("label", s->HasKey("accountLabel") ? s->GetString("accountLabel").ToString() : "Основной");
+    if (auto v = s->GetDictionary("values")) primary->SetDictionary("values", v->Copy(false));
+    primary->SetBool("active", active == "main");
+    accounts->SetDictionary(0, primary);
+    if (auto extra = s->GetList("accounts"))
+      for (size_t j = 0; j < extra->GetSize(); ++j)
+        if (auto a = extra->GetDictionary(j)) {
+          auto m = CefDictionaryValue::Create();
+          m->SetString("id", a->GetString("id"));
+          m->SetString("label", a->GetString("label"));
+          if (auto v = a->GetDictionary("values")) m->SetDictionary("values", v->Copy(false));
+          m->SetBool("active", active == a->GetString("id").ToString());
+          accounts->SetDictionary(accounts->GetSize(), m);
+        }
+    item->SetList("accounts", accounts);
+    servers->SetDictionary(servers->GetSize(), item);
+  }
+  out->SetList("servers", servers);
+  return out;
 }
 
 void ToolsCommand(CefRefPtr<Callback> cb) {
@@ -1244,6 +1444,70 @@ bool RootedMcpQuery(const std::string& cmd, CefRefPtr<CefDictionaryValue> d, Cef
       SaveConfig();
     }
     if (!enabled) Drop(id);
+    cb->Success(Json(ListPayload()));
+    return true;
+  }
+  // Multi-account commands. Editing accounts and the AI-switch option is
+  // user-only (settings page); switching is allowed to the AI chat only when
+  // the user enabled "ИИ может переключать аккаунты" for that server.
+  if (cmd == "mcpAccounts") { cb->Success(Json(AccountsPayload(d->GetString("id")))); return true; }
+  if (cmd == "mcpAccountSave") {
+    if (!from_settings) { cb->Failure(-3, "Аккаунты MCP добавляет пользователь в Настройки → MCP"); return true; }
+    std::string error;
+    if (!SaveAccount(d, &error)) { cb->Failure(-1, error); return true; }
+    const std::string id = d->GetString("id");
+    Drop(id);
+    cb->Success(Json(ListPayload()));
+    return true;
+  }
+  if (cmd == "mcpAccountRemove") {
+    if (!from_settings) { cb->Failure(-3, "Аккаунты MCP удаляет пользователь"); return true; }
+    const std::string id = d->GetString("id"), account = d->GetString("account");
+    bool dropped = false;
+    {
+      std::lock_guard<std::mutex> lock(g_config_mutex);
+      auto s = FindServer(id);
+      size_t index = 0;
+      if (!s || !FindAccount(s, account, &index)) { cb->Failure(-1, "Аккаунт не найден (основной удалить нельзя — удалите сервер)"); return true; }
+      s->GetList("accounts")->Remove(index);
+      if (s->GetString("activeAccount").ToString() == account) { s->SetString("activeAccount", "main"); dropped = true; }
+      SaveConfig();
+    }
+    if (dropped) Drop(id);
+    cb->Success(Json(ListPayload()));
+    return true;
+  }
+  if (cmd == "mcpAccountUse") {
+    const std::string id = d->GetString("id"), account = d->GetString("account").ToString().empty() ? "main" : d->GetString("account").ToString();
+    std::string label;
+    {
+      std::lock_guard<std::mutex> lock(g_config_mutex);
+      auto s = FindServer(id);
+      if (!s) { cb->Failure(-1, "Сервер не найден: " + id); return true; }
+      if (!from_settings && !s->GetBool("aiSwitch")) { cb->Failure(-3, "Пользователь не разрешил ИИ переключать аккаунты этого сервера (Настройки → MCP → «ИИ может переключать аккаунты»)"); return true; }
+      auto acc = FindAccount(s, account);
+      if (account != "main" && !acc) { cb->Failure(-1, "Аккаунт не найден: " + account + ". Список — mcpAccounts"); return true; }
+      label = acc ? acc->GetString("label").ToString() : (s->HasKey("accountLabel") ? s->GetString("accountLabel").ToString() : "Основной");
+      s->SetString("activeAccount", account);
+      SaveConfig();
+    }
+    Drop(id);  // the next tool call starts the server with the new account
+    auto out = AccountsPayload(id);
+    out->SetBool("changed", true);
+    out->SetString("label", label);
+    cb->Success(Json(out));
+    return true;
+  }
+  if (cmd == "mcpServerOptions") {
+    if (!from_settings) { cb->Failure(-3, "Настройку меняет пользователь"); return true; }
+    const std::string id = d->GetString("id");
+    {
+      std::lock_guard<std::mutex> lock(g_config_mutex);
+      auto s = FindServer(id);
+      if (!s) { cb->Failure(-1, "Сервер не найден"); return true; }
+      if (d->HasKey("aiSwitch")) s->SetBool("aiSwitch", d->GetBool("aiSwitch"));
+      SaveConfig();
+    }
     cb->Success(Json(ListPayload()));
     return true;
   }

@@ -139,7 +139,7 @@ class SubagentPool {
   // blocking new spawns for the rest of the conversation.
   if(this.jobs.size>=40)for(const [id,old] of this.jobs){if(this.jobs.size<40)break;if(old.status!=='running')this.jobs.delete(id);}
   if(this.jobs.size>=40)throw Error('Лимит подзадач в одном запросе: 40');
-  const job={id:crypto.randomUUID(),task,status:'running',stage:'Подготовка',steps:0,controller:new AbortController()};
+  const job={id:crypto.randomUUID(),task,status:'running',stage:'Подготовка',steps:0,startedAt:Date.now(),controller:new AbortController()};
   this.jobs.set(job.id,job);this.changed();
   const update=(stage,steps)=>{if(job.status!=='running')return;job.stage=stage;if(steps!=null)job.steps=steps;this.changed();};
   const signal=job.controller.signal;
