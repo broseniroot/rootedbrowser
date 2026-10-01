@@ -80,7 +80,7 @@ IShellLinkW* MakeLink(const std::wstring& exe, const std::wstring& args, const s
 std::wstring KnownFolder(REFKNOWNFOLDERID id) {
   PWSTR raw = nullptr;
   std::wstring out;
-  if (SUCCEEDED(::SHGetKnownFolderPath(id, KF_CREATE, nullptr, &raw)) && raw) out = raw;
+  if (SUCCEEDED(::SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &raw)) && raw) out = raw;
   if (raw) ::CoTaskMemFree(raw);
   return out;
 }
