@@ -86,10 +86,14 @@ IShellLinkW* MakeLink(const std::wstring& exe, const std::wstring& args, const s
   return link;
 }
 
+// Round 8: explicit identity again, but stamped only onto shortcuts ROOTED
+// created itself (pinned/user shortcuts with a different ID are left alone).
+const wchar_t kRootedAppUserModelId[] = L"Rooted.Browser";
+
 std::wstring KnownFolder(REFKNOWNFOLDERID id) {
   PWSTR raw = nullptr;
   std::wstring out;
-  if (SUCCEEDED(::SHGetKnownFolderPath(id, KF_CREATE, nullptr, &raw)) && raw) out = raw;
+  if (SUCCEEDED(::SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &raw)) && raw) out = raw;
   if (raw) ::CoTaskMemFree(raw);
   return out;
 }
