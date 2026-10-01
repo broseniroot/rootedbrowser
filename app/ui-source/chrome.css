@@ -435,4 +435,62 @@ html[data-motion=none] .chrome #toolbar *,html[data-motion=none] .chrome #url-wr
 .chrome #tabs::-webkit-scrollbar-corner{background:transparent!important;}
 /* Private window marker (app.js). */
 #private-badge{display:inline-flex;align-items:center;gap:5px;flex:none;height:24px;padding:0 9px;margin:0 6px 0 2px;border-radius:999px;font-size:12px;font-weight:600;letter-spacing:.01em;color:#e9ddff;background:rgb(124 77 255 / .22);border:1px solid rgb(160 120 255 / .45);white-space:nowrap;-webkit-app-region:no-drag}
+html[data-private="1"] #url-wrap{box-shadow:inset 0 0 0 1px rgb(160 120 255 / .35)}
 @media (max-width:560px){#private-badge span{display:none}#private-badge{padding:0 6px}}
+
+/* ===================================================================
+   Hotfix 5: shell layouts.
+   · left / right — a real vertical sidebar (Arc/Edge-like): window row,
+     navigation row, address pill, bookmark chips, then the tab list with
+     "+ Новая вкладка" right under the last tab.
+   · bottom — the whole chrome band sits at the bottom of the window:
+     bookmarks → toolbar → tabs, borders flipped to the top edge.
+   =================================================================== */
+html[data-rooted-tabs="left"] body.chrome,html[data-rooted-tabs="right"] body.chrome{display:flex!important;flex-direction:column!important;gap:0;padding:0 0 8px;background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 55%,var(--bg)),var(--bg) 220px)}
+html[data-rooted-tabs="left"] body.chrome{border-right:1px solid color-mix(in srgb,var(--line) 80%,transparent)!important}
+html[data-rooted-tabs="right"] body.chrome{border-left:1px solid color-mix(in srgb,var(--line) 80%,transparent)!important}
+html[data-rooted-tabs="left"] body.chrome #tabstrip,html[data-rooted-tabs="right"] body.chrome #tabstrip{display:contents!important}
+/* window row */
+html[data-rooted-tabs="left"] body.chrome #wincontrols,html[data-rooted-tabs="right"] body.chrome #wincontrols{order:0!important;flex:none;display:flex!important;align-items:center;gap:2px;width:auto!important;height:38px!important;margin:0;padding:4px 6px 0!important;border:0!important}
+html[data-rooted-tabs="left"] body.chrome #wincontrols button,html[data-rooted-tabs="right"] body.chrome #wincontrols button{flex:none!important;width:30px!important;height:28px!important;border-radius:8px}
+html[data-rooted-tabs="left"] body.chrome #wincontrols #menubtn,html[data-rooted-tabs="right"] body.chrome #wincontrols #menubtn{margin-right:auto}
+html[data-rooted-tabs="left"] body.chrome #wincontrols #closebtn:hover,html[data-rooted-tabs="right"] body.chrome #wincontrols #closebtn:hover{background:#c42b1c;color:#fff}
+/* navigation row + address pill */
+html[data-rooted-tabs="left"] body.chrome #toolbar,html[data-rooted-tabs="right"] body.chrome #toolbar{order:1!important;flex:none!important;display:flex!important;flex-wrap:wrap!important;align-items:center;gap:2px 2px!important;width:auto!important;height:auto!important;min-height:0!important;margin:0;padding:2px 8px 8px!important;border:0!important}
+html[data-rooted-tabs="left"] body.chrome #toolbar>button,html[data-rooted-tabs="right"] body.chrome #toolbar>button{width:30px!important;height:30px!important;border-radius:8px}
+html[data-rooted-tabs="left"] body.chrome #toolbar #shieldsbtn,html[data-rooted-tabs="right"] body.chrome #toolbar #shieldsbtn{margin-left:auto}
+html[data-rooted-tabs="left"] body.chrome #url-wrap,html[data-rooted-tabs="right"] body.chrome #url-wrap{order:50!important;flex:0 0 100%!important;width:100%!important;max-width:none!important;height:36px!important;margin:6px 0 0!important;border-radius:12px!important;background:color-mix(in srgb,var(--surface) 85%,transparent)!important;border:1px solid color-mix(in srgb,var(--line) 85%,transparent)!important;box-shadow:0 1px 0 color-mix(in srgb,#fff 4%,transparent) inset}
+html[data-rooted-tabs="left"] body.chrome #url-wrap:focus-within,html[data-rooted-tabs="right"] body.chrome #url-wrap:focus-within{border-color:color-mix(in srgb,var(--accent) 60%,transparent)!important;background:var(--surface)!important}
+/* bookmark chips */
+html[data-rooted-tabs="left"] body.chrome #bookmarksbar,html[data-rooted-tabs="right"] body.chrome #bookmarksbar{order:2!important;flex:none!important;display:grid!important;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:4px!important;width:auto!important;height:auto!important;max-height:104px!important;margin:0 8px 6px;padding:0 0 8px!important;border:0!important;border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent)!important;overflow-x:hidden!important;overflow-y:auto!important}
+html[data-rooted-tabs="left"] body.chrome #bookmarksbar:empty,html[data-rooted-tabs="right"] body.chrome #bookmarksbar:empty{display:none!important}
+html[data-rooted-tabs="left"] body.chrome #bookmarksbar .bm,html[data-rooted-tabs="right"] body.chrome #bookmarksbar .bm{width:auto!important;max-width:none!important;min-width:0!important;height:30px!important;min-height:30px!important;padding:0 6px!important;border-radius:9px!important;background:color-mix(in srgb,var(--surface) 70%,transparent)!important;border:1px solid transparent!important}
+html[data-rooted-tabs="left"] body.chrome #bookmarksbar .bm:hover,html[data-rooted-tabs="right"] body.chrome #bookmarksbar .bm:hover{background:var(--surface)!important;border-color:color-mix(in srgb,var(--line) 80%,transparent)!important}
+html[data-rooted-tabs="left"] body.chrome #bookmarksbar .bm-t,html[data-rooted-tabs="right"] body.chrome #bookmarksbar .bm-t{max-width:none!important;font-size:12.5px}
+html[data-rooted-tabs="left"] body.chrome #bookmarksbar .bm-x,html[data-rooted-tabs="right"] body.chrome #bookmarksbar .bm-x{opacity:0;transition:opacity .12s}
+html[data-rooted-tabs="left"] body.chrome #bookmarksbar .bm:hover .bm-x,html[data-rooted-tabs="right"] body.chrome #bookmarksbar .bm:hover .bm-x{opacity:1}
+/* tab list */
+html[data-rooted-tabs="left"] body.chrome #tabswrap,html[data-rooted-tabs="right"] body.chrome #tabswrap{order:3!important;flex:1 1 auto!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:4px!important;width:auto!important;height:auto!important;min-height:0!important;margin:0;padding:4px 8px 0!important}
+html[data-rooted-tabs="left"] body.chrome #tabswrap:before,html[data-rooted-tabs="right"] body.chrome #tabswrap:before{content:"Вкладки";flex:none;padding:2px 6px 2px;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:color-mix(in srgb,var(--muted) 80%,transparent);pointer-events:none}
+html[data-rooted-tabs="left"] body.chrome #tabs,html[data-rooted-tabs="right"] body.chrome #tabs{flex:0 1 auto!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:2px!important;width:100%!important;max-width:none!important;height:auto!important;min-height:0!important;overflow-x:hidden!important;overflow-y:auto!important;scrollbar-width:thin;padding:1px 0}
+html[data-rooted-tabs="left"] body.chrome .tab,html[data-rooted-tabs="right"] body.chrome .tab{flex:0 0 auto!important;width:100%!important;min-width:0!important;max-width:none!important;height:var(--rooted-tabs-height,34px)!important;min-height:var(--rooted-tabs-height,34px)!important;padding:0 6px 0 10px!important;gap:9px!important;border-radius:10px!important;border:1px solid transparent!important;color:var(--muted)}
+html[data-rooted-tabs="left"] body.chrome .tab:hover,html[data-rooted-tabs="right"] body.chrome .tab:hover{background:color-mix(in srgb,var(--surface) 80%,transparent)}
+html[data-rooted-tabs="left"] body.chrome .tab.active,html[data-rooted-tabs="right"] body.chrome .tab.active{background:var(--raised)!important;border-color:color-mix(in srgb,var(--line) 80%,transparent)!important;color:var(--text);box-shadow:0 1px 0 color-mix(in srgb,#fff 5%,transparent) inset,0 4px 14px -10px rgb(0 0 0/.8)}
+html[data-rooted-tabs="left"] body.chrome .tab.active:before,html[data-rooted-tabs="right"] body.chrome .tab.active:before{content:"";position:absolute;top:9px;bottom:9px;width:3px;border-radius:3px;background:var(--accent)}
+html[data-rooted-tabs="left"] body.chrome .tab.active:before{left:2px}html[data-rooted-tabs="right"] body.chrome .tab.active:before{right:2px}
+html[data-rooted-tabs="left"] body.chrome .tab .title,html[data-rooted-tabs="right"] body.chrome .tab .title{font-size:13px!important}
+html[data-rooted-tabs="left"] body.chrome .tab .x,html[data-rooted-tabs="right"] body.chrome .tab .x{opacity:0;border-radius:7px}
+html[data-rooted-tabs="left"] body.chrome .tab:hover .x,html[data-rooted-tabs="right"] body.chrome .tab:hover .x,html[data-rooted-tabs="left"] body.chrome .tab.active .x,html[data-rooted-tabs="right"] body.chrome .tab.active .x,html[data-rooted-tabs="left"] body.chrome .tab:focus-within .x,html[data-rooted-tabs="right"] body.chrome .tab:focus-within .x{opacity:.8}
+html[data-rooted-tabs="left"] body.chrome .tab.closing,html[data-rooted-tabs="right"] body.chrome .tab.closing{height:0!important;min-height:0!important;opacity:0}
+html[data-rooted-tabs="left"] body.chrome #newtab,html[data-rooted-tabs="right"] body.chrome #newtab{flex:none!important;display:flex!important;align-items:center;justify-content:flex-start;gap:9px;width:100%!important;height:34px!important;min-height:34px!important;margin:0!important;padding:0 10px!important;border:0!important;border-radius:10px;color:var(--muted);font-size:13px}
+html[data-rooted-tabs="left"] body.chrome #newtab:hover,html[data-rooted-tabs="right"] body.chrome #newtab:hover{background:color-mix(in srgb,var(--surface) 80%,transparent);color:var(--text)}
+html[data-rooted-tabs="left"] body.chrome #newtab:after,html[data-rooted-tabs="right"] body.chrome #newtab:after{content:"Новая вкладка"!important;margin:0!important;font-size:13px!important}
+html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="right"] body.chrome .tabs-scroll{display:none!important}
+/* bottom band */
+html[data-rooted-tabs="bottom"] body.chrome{--tabs-height:var(--rooted-tabs-height,34px);--toolbar-height:var(--rooted-toolbar-height,30px);--bookmarks-height:var(--rooted-bookmarks-height,26px);display:flex!important;flex-direction:column!important;justify-content:flex-end}
+html[data-rooted-tabs="bottom"] body.chrome #bookmarksbar{order:1;height:var(--rooted-bookmarks-height,26px);border-bottom:0!important;border-top:1px solid var(--line)}
+html[data-rooted-tabs="bottom"] body.chrome #toolbar{order:2;height:var(--rooted-toolbar-height,30px);border-bottom:0!important;border-top:1px solid var(--line)}
+html[data-rooted-tabs="bottom"] body.chrome #tabstrip{order:3;height:var(--rooted-tabs-height,34px);border-bottom:0!important;border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+html[data-rooted-tabs="bottom"] body.chrome #tabswrap,html[data-rooted-tabs="bottom"] body.chrome #tabs,html[data-rooted-tabs="bottom"] body.chrome #wincontrols{height:calc(var(--rooted-tabs-height,34px) - 6px)}
+html[data-rooted-tabs="bottom"] body.chrome .tab{height:calc(var(--rooted-tabs-height,34px) - 6px)}
+html[data-rooted-tabs="bottom"] body.chrome .tab.active:after{content:"";position:absolute;left:12px;right:12px;top:-1px;height:2px;border-radius:0 0 2px 2px;background:var(--accent)}
