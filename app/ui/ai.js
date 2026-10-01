@@ -745,10 +745,18 @@
     }
     return list;
   }
+  const SUBAGENT_LINGER=2500;let subagentSweep=0;
   function renderSubagents(run){
     const box=$("subagentTasks");const pool=run?.pool||poolStore().get(chat.id||chat);
     if(!box||(run&&run.chat!==chat))return;
-    const jobs=pool?pool.snapshot():[];box.dataset.chatId=chat.id;box.hidden=!jobs.length;
+    // Hotfix 4: the live box shows running sub-agents only. A finished or
+    // stopped job lingers SUBAGENT_LINGER ms so the final status is visible,
+    // then leaves the panel (its result stays in the chat and in the pool for
+    // subagent action:"status"/"list").
+    const now=Date.now();let next=Infinity;
+    const jobs=(pool?pool.snapshot():[]).filter(job=>{if(job.status==='running')return true;const ended=pool.jobs.get(job.id)?.endedAt;if(!ended)return false;const left=ended+SUBAGENT_LINGER-now;if(left<=0)return false;next=Math.min(next,left);return true;});
+    clearTimeout(subagentSweep);if(next<Infinity)subagentSweep=setTimeout(()=>renderSubagents(null),next+20);
+    box.dataset.chatId=chat.id;box.hidden=!jobs.length;
     const rows=new Map([...box.children].map(row=>[row.dataset.id,row]));
     for(const [id,row] of rows)if(!jobs.some(j=>j.id===id))row.remove();
     for(const job of jobs){
