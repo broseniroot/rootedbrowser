@@ -69,9 +69,10 @@
     main { width: 100%; flex: 1; display: flex; align-items: center; padding: 36px 24px 52px; }
     .launchpad { width: 100%; max-width: 744px; margin: 0 auto; animation: arrive .48s ease both; }
     .hero { margin-bottom: 32px; }
-    .dayline { display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--muted); font-size: 14px; margin-bottom: 12px; }
+    .dayline { display: flex; align-items: center; justify-content: flex-start; gap: 10px; color: var(--muted); font-size: 14px; margin-bottom: 12px; }
     .date::first-letter { text-transform: uppercase; }
     .clock { font-variant-numeric: tabular-nums; letter-spacing: .6px; }
+    .clock:not(:empty)::before { content: "·"; margin-right: 10px; opacity: .55; }
     h1 { font-size: clamp(34px, 4.6vw, 52px); line-height: 1.15; font-weight: 500; letter-spacing: -1.9px; }
     .accent-dot { color: var(--accent); }
     .search { display: flex; align-items: center; gap: 16px; min-height: 76px; padding: 12px 14px 12px 24px; border: 1px solid var(--control-line); border-radius: 12px; background: var(--surface); transition: border-color .18s, box-shadow .18s, background .18s; }
@@ -833,28 +834,6 @@
         requestAnimationFrame(() => { if (Math.abs(nav.scrollTop - (Number(saved) || 0)) > 1) restore(saved); });
       } else if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
       else restore(0);
-      // Owner round 4: on the narrow layout (AI panel open) the sections are a
-      // horizontal chip row — the vertical wheel scrolls it sideways, and the
-      // current section is brought into view.
-      const horizontal = () => getComputedStyle(nav).flexDirection === "row" && nav.scrollWidth > nav.clientWidth + 1;
-      nav.addEventListener("wheel", (e) => {
-        if (!horizontal() || e.ctrlKey) return;
-        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-        if (!delta) return;
-        e.preventDefault();
-        nav.scrollLeft += e.deltaMode === 1 ? delta * 32 : delta;
-      }, { passive: false });
-      const reveal = () => {
-        if (!horizontal()) return;
-        const active = nav.querySelector('[aria-current="page"]');
-        if (!active) return;
-        const a = active.getBoundingClientRect(), n = nav.getBoundingClientRect();
-        if (a.left < n.left + 12) nav.scrollLeft -= n.left + 12 - a.left;
-        else if (a.right > n.right - 18) nav.scrollLeft += a.right - (n.right - 18);
-      };
-      requestAnimationFrame(reveal);
-      let revealTimer = 0;
-      addEventListener("resize", () => { clearTimeout(revealTimer); revealTimer = setTimeout(reveal, 120); });
     }
     document.querySelectorAll("[data-go]").forEach((a) =>
       a.addEventListener("click", (e) => {
