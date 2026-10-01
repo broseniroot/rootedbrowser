@@ -1907,6 +1907,8 @@
       if (raw.hidden === true) item.hidden = true;
       if (raw.motion === "none") item.motion = "none";
       if (Number.isFinite(Number(raw.order))) item.order = Math.trunc(Number(raw.order));
+      // §9: per-element DPI/size — percent, applied as CSS zoom (layout-aware).
+      if (raw.scale != null && Number.isFinite(Number(raw.scale)) && Number(raw.scale) !== 100) item.scale = clamp(raw.scale, 50, 300, 100);
       const transition = cleanString(raw.transition, 2048), animation = cleanString(raw.animation, 2048);
       if (transition) item.transition = transition;
       if (animation) item.animation = animation;
@@ -2129,7 +2131,7 @@
     for (const [id, item] of Object.entries(value.elements)) {
       const rules = declaration(item.style);
       const motionRules = item.motion === "none" ? "transition:none!important;animation:none!important;" : motion.enabled ? `${item.transition ? `transition:${String(item.transition).replace(/[;}]/g, "")};` : ""}${item.animation ? `animation:${String(item.animation).replace(/[;}]/g, "")};` : ""}` : "";
-      const extra = `${item.hidden ? "display:none!important;" : ""}${Number.isFinite(item.order) ? `order:${item.order};` : ""}${motionRules}`;
+      const extra = `${item.hidden ? "display:none!important;" : ""}${Number.isFinite(item.order) ? `order:${item.order};` : ""}${Number.isFinite(item.scale) && item.scale !== 100 ? `zoom:${item.scale}%;` : ""}${motionRules}`;
       if (rules || extra) css.push(`${ELEMENTS[id]}{${rules}${rules && extra ? ";" : ""}${extra}}`);
     }
     value.layout.toolbarOrder.forEach((part, order) => {
