@@ -107,15 +107,32 @@
     let envBox = null, headersBox = null;
     if (primary) f.append(el("p", "mcp-account-hint", "Ключи основного аккаунта меняются кнопкой «Изменить» у сервера; здесь — только название."));
     else if (preset) {
+      // Shared app-level fields (Telegram api_id/api_hash, Steam Web API key…)
+      // are inherited from the primary account; an extra account only adds its
+      // own login data. They stay overridable under «Свои ключи приложения».
+      const primaryHas = (field) => field.secret ? (s.secretsSet || []).includes(field.key) : !!s.values?.[field.key];
+      const own = (field) => field.secret ? (account?.secretsSet || []).includes(field.key) : !!account?.values?.[field.key];
+      const inherited = (preset.fields || []).filter((field) => field.shared && primaryHas(field));
+      let sharedBox = null;
+      if (inherited.length) {
+        sharedBox = el("details", "mcp-account-shared");
+        sharedBox.open = inherited.some(own);
+        sharedBox.append(el("summary", "", "Свои ключи приложения (необязательно): " + inherited.map((field) => field.label).join(", ")));
+        fieldsBox.append(el("p", "mcp-account-hint", inherited.map((field) => field.label).join(" и ") + " берутся из основного аккаунта — вводить их заново не нужно."));
+      }
+      if (preset.accountHint) fieldsBox.append(el("p", "mcp-account-hint", preset.accountHint));
       for (const field of preset.fields || []) {
-        const label = el("label", "mcp-form-field"); label.append(el("span", "", field.label + (field.required ? " *" : "")));
+        const shared = inherited.includes(field);
+        const label = el("label", "mcp-form-field"); label.append(el("span", "", field.label + (field.required && !shared ? " *" : "")));
         const input = el("input", "p6-field"); input.type = field.secret ? "password" : "text"; input.autocomplete = "off"; input.spellcheck = false;
         const saved = field.secret && (account?.secretsSet || []).includes(field.key);
         input.placeholder = saved ? "сохранено — оставьте пустым" : field.placeholder || "";
         if (!field.secret && account?.values?.[field.key]) input.value = account.values[field.key];
+        if (shared && !saved && !input.value) input.placeholder = "как у основного аккаунта";
         input.dataset.key = field.key; input.dataset.secret = field.secret ? "1" : ""; input.dataset.saved = saved ? "1" : "";
-        label.append(input); fieldsBox.append(label);
+        label.append(input); (shared ? sharedBox : fieldsBox).append(label);
       }
+      if (sharedBox) fieldsBox.append(sharedBox);
       if (preset.browserCookies?.length) fieldsBox.append(el("p", "mcp-account-hint", "Вход на сайте (cookies браузера) общий для всех аккаунтов этого сервера."));
       f.append(fieldsBox);
     } else {

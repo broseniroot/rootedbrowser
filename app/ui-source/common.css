@@ -1620,3 +1620,13 @@ body[data-page=downloads] #downloadsEmpty{padding:42px 16px;margin:0;text-align:
 .mcp-account-form{display:grid;gap:10px;padding:12px;border:1px solid var(--control-line,var(--line));border-radius:12px;background:var(--bg)}
 .mcp-account-form h4{margin:0;font-size:14px}.mcp-account-fields,.mcp-kv-list{display:grid;gap:8px}.mcp-account-hint{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
 body[data-page=downloads] .dl-row progress{-webkit-appearance:none;appearance:none;height:4px;border:0;border-radius:999px;background:var(--line);overflow:hidden}body[data-page=downloads] .dl-row progress::-webkit-progress-bar{background:var(--line);border-radius:999px}body[data-page=downloads] .dl-row progress::-webkit-progress-value{background:var(--accent);border-radius:999px;transition:width .25s ease}
+
+/* Owner round 4 (restored): the field wrapper (.search-field:focus-within) already draws the
+   focus ring; the generic .page-main input:focus glow drew a second inner box. */
+.search-field input:focus,.search-field input:focus-visible{box-shadow:none!important;outline:none!important;background:transparent!important}
+/* Narrow chip row: a thin scrollbar on hover so it is visibly scrollable. */
+@media (max-width:700px){.sidebar .nav-list{scrollbar-width:thin;scrollbar-color:transparent transparent;padding-bottom:2px}.sidebar .nav-list:hover{scrollbar-color:color-mix(in srgb,var(--muted) 45%,transparent) transparent}.sidebar .nav-list::-webkit-scrollbar{display:block;height:3px}.sidebar .nav-list:hover::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 45%,transparent);border-radius:3px}}
+/* r8 hotfix 6: shared app-level MCP fields inherited by extra accounts */
+.mcp-account-shared{display:grid;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.mcp-account-shared>summary{cursor:pointer;color:var(--muted);font-size:12px}
+.mcp-account-shared[open]>summary{margin-bottom:4px}
