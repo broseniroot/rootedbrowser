@@ -43,7 +43,7 @@
     const box=document.getElementById('url-wrap').getBoundingClientRect();
     if(box.width<1||box.height<1){close(true);return;}
     const sent=model;
-    quiet({cmd:'omniboxPresent',model,rows,selected,query:input.value,engine,online,status,x:box.x,bottom:box.bottom,width:box.width}).then(result=>{if(sent===model&&result?.shown===false&&open){open=false;a11y();}});
+    quiet({cmd:'omniboxPresent',model,rows,selected,query:input.value,engine,online,status,x:box.x,bottom:box.bottom,top:box.top,width:box.width}).then(result=>{if(sent===model&&result?.shown===false&&open){open=false;a11y();}});
   }
   function applyRows(next){
     if(!editing||composing||locked||escapeClosed)return;
