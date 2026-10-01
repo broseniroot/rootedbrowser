@@ -737,6 +737,49 @@ void NotifyChanged() {
   if (auto shell = RootedShell::Primary()) shell->SettingsChanged();
 }
 
+// Every dangerous manifest permission is spelled out in the consent dialog.
+std::wstring DangerousPermissionsText(const ModuleRecord& module) {
+  static const std::pair<const char*, const wchar_t*> kDangerous[] = {
+      {"devtools", L"DevTools: полный контроль страниц (скрипты, сеть, cookies)"},
+      {"net.read", L"чтение сетевого трафика страниц"},
+      {"net.write", L"перехват и блокировка сетевых запросов"},
+      {"hooks.modify", L"изменение запросов и подмена ответов сайтов"},
+      {"cookies", L"чтение и изменение cookies сайтов"},
+      {"page.observe", L"отслеживание кликов, ввода в поля, форм и загрузок на страницах"},
+      {"page.read", L"чтение содержимого страниц и скриншоты"},
+      {"dom", L"управление страницами: клики и ввод от имени пользователя"},
+      {"shields.override", L"переопределение решений блокировщика"},
+      {"popups", L"перехват и перенаправление всплывающих окон"},
+      {"notify.remote", L"отправка уведомлений в Telegram/Discord"},
+      {"ai.control", L"управление ИИ-чатом"},
+      {"downloads", L"управление загрузками и открытие файлов"},
+      {"memory", L"чтение и запись памяти процесса браузера"}};
+  std::wstring out;
+  for (const auto& [permission, label] : kDangerous)
+    if (module.permissions.count(permission))
+      out += L"• " + CefString(permission).ToWString() + L" — " + label + L"\n";
+  return out;
+}
+
+// Static scan for ways the module can reach the network (URLs, page-side
+// fetch through DevTools, redirects, opening tabs to arbitrary addresses).
+std::wstring NetworkFindingsText(const ModuleRecord& module) {
+  bool ok = false;
+  const std::string code = ReadBounded(module.code_path, kCodeLimit, &ok);
+  if (!ok) return L"";
+  static const char* const kNeedles[] = {"http://", "https://", "ws://", "wss://", "fetch(",
+                                         "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon",
+                                         "devtools.send", "Runtime.evaluate", "redirectUrl",
+                                         "tabs.open", "nav.navigate", "notify.remote"};
+  std::wstring out;
+  for (const char* needle : kNeedles)
+    if (code.find(needle) != std::string::npos) {
+      if (!out.empty()) out += L", ";
+      out += CefString(needle).ToWString();
+    }
+  return out;
+}
+
 bool PromptTrust(const ModuleRecord& module) {
   HMODULE library = LoadLibraryW(L"comctl32.dll");
   if (!library) {
@@ -755,9 +798,12 @@ bool PromptTrust(const ModuleRecord& module) {
   const std::wstring name = CefString(module.name).ToWString();
   const std::wstring title = L"ROOTED — включение модуля";
   const std::wstring instruction = L"Модуль «" + name + L"» получает полный доступ к браузеру";
-  const std::wstring content =
+  std::wstring content =
       L"Страницы, запросы, DevTools, журналы и команды могут содержать личные данные. "
       L"Загружайте только модули, которым доверяете. Ответственность на вас.";
+  const std::wstring dangerous = DangerousPermissionsText(module);
+  if (!dangerous.empty())
+    content += L"\n\nОпасные разрешения из manifest.json:\n" + dangerous;
   TASKDIALOGCONFIG config{};
   config.cbSize = sizeof(config);
   config.hwndParent = RootedShell::Primary()
@@ -774,7 +820,18 @@ bool PromptTrust(const ModuleRecord& module) {
   BOOL verified = FALSE;
   const HRESULT hr = task_dialog(&config, &button, nullptr, &verified);
   FreeLibrary(library);
-  if (SUCCEEDED(hr)) return button == IDOK && verified;
+  if (SUCCEEDED(hr)) {
+    if (button != IDOK || !verified) return false;
+    // Second, separate acknowledgement when the code can talk to the internet.
+    const std::wstring network = NetworkFindingsText(module);
+    if (network.empty()) return true;
+    const std::wstring warning =
+        L"Модуль «" + name + L"» имеет доступ в интернет: в коде найдены сетевые вызовы или адреса (" +
+        network + L").\n\nОн может отправлять данные страниц, cookies и ввод на сторонние серверы. "
+        L"Включайте только если доверяете автору и понимаете риски.\n\nВключить модуль?";
+    return MessageBoxW(config.hwndParent, warning.c_str(), L"ROOTED — модуль имеет доступ в интернет",
+                       MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2 | MB_SETFOREGROUND) == IDYES;
+  }
   const std::wstring fallback=L"Не удалось открыть расширенное подтверждение. Модуль «"+name+L"» получит доступ к данным браузера. Всё равно включить?";
   return MessageBoxW(config.hwndParent,fallback.c_str(),L"Rooted — включение модуля",MB_ICONWARNING|MB_OKCANCEL|MB_DEFBUTTON2|MB_SETFOREGROUND)==IDOK;
 }

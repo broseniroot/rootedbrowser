@@ -1111,9 +1111,12 @@ var JSON = __rootedNativeJSON || {parse:__rootedJsonParse,stringify:function(val
     tabs: bind('tabs',['list','open','close','activate']),
     nav: bind('nav',['navigate','back','forward','reload']),
     dom: bind('dom',['snapshot','query','inspect','findText','waitFor','click','fill','select','scroll']),
-    page: bind('page',['extract','source','screenshot']),
+    page: bind('page',['extract','source','screenshot','observe','unobserve','observers']),
+    shields: bind('shields',['override','overrides','clearOverride']),
+    popups: bind('popups',['intercept','list','unintercept']),
+    notify: bind('notify',['remote']),
     net: bind('net',['start','log','responseBody']),
-    cookies: bind('cookies',['list','set','delete']),
+    cookies: bind('cookies',['list','set','delete','watch','unwatch']),
     ai: bind('ai',['chat','status']),
     registry:bind('registry',['list','own','revert']),
     system:bind('system',['list','get','watch','unwatch']),
@@ -1327,8 +1330,17 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     runtimes.push_back(runtime);
   }
   bridge.SetEventHandler([&](const std::string& name, const std::string& payload) {
+    // Owner-scoped events (page observers, popup/cookie watches, blocker
+    // overrides) carry targetModule and reach only the module that asked.
+    std::string target;
+    if (payload.find("\"targetModule\"") != std::string::npos) {
+      Json parsed;
+      if (Json::parse(payload, &parsed) && parsed.is_object())
+        target = parsed.get("targetModule").string();
+    }
     for (const auto& runtime : runtimes)
-      if (!runtime->finished() && bridge.IsSubscribed(runtime->id(), name))
+      if (!runtime->finished() && bridge.IsSubscribed(runtime->id(), name) &&
+          (target.empty() || runtime->id() == target))
         runtime->Queue(name, payload);
   });
   bool stopping = false;

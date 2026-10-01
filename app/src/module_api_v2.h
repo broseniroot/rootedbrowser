@@ -22,7 +22,8 @@ void RootedModuleV2RevertAll();
 std::string RootedModuleV2DesignJson();
 
 bool RootedModuleV2MediaReport(RootedShell*,CefRefPtr<CefBrowser>,CefRefPtr<CefDictionaryValue>,CefRefPtr<CefMessageRouterBrowserSide::Callback>);
-bool RootedModuleV2BeforeRequest(CefRefPtr<CefRequest>,std::string*,bool*);
+// respond receives the first matching action:"respond" spec (served by GetResourceHandler).
+bool RootedModuleV2BeforeRequest(CefRefPtr<CefRequest>,std::string*,bool*,CefRefPtr<CefDictionaryValue>* respond=nullptr);
 
 // Read-only DOM outline of an internal page, pushed by common.js so modules
 // and tools can inspect (never script) the surface they decorate.
