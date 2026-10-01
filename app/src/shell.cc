@@ -808,9 +808,14 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
     if(RootedModulesUiQuery(dict,callback))return true;
   }
 
+  // The assistant's MCP commands (mcpList/mcpTools/mcpCall/mcpSetup…) go to
+  // the panel dispatcher, which checks the real AI child + ai.html and calls
+  // RootedMcpQuery(from_ai=true). This gate is only for the settings page;
+  // it used to reject the AI panel too («MCP settings are user-only» in chat).
+  if(cmd.rfind("mcp",0)==0&&shell_->IsAI(browser))return shell_->HandlePanelCommand(browser, frame, dict, callback);
   if(cmd.rfind("mcp",0)==0){
     const std::string url=page_url();
-    if(shell_->IsAI(browser)||(url!="rooted://settings"&&url!="rooted://settings/"&&url.rfind("rooted://app/settings.html",0)!=0)){callback->Failure(-3,"MCP settings are user-only");return true;}
+    if((url!="rooted://settings"&&url!="rooted://settings/"&&url.rfind("rooted://app/settings.html",0)!=0)){callback->Failure(-3,"MCP settings are user-only");return true;}
     return RootedMcpQuery(cmd,dict,callback,false,true);
   }
   if(cmd.rfind("notifications",0)==0){

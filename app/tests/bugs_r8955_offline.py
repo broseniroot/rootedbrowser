@@ -163,6 +163,8 @@ check("r8 popups are DWM-rounded owned windows", "RootedPopupWindowInfo(wi,main_
 check("r8 Brave-like downloads popup with native file icons", "Последние скачанные файлы" in read("ui-source/downloads-popup.html") and "Все скачанные файлы" in read("ui-source/downloads-popup.html") and "downloadIcon" in read("ui-source/downloads.js") and "RootedFileIconDataUri" in shell and "SHGetFileInfoW" in read("src/import_wizard.cc"))
 check("r8 settings gates ignore #section fragments (MCP user-only bug)", 'find_first_of("#?")' in shell and 'if(cmd.rfind("mcp",0)==0){\n    const std::string url=page_url();' in shell)
 
+check("r8 AI panel MCP commands reach the panel dispatcher (not the settings gate)", 'if(cmd.rfind("mcp",0)==0&&shell_->IsAI(browser))return shell_->HandlePanelCommand(' in shell and 'if(cmd.rfind("mcp",0)==0)return RootedMcpQuery(cmd,d,cb,true,false);' in panels)
+
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")
     sys.exit(1)
