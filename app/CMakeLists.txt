@@ -74,6 +74,7 @@ add_executable(rooted WIN32
   src/automation_catalog.generated.h
   src/modules.cc
   src/module_api_v2.cc
+  src/module_ext.cc
   src/modules.h
   src/context_menu.cc
   src/process_lifecycle.cc

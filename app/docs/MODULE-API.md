@@ -1,6 +1,6 @@
 # ROOTED Module API v2
 
-> Сгенерировано из `api/rooted-api.source.json`, сверено с native dispatch. API revision: `api-f6fc9cc7ebee98aea1ba`.
+> Сгенерировано из `api/rooted-api.source.json`, сверено с native dispatch. API revision: `api-bdd07971ad76e2a84e1f`.
 
 ## Источник истины и обновление
 
@@ -72,6 +72,10 @@
 | `hooks.modify` | Request modification hooks (with hooks) |
 | `hotkeys.write` | Hotkeys |
 | `downloads` | Downloads |
+| `page.observe` | Page activity observation: clicks, input, forms, resources, element changes |
+| `shields.override` | Override Shields (blocker) decisions |
+| `popups` | Popup interception and routing |
+| `notify.remote` | Notifications to Telegram/Discord |
 <!-- /generated:permissions -->
 
 Базовые методы не требуют отдельного permission; `base` не является допустимым разрешением manifest. Разрешение `design` не существует.
@@ -191,6 +195,18 @@
 | `ui.unmount` | `ui` | `mountId` | rpc | available |
 | `ui.unmountAll` | `ui` | — | rpc | available |
 | `ui.update` | `ui` | `mountId` | rpc | available |
+| `page.observe` | `page.observe`, `events` | `events` | rpc | available |
+| `page.unobserve` | `page.observe` | — | rpc | available |
+| `page.observers` | `page.observe` | — | rpc | available |
+| `shields.override` | `shields.override` | `match`, `decision` | rpc | available |
+| `shields.overrides` | `shields.override` | — | rpc | available |
+| `shields.clearOverride` | `shields.override` | — | rpc | available |
+| `popups.intercept` | `popups` | — | rpc | available |
+| `popups.list` | `popups` | — | rpc | available |
+| `popups.unintercept` | `popups` | — | rpc | available |
+| `cookies.watch` | `cookies`, `events` | `url` | rpc | available |
+| `cookies.unwatch` | `cookies` | — | rpc | available |
+| `notify.remote` | `notify.remote` | `text` | rpc | available |
 <!-- /generated:methods -->
 
 ## Контракты и ограничения
@@ -1331,7 +1347,7 @@ List hooks owned by this module.
 
 ### `hooks.register`
 
-Declarative request.before rules only; no JS handler, priority or once support.
+Declarative request.before rules: block, redirect, headers or respond (serve the module's own response instead of the network).
 
 ```json
 {
@@ -1348,7 +1364,8 @@ Declarative request.before rules only; no JS handler, priority or once support.
       "enum": [
         "block",
         "redirect",
-        "headers"
+        "headers",
+        "respond"
       ]
     },
     "match": {
@@ -1366,6 +1383,35 @@ Declarative request.before rules only; no JS handler, priority or once support.
       "items": {
         "type": "string"
       }
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "statusText": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "contentType": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "body": {
+          "type": "string"
+        },
+        "bodyBase64": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": [
@@ -2481,8 +2527,351 @@ Updates html/css/js/slot of an owned mount and re-applies it live to open pages.
 }
 ```
 
+### `page.observe`
+
+Observe page activity on matching http(s) pages: clicks, input/change (values, passwords masked unless includePasswords), form submit, loaded resources (images, scripts, XHR…), text changes of watched selectors (price tracking). Delivers page.* events to this module only.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "match": {
+      "type": "string",
+      "maxLength": 2048,
+      "description": "URL glob of the page, * and ?; default *"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "click",
+          "input",
+          "change",
+          "submit",
+          "resource",
+          "mutation"
+        ]
+      },
+      "minItems": 1
+    },
+    "selector": {
+      "type": "string",
+      "maxLength": 512,
+      "description": "Only elements inside this CSS selector (click/input/change/submit)"
+    },
+    "watch": {
+      "type": "string",
+      "maxLength": 512,
+      "description": "CSS selector whose text is reported by page.mutation"
+    },
+    "resourceMatch": {
+      "type": "string",
+      "maxLength": 2048
+    },
+    "resourceTypes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "includeValues": {
+      "type": "boolean"
+    },
+    "includePasswords": {
+      "type": "boolean"
+    },
+    "throttleMs": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 60000
+    }
+  },
+  "required": [
+    "events"
+  ],
+  "additionalProperties": false
+}
+```
+
+### `page.unobserve`
+
+Remove one observer (observerId) or every observer of this module.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "observerId": {
+      "type": "string"
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+### `page.observers`
+
+List observers owned by this module.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+### `shields.override`
+
+Replace the blocker decision for matching requests: allow what Shields would block, block anything, or answer with the module's own response (stub script, image…). when=blocked applies only to requests Shields blocks; when=always applies to every matching request.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "match": {
+      "type": "string",
+      "maxLength": 2048
+    },
+    "host": {
+      "type": "string",
+      "maxLength": 255,
+      "description": "Page host glob"
+    },
+    "decision": {
+      "type": "string",
+      "enum": [
+        "allow",
+        "block",
+        "respond"
+      ]
+    },
+    "when": {
+      "type": "string",
+      "enum": [
+        "blocked",
+        "always"
+      ]
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "any",
+        "ads",
+        "trackers",
+        "telemetry"
+      ]
+    },
+    "response": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "statusText": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "contentType": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "body": {
+          "type": "string"
+        },
+        "bodyBase64": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "match",
+    "decision"
+  ],
+  "additionalProperties": false
+}
+```
+
+### `shields.overrides`
+
+List blocker overrides owned by this module.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+### `shields.clearOverride`
+
+Remove one blocker override (overrideId) or all overrides of this module.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "overrideId": {
+      "type": "string"
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+### `popups.intercept`
+
+Intercept popups and new-tab opens: notify only (allow), block, open as foreground/background tab, load in the opener tab, or redirect to another URL. Every match emits popup.opened to this module.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "match": {
+      "type": "string",
+      "maxLength": 2048
+    },
+    "opener": {
+      "type": "string",
+      "maxLength": 2048,
+      "description": "Opener page URL glob"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "allow",
+        "block",
+        "tab",
+        "background",
+        "current",
+        "redirect"
+      ]
+    },
+    "redirectUrl": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "userGestureOnly": {
+      "type": "boolean"
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+### `popups.list`
+
+List popup interceptors owned by this module.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+### `popups.unintercept`
+
+Remove one popup interceptor (interceptId) or all of this module.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "interceptId": {
+      "type": "string"
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+### `cookies.watch`
+
+Poll cookies of a URL and emit cookies.changed with added/removed/changed cookies.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "intervalMs": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 3600000
+    }
+  },
+  "required": [
+    "url"
+  ],
+  "additionalProperties": false
+}
+```
+
+### `cookies.unwatch`
+
+Stop one cookie watch (watchId) or all of this module.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "watchId": {
+      "type": "string"
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
+```
+
+### `notify.remote`
+
+Show a system notification and forward it to Telegram/Discord through the user's notification settings.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 4000
+    }
+  },
+  "required": [
+    "text"
+  ],
+  "additionalProperties": false
+}
+```
+
 ## События
 
-`tabs.changed`, `tab.opened`, `tab.closed`, `tab.activated`, `tab.moved`, `nav.started`, `nav.completed`, `download.started`, `download.progress`, `download.finished`, `shields.blocked`, `chrome.layout.changed`, `chrome.window.state`, `chrome.focus`, `system.changed`, `ai.request.started`, `ai.request.user`, `ai.thinking.delta`, `ai.thinking.final`, `ai.tool.call`, `ai.tool.result`, `ai.answer.delta`, `ai.answer.final`, `ai.error`, `ai.summary.started`, `ai.summary.completed`, `ai.subagent.started`, `ai.subagent.finished`, `ai.state`, `media.play`, `media.pause`, `media.ended`, `media.seeked`, `widget.event`, `design.changed`, `modules.changed`, `module.crashed`.
+`tabs.changed`, `tab.opened`, `tab.closed`, `tab.activated`, `tab.moved`, `nav.started`, `nav.completed`, `download.started`, `download.progress`, `download.finished`, `shields.blocked`, `chrome.layout.changed`, `chrome.window.state`, `chrome.focus`, `system.changed`, `ai.request.started`, `ai.request.user`, `ai.thinking.delta`, `ai.thinking.final`, `ai.tool.call`, `ai.tool.result`, `ai.answer.delta`, `ai.answer.final`, `ai.error`, `ai.summary.started`, `ai.summary.completed`, `ai.subagent.started`, `ai.subagent.finished`, `ai.state`, `media.play`, `media.pause`, `media.ended`, `media.seeked`, `widget.event`, `design.changed`, `modules.changed`, `module.crashed`, `page.click`, `page.input`, `page.change`, `page.submit`, `page.resource`, `page.mutation`, `popup.opened`, `shields.overridden`, `cookies.changed`.
 
 Список зарегистрированных имён — не обещание, что каждый producer активен. Подписка требует `events`; транспорт host объединяет подписки модулей.

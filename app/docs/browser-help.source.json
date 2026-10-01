@@ -143,8 +143,8 @@
     {
       "id": "module-api-v2",
       "title": "Module API v2: UI, система, ИИ, окно, медиа, память",
-      "keywords": "module api v2 модуль registry own revert ui.mount ui.update unmount newtab widget виджет system watch ai.chat ai.model ai.effort ai.mode raw complete skills subagent browser.chrome window title state media control hooks memory design.scopedApply",
-      "text": "Module API v2 использует ту же модель доверия и владение записями Override Registry. Дизайн модуля — только временный scoped-оверлей с разрешением `design.scoped`, не полный внутренний Design API. SDK в Windows JScript синхронный: вызов возвращает объект либо выбрасывает ошибку; Promise/async не требуются. В таблице status=unavailable означает заглушку, а не рабочую возможность; limited — частичную реализацию. Watch-регистрация, raw completion, запуск навыка и subagent через модульный RPC в этой сборке не реализованы. Память здесь — экспериментальный host-local доступ к памяти процесса с отдельным согласием, НЕ память ИИ-чата; browser RPC его отклоняет. Хуки поддерживают только декларативный request.before с action block/redirect/headers; произвольный JS-handler не поддерживается. Медиа-методы работают с HTML audio/video, а не с mute вкладки. Точные методы, permissions, обязательные параметры, транспорт и события получайте вызовом system.list; в ИИ — apiSchema(surface=module). Текст темы может отставать от кода, текущая схема и её apiRevision имеют приоритет. Справочник: rooted://app/rooted-module-api.md.",
+      "keywords": "module api v2 модуль registry own revert ui.mount ui.update unmount newtab widget виджет system watch ai.chat ai.model ai.effort ai.mode raw complete skills subagent browser.chrome window title state media control hooks memory design.scopedApply page.observe click input submit resource mutation price цена shields.override блокировщик popups.intercept попап cookies.watch notify.remote telegram respond подмена ответа",
+      "text": "Module API v2 использует ту же модель доверия и владение записями Override Registry. Дизайн модуля — только временный scoped-оверлей с разрешением `design.scoped`, не полный внутренний Design API. SDK в Windows JScript синхронный: вызов возвращает объект либо выбрасывает ошибку; Promise/async не требуются. В таблице status=unavailable означает заглушку, а не рабочую возможность; limited — частичную реализацию. Watch-регистрация, raw completion, запуск навыка и subagent через модульный RPC в этой сборке не реализованы. Память здесь — экспериментальный host-local доступ к памяти процесса с отдельным согласием, НЕ память ИИ-чата; browser RPC его отклоняет. Хуки — декларативный request.before с action block/redirect/headers/respond (respond отдаёт ответ модуля вместо сети: status, contentType, headers, body или bodyBase64); произвольный JS-handler не поддерживается. Медиа-методы работают с HTML audio/video, а не с mute вкладки. Точные методы, permissions, обязательные параметры, транспорт и события получайте вызовом system.list; в ИИ — apiSchema(surface=module). Текст темы может отставать от кода, текущая схема и её apiRevision имеют приоритет. Справочник: rooted://app/rooted-module-api.md. Расширения §9: page.observe (permission page.observe + events) — клики, ввод (input/change, пароли маскируются, includePasswords по желанию), отправка форм, загрузки ресурсов (картинки, скрипты, XHR; resourceMatch/resourceTypes) и изменение текста watch-селектора (page.mutation — слежение за ценами); события page.* приходят только модулю-владельцу. shields.override — свой результат вместо блокировщика: allow (пропустить заблокированное), block (when:always) или respond (заглушка); событие shields.overridden. popups.intercept — перехват попапов: allow (только событие popup.opened), block, tab, background, current, redirect. cookies.watch — опрос cookies URL и событие cookies.changed. notify.remote — уведомление в систему и Telegram/Discord. Опасные разрешения перечисляются в окне согласия при включении; если в коде найдены сетевые вызовы или адреса, показывается отдельное предупреждение «модуль имеет доступ в интернет».",
       "permissionRefs": [
         "tabs",
         "nav",
@@ -171,7 +171,11 @@
         "hooks",
         "hooks.modify",
         "hotkeys.write",
-        "downloads"
+        "downloads",
+        "page.observe",
+        "shields.override",
+        "popups",
+        "notify.remote"
       ]
     },
     {
