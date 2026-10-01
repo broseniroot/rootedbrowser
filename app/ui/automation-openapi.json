@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ROOTED JSON-RPC API",
-    "version": "api-f6fc9cc7ebee98aea1ba",
+    "version": "api-bdd07971ad76e2a84e1f",
     "description": "WebSocket JSON-RPC; x-rooted-methods is the method schema, not HTTP routes."
   },
   "paths": {},
@@ -1837,7 +1837,182 @@
           }
         }
       }
+    },
+    {
+      "name": "page.click",
+      "summary": "Клик по элементу на наблюдаемой странице (page.observe).",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "page.click",
+          "payload": {
+            "tabId": 17,
+            "url": "https://shop.example/item",
+            "selector": "#buy",
+            "tag": "button",
+            "text": "Купить",
+            "x": 120,
+            "y": 340,
+            "observerId": "obs-1",
+            "targetModule": "example.mod"
+          }
+        }
+      }
+    },
+    {
+      "name": "page.input",
+      "summary": "Ввод в поле (с задержкой throttleMs); пароли маскируются.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "page.input",
+          "payload": {
+            "tabId": 17,
+            "selector": "input[name=q]",
+            "name": "q",
+            "value": "ноутбук",
+            "observerId": "obs-1"
+          }
+        }
+      }
+    },
+    {
+      "name": "page.change",
+      "summary": "Изменение значения поля/чекбокса/select.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "page.change",
+          "payload": {
+            "tabId": 17,
+            "selector": "#agree",
+            "value": true
+          }
+        }
+      }
+    },
+    {
+      "name": "page.submit",
+      "summary": "Отправка формы: action, method и поля.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "page.submit",
+          "payload": {
+            "tabId": 17,
+            "action": "https://shop.example/login",
+            "method": "post",
+            "fields": [
+              {
+                "name": "login",
+                "value": "user"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "page.resource",
+      "summary": "Загружен ресурс страницы (картинка, скрипт, XHR…).",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "page.resource",
+          "payload": {
+            "tabId": 17,
+            "url": "https://cdn.example/a.png",
+            "type": "image",
+            "status": 200,
+            "mimeType": "image/png",
+            "bytes": 1024
+          }
+        }
+      }
+    },
+    {
+      "name": "page.mutation",
+      "summary": "Изменился текст элементов watch-селектора (например, цена).",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "page.mutation",
+          "payload": {
+            "tabId": 17,
+            "selector": ".price",
+            "texts": [
+              "1 990 ₽"
+            ],
+            "previous": [
+              "2 490 ₽"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "popup.opened",
+      "summary": "Сайт открывает попап/новую вкладку; action — решение перехватчика.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "popup.opened",
+          "payload": {
+            "openerTabId": 17,
+            "openerUrl": "https://site.example",
+            "url": "https://accounts.example/login",
+            "disposition": "popup",
+            "action": "tab"
+          }
+        }
+      }
+    },
+    {
+      "name": "shields.overridden",
+      "summary": "Модуль переопределил решение блокировщика.",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "shields.overridden",
+          "payload": {
+            "url": "https://ads.example/a.js",
+            "host": "site.example",
+            "decision": "respond",
+            "category": "ads"
+          }
+        }
+      }
+    },
+    {
+      "name": "cookies.changed",
+      "summary": "Изменились cookies наблюдаемого URL (cookies.watch).",
+      "notificationExample": {
+        "jsonrpc": "2.0",
+        "method": "event",
+        "params": {
+          "name": "cookies.changed",
+          "payload": {
+            "url": "https://site.example",
+            "added": [
+              {
+                "name": "sid",
+                "value": "…"
+              }
+            ],
+            "removed": [],
+            "changed": []
+          }
+        }
+      }
     }
   ],
-  "x-rooted-apiRevision": "api-f6fc9cc7ebee98aea1ba"
+  "x-rooted-apiRevision": "api-bdd07971ad76e2a84e1f"
 }

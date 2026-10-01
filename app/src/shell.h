@@ -484,6 +484,7 @@ class RootedShell {
   static RootedShell* OwnerForTab(int64_t id);
   static bool ForwardTab(int64_t id);
   static void BroadcastAI(const std::string& json);
+  static void ReinjectModuleObservers();
   void FocusContent();
   // Ask for confirmation when several tabs are open; force-close otherwise.
   void CloseWindow();

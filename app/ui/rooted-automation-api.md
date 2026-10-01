@@ -2469,6 +2469,208 @@ Worker модуля завершился или превысил init timeout.
 }
 ```
 
+### `page.click`
+
+Клик по элементу на наблюдаемой странице (page.observe). Событие адресовано модулю-владельцу правила (`targetModule`).
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "event",
+  "params": {
+    "name": "page.click",
+    "payload": {
+      "tabId": 17,
+      "url": "https://shop.example/item",
+      "selector": "#buy",
+      "tag": "button",
+      "text": "Купить",
+      "x": 120,
+      "y": 340,
+      "observerId": "obs-1",
+      "targetModule": "example.mod"
+    }
+  }
+}
+```
+
+### `page.input`
+
+Ввод в поле (с задержкой throttleMs); пароли маскируются. Событие адресовано модулю-владельцу правила (`targetModule`).
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "event",
+  "params": {
+    "name": "page.input",
+    "payload": {
+      "tabId": 17,
+      "selector": "input[name=q]",
+      "name": "q",
+      "value": "ноутбук",
+      "observerId": "obs-1"
+    }
+  }
+}
+```
+
+### `page.change`
+
+Изменение значения поля/чекбокса/select. Событие адресовано модулю-владельцу правила (`targetModule`).
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "event",
+  "params": {
+    "name": "page.change",
+    "payload": {
+      "tabId": 17,
+      "selector": "#agree",
+      "value": true
+    }
+  }
+}
+```
+
+### `page.submit`
+
+Отправка формы: action, method и поля. Событие адресовано модулю-владельцу правила (`targetModule`).
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "event",
+  "params": {
+    "name": "page.submit",
+    "payload": {
+      "tabId": 17,
+      "action": "https://shop.example/login",
+      "method": "post",
+      "fields": [
+        {
+          "name": "login",
+          "value": "user"
+        }
+      ]
+    }
+  }
+}
+```
+
+### `page.resource`
+
+Загружен ресурс страницы (картинка, скрипт, XHR…). Событие адресовано модулю-владельцу правила (`targetModule`).
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "event",
+  "params": {
+    "name": "page.resource",
+    "payload": {
+      "tabId": 17,
+      "url": "https://cdn.example/a.png",
+      "type": "image",
+      "status": 200,
+      "mimeType": "image/png",
+      "bytes": 1024
+    }
+  }
+}
+```
+
+### `page.mutation`
+
+Изменился текст элементов watch-селектора (например, цена). Событие адресовано модулю-владельцу правила (`targetModule`).
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "event",
+  "params": {
+    "name": "page.mutation",
+    "payload": {
+      "tabId": 17,
+      "selector": ".price",
+      "texts": [
+        "1 990 ₽"
+      ],
+      "previous": [
+        "2 490 ₽"
+      ]
+    }
+  }
+}
+```
+
+### `popup.opened`
+
+Сайт открывает попап/новую вкладку; action — решение перехватчика. Событие адресовано модулю-владельцу правила (`targetModule`).
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "event",
+  "params": {
+    "name": "popup.opened",
+    "payload": {
+      "openerTabId": 17,
+      "openerUrl": "https://site.example",
+      "url": "https://accounts.example/login",
+      "disposition": "popup",
+      "action": "tab"
+    }
+  }
+}
+```
+
+### `shields.overridden`
+
+Модуль переопределил решение блокировщика. Событие адресовано модулю-владельцу правила (`targetModule`).
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "event",
+  "params": {
+    "name": "shields.overridden",
+    "payload": {
+      "url": "https://ads.example/a.js",
+      "host": "site.example",
+      "decision": "respond",
+      "category": "ads"
+    }
+  }
+}
+```
+
+### `cookies.changed`
+
+Изменились cookies наблюдаемого URL (cookies.watch). Событие адресовано модулю-владельцу правила (`targetModule`).
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "event",
+  "params": {
+    "name": "cookies.changed",
+    "payload": {
+      "url": "https://site.example",
+      "added": [
+        {
+          "name": "sid",
+          "value": "…"
+        }
+      ],
+      "removed": [],
+      "changed": []
+    }
+  }
+}
+```
+
 ## 8. CDP / Playwright
 
 CDP — отдельный opt-in switch, выключенный по умолчанию. ROOTED выбирает свободный `9222+`, добавляет `--remote-debugging-address=127.0.0.1` и применяет изменение только после перезапуска. **На CDP нет Automation token: локальный клиент получает полный DevTools-доступ.**

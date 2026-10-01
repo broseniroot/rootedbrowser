@@ -56,7 +56,7 @@ SETTINGS_DESCRIPTOR_DOC = """## Дескриптор настроек (`manifest
 CODE = ("src/modules.cc", "src/module_api_v2.cc", "src/automation.cc",
         "src/module_host_main.cc", "src/ai.cc", "ui-source/design-api.js",
         "ui-source/ai-core.js", "ui-source/ai.js", "ui-source/module-design.js",
-        "src/shell.cc", "ui-source/build.py")
+        "src/shell.cc", "src/module_ext.cc", "ui-source/build.py")
 
 class ContractError(RuntimeError): pass
 

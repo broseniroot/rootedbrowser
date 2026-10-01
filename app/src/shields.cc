@@ -3,6 +3,7 @@
 #include "automation.h"
 #include "modules.h"
 #include "module_api_v2.h"
+#include "module_ext.h"
 
 #include <filesystem>
 #include <fstream>
@@ -229,7 +230,9 @@ class ShieldsRequestHandler : public CefResourceRequestHandler {
                                    CefRefPtr<CefRequest> request,
                                    CefRefPtr<CefCallback> callback) override {
     if (!request) return RV_CONTINUE;
-    std::string hook_redirect;bool hook_block=false;RootedModuleV2BeforeRequest(request,&hook_redirect,&hook_block);if(hook_block)return RV_CANCEL;
+    std::string hook_redirect;bool hook_block=false;RootedModuleV2BeforeRequest(request,&hook_redirect,&hook_block,&module_response_);if(hook_block)return RV_CANCEL;
+    // A module answers this request itself (hooks action "respond").
+    if (module_response_) return RV_CONTINUE;
     const std::string url = request->GetURL();
     if (url.rfind("http", 0) != 0 && url.rfind("ws", 0) != 0)
       return RV_CONTINUE;
@@ -243,6 +246,13 @@ class ShieldsRequestHandler : public CefResourceRequestHandler {
     const std::string page_host =
         FilterEngine::HostFromUrl(is_main_document || document.empty() ? url
                                                                       : document);
+    // Module blocker overrides with when:"always" run before the lists and
+    // regardless of the Shields toggle.
+    if (!is_main_document) {
+      const int verdict = RootedModuleExtShieldsDecision(url, page_host, "", false, &module_response_);
+      if (verdict == kShieldsBlock) return RV_CANCEL;
+      if (verdict == kShieldsRespond) return RV_CONTINUE;
+    }
     const Toggles toggles = TogglesFor(page_host);
     if (!toggles.shields) return RV_CONTINUE;
 
@@ -259,12 +269,17 @@ class ShieldsRequestHandler : public CefResourceRequestHandler {
         match = Engine().Match(probe, toggles.ads, toggles.trackers);
       }
       if (match.blocked) {
+        const char* category=match.category==Category::kAds?"ads":
+          match.category==Category::kTrackers?"trackers":"telemetry";
+        // A module may replace the blocker's verdict: let it through or
+        // answer with its own stub instead of a cancelled request.
+        const int verdict = RootedModuleExtShieldsDecision(url, page_host, category, true, &module_response_);
+        if (verdict == kShieldsRespond) return RV_CONTINUE;
+        if (verdict == kShieldsAllow) return RootedModulesIntercept(request)?RV_CANCEL:RV_CONTINUE;
         {
           std::unique_lock<std::shared_mutex> lock(g_lock);
           State().CountBlock(page_host, match.category);
         }
-        const char* category=match.category==Category::kAds?"ads":
-          match.category==Category::kTrackers?"trackers":"telemetry";
         RootedAutomationEmit("shields.blocked","{\"host\":\""+
           ShieldsState::JsonEscape(page_host)+"\",\"category\":\""+
           category+"\",\"count\":1}");
@@ -308,9 +323,20 @@ class ShieldsRequestHandler : public CefResourceRequestHandler {
     return RootedModulesIntercept(request)?RV_CANCEL:RV_CONTINUE;
   }
 
+  CefRefPtr<CefResourceHandler> GetResourceHandler(CefRefPtr<CefBrowser>,
+                                                  CefRefPtr<CefFrame>,
+                                                  CefRefPtr<CefRequest>) override {
+    return module_response_ ? RootedModuleExtResponseHandler(module_response_) : nullptr;
+  }
+
   void OnResourceLoadComplete(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,
-                              CefRefPtr<CefRequest>,CefRefPtr<CefResponse> response,
-                              URLRequestStatus,int64_t) override {
+                              CefRefPtr<CefRequest> request,CefRefPtr<CefResponse> response,
+                              URLRequestStatus status,int64_t received) override {
+    if (RootedModuleExtWantsResources()) {
+      std::string document = request ? request->GetFirstPartyForCookies().ToString() : std::string();
+      if (document.empty() && frame && frame->IsValid()) document = frame->GetURL().ToString();
+      RootedModuleExtResource(tab_id_, document, request, response, static_cast<int>(status), received);
+    }
     if(!main_navigation_||!frame||!frame->IsValid()||!frame->IsMain()||!response)return;
     const int http=response->GetStatus();if(http<400)return;
     CefPostTask(TID_UI,base::BindOnce([](RootedShell* shell,int64_t tab,int code){if(shell)shell->OnHttpStatus(tab,code);},shell_,tab_id_,http));
@@ -320,6 +346,7 @@ class ShieldsRequestHandler : public CefResourceRequestHandler {
   RootedShell* shell_=nullptr;
   int64_t tab_id_=0;
   bool main_navigation_=false;
+  CefRefPtr<CefDictionaryValue> module_response_;
   IMPLEMENT_REFCOUNTING(ShieldsRequestHandler);
   DISALLOW_COPY_AND_ASSIGN(ShieldsRequestHandler);
 };

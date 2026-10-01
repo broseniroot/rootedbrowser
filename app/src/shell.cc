@@ -9,6 +9,7 @@ void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "devtools.h"
 #include "modules.h"
 #include "module_api_v2.h"
+#include "module_ext.h"
 #include "shields.h"
 #include "scheme.h"
 #include "tab_drag.h"
@@ -321,7 +322,25 @@ bool ContentClient::OnBeforePopup(CefRefPtr<CefBrowser> browser,
     RootedRequestExternalProtocol(shell_->NativeWindow(), tab_id_, browser, frame, target_url.ToString(), user_gesture);
     return true;
   }
-  const std::string url = target_url.ToString();
+  std::string url = target_url.ToString();
+  // Module popup interceptors (popups.intercept) see every real popup first.
+  if (target_disposition == CEF_WOD_NEW_FOREGROUND_TAB ||
+      target_disposition == CEF_WOD_NEW_BACKGROUND_TAB ||
+      target_disposition == CEF_WOD_NEW_POPUP ||
+      target_disposition == CEF_WOD_NEW_WINDOW) {
+    const std::string opener = frame ? frame->GetURL().ToString() : std::string();
+    const std::string action = RootedModuleExtPopupDecision(
+        tab_id_, opener, &url, static_cast<int>(target_disposition), user_gesture);
+    if (action == "block") return true;
+    if (action == "current") {
+      if (browser && browser->GetMainFrame()) browser->GetMainFrame()->LoadURL(url);
+      return true;
+    }
+    if (action == "tab" || action == "background") {
+      shell_->NewTab(url, action == "tab");
+      return true;
+    }
+  }
   // Same-tab dispositions are navigations, not popups: keep them in the current
   // tab so an ordinary link never jumps into a new one.
   if (target_disposition == CEF_WOD_CURRENT_TAB ||
@@ -358,6 +377,25 @@ bool ContentClient::OnOpenURLFromTab(CefRefPtr<CefBrowser> browser,
     return true;
   }
   if (url.empty()) return false;
+  if (target_disposition == CEF_WOD_NEW_FOREGROUND_TAB ||
+      target_disposition == CEF_WOD_NEW_BACKGROUND_TAB ||
+      target_disposition == CEF_WOD_NEW_POPUP ||
+      target_disposition == CEF_WOD_NEW_WINDOW) {
+    std::string routed = url;
+    const std::string opener = frame ? frame->GetURL().ToString() : std::string();
+    const std::string action = RootedModuleExtPopupDecision(
+        tab_id_, opener, &routed, static_cast<int>(target_disposition), user_gesture);
+    if (action == "block") return true;
+    if (action == "current") {
+      if (browser && browser->GetMainFrame()) browser->GetMainFrame()->LoadURL(routed);
+      return true;
+    }
+    if (action == "tab" || action == "background") {
+      shell_->NewTab(routed, action == "tab");
+      return true;
+    }
+    if (routed != url) { shell_->NewTab(routed, true); return true; }
+  }
   // Nothing that arrives here can be scripted by the opener, so the disposition
   // alone decides the surface.
   switch (target_disposition) {
@@ -709,7 +747,7 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
                                bool,
                                CefRefPtr<Callback> callback) {
   CEF_REQUIRE_UI_THREAD();
-  if(frame&&frame->IsMain()&&!RootedTrustedPage(frame->GetURL().ToString())){auto value=CefParseJSON(request,JSON_PARSER_RFC);auto d=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;if(d&&d->GetString("cmd")=="moduleMediaReport")return RootedModuleV2MediaReport(shell_,browser,d,callback);callback->Failure(-3,"forbidden");return true;}
+  if(frame&&frame->IsMain()&&!RootedTrustedPage(frame->GetURL().ToString())){auto value=CefParseJSON(request,JSON_PARSER_RFC);auto d=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;if(d&&d->GetString("cmd")=="moduleMediaReport")return RootedModuleV2MediaReport(shell_,browser,d,callback);if(d&&d->GetString("cmd")=="modulePageEvent")return RootedModuleExtPageEvent(shell_,browser,d,callback);callback->Failure(-3,"forbidden");return true;}
   // Security gate: window.cefQuery() is injected into EVERY renderer context
   // (RootedApp::OnContextCreated has no scheme filter), so without this check
   // any web page could drive the shell — close tabs/windows, navigate, spawn
@@ -764,13 +802,7 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
 
   if(cmd.rfind("mcp",0)==0){
     const std::string url=frame->GetURL();
-    // The AI panel reaches this handler first (it is not only for pages): its
-    // own capabilities (mcpList/mcpTools/mcpCall, setup-card mcpSave/mcpTest)
-    // are routed with from_ai; settings pages manage servers.
-    if(shell_->IsAI(browser)&&url=="rooted://app/ai.html")return RootedMcpQuery(cmd,dict,callback,true,false);
-    const std::string page=url.substr(0,url.find_first_of("?#"));
-    const bool settings=page=="rooted://settings"||page=="rooted://settings/"||page=="rooted://app/settings.html";
-    if(shell_->IsAI(browser)||!settings){callback->Failure(-3,"MCP settings are user-only");return true;}
+    if(shell_->IsAI(browser)||(url!="rooted://settings"&&url!="rooted://settings/"&&url.rfind("rooted://app/settings.html",0)!=0)){callback->Failure(-3,"MCP settings are user-only");return true;}
     return RootedMcpQuery(cmd,dict,callback,false,true);
   }
   if(cmd.rfind("notifications",0)==0){
@@ -2538,6 +2570,12 @@ void RootedShell::PresentAfterResize(){
     auto host=browser->GetHost();host->NotifyMoveOrResizeStarted();
     ::RedrawWindow(host->GetWindowHandle(),nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
   }
+}
+
+// Module page observers registered after a page loaded reach it here.
+void RootedShell::ReinjectModuleObservers(){
+  for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;
+    for(const auto& tab:s->tabs_)if(tab.browser&&tab.browser->GetMainFrame()&&!RootedTrustedPage(tab.url))RootedModuleExtInjectObservers(tab.browser->GetMainFrame());}
 }
 
 void RootedShell::SettingsChanged(){

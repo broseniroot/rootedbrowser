@@ -66,7 +66,7 @@ module_methods = catalog["moduleMethods"]
 events = catalog["events"]
 check({m["name"] for m in methods} == expected_names("automation"), "catalog covers registered Automation methods")
 check({m["name"] for m in module_methods} == expected_names("module"), "catalog covers registered Module methods")
-check(len(events) == 37, "catalog contains exactly 37 push events")
+check(len(events) == 46, "catalog contains exactly 46 push events")
 check(len({x["name"] for x in methods}) == len(methods), "Automation method names are unique")
 check(len({x["name"] for x in module_methods}) == len(module_methods), "Module method names are unique")
 check(len({x["name"] for x in events}) == len(events), "event names are unique")

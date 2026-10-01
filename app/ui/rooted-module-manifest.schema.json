@@ -68,7 +68,11 @@
           "hooks",
           "hooks.modify",
           "hotkeys.write",
-          "downloads"
+          "downloads",
+          "page.observe",
+          "shields.override",
+          "popups",
+          "notify.remote"
         ]
       }
     },

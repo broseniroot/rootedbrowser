@@ -98,7 +98,7 @@ openapi = json.loads(read("ui/automation-openapi.json"))
 manifest_schema = json.loads(read("docs/rooted-module-manifest.schema.json"))
 check(len(catalog["methods"]) == 32, "32 Automation methods")
 check(len(catalog["moduleMethods"]) == 57, "57 Module broker methods")
-check(len(catalog["events"]) == 37, "37 push events")
+check(len(catalog["events"]) == 46, "46 push events")
 check(openapi.get("openapi") == "3.1.0", "OpenAPI parses as 3.1")
 check(manifest_schema.get("$schema", "").endswith("2020-12/schema"), "manifest schema is 2020-12")
 setting_schema = manifest_schema["properties"]["settings"]["items"]

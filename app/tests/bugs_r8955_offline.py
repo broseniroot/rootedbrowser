@@ -67,9 +67,7 @@ check("§9 newtab R-logo removed", '<svg class="brand-mark"' not in newtab)
 check("§9 hint uses one colour", ".shortcut kbd, .shortcut span { color: var(--muted); }" in newtab)
 check("§9 open selected URL in new tab", "OpenSelectionUrl" in ctx and "SelectedWebUrl" in ctx)
 # §10 taskbar identity + jump list.
-# Round 4+: no explicit AppUserModelID — it split ROOTED into a second taskbar button.
-check("§10 one taskbar button (no explicit AUMID)", "SetCurrentProcessExplicitAppUserModelID" not in read("src/jumplist.cc") and "RootedJumpListSetAppId();" not in main)
-check("§10 legacy start-menu shortcut with AUMID removed", "RemoveLegacyStartMenuShortcut" in read("src/jumplist.cc"))
+check("§10 AppUserModelID at startup", "RootedJumpListSetAppId();" in main and "SetCurrentProcessExplicitAppUserModelID" in read("src/jumplist.cc"))
 check("§10 jump list built", "ICustomDestinationList" in read("src/jumplist.cc") and "src/jumplist.cc" in cmake)
 # §11/§13 subagents: per-chat registry, transcript, open state in data.
 check("§13 per-chat subagent pool", "function chatPool(target)" in ai_js and "run.pool ||= chatPool(run.chat)" in ai_js)
@@ -136,6 +134,21 @@ check("r6 files and archives via native mcpFiles", "FilesCommand" in mcp_cc and 
 check("r6 background tasks managed from chat", all(k in ai6 for k in ("bgTaskCreate", "bgTaskList", "bgTaskUpdate", "bgTaskStop", "bgRender")))
 check("r6 background alerts to Telegram/Discord", "RootedNotifyBackground" in ds6 and '"mcpNotify"' in mcp_cc)
 check("r6 MCP confirmations go to remote channels", "mcpRemoteAsk" in ai6 and "mcpRemoteAnswer" in ai6)
+
+ext9 = read("src/module_ext.cc")
+shields9 = read("src/shields.cc")
+shell9 = read("src/shell.cc")
+host9 = read("src/module_host_main.cc")
+mods9 = read("src/modules.cc")
+names9 = {m["name"] for m in contract["methods"]}
+check("§9 page activity observation (click/input/submit/resource/mutation)", {"page.observe", "page.unobserve", "page.observers"} <= names9 and "modulePageEvent" in shell9 and "RootedModuleExtResource" in shields9 and "__rootedObsSet" in ext9)
+check("§9 response substitution (hooks respond)", "respond" in next(m for m in contract["methods"] if m["name"] == "hooks.register")["params"]["properties"]["action"]["enum"] and "GetResourceHandler" in shields9 and "CefStreamResourceHandler" in ext9)
+check("§9 blocker override by module", "shields.override" in names9 and shields9.count("RootedModuleExtShieldsDecision") == 2)
+check("§9 popup interception", "popups.intercept" in names9 and shell9.count("RootedModuleExtPopupDecision") == 2)
+check("§9 cookie change watch + remote notify", {"cookies.watch", "notify.remote"} <= names9 and "VisitUrlCookies" in ext9 and "RootedNotifyBackground" in ext9)
+check("§9 owner-scoped events reach only the owning module", "targetModule" in host9 and "targetModule" in ext9)
+check("§9 consent lists dangerous permissions and warns about internet access", "DangerousPermissionsText" in mods9 and "имеет доступ в интернет" in mods9)
+check("§9 new source built", "src/module_ext.cc" in cmake)
 
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")

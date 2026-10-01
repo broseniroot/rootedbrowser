@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ui-source"))
 import api_contract as api
 
-EXPECTED = "tabs nav dom page.read net.read net.write cookies events storage settings ui devtools logs crash ai internal memory ai.control ai.raw design.scoped chrome media hooks hooks.modify hotkeys.write downloads".split()
+EXPECTED = "tabs nav dom page.read net.read net.write cookies events storage settings ui devtools logs crash ai internal memory ai.control ai.raw design.scoped chrome media hooks hooks.modify hotkeys.write downloads page.observe shields.override popups notify.remote".split()
 
 def data(path): return json.loads((ROOT/path).read_text(encoding="utf-8"))
 def text(path): return (ROOT/path).read_text(encoding="utf-8")
