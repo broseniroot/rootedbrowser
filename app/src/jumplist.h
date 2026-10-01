@@ -4,9 +4,8 @@
 #include <deque>
 #include <string>
 
-// Must run before the first window is created: groups every ROOTED window
-// under one taskbar button and binds the jump list to that identity.
-void RootedJumpListSetAppId();
+// No explicit AppUserModelID (see jumplist.cc): ROOTED shares the identity of
+// the user's pinned shortcut, so the jump list appears on that one button.
 // Debounced (3 s) rebuild of «Часто посещаемые» + «Недавно закрытые» +
 // «Задачи» (new tab/window/private window, sections). UI thread only.
 void RootedJumpListScheduleUpdate(const std::deque<std::string>& recently_closed);
@@ -15,4 +14,5 @@ void RootedJumpListTouch();
 // Immediate rebuild (startup / shutdown).
 void RootedJumpListUpdateNow(const std::deque<std::string>& recently_closed);
 
-inline constexpr wchar_t kRootedAppUserModelId[] = L"Rooted.Browser";
+// Only used to recognise the round-3 Start menu shortcut for removal.
+inline constexpr wchar_t kRootedLegacyAppUserModelId[] = L"Rooted.Browser";

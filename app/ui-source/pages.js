@@ -458,6 +458,15 @@
             }
           }),
         );
+        // In-page shortcuts to a category (e.g. «MCP-серверы → Открыть»).
+        document.querySelectorAll("[data-snav-jump]").forEach((b) =>
+          b.addEventListener("click", (e) => {
+            const link = links.find((a) => a.dataset.snav === b.dataset.snavJump);
+            if (!link) return;
+            e.preventDefault();
+            link.click();
+          }),
+        );
         if (groups.length) {
           addEventListener("scroll", spySchedule, { passive: true });
           addEventListener("resize", spySchedule);

@@ -422,8 +422,6 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // Main thread is now the CEF browser UI thread.
 
   ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-  // BUGS-r8955 §10: one taskbar identity for every window + the jump list.
-  RootedJumpListSetAppId();
   RootedShell::SetSessionPath(GetRootedDataDir() + L"\\session.json");
   RootedStorage::SetDataDir(GetRootedDataDir());
   // Ф4: filter lists + shield settings live under <profile>\filters\ and must

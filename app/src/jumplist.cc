@@ -80,7 +80,7 @@ IShellLinkW* MakeLink(const std::wstring& exe, const std::wstring& args, const s
 std::wstring KnownFolder(REFKNOWNFOLDERID id) {
   PWSTR raw = nullptr;
   std::wstring out;
-  if (SUCCEEDED(::SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &raw)) && raw) out = raw;
+  if (SUCCEEDED(::SHGetKnownFolderPath(id, KF_CREATE, nullptr, &raw)) && raw) out = raw;
   if (raw) ::CoTaskMemFree(raw);
   return out;
 }
@@ -168,70 +168,52 @@ void SaveRemoved(std::vector<std::wstring> removed) {
   RootedStorage::SetSetting("jumplistRemoved", CefString(all).ToString());
 }
 
-// No installer in the repo: the Start menu shortcut is created/upgraded by
-// the browser itself and carries the AppUserModelID, so the jump list and the
-// pinned taskbar button belong to the same identity (Inno [Icons]
-// AppUserModelID equivalent).
-void EnsureStartMenuShortcut(const std::wstring& exe) {
+// Owner feedback (round 4): an explicit AppUserModelID split ROOTED from the
+// user's pinned shortcut (custom icon) into a second taskbar button, and the
+// jump list landed only on that new button. ROOTED now keeps the default
+// exe-derived identity — the same one a plain pinned shortcut has — so there is
+// one button, the user's icon, and the jump list attaches to it. The Start
+// menu shortcut created by round 3 (it carries the explicit ID and would keep
+// regrouping) is removed again; shortcuts not created by ROOTED are untouched.
+void RemoveLegacyStartMenuShortcut(const std::wstring& exe) {
   static bool done = false;
   if (done) return;
   done = true;
   const std::wstring programs = KnownFolder(FOLDERID_Programs);
   if (programs.empty()) return;
   const std::wstring lnk = programs + L"\\Rooted.lnk";
+  if (::GetFileAttributesW(lnk.c_str()) == INVALID_FILE_ATTRIBUTES) return;
   IShellLinkW* link = nullptr;
   if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) return;
+  bool ours = false;
   IPersistFile* file = nullptr;
   if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file)))) {
-    bool write = true;
-    if (::GetFileAttributesW(lnk.c_str()) != INVALID_FILE_ATTRIBUTES && SUCCEEDED(file->Load(lnk.c_str(), STGM_READ))) {
+    if (SUCCEEDED(file->Load(lnk.c_str(), STGM_READ))) {
       wchar_t target[MAX_PATH] = {};
       link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH);
-      // Someone else's shortcut (another copy of ROOTED) is left alone.
-      write = _wcsicmp(target, exe.c_str()) == 0;
-      if (write) {
-        IPropertyStore* store = nullptr;
-        if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&store)))) {
-          PROPVARIANT current;
-          ::PropVariantInit(&current);
-          if (SUCCEEDED(store->GetValue(PKEY_AppUserModel_ID, &current)) && current.vt == VT_LPWSTR && current.pwszVal && wcscmp(current.pwszVal, kRootedAppUserModelId) == 0) write = false;
-          ::PropVariantClear(&current);
-          store->Release();
-        }
-      }
-    }
-    if (write) {
-      link->SetPath(exe.c_str());
-      link->SetArguments(L"");
-      link->SetIconLocation(exe.c_str(), 0);
-      link->SetDescription(L"ROOTED — браузер");
-      const size_t slash = exe.find_last_of(L"\\/");
-      if (slash != std::wstring::npos) link->SetWorkingDirectory(exe.substr(0, slash).c_str());
       IPropertyStore* store = nullptr;
-      if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&store)))) {
-        PROPVARIANT value;
-        if (SUCCEEDED(::InitPropVariantFromString(kRootedAppUserModelId, &value))) {
-          store->SetValue(PKEY_AppUserModel_ID, value);
-          store->Commit();
-          ::PropVariantClear(&value);
-        }
+      if (_wcsicmp(target, exe.c_str()) == 0 && SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&store)))) {
+        PROPVARIANT current;
+        ::PropVariantInit(&current);
+        ours = SUCCEEDED(store->GetValue(PKEY_AppUserModel_ID, &current)) && current.vt == VT_LPWSTR && current.pwszVal && wcscmp(current.pwszVal, kRootedLegacyAppUserModelId) == 0;
+        ::PropVariantClear(&current);
         store->Release();
       }
-      file->Save(lnk.c_str(), TRUE);
     }
     file->Release();
   }
   link->Release();
+  if (ours) ::DeleteFileW(lnk.c_str());
 }
 
 void Build(const std::deque<std::string>& closed) {
   const std::wstring exe = ExePath();
   if (exe.empty()) return;
   const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  EnsureStartMenuShortcut(exe);
+  RemoveLegacyStartMenuShortcut(exe);
   ICustomDestinationList* list = nullptr;
   if (SUCCEEDED(::CoCreateInstance(CLSID_DestinationList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&list)))) {
-    list->SetAppID(kRootedAppUserModelId);
+    // No SetAppID: the list belongs to the process's default identity.
     UINT slots = 10;
     IObjectArray* removed = nullptr;
     if (SUCCEEDED(list->BeginList(&slots, IID_PPV_ARGS(&removed)))) {
@@ -362,9 +344,6 @@ void RunPending(int serial) {
 
 }  // namespace
 
-void RootedJumpListSetAppId() {
-  ::SetCurrentProcessExplicitAppUserModelID(kRootedAppUserModelId);
-}
 
 void RootedJumpListScheduleUpdate(const std::deque<std::string>& recently_closed) {
   pending_closed = recently_closed;
