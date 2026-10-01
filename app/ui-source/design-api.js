@@ -20,7 +20,7 @@
   const GRADIENT_TYPES = ["linear", "radial", "conic"];
   const THEMES = ["dark", "light", "system"];
   const ACCENTS = ["mint", "ice", "sand", "lilac"];
-  const POSITIONS = ["top", "left", "right"];
+  const POSITIONS = ["top", "bottom", "left", "right"];
   const DENSITIES = ["compact", "comfortable", "spacious"];
   const SCOPES = ["chrome", "newtab", "internal", "settings", "design", "data", "downloads", "shields", "ai", "popup", "providers", "import", "hotkeys", "passwords", "automation", "modules", "history", "bookmarks", "menu", "downloadsPopup", "shieldsPopup", "confirm", "session", "error", "errorOffline", "errorDns", "errorTimeout", "errorTls", "errorConnection", "errorBlocked", "errorHttp", "errorOther"];
 
