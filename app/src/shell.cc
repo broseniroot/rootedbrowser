@@ -1325,7 +1325,7 @@ CefRect RootedShell::SessionRect() const {
   const UINT dpi=main_window_?::GetDpiForWindow(main_window_):96;RECT rc{};if(main_window_)::GetClientRect(main_window_,&rc);
   const RootedDesignGeometry design=RootedDesignCurrentGeometry();
   const CefRect chrome=ChromeRect();
-  const bool vertical=design.tabs_position!="top";
+  const bool vertical=design.tabs_position=="left"||design.tabs_position=="right";
   const int left=vertical&&design.tabs_position=="left"?chrome.width:0;
   const int right=vertical&&design.tabs_position=="right"?chrome.x:static_cast<int>(rc.right);
   const int h=::MulDiv(68,static_cast<int>(dpi),96);
@@ -1465,16 +1465,32 @@ int RootedShell::ToolbarH() const {
   // mode the top inset is zero; ChromeRect() supplies the side inset instead.
   const RootedDesignGeometry design=RootedDesignCurrentGeometry();
   if(design.tabs_position!="top")return 0;
+  return ChromeBandH();
+}
+int RootedShell::ChromeBandH() const {
+  const RootedDesignGeometry design=RootedDesignCurrentGeometry();
   const int css=design.tab_height+design.toolbar_height+
     (RootedStorage::Setting("showBar")=="0"?0:design.bookmarks_height);
   const UINT dpi=main_window_?::GetDpiForWindow(main_window_):96;
   return ::MulDiv(css,static_cast<int>(dpi),96);
+}
+CefRect RootedShell::ContentRect() const {
+  RECT rc{};if(main_window_)::GetClientRect(main_window_,&rc);
+  const RootedDesignGeometry design=RootedDesignCurrentGeometry();
+  const CefRect chrome=ChromeRect();
+  int x=0,y=0,right=rc.right,bottom=rc.bottom;
+  if(design.tabs_position=="left")x=chrome.width;
+  else if(design.tabs_position=="right")right=chrome.x;
+  else if(design.tabs_position=="bottom")bottom=chrome.y;
+  else y=chrome.height;
+  return CefRect(x,y,(std::max)(0,right-x),(std::max)(0,bottom-y));
 }
 
 CefRect RootedShell::ChromeRect() const {
   RECT rc{};if(main_window_)::GetClientRect(main_window_,&rc);
   const RootedDesignGeometry design=RootedDesignCurrentGeometry();
   if(design.tabs_position=="top")return CefRect(0,0,rc.right,ToolbarH());
+  if(design.tabs_position=="bottom"){const int band=(std::min)(static_cast<int>(rc.bottom),ChromeBandH());return CefRect(0,rc.bottom-band,rc.right,band);}
   const UINT dpi=main_window_?::GetDpiForWindow(main_window_):96;
   const int width=(std::min)(static_cast<int>(rc.right),
     ::MulDiv(design.chrome_width,static_cast<int>(dpi),96));
@@ -1528,9 +1544,11 @@ void RootedShell::Layout() {
   const bool fullscreen=IsFullscreen();
   const int w=rc.right,h=rc.bottom;
   const RootedDesignGeometry design=RootedDesignCurrentGeometry();
-  const bool vertical=!fullscreen&&design.tabs_position!="top";
+  const bool bottom_band=!fullscreen&&design.tabs_position=="bottom";
+  const bool vertical=!fullscreen&&design.tabs_position!="top"&&!bottom_band;
   const CefRect chrome=ChromeRect();
-  const int top=fullscreen?0:(vertical?0:chrome.height);
+  const int top=fullscreen?0:(vertical||bottom_band?0:chrome.height);
+  const int content_bottom=bottom_band?chrome.y:h;
   const int content_left=vertical&&design.tabs_position=="left"?chrome.width:0;
   const int content_right=vertical&&design.tabs_position=="right"?chrome.x:w;
   const int zoomed = ::IsZoomed(main_window_) ? 1 : 0;
@@ -1560,7 +1578,7 @@ void RootedShell::Layout() {
     browser->GetMainFrame()->ExecuteJavaScript(js, "rooted://app/layout", 0);
   };
   set_surface_geometry(ui_browser_, chrome.x, chrome.y);
-  RECT content{content_left,top,(std::max)(content_left,content_right-panel_w),h};auto active=ActiveBrowser();
+  RECT content{content_left,top,(std::max)(content_left,content_right-panel_w),content_bottom};auto active=ActiveBrowser();
   RECT page_content=content;
   page_content.right=rooted::AIPageRight(content_left,content_right,panel_w,ai_motion_active_ && show_ai);
   RootedLayoutDevTools(this,active?active->GetIdentifier():0,page_content);
@@ -1574,11 +1592,11 @@ void RootedShell::Layout() {
   if(active_hwnd&&motion_batch)motion_batch=::DeferWindowPos(motion_batch,active_hwnd,nullptr,
       content.left,content.top,content_w,content_h,SWP_NOZORDER|SWP_NOACTIVATE);
   if(ai_hwnd&&show_ai&&motion_batch)motion_batch=::DeferWindowPos(motion_batch,ai_hwnd,HWND_TOP,
-      content_right-panel_w,top,panel_target,(std::max)(0,h-top),SWP_NOACTIVATE);
+      content_right-panel_w,top,panel_target,(std::max)(0,content_bottom-top),SWP_NOACTIVATE);
   const bool positioned=motion_batch&&::EndDeferWindowPos(motion_batch);
   if(!positioned) {
     if(active_hwnd)::SetWindowPos(active_hwnd,nullptr,content.left,content.top,content_w,content_h,SWP_NOZORDER|SWP_NOACTIVATE);
-    if(ai_hwnd&&show_ai)::SetWindowPos(ai_hwnd,HWND_TOP,content_right-panel_w,top,panel_target,(std::max)(0,h-top),SWP_NOACTIVATE);
+    if(ai_hwnd&&show_ai)::SetWindowPos(ai_hwnd,HWND_TOP,content_right-panel_w,top,panel_target,(std::max)(0,content_bottom-top),SWP_NOACTIVATE);
   }
   if(ai_hwnd) {
     // BUGS-r8955 §21: a region rebuilt with bRedraw=TRUE on every 16 ms tick
@@ -1586,7 +1604,7 @@ void RootedShell::Layout() {
     // The parent already clips a child at its client edge, so a region is only
     // needed when a right-side vertical tab strip sits beyond content_right.
     const bool need_clip=show_ai&&content_right<w;
-    const int clip_w=need_clip?panel_w:-1,clip_h=need_clip?(std::max)(0,h-top):-1;
+    const int clip_w=need_clip?panel_w:-1,clip_h=need_clip?(std::max)(0,content_bottom-top):-1;
     if(ai_clip_width_!=clip_w||ai_clip_height_!=clip_h) {
       if(!need_clip) {
         if(SetWindowRgn(ai_hwnd,nullptr,FALSE)) {ai_clip_width_=-1;ai_clip_height_=-1;}
@@ -1719,7 +1737,10 @@ CefRect RootedShell::MenuRect() const {
   auto design=RootedDesignCurrentGeometry();
   int x=rc.right-w-::MulDiv(kMenuRightOffsetCSS,scale,96);
   int y=::MulDiv(design.tab_height,scale,96)+::MulDiv(4,scale,96);
-  if(design.tabs_position!="top"){
+  if(design.tabs_position=="bottom"){
+    // Chrome at the bottom: the menu card rises above the ≡ button.
+    y=(std::max)(0,static_cast<int>(rc.bottom)-::MulDiv(design.tab_height,scale,96)-::MulDiv(4,scale,96)-h);
+  }else if(design.tabs_position!="top"){
     const int side=::MulDiv(design.chrome_width,scale,96);y=8;
     x=design.tabs_position=="left"?side+8:rc.right-side-w-8;
   }
@@ -1994,16 +2015,9 @@ bool RootedShell::AdoptPopupTab(bool foreground,
 
   RECT rc;
   ::GetClientRect(main_window_, &rc);
-  const RootedDesignGeometry design = RootedDesignCurrentGeometry();
-  const CefRect chrome = ChromeRect();
-  const bool vertical = design.tabs_position != "top";
-  const int content_x = vertical && design.tabs_position == "left" ? chrome.width : 0;
-  const int content_right = vertical && design.tabs_position == "right" ? chrome.x : rc.right;
-  const int content_y = vertical ? 0 : chrome.height;
   // The popup lives inside the ROOTED window as a tab, never as a bare OS window.
-  window_info.SetAsChild(main_window_, CefRect(content_x, content_y,
-      (std::max)(0, content_right - content_x),
-      (std::max)(0, static_cast<int>(rc.bottom) - content_y)));
+  (void)rc;
+  window_info.SetAsChild(main_window_, ContentRect());
   window_info.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
   window_info.style &= ~WS_VISIBLE;
   settings.background_color = RootedThemeSurfaceArgb();
@@ -2056,15 +2070,9 @@ int64_t RootedShell::NewTab(std::string url, bool activate) {
 
   RECT rc;
   ::GetClientRect(main_window_, &rc);
-  const RootedDesignGeometry design=RootedDesignCurrentGeometry();
-  const CefRect chrome=ChromeRect();
-  const bool vertical=design.tabs_position!="top";
-  const int content_x=vertical&&design.tabs_position=="left"?chrome.width:0;
-  const int content_right=vertical&&design.tabs_position=="right"?chrome.x:rc.right;
-  const int content_y=vertical?0:chrome.height;
+  (void)rc;
   CefWindowInfo window_info;
-  window_info.SetAsChild(main_window_, CefRect(content_x,content_y,
-      (std::max)(0,content_right-content_x),(std::max)(0,static_cast<int>(rc.bottom)-content_y)));
+  window_info.SetAsChild(main_window_, ContentRect());
   window_info.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
   CefBrowserSettings settings;
   settings.background_color = RootedThemeSurfaceArgb();
@@ -2434,11 +2442,8 @@ void RootedShell::OnPageLoadFinished(int64_t id,const std::string& url,int statu
 }
 void RootedShell::EnsureErrorOverlay(){
   if(error_browser_||error_overlay_creating_||closing_)return;
-  error_overlay_creating_=true;RECT rc{};::GetClientRect(main_window_,&rc);const CefRect chrome=ChromeRect();
-  const RootedDesignGeometry d=RootedDesignCurrentGeometry();const bool vertical=d.tabs_position!="top";
-  const int x=vertical&&d.tabs_position=="left"?chrome.width:0;
-  const int right=vertical&&d.tabs_position=="right"?chrome.x:rc.right;const int y=vertical?0:chrome.height;
-  CefWindowInfo wi;wi.SetAsChild(main_window_,CefRect(x,y,(std::max)(0,right-x),(std::max)(0,static_cast<int>(rc.bottom)-y)));
+  error_overlay_creating_=true;
+  CefWindowInfo wi;wi.SetAsChild(main_window_,ContentRect());
   wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb();
   if(CefBrowserHost::CreateBrowser(wi,new ErrorOverlayClient(this),"rooted://app/error.html",bs,nullptr,nullptr))NoteBrowserCreated();else error_overlay_creating_=false;
 }

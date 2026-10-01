@@ -695,7 +695,11 @@ class RootedShell {
   // Design-aware chrome geometry. ToolbarH() is zero for vertical chrome;
   // ChromeRect() then occupies the configured left/right sidebar.
   int ToolbarH() const;
+  // Hotfix 5: height of a horizontal chrome band (top or bottom layout).
+  int ChromeBandH() const;
   CefRect ChromeRect() const;
+  // Page area outside the chrome (top band, bottom band or side bar).
+  CefRect ContentRect() const;
   void PushEvent(const std::string& json);
 
   bool browser_fullscreen_ = false, native_fullscreen_ = false;
