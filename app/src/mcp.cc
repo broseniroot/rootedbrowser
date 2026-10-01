@@ -77,10 +77,11 @@ const char kPresets[] = R"JSON([
  "env":{"TELEGRAM_SESSION_PATH":"{dataDir}\\mcp\\telegram\\session"},
  "description":"Ваш аккаунт Telegram (MTProto, не бот): чаты, поиск, медиа, отправка файлов, реакции, ответы, пересылка, папки, топики, истории.",
  "permissions":["Полный доступ к вашему аккаунту Telegram","Отправка сообщений от вашего имени"],
- "fields":[{"key":"apiId","label":"api_id","env":"TELEGRAM_API_ID","required":true,"placeholder":"1234567"},
-           {"key":"apiHash","label":"api_hash","secret":true,"env":"TELEGRAM_API_HASH","required":true},
+ "fields":[{"key":"apiId","label":"api_id","env":"TELEGRAM_API_ID","required":true,"shared":true,"placeholder":"1234567"},
+           {"key":"apiHash","label":"api_hash","secret":true,"env":"TELEGRAM_API_HASH","required":true,"shared":true},
            {"key":"password2fa","label":"Облачный пароль (если включён)","secret":true,"env":"TELEGRAM_2FA_PASSWORD"}],
  "setup":"Получите api_id и api_hash на https://my.telegram.org → API development tools. После включения вызовите инструмент telegram-login: появится QR-код, отсканируйте его в Telegram (Настройки → Устройства → Подключить устройство). Требуется Node.js (npx).",
+ "accountHint":"api_id и api_hash — ключи приложения, они берутся из основного аккаунта. Для нового аккаунта нужен только вход: после сохранения сделайте его активным и попросите ИИ войти — telegram-login покажет QR-код. Сессия хранится отдельно для каждого аккаунта.",
  "login":"telegram-login","confirm":"writes","requires":"node"},
 {"id":"discord","name":"Discord","icon":"chat","transport":"stdio","command":"npx","args":["-y","@pasympa/discord-mcp@2.2.0"],
  "description":"Discord через вашего бота: серверы, каналы, сообщения, вложения, упоминания, реакции, треды, роли.",
@@ -91,7 +92,7 @@ const char kPresets[] = R"JSON([
 {"id":"steam","name":"Steam","icon":"game","transport":"stdio","command":"node","args":["{exeDir}\\mcp\\steam-mcp.mjs"],
  "description":"Steam: локальный клиент (игры, запуск/установка/закрытие игры, загрузки, место), Web API (профиль, библиотека, друзья, достижения, обмены) и действия аккаунта через вход в браузере ROOTED (комментарии, профиль, приватность, инвентарь, маркет, трейды, друзья, желаемое).",
  "permissions":["Управление локальным клиентом Steam и закрытие запущенных игр Steam","Чтение профиля через Web API","Действия от имени аккаунта Steam через вход на steamcommunity.com в ROOTED"],
- "fields":[{"key":"apiKey","label":"Steam Web API key","secret":true,"env":"STEAM_API_KEY"},
+ "fields":[{"key":"apiKey","label":"Steam Web API key","secret":true,"env":"STEAM_API_KEY","shared":true},
            {"key":"steamId","label":"SteamID64","env":"STEAM_ID","placeholder":"7656119…"}],
  "browserCookies":[{"url":"https://steamcommunity.com/","env":"STEAM_COMMUNITY_COOKIE"},{"url":"https://store.steampowered.com/","env":"STEAM_STORE_COOKIE"}],
  "setup":"Ключ: https://steamcommunity.com/dev/apikey. SteamID64 виден в адресе профиля steamcommunity.com/profiles/<число>. Для комментариев, профиля, инвентаря, маркета и обменов войдите в Steam на steamcommunity.com и store.steampowered.com в ROOTED: сервер берёт этот вход сам, пароль не нужен. Требуется Node.js 18+.",
@@ -100,7 +101,7 @@ const char kPresets[] = R"JSON([
  "description":"Задачи для агента ZCode (GLM): написать модуль, код, исправление — и получить результат и изменённые файлы.",
  "permissions":["ZCode выполняет команды и меняет файлы в выбранной папке"],
  "fields":[{"key":"workdir","label":"Рабочая папка","env":"ZCODE_WORKDIR","placeholder":"C:\\Users\\…\\projects"},
-           {"key":"bin","label":"Путь к zcode.cjs (если не в PATH)","env":"ZCODE_BIN","placeholder":"%LOCALAPPDATA%\\Programs\\ZCode\\resources\\glm\\zcode.cjs"}],
+           {"key":"bin","label":"Путь к zcode.cjs (если не в PATH)","env":"ZCODE_BIN","shared":true,"placeholder":"%LOCALAPPDATA%\\Programs\\ZCode\\resources\\glm\\zcode.cjs"}],
  "setup":"Установите ZCode Desktop и войдите в аккаунт (учётные данные в ~/.zcode). Обёртка ROOTED запускает его через zcode-acp-server (npx). Требуется Node.js 22+.",
  "confirm":"all","requires":"node"}
 ])JSON";
@@ -218,6 +219,23 @@ CefRefPtr<CefDictionaryValue> FindAccount(CefRefPtr<CefDictionaryValue> server, 
       return a;
     }
   return nullptr;
+}
+
+// Field definitions of a server. Built-in presets always use the shipped list,
+// so flags such as "shared" also apply to servers saved by older builds.
+CefRefPtr<CefListValue> FieldsOf(CefRefPtr<CefDictionaryValue> server) {
+  if (auto preset = Preset(server->GetString("preset")))
+    if (auto f = preset->GetList("fields")) return f;
+  return server->GetList("fields");
+}
+
+// "shared" fields are app-level credentials (Telegram api_id/api_hash, a Steam
+// Web API key…): an extra account inherits them from the primary account
+// unless it sets its own value.
+bool PrimaryHas(CefRefPtr<CefDictionaryValue> server, CefRefPtr<CefDictionaryValue> f) {
+  const std::string key = f->GetString("key");
+  auto dict = server->GetDictionary(f->GetBool("secret") ? "secrets" : "values");
+  return dict && !dict->GetString(key).ToString().empty();
 }
 
 // ---------------------------------------------------------------- sessions
@@ -659,10 +677,13 @@ CefRefPtr<CefDictionaryValue> Runtime(CefRefPtr<CefDictionaryValue> server) {
     auto merged = server->Copy(false);
     auto env = merged->GetDictionary("env") ? merged->GetDictionary("env")->Copy(false) : CefDictionaryValue::Create();
     auto headers = merged->GetDictionary("headers") ? merged->GetDictionary("headers")->Copy(false) : CefDictionaryValue::Create();
-    // The primary account's plain field values must not leak into another account.
-    if (auto fields = merged->GetList("fields"))
+    // The primary account's plain field values must not leak into another
+    // account — except shared app-level fields the account left empty.
+    auto acc_values = acc->GetDictionary("values");
+    if (auto fields = FieldsOf(merged))
       for (size_t i = 0; i < fields->GetSize(); ++i)
         if (auto f = fields->GetDictionary(i); f && !f->GetBool("secret")) {
+          if (f->GetBool("shared") && !(acc_values && !acc_values->GetString(f->GetString("key")).ToString().empty())) continue;
           if (f->HasKey("env")) env->Remove(f->GetString("env"));
           if (f->HasKey("header")) headers->Remove(f->GetString("header"));
         }
@@ -684,8 +705,19 @@ CefRefPtr<CefDictionaryValue> Runtime(CefRefPtr<CefDictionaryValue> server) {
       }
     merged->SetDictionary("env", env);
     merged->SetDictionary("headers", headers);
-    merged->SetDictionary("secrets", acc->GetDictionary("secrets") ? acc->GetDictionary("secrets")->Copy(false) : CefDictionaryValue::Create());
-    merged->SetDictionary("values", acc->GetDictionary("values") ? acc->GetDictionary("values")->Copy(false) : CefDictionaryValue::Create());
+    auto acc_secrets = acc->GetDictionary("secrets") ? acc->GetDictionary("secrets")->Copy(false) : CefDictionaryValue::Create();
+    auto merged_values = acc_values ? acc_values->Copy(false) : CefDictionaryValue::Create();
+    // Shared fields the account did not override come from the primary account.
+    if (auto fields = FieldsOf(server))
+      for (size_t i = 0; i < fields->GetSize(); ++i)
+        if (auto f = fields->GetDictionary(i); f && f->GetBool("shared") && PrimaryHas(server, f)) {
+          const std::string key = f->GetString("key");
+          auto target = f->GetBool("secret") ? acc_secrets : merged_values;
+          if (target->GetString(key).ToString().empty())
+            target->SetString(key, server->GetDictionary(f->GetBool("secret") ? "secrets" : "values")->GetString(key));
+        }
+    merged->SetDictionary("secrets", acc_secrets);
+    merged->SetDictionary("values", merged_values);
     merged->SetString("accountName", acc->GetString("label"));
     server = merged;
   }
@@ -1012,7 +1044,7 @@ bool SaveAccount(CefRefPtr<CefDictionaryValue> d, std::string* error) {
   acc->SetString("label", label);
   auto secrets = existing && existing->GetDictionary("secrets") ? existing->GetDictionary("secrets")->Copy(false) : CefDictionaryValue::Create();
   auto env = CefDictionaryValue::Create(), headers = CefDictionaryValue::Create(), plain = CefDictionaryValue::Create();
-  auto fields = server->GetList("fields");
+  auto fields = FieldsOf(server);
   if (!server->GetString("preset").empty() && fields) {
     auto values = in->GetDictionary("values");
     for (size_t i = 0; i < fields->GetSize(); ++i) {
@@ -1021,12 +1053,13 @@ bool SaveAccount(CefRefPtr<CefDictionaryValue> d, std::string* error) {
       const std::string key = f->GetString("key");
       const std::string value = values ? values->GetString(key).ToString() : "";
       if (value.size() > 8192 || value.find_first_of("\r\n") != std::string::npos) { *error = "Слишком длинное или многострочное значение: " + key; return false; }
+      const bool inherited = f->GetBool("shared") && PrimaryHas(server, f);
       if (f->GetBool("secret")) {
         if (value == kKeep) continue;
         if (value.empty()) secrets->Remove(key); else secrets->SetString(key, value);
-        if (f->GetBool("required") && !secrets->HasKey(key)) { *error = "Заполните поле «" + f->GetString("label").ToString() + "»"; return false; }
+        if (f->GetBool("required") && !secrets->HasKey(key) && !inherited) { *error = "Заполните поле «" + f->GetString("label").ToString() + "»"; return false; }
       } else {
-        if (f->GetBool("required") && value.empty()) { *error = "Заполните поле «" + f->GetString("label").ToString() + "»"; return false; }
+        if (f->GetBool("required") && value.empty() && !inherited) { *error = "Заполните поле «" + f->GetString("label").ToString() + "»"; return false; }
         if (!value.empty()) {
           plain->SetString(key, value);
           if (f->HasKey("env")) env->SetString(f->GetString("env"), value);

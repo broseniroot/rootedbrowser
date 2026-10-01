@@ -123,6 +123,12 @@ check("§17 MCP consent required for new launch targets", "Нужно явное
 check("§17 MCP tools reach the model", "runtime.extraTools" in ai_core and "mcpRuntime()" in ai_js and "mcpSetup" in ai_js)
 check("§17 MCP settings page", "mcpSettings" in build_py and (ROOT / "ui-source/mcp-settings.js").exists() and (ROOT / "mcp/zcode-mcp.mjs").exists())
 
+# Round 4 (owner feedback on round 3), restored after a stale-tree push reverted it.
+check("r4 MCP has its own settings category", "('s-mcp','MCP-серверы'" in build_py and "data-snav-jump" in read("ui-source/pages.js"))
+check("r4 no inner focus box in search fields", ".search-field input:focus,.search-field input:focus-visible{box-shadow:none!important" in read("ui-source/common.css"))
+check("r4 private window has no extra omnibox outline", 'html[data-private="1"] #url-wrap' not in read("ui-source/chrome.css"))
+check("r4 jump list builds with this SDK (KF_FLAG_DEFAULT, AUMID defined)", "KF_FLAG_DEFAULT" in jump and "KF_CREATE" not in jump and "const wchar_t kRootedAppUserModelId[]" in jump and "kRootedAppUserModelId[] =" not in read("src/jumplist.h"))
+
 check("r5 MCP early exit reports exit code, stderr and log", "err_done" in mcp_cc and "GetExitCodeProcess" in mcp_cc and "stderr.log" in mcp_cc)
 
 cv6 = read("ui-source/chat-view.js")
@@ -181,6 +187,13 @@ check("r8 hotfix 5: MCP multi-account (settings + AI switch when allowed)", all(
 check("r8 hotfix 5: bottom tabs layout native + API", '"bottom"' in dz5 and "ContentRect()" in sh5 and "PlaceOmniboxAbove" in read("src/omnibox_policy.h") and '"bottom"' in read("ui-source/design-api.js"))
 check("r8 hotfix 5: downloads page uses popup-style rows", "dl-row" in dl5 and "dl-day" in dl5)
 check("r8 hotfix 5: rich presets use layouts and bundled media", all(x in dp5 for x in ('tabsPosition:"left"', 'tabsPosition:"right"', 'tabsPosition:"bottom"', "rooted://app/bg-nebula.webm", "rooted://app/bg-dunes.svg")) and '"/bg-nebula.webm"' in sch5 and '"video/webm"' in sch5 and "b64decode" in b5)
+
+# Round 8 hotfix 6: extra MCP accounts inherit shared app-level fields.
+tg6 = mcp5[mcp5.index('{"id":"telegram"'):mcp5.index('{"id":"discord"')]
+check("r8 hotfix 6: Telegram api_id/api_hash are shared app credentials", tg6.count('"shared":true') == 2 and '"accountHint"' in tg6 and '"key":"password2fa"' in tg6 and '"required":true,"shared":true' in tg6)
+check("r8 hotfix 6: extra account save skips inherited required fields", "PrimaryHas(server, f)" in mcp5 and "&& !inherited" in mcp5 and "FieldsOf(server)" in mcp5)
+check("r8 hotfix 6: runtime overlay inherits shared fields from the primary account", 'f->GetBool("shared") && PrimaryHas(server, f)' in mcp5 and "acc_secrets" in mcp5)
+check("r8 hotfix 6: account form hides inherited fields under an optional block", "mcp-account-shared" in mset5 and "берутся из основного аккаунта" in mset5 and "preset.accountHint" in mset5)
 
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")
