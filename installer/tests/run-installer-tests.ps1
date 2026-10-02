@@ -32,6 +32,13 @@ $Prof = Join-Path $env:LOCALAPPDATA "Rooted"
 $Docs = [Environment]::GetFolderPath("MyDocuments")
 $Desk = [Environment]::GetFolderPath("Desktop")
 $StartM = [Environment]::GetFolderPath("Programs")
+# Folders Windows and the test harness change on their own; not part of the
+# "nothing outside the install folder disappeared" check. On GitHub runners
+# %TEMP% is an 8.3 short path (C:\Users\RUNNER~1\...) while Get-ChildItem returns
+# long paths, so the temp folder is listed in both spellings.
+$Volatile = @($env:TEMP, (Join-Path $env:LOCALAPPDATA "Temp"),
+              (Join-Path $env:APPDATA "Microsoft\Windows\Recent\AutomaticDestinations"),
+              (Join-Path $env:APPDATA "Microsoft\Windows\Recent\CustomDestinations"))
 $script:AppDir = $App
 $script:Pass = 0; $script:Fail = 0; $script:Failed = @(); $script:Cur = ""
 
@@ -87,7 +94,7 @@ function Reset {
   }
   foreach ($root in @("HKCU:", "HKLM:")) { Remove-ItemProperty -Path "$root\Software\RegisteredApplications" -Name ROOTED -ErrorAction SilentlyContinue }
   Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce" -ErrorAction SilentlyContinue | Out-Null
-  foreach ($d in @($App, $Prof, "$Docs\rooted-test", "C:\Games", "$env:ProgramFiles\Rooted", "$env:USERPROFILE\outside-target")) {
+  foreach ($d in @($App, $Prof, "$Docs\rooted-test", "C:\Games", "$env:ProgramFiles\Rooted", "$env:USERPROFILE\outside-target", "$env:USERPROFILE\Rooted")) {
     if (Test-Path -LiteralPath $d) { cmd /c rmdir /s /q "`"$d`"" | Out-Null }
   }
   Get-ChildItem $env:LOCALAPPDATA -Directory -Filter "Rooted.backup-*" -ErrorAction SilentlyContinue | ForEach-Object { cmd /c rmdir /s /q "`"$($_.FullName)`"" | Out-Null }
@@ -121,7 +128,7 @@ function T-UninstallKeep {
   Junction "$App\docs-link" "$Docs\rooted-test"
   FakeProfile
   Set-Content "$Desk\foreign.txt" "keep"
-  $excl = @($App, $env:TEMP, "$StartM\Rooted.lnk", "$Desk\Rooted.lnk")
+  $excl = @($App, "$StartM\Rooted.lnk", "$Desk\Rooted.lnk") + $Volatile
   $before = Snapshot $env:USERPROFILE $excl
   Start-Process "$App\rooted.exe" | Out-Null
   Start-Process "$App\rooted_module_host.exe" -ArgumentList "--host" | Out-Null
@@ -140,8 +147,10 @@ function T-UninstallKeep {
   Check "foreign desktop file kept" { Test-Path "$Desk\foreign.txt" }
   Check "Setup handoff key removed" { -not (Test-Path 'HKCU:\Software\Rooted\Setup') }
   Check "no ROOTED process left" { -not (Get-Process rooted, rooted_module_host -ErrorAction SilentlyContinue) }
-  $after = Snapshot $env:USERPROFILE @($App, $env:TEMP)
-  Check "nothing outside the install folder disappeared" { -not (Compare-Object @($before) @($after) | Where-Object SideIndicator -eq "<=") }
+  $after = Snapshot $env:USERPROFILE (@($App) + $Volatile)
+  $gone = @(Compare-Object @($before) @($after) | Where-Object SideIndicator -eq "<=" | ForEach-Object InputObject)
+  $gone | Select-Object -First 20 | ForEach-Object { Write-Host "    gone: $_" }
+  Check "nothing outside the install folder disappeared" { $gone.Count -eq 0 }
   Check "journal written" { Get-ChildItem $env:TEMP -Filter "RootedUninstall-*.log" }
   Remove-Item "$Desk\foreign.txt" -Force
 }
@@ -203,8 +212,9 @@ function T-CommitFailure {
   Check "exit code 9 on failed commit" { (Setup $V2 lockfail) -eq 9 }
   Check "version unchanged" { (RegVal $UKey DisplayVersion) -eq $v -and ((Get-Content "$App\.rooted-install") -contains "version=$v") }
   Check "no pending/backup left" { -not (Test-Path "$App\.rooted-pending") -and -not (Test-Path "$App\.rooted-backup") }
+  # Hash only after the locker is gone: it holds resources.pak exclusively.
+  Stop-Process $lock -Force; $lock.WaitForExit(10000) | Out-Null
   Check "old files intact" { ManifestOk }
-  Stop-Process $lock -Force
 }
 
 function T-CleanProfileAndDelete {
@@ -224,10 +234,16 @@ function T-CleanProfileAndDelete {
 
 function T-ForbiddenDirs {
   Reset
-  foreach ($d in @("$env:WINDIR\Rooted", "$Desk\Rooted", $env:LOCALAPPDATA, $Prof, $env:USERPROFILE, "\\localhost\C$\Rooted")) {
+  foreach ($d in @("$env:WINDIR\Rooted", "$Desk\Rooted", $env:LOCALAPPDATA, $Prof, "\\localhost\C$\Rooted")) {
     Check "refused: $d" { (Setup $V1 forbidden @("/DIR=`"$d`"")) -ne 0 }
   }
   Check "nothing registered" { -not (Test-Path $UKey) }
+  # The home folder itself is never the target, but like any non-empty folder it
+  # gets \Rooted appended (§8 rules 1-2, same as tools/installer_paths.py).
+  $homeApp = Join-Path $env:USERPROFILE "Rooted"
+  Check "home folder -> <home>\Rooted, not the home itself" { ((Setup $V1 home @("/DIR=`"$env:USERPROFILE`"")) -eq 0) -and (Test-Path "$homeApp\rooted.exe") -and -not (Test-Path "$env:USERPROFILE\rooted.exe") }
+  $script:AppDir = $homeApp; Unins home-un | Out-Null; $script:AppDir = $App
+  Check "<home>\Rooted removed" { -not (Test-Path $homeApp) -and -not (Test-Path $UKey) }
   # A non-empty drive root is not used itself: it becomes C:\Rooted (§8 rule 2).
   Check "C:\ adjusted to C:\Rooted" { ((Setup $V1 drive-root @('/DIR="C:\"')) -eq 0) -and (Test-Path "C:\Rooted\rooted.exe") }
   $script:AppDir = "C:\Rooted"; Unins drive-root-un | Out-Null

@@ -200,8 +200,9 @@ rooted.exe (одно окно Win32 без рамки на каждое окно
    - проверка логотипа сравнивала байты PNG (на Windows другой zlib) → теперь сравнивает пиксели;
    - тест искал шаблон CI по старому пути;
    - Inno Setup переехал на GitHub Releases (старая ссылка — 404) → новая ссылка + проверка SHA-256;
-   - VS 2026 (MSVC 14.51) превращает устаревший `<experimental/coroutine>` из C++/WinRT (`device_auth.cc`, Windows Hello) в ошибку STL1011 → `_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS` в `app/CMakeLists.txt` (позже — перейти на C++20).
-   Дальше: досборка `rooted.exe` (C++ раундов 3–8 компилируется впервые, возможны ещё ошибки), сценарии на Windows, smoke-тест, артефакт `RootedSetup-<версия>.exe`.
+   - VS 2026 (MSVC 14.51) превращает устаревший `<experimental/coroutine>` из C++/WinRT (`device_auth.cc`, Windows Hello) в ошибку STL1011 → `_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS` в `app/CMakeLists.txt` (позже — перейти на C++20);
+   - ✅ `rooted.exe` собрался на Windows, установщики собрались (≈ 470 МБ после установки). Сценарии на Windows: 97 из 105. Все 8 падений — ошибки самих тестов, не установщика: `%TEMP%` на раннере — короткий путь `RUNNER~1`, поэтому временные файлы деинсталлятора считались «исчезнувшими»; хеш `resources.pak` считался, пока файл держал locker; `/DIR=%USERPROFILE%` по правилу 2 законно превращается в `%USERPROFILE%\Rooted` (так же в `installer_paths.py`), а тест ждал отказа — остальные 5 падений ForbiddenDirs были его следствием. Тесты исправлены в `run-installer-tests.ps1`.
+   Дальше: зелёные сценарии на Windows, smoke-тест настоящей сборки, артефакт `RootedSetup-<версия>.exe`.
 3. Живые проверки на Windows из §5 п. 9.
 4. Открытые вопросы владельцу: ярлык на рабочем столе по умолчанию; тёмное оформление мастера; `/UPDATE` только обновляет уже установленную копию (без установки с нуля).
 
