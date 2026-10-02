@@ -278,3 +278,88 @@ void RootedShell::ContextToAI(int64_t tab,const std::string& text,const std::str
  if(!ai_visible_)ToggleAI();
  if(ai_ready_&&ai_browser_)AiEvent(event);else{if(pending_ai_events_.size()>=8)pending_ai_events_.erase(pending_ai_events_.begin());pending_ai_events_.push_back(event);}
 }
+
+// ---------------------------------------------------------------------------
+// Chrome layer (tab strip / toolbar): a Brave-like tab menu on a tab, the
+// standard edit menu in text fields, and no page menu (Back/Print/View source)
+// anywhere else.
+namespace {
+enum TabMenuId {
+  TabMenuNewRight = MENU_ID_USER_FIRST + 400,
+  TabMenuNewWindow,
+  TabMenuReload,
+  TabMenuDuplicate,
+  TabMenuMute,
+  TabMenuClose,
+  TabMenuCloseOthers,
+  TabMenuCloseRight,
+  TabMenuReopen,
+};
+}  // namespace
+
+void UIClient::OnBeforeContextMenu(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame>,CefRefPtr<CefContextMenuParams> p,CefRefPtr<CefMenuModel> m){
+ CEF_REQUIRE_UI_THREAD();
+ menu_tab_=0;
+ const int64_t tab=shell_->TakeTabContextTarget();
+ if(p->IsEditable()&&!tab)return;  // omnibox: Cut / Copy / Paste
+ m->Clear();
+ if(tab&&shell_->IsChrome(b)&&shell_->BuildTabContextMenu(tab,m))menu_tab_=tab;
+}
+
+bool UIClient::OnContextMenuCommand(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefContextMenuParams>,int command_id,CefContextMenuHandler::EventFlags){
+ CEF_REQUIRE_UI_THREAD();
+ if(!menu_tab_||command_id<TabMenuNewRight||command_id>TabMenuReopen)return false;
+ const int64_t tab=menu_tab_;menu_tab_=0;
+ shell_->RunTabContextCommand(tab,command_id);
+ return true;
+}
+
+int64_t RootedShell::TakeTabContextTarget(){
+ const int64_t id=tab_context_target_;const bool fresh=id&&::GetTickCount64()-tab_context_time_<5000;
+ tab_context_target_=0;
+ return fresh&&Find(id)!=tabs_.end()?id:0;
+}
+
+bool RootedShell::BuildTabContextMenu(int64_t id,CefRefPtr<CefMenuModel> m){
+ TabIt it=Find(id);if(it==tabs_.end())return false;
+ size_t index=0;for(TabIt i=tabs_.begin();i!=it;++i)++index;
+ const size_t count=tabs_.size();
+ const bool muted=it->browser?it->browser->GetHost()->IsAudioMuted():it->muted;
+ m->AddItem(TabMenuNewRight,L"Новая вкладка справа");
+ m->AddItem(TabMenuNewWindow,L"Открыть вкладку в новом окне");
+ m->SetEnabled(TabMenuNewWindow,count>1&&!incognito_);
+ m->AddSeparator();
+ m->AddItem(TabMenuReload,L"Перезагрузить");m->SetAccelerator(TabMenuReload,'R',false,true,false);
+ m->AddItem(TabMenuDuplicate,L"Дублировать");
+ m->AddItem(TabMenuMute,muted?L"Включить звук на вкладке":L"Отключить звук на вкладке");
+ m->AddSeparator();
+ m->AddItem(TabMenuClose,L"Закрыть");m->SetAccelerator(TabMenuClose,'W',false,true,false);
+ m->AddItem(TabMenuCloseOthers,L"Закрыть другие вкладки");m->SetEnabled(TabMenuCloseOthers,count>1);
+ m->AddItem(TabMenuCloseRight,L"Закрыть вкладки справа");m->SetEnabled(TabMenuCloseRight,index+1<count);
+ m->AddSeparator();
+ m->AddItem(TabMenuReopen,L"Открыть закрытую вкладку");m->SetAccelerator(TabMenuReopen,'T',true,true,false);
+ m->SetEnabled(TabMenuReopen,!closed_tabs_.empty());
+ return true;
+}
+
+void RootedShell::RunTabContextCommand(int64_t id,int command){
+ TabIt it=Find(id);if(it==tabs_.end())return;
+ // A new tab lands right after |id| instead of the end of the strip.
+ auto place_after=[this](int64_t anchor,int64_t created){
+  if(!created)return;std::vector<int64_t> order;
+  for(const auto& t:tabs_){if(t.id==created)continue;order.push_back(t.id);if(t.id==anchor)order.push_back(created);}
+  ReorderTabs(order);
+ };
+ switch(command){
+  case TabMenuNewRight:place_after(id,NewTab(""));break;
+  case TabMenuDuplicate:{const std::string url=it->url;place_after(id,NewTab(url));break;}
+  case TabMenuNewWindow:{if(tabs_.size()<2||incognito_)break;const std::string url=it->url;NewWindowWithUrl(url);CloseTab(id);break;}
+  case TabMenuReload:if(it->browser)it->browser->Reload();break;
+  case TabMenuMute:ToggleTabAudio(id);break;
+  case TabMenuClose:CloseTab(id);break;
+  case TabMenuCloseOthers:{std::vector<int64_t> ids;for(const auto& t:tabs_)if(t.id!=id)ids.push_back(t.id);ActivateTab(id);for(const int64_t x:ids)CloseTab(x);break;}
+  case TabMenuCloseRight:{std::vector<int64_t> ids;bool after=false;for(const auto& t:tabs_){if(after)ids.push_back(t.id);if(t.id==id)after=true;}for(const int64_t x:ids)CloseTab(x);break;}
+  case TabMenuReopen:ReopenClosedTab();break;
+  default:break;
+ }
+}

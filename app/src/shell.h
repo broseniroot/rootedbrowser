@@ -41,9 +41,14 @@ inline constexpr int kToolbarH = 90;
 // ---------------------------------------------------------------------------
 // UIClient hosts the rooted://app chrome layer. Routes window.cefQuery()
 // commands (tabs/navigation) into RootedShell via the browser-side router.
-class UIClient : public CefClient, public CefLifeSpanHandler, public CefLoadHandler, public CefKeyboardHandler {
+class UIClient : public CefClient, public CefLifeSpanHandler, public CefLoadHandler, public CefKeyboardHandler, public CefContextMenuHandler {
  public:
   explicit UIClient(RootedShell* shell) : shell_(shell) {}
+  // Chrome layer menu: a tab menu on a tab (context_menu.cc), the default
+  // edit menu in text fields, nothing elsewhere (no Back/Print/View source).
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return this; }
+  void OnBeforeContextMenu(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefContextMenuParams>,CefRefPtr<CefMenuModel>) override;
+  bool OnContextMenuCommand(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame>,CefRefPtr<CefContextMenuParams>,int, CefContextMenuHandler::EventFlags) override;
   CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
   bool OnPreKeyEvent(CefRefPtr<CefBrowser>, const CefKeyEvent&, CefEventHandle, bool*) override;
 
@@ -63,6 +68,7 @@ class UIClient : public CefClient, public CefLifeSpanHandler, public CefLoadHand
 
  private:
   RootedShell* shell_;
+  int64_t menu_tab_ = 0;
 
   IMPLEMENT_REFCOUNTING(UIClient);
   DISALLOW_COPY_AND_ASSIGN(UIClient);
@@ -473,6 +479,15 @@ class RootedShell {
   static RootedShell* OwnerForTab(int64_t id);
   static bool ForwardTab(int64_t id);
   static void BroadcastAI(const std::string& json);
+  // Toolbar audio visualizer frames (audio_visualizer.cc) for windows with a playing tab.
+  static void BroadcastAudioViz(const std::string& json);
+  static bool AnyAudibleTab();
+  // Tab context menu (context_menu.cc): the chrome page reports the right-clicked
+  // tab on pointerdown, the menu itself is CEF's (same look as the page menu).
+  void SetTabContextTarget(int64_t id) { tab_context_target_ = id; tab_context_time_ = ::GetTickCount64(); }
+  int64_t TakeTabContextTarget();
+  bool BuildTabContextMenu(int64_t id, CefRefPtr<CefMenuModel> model);
+  void RunTabContextCommand(int64_t id, int command);
   static void ReinjectModuleObservers();
   void FocusContent();
   // Ask for confirmation when several tabs are open; force-close otherwise.
@@ -727,6 +742,8 @@ class RootedShell {
   // RootedShell outlives it (process-lifetime object).
   UiCommandHandler* ui_handler_ = nullptr;
   std::list<Tab> tabs_;
+  int64_t tab_context_target_ = 0;
+  ULONGLONG tab_context_time_ = 0;
   int64_t active_id_ = 0;
   static int64_t next_id_; // Process-unique, stable across window transfers.
   double page_zoom_level_ = 0.0;

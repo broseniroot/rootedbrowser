@@ -102,6 +102,8 @@ add_executable(rooted WIN32
   src/ai_panel_geometry.h
   src/devtools.cc
   src/tab_drag.cc
+  src/audio_visualizer.cc
+  src/audio_visualizer.h
   src/installer_integration.cc
   src/installer_integration.h
   src/version.h

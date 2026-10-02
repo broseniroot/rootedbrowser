@@ -14,6 +14,7 @@ void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "shields.h"
 #include "scheme.h"
 #include "tab_drag.h"
+#include "audio_visualizer.h"
 
 #include <shellapi.h>
 #include <shlobj.h>
@@ -866,6 +867,9 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
     shell_->CloseTab(dict->GetInt("id"));
   } else if (cmd == "activateTab") {
     shell_->ActivateTab(dict->GetInt("id"), !dict->HasKey("focus") || dict->GetBool("focus"));
+  } else if (cmd == "tabContextTarget") {
+    if(!shell_->IsChrome(browser)){callback->Failure(-3,"Chrome only");return true;}
+    shell_->SetTabContextTarget(dict->GetInt("id"));
   } else if (cmd == "tabAudioToggle") {
     if(!shell_->IsChrome(browser)){callback->Failure(-3,"Chrome only");return true;}
     shell_->ToggleTabAudio(dict->GetInt("id"));
@@ -1094,6 +1098,22 @@ bool RootedShell::ForwardTab(int64_t id) {
 }
 void RootedShell::BroadcastAI(const std::string& json) {
   for(auto [hwnd,s]:g_shells)if(!s->closing_)s->AiEvent(json);
+}
+void RootedShell::BroadcastAudioViz(const std::string& json) {
+  const bool silence = json.find("[]") != std::string::npos;
+  for (auto [hwnd, s] : g_shells) {
+    if (s->closing_ || ::IsIconic(hwnd)) continue;
+    bool playing = false;
+    for (const auto& t : s->tabs_) if (t.audible && !t.muted) { playing = true; break; }
+    if (playing || silence) s->PushEvent(json);
+  }
+}
+bool RootedShell::AnyAudibleTab() {
+  for (auto [hwnd, s] : g_shells) {
+    if (s->closing_) continue;
+    for (const auto& t : s->tabs_) if (t.audible && !t.muted) return true;
+  }
+  return false;
 }
 bool UIClient::OnPreKeyEvent(CefRefPtr<CefBrowser>,const CefKeyEvent& e,CefEventHandle,bool*) {
   return shell_->HandleGlobalKey(e);
@@ -2555,8 +2575,12 @@ void RootedShell::SendTabsState() {
   json += RootedStorage::BookmarksArrayJson();
   json += ",\"showBar\":";
   json += RootedStorage::Setting("showBar") == "0" ? "false" : "true";
+  const bool audio_viz = RootedStorage::Setting("audioVisualizer") != "0";
+  json += ",\"audioViz\":";
+  json += audio_viz ? "true" : "false";
   json += "}";
   PushEvent(json);
+  RootedAudioVisualizerSetActive(audio_viz && AnyAudibleTab());
   RootedAutomationEmit("tabs.changed", TabsForAI());
   Layout();
 }

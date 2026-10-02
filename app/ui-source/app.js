@@ -26,6 +26,7 @@ window.__rootedEvent = function (json) {
     if(ev.cancelled||ev.detached){clearTabGesture(ctx);return;}
     ctx.native=false;finishTabGesture(false);return;
   }
+  if(ev.type==='audioViz'){window.RootedAudioViz?.frame(ev.bands);return;}
   console.log("rooted ev", ev.type, ev.tabs ? ev.tabs.length : "-");
   if (ev.type === "tabs") {
     state.active = ev.active;
@@ -34,6 +35,7 @@ window.__rootedEvent = function (json) {
       ? ev.bookmarks.filter((b) => b && typeof b.u === "string")
       : [];
     state.showBar = ![false, 0, "0"].includes(ev.showBar);
+    state.audioViz = ev.audioViz !== false;
     for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id)) closingTabIds.delete(id);
     scheduleRender();
     refreshShields();
@@ -96,7 +98,9 @@ function systemPageIcon(url) {
 function audioIcon(muted) {
   const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 16 16");svg.setAttribute("aria-hidden","true");
   const speaker=document.createElementNS(ns,"path");speaker.setAttribute("d","M2 6h3l3-2.6v9.2L5 10H2Z");speaker.setAttribute("fill","currentColor");svg.append(speaker);
-  const wave=document.createElementNS(ns,"path");wave.setAttribute("d",muted?"m10.2 6 3.5 4m0-4-3.5 4":"M10 5.2c1.7 1.5 1.7 4.1 0 5.6m2-7.4c2.7 2.5 2.7 6.7 0 9.2");wave.setAttribute("fill","none");wave.setAttribute("stroke","currentColor");wave.setAttribute("stroke-width","1.25");wave.setAttribute("stroke-linecap","round");svg.append(wave);return svg;
+  // Muted: a cross. Playing: two separate arcs; CSS breathes them softly in turn.
+  const paths=muted?[["m10.2 6 3.5 4m0-4-3.5 4","mute"]]:[["M10 5.2c1.7 1.5 1.7 4.1 0 5.6","wave wave-1"],["M12 3.8c2.7 2.5 2.7 6.7 0 9.2","wave wave-2"]];
+  for(const [d,cls] of paths){const wave=document.createElementNS(ns,"path");wave.setAttribute("d",d);wave.setAttribute("class",cls);wave.setAttribute("fill","none");wave.setAttribute("stroke","currentColor");wave.setAttribute("stroke-width","1.25");wave.setAttribute("stroke-linecap","round");svg.append(wave);}return svg;
 }
 
 function globeIcon() {
@@ -276,6 +280,7 @@ function render() {
 
   el.scrollLeft=oldScroll;
   el.scrollTop=oldScrollTop;
+  window.__rootedSyncTabStrip?.();
   if (focusedTab) {
     const target =
       [...el.children].find((x) => x.dataset.id === focusedTab) ||
@@ -630,18 +635,23 @@ for(const [b,label,sign] of [[tabBefore,'Предыдущие вкладки',-1
  b.onclick=()=>tabViewport.scrollBy({left:sign*Math.max(120,tabViewport.clientWidth*.7),behavior:tabMotion()?'smooth':'instant'});
 }
 tabViewport.before(tabBefore);tabViewport.after(tabAfter);
-let tabsFrame=0,previousActive,previousCount;
+let tabsFrame=0,previousActive,previousCount,tabsReveal=false;
 function verticalTabs(){const value=document.documentElement.dataset.rootedTabs;return value==="left"||value==="right";}
-function syncTabStrip(){
+function syncTabStrip(arrowsOnly){
+ if(arrowsOnly!==true)tabsReveal=true;
  cancelAnimationFrame(tabsFrame);tabsFrame=requestAnimationFrame(()=>{
   const vertical=verticalTabs();
   if(vertical){tabBefore.hidden=tabAfter.hidden=true;for(const tab of tabViewport.children)tab.classList.remove('compact');}
   else{
-   const freeWidth=tabViewport.clientWidth+(tabBefore.hidden?0:56),needed=state.tabs.filter(t=>!t._closing).length*68-4>freeWidth;
+   // Real overflow, not a tab-count estimate: the count also included tabs
+   // still closing, so one remaining tab could keep the arrows. With arrows
+   // shown, keep them unless the tabs fit into the space the arrows take.
+   const overflow=tabViewport.scrollWidth-tabViewport.clientWidth,needed=tabViewport.children.length>1&&overflow>(tabBefore.hidden?1:48);
    tabBefore.hidden=tabAfter.hidden=!needed;for(const tab of tabViewport.children)tab.classList.toggle('compact',tab.getBoundingClientRect().width<76);
    tabBefore.disabled=tabViewport.scrollLeft<2;tabAfter.disabled=tabViewport.scrollLeft+tabViewport.clientWidth>=tabViewport.scrollWidth-2;
   }
-  if(!dragCtx&&(previousActive!==state.active||previousCount!==state.tabs.length)){previousActive=state.active;previousCount=state.tabs.length;revealActiveTab();}
+  const reveal=tabsReveal;tabsReveal=false;
+  if(reveal&&!dragCtx&&(previousActive!==state.active||previousCount!==state.tabs.length)){previousActive=state.active;previousCount=state.tabs.length;revealActiveTab();}
  });
 }
 function revealActiveTab(){if(dragCtx)return;const tab=tabViewport.querySelector('.tab.active');if(!tab)return;const a=tab.getBoundingClientRect(),b=tabViewport.getBoundingClientRect();if(verticalTabs()){if(a.top<b.top)tabViewport.scrollTop-=b.top-a.top;else if(a.bottom>b.bottom)tabViewport.scrollTop+=a.bottom-b.bottom;}else{if(a.left<b.left)tabViewport.scrollLeft-=b.left-a.left;else if(a.right>b.right)tabViewport.scrollLeft+=a.right-b.right;}}
@@ -649,6 +659,12 @@ tabViewport.addEventListener('wheel',e=>{if(e.ctrlKey)return;if(verticalTabs()){
 // Bookmarks bar: the mouse wheel scrolls it sideways while hovered (no drag needed).
 (()=>{const bar=$("bookmarksbar");if(!bar)return;bar.addEventListener('wheel',e=>{if(e.ctrlKey||bar.scrollWidth<=bar.clientWidth+1)return;const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;if(!d)return;e.preventDefault();bar.scrollLeft+=e.deltaMode===1?d*32:d;},{passive:false});})();
 tabViewport.addEventListener('scroll',syncTabStrip,{passive:true});
+window.__rootedSyncTabStrip=()=>syncTabStrip(true);  // after render: arrows only
+// Tab context menu: the native side builds it (context_menu.cc) for the tab
+// reported here on the right-button press; elsewhere in the chrome there is no
+// page menu (Back / Print / View source), text fields keep Cut / Copy / Paste.
+document.addEventListener('pointerdown',e=>{if(e.button!==2)return;const tab=e.target.closest?.('#tabs .tab');cmd({cmd:'tabContextTarget',id:tab?+tab.dataset.id:0});},true);
+document.addEventListener('contextmenu',e=>{const tab=e.target.closest?.('#tabs .tab');if(tab){if(e.button!==2)cmd({cmd:'tabContextTarget',id:+tab.dataset.id});return;}if(!e.target.closest?.('input,textarea,[contenteditable="true"]'))e.preventDefault();},true);
 new ResizeObserver(()=>{syncTabStrip();requestAnimationFrame(revealActiveTab);}).observe(tabViewport);
 new MutationObserver(syncTabStrip).observe(tabViewport,{childList:true});
 new MutationObserver(()=>{syncTabStrip();requestAnimationFrame(revealActiveTab)}).observe(document.documentElement,{attributes:true,attributeFilter:['data-rooted-tabs','style']});
@@ -756,3 +772,37 @@ if (new URLSearchParams(location.search).get("private") === "1") {
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", mark, { once: true });
   else mark();
 }
+
+// Audio visualizer beside the omnibox: spectrum bars in the free toolbar space
+// left and right of the address field while a tab plays sound. Frames come
+// from audio_visualizer.cc (~30/s); Settings → «Визуализация звука» turns it off.
+window.RootedAudioViz=(()=>{
+ const bar=$("toolbar"),wrap=$("url-wrap");if(!bar||!wrap)return null;
+ const canvases=['left','right'].map(side=>{const c=document.createElement('canvas');c.className='audio-viz audio-viz-'+side;c.setAttribute('aria-hidden','true');bar.append(c);return c;});
+ let target=[],levels=[],lastFrame=0,raf=0,color='';
+ const enabled=()=>state.audioViz!==false&&tabMotion()&&!verticalTabs();
+ function place(){
+  const tb=bar.getBoundingClientRect(),w=wrap.getBoundingClientRect();let leftLimit=tb.left,rightLimit=tb.right;
+  for(const child of bar.children){if(child.classList.contains('audio-viz')||child===wrap||child.hidden)continue;const r=child.getBoundingClientRect();if(!r.width)continue;if(r.right<=w.left+1)leftLimit=Math.max(leftLimit,r.right);else if(r.left>=w.right-1)rightLimit=Math.min(rightLimit,r.left);}
+  const height=Math.max(12,Math.round(w.height+4)),top=Math.round(w.top-tb.top-2),dpr=devicePixelRatio||1;
+  const spans=[[Math.max(leftLimit+6,w.left-8-180),w.left-8],[w.right+8,Math.min(rightLimit-6,w.right+8+180)]];
+  canvases.forEach((c,i)=>{const [a,b]=spans[i],width=Math.floor(b-a);c.hidden=width<24;if(c.hidden)return;Object.assign(c.style,{left:Math.round(a-tb.left)+'px',top:top+'px',width:width+'px',height:height+'px'});const pw=Math.round(width*dpr),ph=Math.round(height*dpr);if(c.width!==pw||c.height!==ph){c.width=pw;c.height=ph;}});
+  color=getComputedStyle(wrap).getPropertyValue('--accent').trim()||getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#7ee0b0';
+ }
+ function draw(now){
+  raf=0;const stale=now-lastFrame>250;let alive=false;
+  for(let i=0;i<target.length;i++){const goal=stale?0:target[i]||0,cur=levels[i]||0;levels[i]=goal>cur?cur+(goal-cur)*.55:cur+(goal-cur)*.12;if(levels[i]>.01)alive=true;}
+  canvases.forEach((c,side)=>{if(c.hidden)return;const g=c.getContext('2d'),dpr=devicePixelRatio||1,W=c.width,H=c.height,step=Math.round(4*dpr),bw=Math.max(1,Math.round(2*dpr)),count=Math.floor(W/step);g.clearRect(0,0,W,H);if(!levels.length)return;g.fillStyle=color;
+   for(let k=0;k<count;k++){const band=Math.min(levels.length-1,Math.floor(k/count*levels.length)),v=levels[band]||0,h=Math.max(bw,Math.round(v*H*.9)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=.6-.42*k/count;g.fillRect(x,Math.round((H-h)/2),bw,h);}
+  });
+  for(const c of canvases)c.classList.toggle('live',alive);
+  if(alive||!stale)raf=requestAnimationFrame(draw);else{levels=[];target=[];}
+ }
+ new ResizeObserver(place).observe(bar);addEventListener('resize',place,{passive:true});
+ return{frame(bands){
+  if(!enabled()||!Array.isArray(bands)){target=[];if(!raf&&levels.length)raf=requestAnimationFrame(draw);return;}
+  if(!levels.length)place();
+  target=bands.map(v=>Math.max(0,Math.min(1,+v||0)));lastFrame=performance.now();if(!bands.length)lastFrame=0;
+  if(!raf)raf=requestAnimationFrame(draw);
+ }};
+})();

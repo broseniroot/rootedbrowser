@@ -268,6 +268,11 @@
     const suggestions=$("searchSuggestions");
     suggestions.onchange=async()=>{suggestions.disabled=true;try{await R.query({cmd:'setSetting',k:'searchSuggestions',v:suggestions.value});}catch(e){R.toast(e.message);await load();}finally{suggestions.disabled=false;}};
     search.disabled = bar.disabled = true;
+    const audioViz=$("audioVisualizer");
+    if(audioViz){
+      R.json({cmd:"settingsData"}).then(s=>audioViz.setAttribute("aria-checked",String(s.audioVisualizer!=="0"))).catch(()=>{});
+      audioViz.onclick=async()=>{if(audioViz.disabled)return;audioViz.disabled=true;const next=audioViz.getAttribute("aria-checked")==="true"?"0":"1";try{await R.query({cmd:"setSetting",k:"audioVisualizer",v:next});audioViz.setAttribute("aria-checked",String(next==="1"));}catch(e){R.toast(e.message);}finally{audioViz.disabled=false;}};
+    }
     function renderAppearance() {
       const pref = R.getAppearance(), design = window.RootedDesign?.get?.(), custom = !!design && Object.keys(design.tokens || {}).length > 0;
       $("theme").value = custom ? "custom" : pref.theme; $("theme").disabled = custom; $("customAppearanceNote").hidden = !custom;

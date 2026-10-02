@@ -6,10 +6,10 @@
 // Include guard instead of #pragma once: rc.exe also preprocesses this file.
 #define ROOTED_VERSION_MAJOR 8
 #define ROOTED_VERSION_MINOR 9
-#define ROOTED_VERSION_PATCH 6
+#define ROOTED_VERSION_PATCH 7
 #define ROOTED_VERSION_BUILD 0
-#define ROOTED_VERSION_STRING "8.9.6.0"
-#define ROOTED_VERSION_WSTRING L"8.9.6.0"
+#define ROOTED_VERSION_STRING "8.9.7.0"
+#define ROOTED_VERSION_WSTRING L"8.9.7.0"
 #define ROOTED_PRODUCT_NAME "ROOTED Browser"
 #define ROOTED_PUBLISHER "ROOTED"
 // Same identity the installer registers (AUMID; RegisteredApplications value name

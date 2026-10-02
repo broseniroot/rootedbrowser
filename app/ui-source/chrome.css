@@ -503,3 +503,8 @@ html[data-rooted-tabs="bottom"] body.chrome #tabstrip{order:3;height:var(--roote
 html[data-rooted-tabs="bottom"] body.chrome #tabswrap,html[data-rooted-tabs="bottom"] body.chrome #tabs,html[data-rooted-tabs="bottom"] body.chrome #wincontrols{height:calc(var(--rooted-tabs-height,34px) - 6px)}
 html[data-rooted-tabs="bottom"] body.chrome .tab{height:calc(var(--rooted-tabs-height,34px) - 6px)}
 html[data-rooted-tabs="bottom"] body.chrome .tab.active:after{content:"";position:absolute;left:12px;right:12px;top:-1px;height:2px;border-radius:0 0 2px 2px;background:var(--accent)}
+/* Audio visualizer beside the omnibox (app.js RootedAudioViz). */
+.chrome #toolbar{position:relative}
+.chrome .audio-viz{position:absolute;pointer-events:none;opacity:0;transition:opacity .4s ease;z-index:0}
+.chrome .audio-viz.live{opacity:1}
+html[data-motion="none"] .chrome .audio-viz{display:none}
