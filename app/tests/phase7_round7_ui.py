@@ -4,7 +4,7 @@ def text(f):return (r/f).read_text(errors="ignore")
 c=text("src/rooted_main.cc");d=text("ui-source/design-page.js");h=text("ui-source/design.html");b=text("ui-source/build.py");p=text("ui-source/pages.js");a=text("ui-source/design-api.js");css=text("ui-source/common.css")+text("ui-source/phase6.css")
 checks={
 "no taskbar corner badge":'SetOverlayIcon(hwnd,nullptr' in c and 'SetOverlayIcon(hwnd,icon' not in c,
-"actual rounded dynamic icon":all(x in c for x in ['WM_SETICON','SetClassLongPtrW','rx*rx+ry*ry<=49']),
+"actual rounded dynamic icon":all(x in c for x in ['WM_SETICON','SetClassLongPtrW','RootedIconShapeCoverage']),
 "time mode live refresh":all(x in c for x in ['SetTimer(hwnd,0x524C,60000','case WM_TIMER','st.wHour>=16']),
 "surface gradient editor":all(x in h+d for x in ['surfaceGradientStart','surfaceGradientEnd','surfaceGradientAngle']),
 "surface transparency":'surfaceBackgroundOpacity' in h+d and 'opacity: clamp(bg.opacity' in a,

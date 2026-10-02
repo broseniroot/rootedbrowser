@@ -122,7 +122,7 @@ end;
 procedure InitializeWizard;
 var
   I, Def: Integer;
-  Wanted, DefId: String;
+  Wanted, DefId, Prompt: String;
 begin
   { Welcome text per mode. }
   if InstallKind = ikUpgrade then
@@ -151,19 +151,19 @@ begin
   MaintenancePage.SelectedValueIndex := maRepair;
   if BrokenRecord then MaintenancePage.SubCaptionLabel.Caption := CustomMessage('MaintBroken');
 
+  { The whole prompt is passed at creation so the option list is laid out below it. }
+  Prompt := FmtMessage(CustomMessage('ProfilePrompt'), [ProfileDir]);
+  if ProfileNewer then
+    Prompt := Prompt + #13#10#13#10 + FmtMessage(CustomMessage('ProfileNewer'), [ProfileLastVersion]);
+  Prompt := Prompt + #13#10#13#10 + CustomMessage('DpapiHint');
   ProfilePage := CreateInputOptionPage(MaintenancePage.ID, CustomMessage('ProfileTitle'),
-    CustomMessage('ProfileSubtitle'), FmtMessage(CustomMessage('ProfilePrompt'), [ProfileDir]), True, False);
+    CustomMessage('ProfileSubtitle'), Prompt, True, False);
   ProfilePage.Add(CustomMessage('ProfileContinue'));
   ProfilePage.Add(CustomMessage('ProfileClean'));
   if ProfileNewer then
-  begin
-    ProfilePage.SubCaptionLabel.Caption := ProfilePage.SubCaptionLabel.Caption + #13#10#13#10 +
-      FmtMessage(CustomMessage('ProfileNewer'), [ProfileLastVersion]);
-    ProfilePage.SelectedValueIndex := 1;
-  end
+    ProfilePage.SelectedValueIndex := 1
   else
     ProfilePage.SelectedValueIndex := 0;
-  ProfilePage.SubCaptionLabel.Caption := ProfilePage.SubCaptionLabel.Caption + #13#10#13#10 + CustomMessage('DpapiHint');
   Wanted := Lowercase(ParamValue('/PROFILE'));
   if Wanted = 'clean' then ProfilePage.SelectedValueIndex := 1
   else if Wanted = 'reuse' then ProfilePage.SelectedValueIndex := 0;
@@ -565,24 +565,42 @@ end;
   the step just fails quietly. }
 procedure PrefetchMcp;
 var
-  App, Npm, Cache, Cmd: String;
+  App, Npm, Cache, Cmd, Done: String;
   Pkgs: TArrayOfString;
   I, Code: Integer;
+  Started: DWORD;
 begin
   App := ExpandConstant('{app}');
   Npm := App + '\runtime\node\npm.cmd';
   if not FileExists(Npm) then Exit;
   if not LoadStringsFromFile(App + '\installer\mcp-packages.txt', Pkgs) then Exit;
   Cache := ProfileDir + '\mcp\npm-cache';
+  ForceDirectories(Cache);
   for I := 0 to GetArrayLength(Pkgs) - 1 do
   begin
     if Trim(Pkgs[I]) = '' then Continue;
     WizardForm.StatusLabel.Caption := FmtMessage(CustomMessage('PrefetchStatus'), [Trim(Pkgs[I])]);
+    { The wizard keeps pumping messages while npm runs (window stays movable):
+      the command writes a marker file when it ends, we poll for it. }
+    Done := Cache + '\.rooted-prefetch-' + IntToStr(I) + '.done';
+    DeleteFile(Done);
     Cmd := '/d /s /c "set "PATH=' + App + '\runtime\node;%PATH%" && set "npm_config_cache=' + Cache +
       '" && "' + Npm + '" exec --yes --package=' + Trim(Pkgs[I]) +
-      ' --fetch-timeout=30000 --fetch-retries=1 -- node -e 0"';
-    if ExecAsOriginalUser(ExpandConstant('{cmd}'), Cmd, App, SW_HIDE, ewWaitUntilTerminated, Code) then
-      Log(Format('MCP prefetch %s: exit %d', [Trim(Pkgs[I]), Code]))
+      ' --fetch-timeout=30000 --fetch-retries=1 -- node -e 0 & type nul > "' + Done + '""';
+    if ExecAsOriginalUser(ExpandConstant('{cmd}'), Cmd, App, SW_HIDE, ewNoWait, Code) then
+    begin
+      Started := GetTickCount;
+      while (not FileExists(Done)) and (GetTickCount - Started < 180000) do
+      begin
+        PumpMessages;
+        Sleep(50);
+      end;
+      if FileExists(Done) then
+        Log(Format('MCP prefetch %s: finished', [Trim(Pkgs[I])]))
+      else
+        Log(Format('MCP prefetch %s: timeout, continuing', [Trim(Pkgs[I])]));
+      DeleteFile(Done);
+    end
     else
       Log('MCP prefetch could not start');
   end;

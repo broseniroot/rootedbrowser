@@ -22,6 +22,31 @@ function GetWindowThreadProcessId(hWnd: HWND; var lpdwProcessId: DWORD): DWORD;
 function GetTickCount: DWORD;
   external 'GetTickCount@kernel32.dll stdcall';
 
+type
+  { MSG; 48 bytes covers both the 32-bit (28) and the 64-bit (48) layout. }
+  TRootedMsg = record
+    F0, F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11: Cardinal;
+  end;
+
+function PeekMessageW(var lpMsg: TRootedMsg; hWnd: HWND; wMsgFilterMin, wMsgFilterMax, wRemoveMsg: UINT): Boolean;
+  external 'PeekMessageW@user32.dll stdcall';
+function TranslateMessage(var lpMsg: TRootedMsg): Boolean;
+  external 'TranslateMessage@user32.dll stdcall';
+function DispatchMessageW(var lpMsg: TRootedMsg): Longint;
+  external 'DispatchMessageW@user32.dll stdcall';
+
+{ Lets the wizard repaint and move while we wait for a child process. }
+procedure PumpMessages;
+var
+  Msg: TRootedMsg;
+begin
+  while PeekMessageW(Msg, 0, 0, 0, 1) do
+  begin
+    TranslateMessage(Msg);
+    DispatchMessageW(Msg);
+  end;
+end;
+
 var
   ExtraLogFile: String;   { uninstall journal (%TEMP%\RootedUninstall-*.log) }
 

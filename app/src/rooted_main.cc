@@ -22,20 +22,96 @@
 #include <string>
 #include <fstream>
 #include <cwctype>
+#include <vector>
+#include <cmath>
 
 
 HINSTANCE g_hInstance = nullptr;
 std::wstring g_rootedTaskIconPath;  // current custom logo .ico (jump list tasks reuse it)
 void RootedJumpListTouch();
 COLORREF RootedParseColor(const std::string& value,COLORREF fallback){if(value.size()!=7||value[0]!='#')return fallback;char*end=nullptr;long rgb=strtol(value.c_str()+1,&end,16);if(!end||*end)return fallback;return RGB((rgb>>16)&255,(rgb>>8)&255,rgb&255);}
-std::wstring RootedWriteDynamicIconFile(const DWORD* pixels, COLORREF foreground, COLORREF background) {
+// Dynamic logo icon: multi-size .ico (16…256 px) rendered from the master
+// resource, with an anti-aliased rounded-square shape, so shortcuts, Start and
+// the taskbar stay sharp at any DPI instead of upscaling one 32 px frame.
+struct RootedIconFrame { int size = 0; std::string dib; };
+static const int kRootedIconSizes[] = {16, 20, 24, 32, 40, 48, 64, 256};
+// Share of a pixel covered by the rounded square (4x4 supersampling).
+double RootedIconShapeCoverage(int x, int y, int size) {
+  const double s = size / 32.0, lo = 2 * s, hi = 30 * s, r = 7.5 * s;int hit = 0;
+  for (int sy = 0; sy < 4; ++sy) for (int sx = 0; sx < 4; ++sx) {
+    const double px = x + (sx + 0.5) / 4.0, py = y + (sy + 0.5) / 4.0;if (px < lo || px > hi || py < lo || py > hi) continue;
+    const double cx = (std::clamp)(px, lo + r, hi - r), cy = (std::clamp)(py, lo + r, hi - r), dx = px - cx, dy = py - cy;if (dx * dx + dy * dy <= r * r) ++hit;
+  }
+  return hit / 16.0;
+}
+// Master logo at the requested size as top-down 0xAARRGGBB pixels.
+bool RootedLoadMasterPixels(int size, std::vector<DWORD>& out) {
+  HICON icon = (HICON)LoadImageW(g_hInstance, MAKEINTRESOURCEW(2), IMAGE_ICON, size, size, 0);
+  if (!icon) icon = (HICON)LoadImageW(g_hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON, size, size, 0);
+  if (!icon) return false;
+  ICONINFO ii{};if (!GetIconInfo(icon, &ii)) { DestroyIcon(icon); return false; }
+  BITMAPINFO bi{};bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth = size;bi.bmiHeader.biHeight = -size;bi.bmiHeader.biPlanes = 1;bi.bmiHeader.biBitCount = 32;bi.bmiHeader.biCompression = BI_RGB;
+  out.assign(size_t(size) * size, 0);HDC dc = GetDC(nullptr);
+  bool ok = ii.hbmColor && GetDIBits(dc, ii.hbmColor, 0, size, out.data(), &bi, DIB_RGB_COLORS) == size;
+  if (ok && std::none_of(out.begin(), out.end(), [](DWORD p) { return (p >> 24) != 0; })) {
+    // Legacy icon without alpha: transparency comes from the AND mask.
+    std::vector<DWORD> mask(out.size(), 0);BITMAPINFO mb = bi;
+    if (ii.hbmMask && GetDIBits(dc, ii.hbmMask, 0, size, mask.data(), &mb, DIB_RGB_COLORS) == size)
+      for (size_t i = 0; i < out.size(); ++i) out[i] = (mask[i] & 0xFFFFFF) ? 0 : (out[i] | 0xFF000000);
+    else for (auto& p : out) p |= 0xFF000000;
+  }
+  ReleaseDC(nullptr, dc);if (ii.hbmColor) DeleteObject(ii.hbmColor);if (ii.hbmMask) DeleteObject(ii.hbmMask);DestroyIcon(icon);return ok;
+}
+// One frame: logo tinted with the foreground over the background, clipped by the shape. Returns an ICO image (DIB).
+std::string RootedRenderIconFrame(int size, COLORREF foreground, COLORREF background) {
+  std::vector<DWORD> master;if (!RootedLoadMasterPixels(size, master)) return {};
+  std::vector<DWORD> px(master.size(), 0);
+  for (int y = 0; y < size; ++y) for (int x = 0; x < size; ++x) {
+    const double coverage = RootedIconShapeCoverage(x, y, size);if (coverage <= 0) continue;
+    const DWORD p = master[size_t(y) * size + x];const double a = (p >> 24) / 255.0;
+    const double lum = (((p >> 16) & 255) * 54 + ((p >> 8) & 255) * 183 + (p & 255) * 19) / 256.0;
+    auto mix = [&](int fg, int bg) { const double tint = fg * .78 + lum * .22;return DWORD((std::clamp)(int(tint * a + bg * (1 - a) + .5), 0, 255)); };
+    px[size_t(y) * size + x] = (DWORD(coverage * 255 + .5) << 24) | (mix(GetRValue(foreground), GetRValue(background)) << 16) | (mix(GetGValue(foreground), GetGValue(background)) << 8) | mix(GetBValue(foreground), GetBValue(background));
+  }
+  const DWORD maskRow = DWORD((size + 31) / 32) * 4;BITMAPINFOHEADER header{};header.biSize = sizeof(header);header.biWidth = size;header.biHeight = size * 2;header.biPlanes = 1;header.biBitCount = 32;header.biCompression = BI_RGB;header.biSizeImage = DWORD(size) * size * 4 + maskRow * size;
+  std::string dib(reinterpret_cast<const char*>(&header), sizeof(header));
+  for (int y = size - 1; y >= 0; --y) dib.append(reinterpret_cast<const char*>(px.data() + size_t(y) * size), size_t(size) * 4);
+  dib.append(size_t(maskRow) * size, '\0');return dib;
+}
+std::wstring RootedWriteDynamicIconFile(const std::vector<RootedIconFrame>& frames, COLORREF foreground, COLORREF background) {
+  if (frames.empty()) return L"";
   PWSTR local=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,KF_FLAG_CREATE,nullptr,&local)))return L"";
   std::filesystem::path folder=std::filesystem::path(local)/L"Rooted"/L"dynamic-icons";CoTaskMemFree(local);std::error_code ec;std::filesystem::create_directories(folder,ec);if(ec)return L"";
-  wchar_t name[96]{};swprintf_s(name,L"rooted-%06lx-%06lx.ico",static_cast<unsigned long>(foreground)&0xffffffUL,static_cast<unsigned long>(background)&0xffffffUL);auto path=folder/name;
-  std::ofstream out(path,std::ios::binary|std::ios::trunc);if(!out)return L"";auto w16=[&](WORD v){out.write(reinterpret_cast<const char*>(&v),sizeof(v));};auto w32=[&](DWORD v){out.write(reinterpret_cast<const char*>(&v),sizeof(v));};
-  w16(0);w16(1);w16(1);out.put(32);out.put(32);out.put(0);out.put(0);w16(1);w16(32);const DWORD imageBytes=sizeof(BITMAPINFOHEADER)+32*32*4+32*4;w32(imageBytes);w32(6+16);
-  BITMAPINFOHEADER header{};header.biSize=sizeof(header);header.biWidth=32;header.biHeight=64;header.biPlanes=1;header.biBitCount=32;header.biCompression=BI_RGB;header.biSizeImage=32*32*4;out.write(reinterpret_cast<const char*>(&header),sizeof(header));
-  for(int y=31;y>=0;--y)out.write(reinterpret_cast<const char*>(pixels+y*32),32*4);DWORD clearMask[32]{};out.write(reinterpret_cast<const char*>(clearMask),sizeof(clearMask));out.close();return out?path.wstring():L"";
+  // New file name per format version: Explorer caches icons by path.
+  wchar_t name[96]{};swprintf_s(name,L"rooted-v2-%06lx-%06lx.ico",static_cast<unsigned long>(foreground)&0xffffffUL,static_cast<unsigned long>(background)&0xffffffUL);auto path=folder/name;
+  if (std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 0 && !ec) return path.wstring();
+  std::string blob;auto w16 = [&](WORD v) { blob.append(reinterpret_cast<const char*>(&v), sizeof(v)); };auto w32 = [&](DWORD v) { blob.append(reinterpret_cast<const char*>(&v), sizeof(v)); };
+  w16(0);w16(1);w16(WORD(frames.size()));DWORD offset = DWORD(6 + 16 * frames.size());
+  for (const auto& f : frames) { blob.push_back(char(f.size >= 256 ? 0 : f.size));blob.push_back(char(f.size >= 256 ? 0 : f.size));blob.push_back(0);blob.push_back(0);w16(1);w16(32);w32(DWORD(f.dib.size()));w32(offset);offset += DWORD(f.dib.size()); }
+  for (const auto& f : frames) blob += f.dib;
+  std::filesystem::path tmp = path;tmp += L".tmp";
+  { std::ofstream out(tmp, std::ios::binary | std::ios::trunc);if (!out) return L"";out.write(blob.data(), std::streamsize(blob.size()));out.close();if (!out) { std::filesystem::remove(tmp, ec);return L""; } }
+  if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) { std::filesystem::remove(tmp, ec);return L""; }
+  return path.wstring();
+}
+// Window icon from the nearest frame not smaller than the requested size.
+HICON RootedIconFromFrames(const std::vector<RootedIconFrame>& frames, int px) {
+  const RootedIconFrame* best = nullptr;
+  for (const auto& f : frames) if (f.size >= px && (!best || f.size < best->size)) best = &f;
+  if (!best && !frames.empty()) best = &frames.back();
+  if (!best) return nullptr;
+  return CreateIconFromResourceEx(reinterpret_cast<PBYTE>(const_cast<char*>(best->dib.data())), DWORD(best->dib.size()), TRUE, 0x00030000, px, px, LR_DEFAULTCOLOR);
+}
+// Window DPI without a hard dependency on the Windows 10 SDK target version.
+void RootedWindowIconSizes(HWND hwnd, int* big, int* small) {
+  using DpiForWindow = UINT(WINAPI*)(HWND);using MetricsForDpi = int(WINAPI*)(int, UINT);
+  HMODULE user = GetModuleHandleW(L"user32.dll");
+  auto dpiFor = user ? reinterpret_cast<DpiForWindow>(GetProcAddress(user, "GetDpiForWindow")) : nullptr;
+  auto metricsFor = user ? reinterpret_cast<MetricsForDpi>(GetProcAddress(user, "GetSystemMetricsForDpi")) : nullptr;
+  const UINT dpi = dpiFor ? dpiFor(hwnd) : 0;
+  if (dpi && metricsFor) { *big = metricsFor(SM_CXICON, dpi);*small = metricsFor(SM_CXSMICON, dpi); }
+  else { *big = GetSystemMetrics(SM_CXICON);*small = GetSystemMetrics(SM_CXSMICON); }
+  if (*big <= 0) *big = 32;if (*small <= 0) *small = 16;
 }
 void RootedUpdatePinnedTaskbarIcon(const std::wstring& iconPath) {
   if(iconPath.empty())return;static std::wstring last;if(last==iconPath)return;last=iconPath;PWSTR roaming=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData,KF_FLAG_DEFAULT,nullptr,&roaming)))return;
@@ -51,8 +127,14 @@ void RootedRefreshTaskbarIcon(HWND hwnd) {
   if(mode.empty()||mode=="theme"){foreground=RootedParseColor(themeForeground,RGB(182,233,199));background=RootedParseColor(themeBackground,RGB(19,25,22));}
   if(mode=="timeOfDay"){SYSTEMTIME st{};GetLocalTime(&st);if(st.wHour<7||st.wHour>=22){foreground=RGB(105,137,218);background=RGB(10,14,28);}else if(st.wHour<11){foreground=RGB(241,179,141);background=RGB(39,25,20);}else if(st.wHour>=16){foreground=RGB(239,143,174);background=RGB(40,18,29);}}
   if(mode=="state"){LONG_PTR busy=GetWindowLongPtrW(hwnd,GWLP_USERDATA)?GetPropW(hwnd,L"RootedDownloadBusy")!=nullptr:0;if(busy)foreground=RGB(106,198,255);}
-  HICON base=(HICON)LoadImageW(g_hInstance,MAKEINTRESOURCEW(2),IMAGE_ICON,32,32,LR_DEFAULTSIZE);if(!base)base=(HICON)LoadImageW(g_hInstance,MAKEINTRESOURCEW(1),IMAGE_ICON,32,32,LR_DEFAULTSIZE);if(!base)return;BITMAPV5HEADER bi{};bi.bV5Size=sizeof(bi);bi.bV5Width=32;bi.bV5Height=-32;bi.bV5Planes=1;bi.bV5BitCount=32;bi.bV5Compression=BI_BITFIELDS;bi.bV5RedMask=0x00FF0000;bi.bV5GreenMask=0x0000FF00;bi.bV5BlueMask=0x000000FF;bi.bV5AlphaMask=0xFF000000;void*bits=nullptr;HDC screen=GetDC(nullptr);HBITMAP color=CreateDIBSection(screen,(BITMAPINFO*)&bi,DIB_RGB_COLORS,&bits,nullptr,0);HDC mem=CreateCompatibleDC(screen);auto old=SelectObject(mem,color);DrawIconEx(mem,0,0,base,32,32,0,nullptr,DI_NORMAL);auto*p=(DWORD*)bits;for(int y=0;y<32;y++)for(int x=0;x<32;x++){int i=y*32+x;BYTE alpha=BYTE(p[i]>>24);int rx=x<9?9-x:(x>22?x-22:0),ry=y<9?9-y:(y>22?y-22:0);bool rounded=(x>=2&&x<=29&&y>=2&&y<=29)&&(rx*rx+ry*ry<=49);if(!rounded){p[i]=0;continue;}if(alpha){BYTE lum=BYTE((((p[i]>>16)&255)*54+((p[i]>>8)&255)*183+(p[i]&255)*19)>>8);BYTE rr=BYTE(GetRValue(foreground)*.78+lum*.22),gg=BYTE(GetGValue(foreground)*.78+lum*.22),bb=BYTE(GetBValue(foreground)*.78+lum*.22);p[i]=(DWORD(alpha)<<24)|(DWORD(rr)<<16)|(DWORD(gg)<<8)|bb;}else if(rounded)p[i]=0xFF000000|(DWORD(GetRValue(background))<<16)|(DWORD(GetGValue(background))<<8)|GetBValue(background);}
-  std::wstring pinnedIcon=RootedWriteDynamicIconFile(p,foreground,background);if(!pinnedIcon.empty()&&pinnedIcon!=g_rootedTaskIconPath){g_rootedTaskIconPath=pinnedIcon;RootedJumpListTouch();}SelectObject(mem,old);DeleteDC(mem);ReleaseDC(nullptr,screen);HBITMAP mask=CreateBitmap(32,32,1,1,nullptr);ICONINFO ii{TRUE,0,0,mask,color};HICON icon=CreateIconIndirect(&ii);DeleteObject(mask);DeleteObject(color);DestroyIcon(base);if(!icon)return;auto previous=(HICON)GetPropW(hwnd,L"RootedDynamicIcon");SendMessageW(hwnd,WM_SETICON,ICON_BIG,(LPARAM)icon);SendMessageW(hwnd,WM_SETICON,ICON_SMALL,(LPARAM)icon);static HICON classIcon=nullptr;HICON classCopy=CopyIcon(icon);if(classCopy){SetClassLongPtrW(hwnd,GCLP_HICON,(LONG_PTR)classCopy);SetClassLongPtrW(hwnd,GCLP_HICONSM,(LONG_PTR)classCopy);if(classIcon)DestroyIcon(classIcon);classIcon=classCopy;}ITaskbarList3*taskbar=nullptr;if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&taskbar)))){if(SUCCEEDED(taskbar->HrInit()))taskbar->SetOverlayIcon(hwnd,nullptr,L"");taskbar->Release();}RootedUpdatePinnedTaskbarIcon(pinnedIcon);RootedUpdateShortcutIcons(pinnedIcon);SetPropW(hwnd,L"RootedDynamicIcon",icon);if(previous&&previous!=icon)DestroyIcon(previous);SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST|SHCNF_FLUSHNOWAIT,nullptr,nullptr);
+  static std::vector<RootedIconFrame> frames;static COLORREF framesForeground=0,framesBackground=0;static bool framesReady=false;
+  if(!framesReady||framesForeground!=foreground||framesBackground!=background){std::vector<RootedIconFrame> next;for(int size:kRootedIconSizes){std::string dib=RootedRenderIconFrame(size,foreground,background);if(!dib.empty())next.push_back({size,std::move(dib)});}if(next.empty())return;frames.swap(next);framesForeground=foreground;framesBackground=background;framesReady=true;}
+  std::wstring pinnedIcon=RootedWriteDynamicIconFile(frames,foreground,background);const bool iconChanged=!pinnedIcon.empty()&&pinnedIcon!=g_rootedTaskIconPath;if(iconChanged){g_rootedTaskIconPath=pinnedIcon;RootedJumpListTouch();}
+  int bigSize=32,smallSize=16;RootedWindowIconSizes(hwnd,&bigSize,&smallSize);HICON icon=RootedIconFromFrames(frames,bigSize);if(!icon)return;HICON iconSm=RootedIconFromFrames(frames,smallSize);if(!iconSm)iconSm=CopyIcon(icon);
+  auto previous=(HICON)GetPropW(hwnd,L"RootedDynamicIcon");auto previousSm=(HICON)GetPropW(hwnd,L"RootedDynamicIconSm");SendMessageW(hwnd,WM_SETICON,ICON_BIG,(LPARAM)icon);SendMessageW(hwnd,WM_SETICON,ICON_SMALL,(LPARAM)iconSm);
+  static HICON classIcon=nullptr,classIconSm=nullptr;HICON classCopy=CopyIcon(icon);if(classCopy){SetClassLongPtrW(hwnd,GCLP_HICON,(LONG_PTR)classCopy);if(classIcon)DestroyIcon(classIcon);classIcon=classCopy;}HICON classCopySm=iconSm?CopyIcon(iconSm):nullptr;if(classCopySm){SetClassLongPtrW(hwnd,GCLP_HICONSM,(LONG_PTR)classCopySm);if(classIconSm)DestroyIcon(classIconSm);classIconSm=classCopySm;}
+  ITaskbarList3*taskbar=nullptr;if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&taskbar)))){if(SUCCEEDED(taskbar->HrInit()))taskbar->SetOverlayIcon(hwnd,nullptr,L"");taskbar->Release();}RootedUpdatePinnedTaskbarIcon(pinnedIcon);RootedUpdateShortcutIcons(pinnedIcon);
+  SetPropW(hwnd,L"RootedDynamicIcon",icon);if(iconSm)SetPropW(hwnd,L"RootedDynamicIconSm",iconSm);if(previous&&previous!=icon)DestroyIcon(previous);if(previousSm&&previousSm!=iconSm)DestroyIcon(previousSm);if(iconChanged)SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST|SHCNF_FLUSHNOWAIT,nullptr,nullptr);
 }
 
 
@@ -286,6 +368,19 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
           ::SetForegroundWindow(hwnd);
           return TRUE;
         }
+        // A file or link opened while ROOTED runs: a tab in this window
+        // (a private window hands it to a normal one).
+        if (payload.rfind(L"open|", 0) == 0) {
+          const std::wstring target = payload.substr(5);
+          if (!shell->incognito()) {
+            if (::IsIconic(hwnd)) ::ShowWindow(hwnd, SW_RESTORE);
+            shell->NewTab(WideToUtf8(target));
+            ::SetForegroundWindow(hwnd);
+            return TRUE;
+          }
+          CreateRootedWindow(target, SW_SHOW);
+          return TRUE;
+        }
         const bool incognito = payload.rfind(L"private|", 0) == 0;
         if (incognito) url = payload.substr(8);
         CreateRootedWindow(url, SW_SHOW, false, nullptr, incognito);
@@ -331,7 +426,7 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
         return 0;  // quit happens when the last window closes
       }
       break;
-    case WM_DESTROY:{KillTimer(hwnd,0x524C);KillTimer(hwnd,0x524D);KillTimer(hwnd,0x524E);KillTimer(hwnd,0x524F);auto icon=(HICON)RemovePropW(hwnd,L"RootedDynamicIcon");if(icon)DestroyIcon(icon);RootedRemoveNotification(hwnd);break;}
+    case WM_DESTROY:{KillTimer(hwnd,0x524C);KillTimer(hwnd,0x524D);KillTimer(hwnd,0x524E);KillTimer(hwnd,0x524F);auto icon=(HICON)RemovePropW(hwnd,L"RootedDynamicIcon");if(icon)DestroyIcon(icon);auto iconSm=(HICON)RemovePropW(hwnd,L"RootedDynamicIconSm");if(iconSm)DestroyIcon(iconSm);RootedRemoveNotification(hwnd);break;}
   }
   return ::DefWindowProcW(hwnd, msg, wparam, lparam);
 }
@@ -395,7 +490,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
           arg = RootedNormalizeLaunchArgument(
               std::wstring(reinterpret_cast<const wchar_t*>(args[0].c_str())));
       }
-      if (!arg.empty()) payload = L"url|" + arg;
+      if (!arg.empty()) payload = L"open|" + arg;
       // Jump list switches (jumplist.cc): --rooted-tab opens a tab in the
       // running window, --rooted-private a private window.
       if (command_line->HasSwitch("rooted-tab")) payload = L"tab|" + arg;
@@ -405,6 +500,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
       cds.cbData = static_cast<DWORD>((payload.size() + 1) * sizeof(wchar_t));
       cds.lpData = (PVOID)payload.c_str();
       DWORD_PTR result = 0;
+      ::AllowSetForegroundWindow(ASFW_ANY);
       ::SendMessageTimeoutW(target, WM_COPYDATA, 0, (LPARAM)&cds, SMTO_NORMAL,
                             2000, &result);
       ::SetForegroundWindow(target);
