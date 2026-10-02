@@ -1631,6 +1631,17 @@ body[data-page=downloads] .dl-row progress{-webkit-appearance:none;appearance:no
 .mcp-account-shared{display:grid;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
 .mcp-account-shared>summary{cursor:pointer;color:var(--muted);font-size:12px}
 .mcp-account-shared[open]>summary{margin-bottom:4px}
+/* r8 hotfix 7: QR sign-in inside MCP settings (Telegram extra accounts) */
+.mcp-accounts .mcp-login{margin-top:10px;padding:14px 16px;border:1px solid var(--control-line);border-radius:12px;background:var(--surface)}
+.mcp-accounts .mcp-login-head{display:flex;align-items:center;gap:8px;margin-bottom:12px}.mcp-accounts .mcp-login-head strong{font-size:14px}
+.mcp-accounts .mcp-login-tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.mcp-accounts .mcp-login-body{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.mcp-accounts .mcp-qr{flex:none;width:172px;height:172px;padding:10px;border-radius:14px;background:#fff;display:grid;place-items:center;color:#333;font-size:12px;text-align:center}
+.mcp-accounts .mcp-qr img{width:100%;height:100%;image-rendering:pixelated;display:block}
+.mcp-accounts .mcp-qr-ok{font-size:64px;color:#2c6841;line-height:1}
+.mcp-accounts .mcp-login-side{flex:1 1 200px;min-width:0;display:grid;gap:10px}
+.mcp-accounts .mcp-login-steps{margin:0;padding-left:18px;font-size:13px;line-height:1.55}.mcp-accounts .mcp-login-steps li::marker{color:var(--accent)}
+.mcp-accounts .mcp-login-status{margin:0;font-size:12px;color:var(--muted)}.mcp-accounts .mcp-login-status.ok{color:var(--accent);font-weight:600}.mcp-accounts .mcp-login-status.error{color:var(--danger)}
 
 /* V6.1 notifications: same palette and geometry as the rest of Settings. */
 .notification-settings{padding:0}.notify-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin:0 0 20px}.notify-intro h3{font-size:22px;font-weight:550;line-height:1.35;letter-spacing:-.025em;margin:0 0 8px}.notify-intro p{font-size:14px;line-height:1.65;margin:0;color:var(--muted);max-width:520px}.notify-private{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;white-space:nowrap;padding:6px 8px;flex:none}
@@ -1901,6 +1912,11 @@ body.ai-shell .manage-models{padding:12px 16px;color:var(--accent);border-top:1p
 @media(max-width:700px){body.session-banner .session-bar{padding-inline:14px;gap:10px}body.session-banner .session-sites{display:none}.settings-subnav{position:static}.design-navigation{gap:4px}.design-navigation button{padding:8px 10px}}
 @media(prefers-reduced-motion:reduce){.subagent-tasks [data-status=running] .subagent-status:before,.settings-content .settings-group:not([hidden]){animation:none}}
 html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-content .settings-group{animation:none!important}
+/* r8 hotfix 7: the session bar is a DWM-rounded owned window — the card fills
+   it edge to edge (no square backdrop around a CSS-rounded card). */
+html:has(>body.session-banner){background:var(--surface)}
+body[data-page=session].session-banner{background:var(--surface)}
+body.session-banner .session-bar{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 8%,var(--surface)),var(--surface) 46%);border:0;border-radius:0;box-shadow:inset 0 1px color-mix(in srgb,var(--text) 5%,transparent)}
 </style><script>(() => {
   "use strict";
   const preview = typeof window.__ROOTED_PREVIEW_RPC__ === "function";
@@ -2088,6 +2104,8 @@ html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-conten
       '<path d="m9.6 3-.7 2.2-2 .9-2.1-.5-1.7 3 1.5 1.7-.2 2.2-1.5 1.6 1.7 3 2.2-.5 1.9 1 .8 2.4h3.4l.8-2.4 1.9-1 2.2.5 1.7-3-1.5-1.6-.2-2.2 1.5-1.7-1.7-3-2.1.5-2-.9L13.8 3Z"/><circle cx="11.7" cy="11.8" r="3"/>',
     palette: '<path d="M12 3a9 9 0 0 0 0 18h1.4a2 2 0 0 0 1.3-3.5c-.6-.5-.2-1.5.6-1.5H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="9.5" cy="7" r="1"/><circle cx="14" cy="6.5" r="1"/><circle cx="17" cy="10" r="1"/>',
     history: '<path d="M3 5v5h5M3.5 10a8 8 0 1 1 1 7M12 7v5l3 2"/>',
+    // r8 hotfix 7: «восстановить сессию» — стопка окон/вкладок, а не круговая стрелка.
+    "session-tabs": '<rect x="7" y="8" width="14" height="11" rx="2.2"/><path d="M7 12h14M4 15.5V7a2.5 2.5 0 0 1 2.5-2.5H17"/>',
     bookmark: '<path d="M6 3h12v18l-6-4-6 4Z"/>',
     star: '<path d="m12 3 2.8 5.7 6.3.9-4.5 4.4 1 6.2-5.6-3-5.6 3 1-6.2L3 9.6l6.2-.9Z"/>',
     downloads: '<path d="M12 3v12m-4-4 4 4 4-4M4 15v6h16v-6"/>',
