@@ -114,6 +114,10 @@ SET_EXECUTABLE_TARGET_PROPERTIES("rooted")
 # Cyrillic string literals turn into mojibake.
 target_compile_options("rooted" PRIVATE "/utf-8")
 target_compile_definitions("rooted" PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+# C++/WinRT (Windows Hello in device_auth.cc) uses <experimental/coroutine> under
+# C++17; MSVC 14.51+ (VS 2026, current windows-latest) turns that deprecation into
+# a hard error (STL1011). Opt in explicitly until the project moves to C++20.
+target_compile_definitions("rooted" PRIVATE _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
 # "${CEF_ROOT}" resolves include/cef_*.h; "src" lets src/filter/*.cc include
 # their own headers as "filter/filter_engine.h" from any directory.
 target_include_directories("rooted" PRIVATE "${CEF_ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
