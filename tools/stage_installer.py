@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Collect a ROOTED build into an installer staging folder (INSTALLER-PLAN §2).
+
+    python tools/stage_installer.py --build app/build/Release \
+        --node-zip downloads/node-v24.21.0-win-x64.zip --out dist/stage
+
+Layout produced (what installer/rooted.iss packs as-is):
+
+    rooted.exe, rooted_module_host.exe, CEF files, locales\\, ui\\, mcp\\
+    runtime\\node\\            pinned Node.js LTS (tools/installer-runtime.json)
+    transfer-extension\\       unpacked from app/transfer-extension
+    licenses\\                 CEF/Chromium + Node licenses
+    rooted-version.txt         version from app/src/version.h
+    rooted-logo.ico            custom logo (installer DisplayIcon, shortcuts, ProgIDs)
+    installer\\install-manifest.json   path, size, SHA-256 of every file above
+
+The script never deletes outside --out and refuses an --out that is not empty
+unless --clean is given (then only --out itself is wiped after a marker check).
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import sys
+import zipfile
+from pathlib import Path, PurePosixPath
+
+REPO = Path(__file__).resolve().parents[1]
+APP = REPO / "app"
+RUNTIME_PIN = REPO / "tools" / "installer-runtime.json"
+STAGE_MARKER = ".rooted-stage"
+
+# Must exist in the build output (CEF 144 minimal distribution + ROOTED).
+REQUIRED = [
+    "rooted.exe", "rooted_module_host.exe", "libcef.dll", "chrome_elf.dll",
+    "icudtl.dat", "resources.pak", "chrome_100_percent.pak", "chrome_200_percent.pak",
+    "v8_context_snapshot.bin", "locales/en-US.pak", "locales/ru.pak",
+]
+# Copied when present (differs between CEF builds).
+OPTIONAL_GLOBS = ["*.dll", "*.bin", "*.pak", "*.dat", "vk_swiftshader_icd.json", "locales/*.pak"]
+NEVER = re.compile(r"(\.pdb|\.ilk|\.lib|\.exp|\.log|\.obj|\.iobj|\.ipdb)$", re.I)
+REQUIRED_DIRS = ["ui", "mcp"]
+REQUIRED_UI = ["ui/settings.html", "ui/import.html"]
+NODE_REQUIRED = ["runtime/node/node.exe", "runtime/node/npx.cmd", "runtime/node/npm.cmd",
+                 "runtime/node/node_modules/npm/package.json"]
+
+
+class StageError(RuntimeError):
+    pass
+
+
+def version() -> str:
+    text = (APP / "src" / "version.h").read_text(encoding="utf-8")
+    m = re.search(r'#define\s+ROOTED_VERSION_STRING\s+"([0-9.]+)"', text)
+    if not m:
+        raise StageError("ROOTED_VERSION_STRING not found in app/src/version.h")
+    parts = {k: re.search(rf"#define\s+ROOTED_VERSION_{k}\s+(\d+)", text) for k in ("MAJOR", "MINOR", "PATCH", "BUILD")}
+    numeric = ".".join(p.group(1) for p in parts.values() if p)
+    if numeric != m.group(1):
+        raise StageError(f"version.h mismatch: numeric {numeric} vs string {m.group(1)}")
+    return m.group(1)
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def safe_member(name: str) -> PurePosixPath:
+    p = PurePosixPath(name.replace("\\", "/"))
+    if p.is_absolute() or ".." in p.parts or (p.parts and ":" in p.parts[0]):
+        raise StageError(f"unsafe archive member: {name}")
+    return p
+
+
+def copy_file(src: Path, dst: Path) -> None:
+    if src.is_symlink():
+        raise StageError(f"symlink in build output: {src}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+
+
+def copy_tree(src: Path, dst: Path) -> None:
+    for item in sorted(src.rglob("*")):
+        if item.is_symlink():
+            raise StageError(f"symlink in build output: {item}")
+        if item.is_file() and not NEVER.search(item.name) and "__pycache__" not in item.parts:
+            copy_file(item, dst / item.relative_to(src))
+
+
+def stage_build(build: Path, out: Path) -> None:
+    missing = [r for r in REQUIRED if not (build / r).is_file()]
+    if missing:
+        raise StageError("build output incomplete: " + ", ".join(missing))
+    for rel in REQUIRED:
+        copy_file(build / rel, out / rel)
+    for pattern in OPTIONAL_GLOBS:
+        for item in sorted(build.glob(pattern)):
+            if item.is_file() and not NEVER.search(item.name):
+                copy_file(item, out / item.relative_to(build))
+    for d in REQUIRED_DIRS:
+        source = build / d if (build / d).is_dir() else APP / d
+        if not source.is_dir():
+            raise StageError(f"missing folder: {d}")
+        copy_tree(source, out / d)
+
+
+def stage_node(node_zip: Path, out: Path, pin: dict) -> None:
+    if node_zip.name != pin["archive"]:
+        raise StageError(f"Node archive must be {pin['archive']} (pinned), got {node_zip.name}")
+    digest = sha256(node_zip)
+    if digest != pin["sha256"]:
+        raise StageError(f"Node archive SHA-256 mismatch: {digest} != pinned {pin['sha256']}")
+    prefix = pin["archive"][:-len(".zip")]
+    target = out / "runtime" / "node"
+    with zipfile.ZipFile(node_zip) as z:
+        for info in z.infolist():
+            member = safe_member(info.filename)
+            if not member.parts or member.parts[0] != prefix:
+                raise StageError(f"unexpected Node archive layout: {info.filename}")
+            rel = PurePosixPath(*member.parts[1:])
+            if info.is_dir() or not rel.parts:
+                continue
+            dst = target / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(info) as src, dst.open("wb") as f:
+                shutil.copyfileobj(src, f)
+
+
+def stage_extras(out: Path, cef_root: Path | None) -> None:
+    # Custom logo for DisplayIcon, shortcuts and ProgIDs (same as resource 1).
+    sys.path.insert(0, str(REPO / "tools"))
+    import make_icons
+    make_icons.decode_to(out / "rooted-logo.ico")
+    copy_tree(APP / "transfer-extension", out / "transfer-extension")
+    lic = out / "licenses"
+    lic.mkdir(parents=True, exist_ok=True)
+    node_license = out / "runtime" / "node" / "LICENSE"
+    if node_license.is_file():
+        shutil.copy2(node_license, lic / "node-LICENSE.txt")
+    if cef_root:
+        for name in ("LICENSE.txt", "CREDITS.html"):
+            if (cef_root / name).is_file():
+                shutil.copy2(cef_root / name, lic / ("cef-" + name))
+    else:
+        for name in ("LICENSE.txt", "CREDITS.html"):
+            for candidate in (APP / "licenses" / ("cef-" + name),):
+                if candidate.is_file():
+                    shutil.copy2(candidate, lic / candidate.name)
+
+
+def build_manifest(out: Path, ver: str) -> dict:
+    files = []
+    for item in sorted(out.rglob("*"), key=lambda p: p.relative_to(out).as_posix().casefold()):
+        rel = item.relative_to(out).as_posix()
+        if item.is_symlink():
+            raise StageError(f"symlink in staging: {rel}")
+        if not item.is_file() or rel in (STAGE_MARKER, "installer/install-manifest.json"):
+            continue
+        files.append({"path": rel.replace("/", "\\"), "size": item.stat().st_size, "sha256": sha256(item)})
+    return {"product": "ROOTED", "version": ver, "schema": 1, "files": files}
+
+
+def check_complete(out: Path, manifest: dict, require_node: bool) -> list[str]:
+    have = {f["path"].replace("\\", "/").casefold() for f in manifest["files"]}
+    want = REQUIRED + REQUIRED_UI + ["transfer-extension/manifest.json", "rooted-version.txt", "rooted-logo.ico"]
+    if require_node:
+        want += NODE_REQUIRED
+    problems = [f"missing: {w}" for w in want if w.casefold() not in have]
+    for entry in manifest["files"]:
+        p = PurePosixPath(entry["path"].replace("\\", "/"))
+        if p.is_absolute() or ".." in p.parts:
+            problems.append(f"unsafe path: {entry['path']}")
+        if NEVER.search(p.name):
+            problems.append(f"build artefact staged: {entry['path']}")
+    seen = set()
+    for entry in manifest["files"]:
+        k = entry["path"].casefold()
+        if k in seen:
+            problems.append(f"case-duplicate path: {entry['path']}")
+        seen.add(k)
+    return problems
+
+
+def prepare_out(out: Path, clean: bool) -> None:
+    if out.exists():
+        if any(out.iterdir()):
+            if not clean:
+                raise StageError(f"{out} is not empty (use --clean)")
+            if not (out / STAGE_MARKER).is_file():
+                raise StageError(f"{out} has no {STAGE_MARKER}: refusing to wipe a folder this script did not create")
+            if out.is_symlink():
+                raise StageError(f"{out} is a symlink")
+            shutil.rmtree(out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / STAGE_MARKER).write_text("ROOTED installer staging\n", encoding="utf-8")
+
+
+def stage(build: Path, out: Path, node_zip: Path | None, *, clean=False, cef_root: Path | None = None,
+          allow_no_node=False) -> dict:
+    pin = json.loads(RUNTIME_PIN.read_text(encoding="utf-8"))["node"]
+    if node_zip is None and not allow_no_node:
+        raise StageError("--node-zip is required for the full installer (or --allow-no-node for a dev stage)")
+    ver = version()
+    prepare_out(out, clean)
+    stage_build(build, out)
+    if node_zip is not None:
+        stage_node(node_zip, out, pin)
+    stage_extras(out, cef_root)
+    (out / "rooted-version.txt").write_text(ver + "\n", encoding="utf-8")
+    manifest = build_manifest(out, ver)
+    problems = check_complete(out, manifest, require_node=node_zip is not None)
+    if problems:
+        raise StageError("staging incomplete:\n  " + "\n  ".join(problems))
+    (out / "installer").mkdir(exist_ok=True)
+    (out / "installer" / "install-manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return manifest
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--build", type=Path, required=True, help="CMake output folder with rooted.exe")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--node-zip", type=Path)
+    ap.add_argument("--cef-root", type=Path)
+    ap.add_argument("--clean", action="store_true")
+    ap.add_argument("--allow-no-node", action="store_true")
+    args = ap.parse_args(argv)
+    try:
+        manifest = stage(args.build, args.out, args.node_zip, clean=args.clean,
+                         cef_root=args.cef_root, allow_no_node=args.allow_no_node)
+    except StageError as e:
+        print("stage_installer: " + str(e), file=sys.stderr)
+        return 1
+    total = sum(f["size"] for f in manifest["files"])
+    print(f"staged ROOTED {manifest['version']}: {len(manifest['files'])} files, {total / 1048576:.1f} MiB -> {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
