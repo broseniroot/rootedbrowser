@@ -81,8 +81,8 @@ const char kPresets[] = R"JSON([
            {"key":"apiHash","label":"api_hash","secret":true,"env":"TELEGRAM_API_HASH","required":true,"shared":true},
            {"key":"password2fa","label":"Облачный пароль (если включён)","secret":true,"env":"TELEGRAM_2FA_PASSWORD"}],
  "setup":"Получите api_id и api_hash на https://my.telegram.org → API development tools. После включения вызовите инструмент telegram-login: появится QR-код, отсканируйте его в Telegram (Настройки → Устройства → Подключить устройство). Требуется Node.js (npx).",
- "accountHint":"api_id и api_hash — ключи приложения, они берутся из основного аккаунта. Для нового аккаунта нужен только вход: после сохранения сделайте его активным и попросите ИИ войти — telegram-login покажет QR-код. Сессия хранится отдельно для каждого аккаунта.",
- "login":"telegram-login","confirm":"writes","requires":"node"},
+ "accountHint":"api_id и api_hash — ключи приложения, они берутся из основного аккаунта. Для нового аккаунта нужен только вход по QR-коду — он появится здесь сразу после сохранения (или кнопка «QR» у аккаунта). Сессия хранится отдельно для каждого аккаунта.",
+ "login":"telegram-login","loginStatus":"telegram-status","confirm":"writes","requires":"node"},
 {"id":"discord","name":"Discord","icon":"chat","transport":"stdio","command":"npx","args":["-y","@pasympa/discord-mcp@2.2.0"],
  "description":"Discord через вашего бота: серверы, каналы, сообщения, вложения, упоминания, реакции, треды, роли.",
  "permissions":["Чтение и отправка сообщений на серверах, куда добавлен бот"],
@@ -92,7 +92,7 @@ const char kPresets[] = R"JSON([
 {"id":"steam","name":"Steam","icon":"game","transport":"stdio","command":"node","args":["{exeDir}\\mcp\\steam-mcp.mjs"],
  "description":"Steam: локальный клиент (игры, запуск/установка/закрытие игры, загрузки, место), Web API (профиль, библиотека, друзья, достижения, обмены) и действия аккаунта через вход в браузере ROOTED (комментарии, профиль, приватность, инвентарь, маркет, трейды, друзья, желаемое).",
  "permissions":["Управление локальным клиентом Steam и закрытие запущенных игр Steam","Чтение профиля через Web API","Действия от имени аккаунта Steam через вход на steamcommunity.com в ROOTED"],
- "fields":[{"key":"apiKey","label":"Steam Web API key","secret":true,"env":"STEAM_API_KEY","shared":true},
+ "fields":[{"key":"apiKey","label":"Steam Web API key","secret":true,"env":"STEAM_API_KEY"},
            {"key":"steamId","label":"SteamID64","env":"STEAM_ID","placeholder":"7656119…"}],
  "browserCookies":[{"url":"https://steamcommunity.com/","env":"STEAM_COMMUNITY_COOKIE"},{"url":"https://store.steampowered.com/","env":"STEAM_STORE_COOKIE"}],
  "setup":"Ключ: https://steamcommunity.com/dev/apikey. SteamID64 виден в адресе профиля steamcommunity.com/profiles/<число>. Для комментариев, профиля, инвентаря, маркета и обменов войдите в Steam на steamcommunity.com и store.steampowered.com в ROOTED: сервер берёт этот вход сам, пароль не нужен. Требуется Node.js 18+.",
@@ -1529,6 +1529,39 @@ bool RootedMcpQuery(const std::string& cmd, CefRefPtr<CefDictionaryValue> d, Cef
     out->SetBool("changed", true);
     out->SetString("label", label);
     cb->Success(Json(out));
+    return true;
+  }
+  // Settings: QR sign-in for presets with a login tool (Telegram), so an
+  // account is added right in settings, without the AI chat. Switches the
+  // server to that account first; "op":"status" polls the status tool.
+  if (cmd == "mcpLogin") {
+    if (!from_settings) { cb->Failure(-3, "Вход запускается из настроек"); return true; }
+    const std::string id = d->GetString("id"), account = d->GetString("account").ToString().empty() ? "main" : d->GetString("account").ToString();
+    const bool status = d->GetString("op").ToString() == "status";
+    std::string tool;
+    bool switched = false;
+    {
+      std::lock_guard<std::mutex> lock(g_config_mutex);
+      auto s = FindServer(id);
+      if (!s) { cb->Failure(-1, "Сервер не найден"); return true; }
+      auto preset = Preset(s->GetString("preset"));
+      tool = preset ? preset->GetString(status ? "loginStatus" : "login").ToString() : "";
+      if (tool.empty()) { cb->Failure(-1, "У этого сервера нет входа по QR-коду"); return true; }
+      if (account != "main" && !FindAccount(s, account)) { cb->Failure(-1, "Аккаунт не найден"); return true; }
+      const std::string current = FindAccount(s, s->GetString("activeAccount")) ? s->GetString("activeAccount").ToString() : "main";
+      if (current != account) { s->SetString("activeAccount", account); SaveConfig(); switched = true; }
+    }
+    if (switched) Drop(id);  // restart the server with this account's session
+    Worker([cb, id, tool] {
+      std::string error;
+      auto s = Connect(id, &error);
+      if (!s) { Fail(cb, error); return; }
+      auto name = CefValue::Create();
+      name->SetString(tool);
+      const std::string result = Request(s, "tools/call", "{\"name\":" + JsonValue(name) + ",\"arguments\":{}}", 180000, &error);
+      if (result.empty()) { Fail(cb, error); return; }
+      cb->Success(result);
+    });
     return true;
   }
   if (cmd == "mcpServerOptions") {

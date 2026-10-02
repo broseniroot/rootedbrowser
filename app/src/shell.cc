@@ -1358,7 +1358,6 @@ void RootedShell::StackSessionWindow(){
   // this, so they stay above both.
   if(!session_browser_)return;
   ::SetWindowPos(session_browser_->GetHost()->GetWindowHandle(),HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
-  if(ui_browser_)::SetWindowPos(ui_browser_->GetHost()->GetWindowHandle(),HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
 }
 void RootedShell::PositionSessionWindow(){
   if(!session_browser_||!main_window_)return;
@@ -1366,8 +1365,12 @@ void RootedShell::PositionSessionWindow(){
   // The native child owns the slide: Chromium cannot move its own window, and
   // an opaque child parked at the final rect kept painting a dark card after
   // the web layer had faded, which is what looked like "no animation".
-  ::SetWindowPos(hwnd,nullptr,r.x,SessionMotionY(r),r.width,r.height,
-                 SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+  // r8 hotfix 7: the bar is an owned DWM-rounded popup (no square backdrop
+  // behind the CSS card, like the downloads/shields popups). A top-level
+  // window cannot slide under the toolbar, so it stays at its rect and the
+  // page animates in/out (body.banner-in).
+  POINT p{r.x,r.y};::ClientToScreen(main_window_,&p);
+  ::SetWindowPos(hwnd,nullptr,p.x,p.y,r.width,r.height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
 }
 void RootedShell::BeginSessionMotion(bool show){
   if(!session_browser_||!session_ready_)return;
@@ -1404,10 +1407,10 @@ void RootedShell::TickSessionMotion(){
 void RootedShell::ShowSessionPrompt() {
   if(closing_||pending_session_.empty())return;session_visible_=true;
   if(session_browser_){BeginSessionMotion(true);return;}
-  if(session_creating_)return;session_creating_=true;const CefRect rect=SessionRect();CefWindowInfo wi;wi.SetAsChild(main_window_,rect);wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("session");std::string url="rooted://app/session.html?count="+std::to_string(pending_session_.size())+"&hosts="+SessionHostsParam(pending_session_);if(CefBrowserHost::CreateBrowser(wi,new SessionClient(this),url,bs,nullptr,nullptr))NoteBrowserCreated();
+  if(session_creating_)return;session_creating_=true;const CefRect rect=SessionRect();CefWindowInfo wi;RootedPopupWindowInfo(wi,main_window_,rect,false);CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("session");std::string url="rooted://app/session.html?count="+std::to_string(pending_session_.size())+"&hosts="+SessionHostsParam(pending_session_);if(CefBrowserHost::CreateBrowser(wi,new SessionClient(this),url,bs,nullptr,nullptr))NoteBrowserCreated();
 }
 void RootedShell::HideSessionPrompt(){if(!session_browser_)return;session_visible_=false;RootedRequestDevToolsLayout(this);BeginSessionMotion(false);FocusContent();}
-void RootedShell::AttachSession(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}session_browser_=browser;session_creating_=false;session_ready_=false;::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
+void RootedShell::AttachSession(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}session_browser_=browser;session_creating_=false;session_ready_=false;RootedPopupRound(browser->GetHost()->GetWindowHandle());::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
 
 void RootedShell::OnSessionClosed(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
@@ -1623,7 +1626,7 @@ void RootedShell::Layout() {
   if (active && active->GetMainFrame() && RootedTrustedPage(active->GetMainFrame()->GetURL().ToString())) set_surface_geometry(active, content.left, content.top);
   // r8955: stacked before the popups below, which are raised above it.
   if(session_browser_&&(session_visible_||session_motion_active_)){
-    auto r=SessionRect();auto hwnd=session_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,nullptr,r.x,SessionMotionY(r),r.width,r.height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+    auto hwnd=session_browser_->GetHost()->GetWindowHandle();PositionSessionWindow();
     StackSessionWindow();
     // BUGS-r8954 DO-NOT: никакого SetWindowRgn/региона на session HWND ни в
     // каком состоянии. Окно прямоугольное, углы прямые (док-панель r8955).
@@ -2613,7 +2616,7 @@ void RootedShell::ReinjectModuleObservers(){
 void RootedShell::SettingsChanged(){
   const std::string e="{\"type\":\"settingsChanged\",\"design\":"+RootedDesignJson()+",\"moduleDesignOverrides\":"+RootedModuleV2DesignJson()+"}";
   RootedModuleV2SystemChanged();  // system.watch subscribers
-  for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;RootedRefreshTaskbarIcon(s->main_window_);s->PushEventTo(s->ui_browser_,e);s->PushEventTo(s->menu_browser_,e);s->PushEventTo(s->ai_browser_,e);s->PushEventTo(s->error_browser_,e);s->PushEventTo(s->downloads_browser_,e);s->PushEventTo(s->shields_browser_,e);RootedOmniboxSettingsChanged(s,e);for(const auto& tab:s->tabs_)if(RootedTrustedPage(tab.url))s->PushEventTo(tab.browser,e);else if(tab.browser)RootedApplyAllScrollbars(tab.browser);for(auto b:{s->ui_browser_,s->menu_browser_,s->ai_browser_,s->downloads_browser_,s->shields_browser_})if(b&&b->GetMainFrame())RootedModuleV2InjectFrame(b->GetMainFrame());for(const auto& tab:s->tabs_)if(tab.browser&&RootedTrustedPage(tab.url)&&tab.browser->GetMainFrame())RootedModuleV2InjectFrame(tab.browser->GetMainFrame());s->SyncErrorOverlay();s->Layout();RootedRefreshDevTools(s);}
+  for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;RootedRefreshTaskbarIcon(s->main_window_);s->PushEventTo(s->ui_browser_,e);s->PushEventTo(s->menu_browser_,e);s->PushEventTo(s->ai_browser_,e);s->PushEventTo(s->error_browser_,e);s->PushEventTo(s->downloads_browser_,e);s->PushEventTo(s->shields_browser_,e);s->PushEventTo(s->session_browser_,e);RootedOmniboxSettingsChanged(s,e);for(const auto& tab:s->tabs_)if(RootedTrustedPage(tab.url))s->PushEventTo(tab.browser,e);else if(tab.browser)RootedApplyAllScrollbars(tab.browser);for(auto b:{s->ui_browser_,s->menu_browser_,s->ai_browser_,s->downloads_browser_,s->shields_browser_,s->session_browser_})if(b&&b->GetMainFrame())RootedModuleV2InjectFrame(b->GetMainFrame());for(const auto& tab:s->tabs_)if(tab.browser&&RootedTrustedPage(tab.url)&&tab.browser->GetMainFrame())RootedModuleV2InjectFrame(tab.browser->GetMainFrame());s->SyncErrorOverlay();s->Layout();RootedRefreshDevTools(s);}
 }
 
 int RootedShell::MotionDelay(){BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);return enabled&&RootedStorage::Setting("motion")!="none"?200:0;}

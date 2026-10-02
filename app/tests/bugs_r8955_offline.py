@@ -194,6 +194,12 @@ check("r8 hotfix 6: Telegram api_id/api_hash are shared app credentials", tg6.co
 check("r8 hotfix 6: extra account save skips inherited required fields", "PrimaryHas(server, f)" in mcp5 and "&& !inherited" in mcp5 and "FieldsOf(server)" in mcp5)
 check("r8 hotfix 6: runtime overlay inherits shared fields from the primary account", 'f->GetBool("shared") && PrimaryHas(server, f)' in mcp5 and "acc_secrets" in mcp5)
 check("r8 hotfix 6: account form hides inherited fields under an optional block", "mcp-account-shared" in mset5 and "берутся из основного аккаунта" in mset5 and "preset.accountHint" in mset5)
+# Round 8 hotfix 7: QR sign-in in settings, Steam key per account, session bar.
+mcp7 = read("src/mcp.cc"); mset7 = read("ui-source/mcp-settings.js"); sh7 = read("src/shell.cc")
+check("r8 hotfix 7: Telegram QR sign-in right in MCP settings (mcpLogin)", '"mcpLogin"' in mcp7 and '"loginStatus":"telegram-status"' in mcp7 and "loginPanel(" in mset7 and 'call("mcpLogin"' in mset7)
+check("r8 hotfix 7: Steam Web API key is a visible per-account field", '"key":"apiKey","label":"Steam Web API key","secret":true,"env":"STEAM_API_KEY"}' in mcp7)
+check("r8 hotfix 7: session bar follows live theme changes", "s->PushEventTo(s->session_browser_,e)" in sh7)
+check("r8 hotfix 7: session bar is a DWM-rounded popup, new icon", "RootedPopupWindowInfo(wi,main_window_,rect,false)" in sh7 and "RootedPopupRound(browser->GetHost()->GetWindowHandle());::ShowWindow" in sh7 and "ic('session-tabs')" in read("ui-source/build.py") and '"session-tabs"' in read("ui-source/common.js"))
 
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")
