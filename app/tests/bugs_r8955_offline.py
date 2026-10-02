@@ -200,6 +200,12 @@ check("r8 hotfix 7: Telegram QR sign-in right in MCP settings (mcpLogin)", '"mcp
 check("r8 hotfix 7: Steam Web API key is a visible per-account field", '"key":"apiKey","label":"Steam Web API key","secret":true,"env":"STEAM_API_KEY"}' in mcp7)
 check("r8 hotfix 7: session bar follows live theme changes", "s->PushEventTo(s->session_browser_,e)" in sh7)
 check("r8 hotfix 7: session bar is a DWM-rounded popup, new icon", "RootedPopupWindowInfo(wi,main_window_,rect,false)" in sh7 and "RootedPopupRound(browser->GetHost()->GetWindowHandle());::ShowWindow" in sh7 and "ic('session-tabs')" in read("ui-source/build.py") and '"session-tabs"' in read("ui-source/common.js"))
+# Tab icons of rooted:// pages: line SVG from the shared icon set, no emoji.
+app8 = read("ui-source/app.js"); com8 = read("ui-source/common.js"); css8 = read("ui-source/chrome.css")
+check("tabs: rooted:// pages get their section SVG icon", "function systemPageIcon(url)" in app8 and "window.RootedUI.icon(systemIcon)" in app8 and 'fav.className = systemIcon ? "fav fav-system" : "fav"' in app8 and ".fav.fav-system svg" in css8)
+check("tabs: every system page maps to a defined icon", all(("\n    "+n+":") in com8 or ('"'+n+'":') in com8 or ("\n    "+n+": ") in com8 for n in ["settings","history","bookmark","downloads","shield","palette","automation","modules","import","keyboard","key","sparkle","newtab","archive","warning"]))
+import re as _re
+check("tabs: no emoji in tab icon map", not _re.search("[\U0001F300-\U0001FAFF\u2600-\u27BF]", app8[app8.index("SYSTEM_PAGE_ICONS"):app8.index("function systemPageIcon")]))
 
 if FAILURES:
     print(f"{len(FAILURES)} failure(s)")

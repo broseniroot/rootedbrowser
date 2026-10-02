@@ -1,234 +1,221 @@
-# ROOTED — как устроен проект, как собирать, как работать с работником
+# ROOTED — проводник по проекту
 
-## Что это
+**Это главный документ.** С него начинать любую работу, его обновлять, когда что-то меняется.
+Если другой файл с ним расходится, прав этот (или код). Всё устаревшее лежит в [`docs/archive/`](docs/archive/) с пометкой «было, но не актуально».
 
-Браузер на CEF (Chromium Embedded Framework) 144, Windows x64, C++ + MSVC 2022. Своя оболочка (HTML/CSS/JS) поверх Chromium, без стандартного UI Chrome.
-
----
-
-## СТАТУС-СНАПШОТ 2026-09-25 · r8955 (читать первым)
-
-- **Мигание темы между системными разделами устранено по корневой причине.** В Chromium 144
-  paint holding работает только для http(s), а страницы `rooted://` ждали асинхронный
-  `designGet` со скрытым `<html>`. Теперь `scheme.cc` вшивает текущий дизайн JSON-ом в `<head>`,
-  метку scope и render-blocking `<link rel=expect>`, а `design-api.js` применяет тему синхронно,
-  до первого кадра. Подробно: `docs/revisions/REVISION-r8955.md`.
-- Восстановление сессии — док-панель на всю ширину под тулбаром (без скруглений, без региона).
-- ИИ-чат: новый слой стилей, плавный вывод текста, аккуратные шаги агента/tool calls, копирование ответа,
-  кнопка «к последнему сообщению». Системные страницы: анимации входа и переключения разделов,
-  «/» — поиск, кнопка «Наверх».
-- Порядок в репозитории: `app/generated/`, `*.obj`, одноразовые `fix*/patch*.py`, служебные папки
-  инструментов удалены; ревизии и отчёты — в `docs/`, Windows-утилиты — в `tools/windows/`;
-  `build.py` без аргументов пишет прямо в `app/`; CI — `.github/workflows/checks.yml`;
-  устаревшие тесты — `app/tests/known_failures.txt`.
-
-## СТАТУС-СНАПШОТ 2026-09-16
-
-### Кто такие «работник» и «интегратор»
-- **Работник** — внешний ИИ-разработчик (GLM, Linux-песочница). Пишет фичи/фиксы, присылает архив
-  ПОЛНОГО проекта (не диф) в `newdesign/senoos-rXXXX*.zip`. НЕ имеет Windows: собрать и запустить
-  браузер не может, свои правки проверяет тестами и логикой.
-- **Интегратор** (эта машина, владелец) — ставит архив работника, собирает MSVC, гоняет тесты,
-  проверяет вживую, чинит интеграционные баги, пакует отчёты и review-архивы обратно.
-- Правила обмена: архив работника ставится полной заменой `app/`; перед установкой — бэкап
-  текущих исходников в `backups/`; ревизии нумеруются rXXXX.
-
-### История последних ревизий
-- **r8933–r8937** (работник) — архитектура менеджера паролей (page-agent, IPC, тулбар/ПКМ/подсказка).
-  Не работало ничего: агент никогда не регистрировался (причина найдена в r8938).
-- **r8938** (интегратор) — корневая причина: `ExecuteFunction` молча падал на границе C++→V8 при вызове
-  фабрики агента с нативным аргументом. Фикс: нативный колбэк на `window.__rnmNativeSave` +
-  самовызывающийся агент. Убраны кнопка паролей в тулбаре и пункт ПКМ; компактная подсказка
-  (только для пустых полей). Отчёт: `newdesign/REPORT-PASSWORD-FILL-ROOTCAUSE-2026-09-15.md`.
-- **r8939** (интегратор) — v20 App-Bound ЗАКОМЛЕНО: `app/src/app_bound.cc` в дереве, тихо деградирует,
-  UAC из импорта убран. Решение владельца: обход проверки пути elevation-сервиса не делать.
-- **r8940** (интегратор) — визуал импорта: настоящие иконки браузеров (App Paths → WIC → PNG data URI),
-  причины ошибок строкой-примечанием вместо вертикальных столбиков, русский отчёт импорта,
-  автоповтор скана при возврате на вкладку.
-- **r8941–r8942** (работник) — реальные поисковые подсказки омнибокса (Google/Bing/DuckDuckGo),
-  компактный попап подсказки, лист сессии без обрезки регионом, вкладка «Пароли» в дизайне,
-  `OnBeforePopup` переписан (`AdoptPopupTab`): ссылки перестали уходить в новые вкладки без причины,
-  `window.open` работает.
-- **r8944** (работник) — summary больше не убивает чат: локальные checkpoint'ы без провайдера,
-  3 попытки, salvage обрезанных ответов. Тест `agent_summary_offline.mjs` 13/13.
-- **r8943** (работник) — «Спросить ИИ» по клику мыши: гейт `ChromeFocused` заменён на grace-механику
-  `OmniboxAskAllowed(..., kChooseGraceMs)` (фокус уходит в нативное окно подсказки). В дереве с r8946.
-- **r8946** (работник) — анимация сворачивания подсказки омнибокса (`OmniboxEaseClose`/`fold`),
-  глава `manifest.settings` в справке Module API (109 методов), фиксы офлайн-регрессий
-  (common.js без DOM, telegram-тест на новый контракт). Интегрировано + 2 MSVC-фикса интегратора:
-  enum `CopyImage` конфликтовал с WinAPI (переименован в `CopyPicture`), отсутствовала forward-decl
-  `systemValue`. Тесты: syntax 60/60, phase6_static 838/0, cc-фикстуры omnibox_policy/
-  ai_panel_geometry/bookmark_html/password_csv/telegram_media/save_flow/security — PASS через cl.
-
-### Известные проблемы (актуальные)
-1. (r8955) Устаревшие тесты частично обновлены; оставшиеся перечислены в
-   `app/tests/known_failures.txt` (запускаются, но не валят группу/CI).
-2. GLM-провайдер: `HTTP 400 — credit insufficient balance` (баланс владельца) → чат падает на
-   deepseek-v4-flash — именно под такие модели заточен r8944.
-3. v20 App-Bound прямая расшифровка отложена; штатный путь — расширение + CSV (работает, проверено).
-4. На этой машине: `BraveElevationService` Disabled; Edge ротирует CLSID (текущий …9767);
-   Firefox-профиль без установленного firefox.exe → буква «F» вместо иконки (норма).
-
-### Планы
-- Установщик: Inno Setup 6 по ТЗ `newdesign/TZ-INSTALLER-2026-09-16.md` (per-user, ~110 МБ,
-  uninstaller, галочки desktop/дефолт-браузер, подписи не будет).
-- Обновить 6 устаревших offline-тестов под r8938-архитектуру.
-- Отложено: v20 путь «а» (после решения владельца), автообновление, AppMutex в `wWinMain` (3 строки).
+| Нужно | Где |
+|---|---|
+| Что готово, что нет, что дальше | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) |
+| План установщика | [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md) |
+| Текущий баг-репорт владельца | [`reports/BUGS-r8955-owner-2026-09-26.md`](reports/BUGS-r8955-owner-2026-09-26.md) |
+| Что исправлено по нему (раунды 1–8, хотфиксы, установщик) | [`reports/FIXES-r8955-owner-2026-09-26.md`](reports/FIXES-r8955-owner-2026-09-26.md) |
+| Справочники API для модулей и интеграций | [`app/docs/MODULE-API.md`](app/docs/MODULE-API.md), [`app/docs/AUTOMATION-API.md`](app/docs/AUTOMATION-API.md), [`app/docs/ROOTED-DESIGN-API.md`](app/docs/ROOTED-DESIGN-API.md) |
+| Примеры модулей и клиентов | [`app/examples/`](app/examples/) |
+| Старые ТЗ, отчёты, планы | [`docs/archive/`](docs/archive/) |
 
 ---
 
+## 1. Что это за проект
 
-## Структура проекта
+ROOTED — браузер для **Windows 10/11 x64** на **CEF 144.0.34** (Chromium 144.0.7559.261). Ядро на C++17 (MSVC 2022, CMake).
+Интерфейса Chrome нет: вкладки, омнибокс, меню, панели и все служебные страницы — свой HTML/CSS/JS, который отдаётся схемой `rooted://`.
 
-```
-C:\Users\tobol\Desktop\SenoOS\
-├── app/                    ← ВЕСЬ исходный код браузера
-│   ├── CMakeLists.txt      ← CMake-конфиг (все .cc файлы перечислены здесь)
-│   ├── rooted.rc           ← Ресурсы (иконка)
-│   ├── rooted.ico          ← Иконка exe
-│   ├── src/                ← C++ исходники (43 файла)
-│   │   ├── rooted_main.cc        ← точка входа (wWinMain)
-│   │   ├── shell.cc / shell.h    ← главное окно, вкладки, тулбар, все хендлеры
-│   │   ├── storage.cc / .h       ← история, закладки, настройки (JSON в профиле)
-│   │   ├── scheme.cc             ← rooted:// схема (whitelist всех HTML/ресурсов)
-│   │   ├── ai.cc / .h            ← ИИ-ядро: провайдеры, стриминг, инструменты агента
-│   │   ├── panels.cc             ← AI-панель, загрузки, контекстное меню
-│   │   ├── context_menu.cc       ← ПКМ-меню
-│   │   ├── tab_drag.cc / .h      ← drag-and-drop вкладок
-│   │   ├── process_lifecycle.cc/h← жизненный цикл процессов, Job Object
-│   │   ├── automation.cc / .h    ← WS-сервер Automation API
-│   │   ├── modules.cc / .h       ← Module API (система модулей)
-│   │   ├── module_api_v2.cc/h    ← Module API v2 (mount, scoped, registry)
-│   │   ├── module_host_main.cc   ← отдельный exe для изоляции модулей
-│   │   ├── design.cc / .h        ← Design API (темы, пресеты, профили)
-│   │   ├── appearance.cc         ← оформление (имя, анимации)
-│   │   ├── chat_store.cc         ← хранилище чата (DPAPI)
-│   │   ├── ai_usage.cc           ← счётчик токенов
-│   │   ├── hotkeys.cc / .h       ← хоткей-менеджер
-│   │   ├── import_wizard.cc / .h ← импорт из других браузеров
-│   │   ├── devtools.cc / .h      ← DevTools-окно
-│   │   ├── desktop_services.cc/h ← уведомления (Windows/TG/Discord)
-│   │   ├── filter/               ← Ф4 блокировщик (Shields)
-│   │   ├── memory_store.cc/h     ← память агента (DPAPI)
-│   │   ├── private_store.h       ← DPAPI-хелпер
-│   │   └── *.generated.h         ← автогенерируемые (каталог, справка, DOM-скрипт)
-│   ├── ui/                 ← ГОТОВЫЙ HTML/CSS/JS (build.py пишет сюда; app/generated больше нет)
-│   ├── ui-source/          ← ИСХОДНИКИ интерфейса (редактировать здесь)
-│   │   ├── build.py        ← генератор: ui-source → ui (ОБЯЗАТЕЛЬНО запускать после правок)
-│   │   ├── common.css      ← общие стили (токены, палитра, сайдбар, футер)
-│   │   ├── app.css         ← стили тулбара/вкладок
-│   │   ├── chrome.css      ← стили chrome (тулбар, кнопки, бейдж щита)
-│   │   ├── newtab-base.html← база новой вкладки (инлайн, self-contained)
-│   │   ├── ai.css / ai.html / ai.js ← ИИ-панель
-│   │   ├── design.css / design.html / design-page.js ← Design Center
-│   │   ├── common.js / app.js ← общая логика, тулбар, вкладки
-│   │   ├── dom-tools.js    ← DOM-инструменты (инжектится в страницы)
-│   │   ├── chat-view.js / ai-core.js / ai-state.js ← рендер чата
-│   │   ├── model-catalog.js / model-picker.js ← каталог моделей
-│   │   ├── providers.js / providers.html / providers.css ← провайдеры
-│   │   ├── greeting.js     ← приветствие (время суток + имя)
-│   │   ├── markdown-it.min.js ← markdown-рендер
-│   │   ├── drilldown.js / lightbox.js ← drill-down и зум фото
-│   │   ├── assets/         ← логотипы
-│   │   └── vendor/         ← markdown-it лицензия
-│   ├── docs/               ← документация API + схемы + примеры
-│   ├── api/                ← JSON-каталог методов
-│   ├── examples/           ← примеры модулей + клиенты (Node/Python)
-│   ├── tests/              ← тесты (Playwright, static checks)
-│   └── tools/              ← утилиты (генератор каталога, build-review)
-├── cef_engine/             ← CEF SDK (не трогать)
-├── build/                  ← сборка (не в git)
-├── backups/                ← бэкапы + ТЗ + отчёты
-└── newdesign/              ← архивы работника (последние)
-```
+- Имя exe: `rooted.exe` (не `root.exe`: оно занято CERN ROOT и старыми сигнатурами антивирусов).
+- Бренд: **ROOTED**, продукт **ROOTED Browser**, AppUserModelID `Rooted.Browser`.
+- Профиль: `%LOCALAPPDATA%\Rooted`.
+- Версия: `app/src/version.h` — единственное место, сейчас **8.9.5.5**.
+- Ревизии нумеруются `rXXXX`, сейчас **r8955**.
 
 ---
 
-## Профиль браузера
+## 2. Как идёт работа
 
-```
-%LOCALAPPDATA%\Rooted\
-├── history.json           ← история
-├── bookmarks.json         ← закладки
-├── settings.json          ← настройки
-├── session.json           ← сессия (вкладки)
-├── ai-config.dpapi        ← ключи ИИ-провайдеров (DPAPI)
-├── ai-usage.dpapi         ← счётчик токенов (DPAPI)
-├── passwords.dpapi        ← пароли (DPAPI, если реализовано)
-├── notifications.dpapi    ← токены TG/Discord (DPAPI)
-├── AIChats/               ← история чата (DPAPI)
-├── AIMemory/              ← память агента (DPAPI)
-├── modules/               ← загруженные модули
-├── filters/               ← пользовательские списки блокировщика
-├── design-profiles.json   ← профили Design API
-└── design.json            ← активный дизайн
-```
+| Кто | Что делает |
+|---|---|
+| **Владелец** (Windows, MSVC) | собирает, запускает, проверяет вживую, пишет баг-репорты (`reports/BUGS-*.md`), решает, что делать |
+| **ИИ-разработчик** (Linux-песочница, без Windows) | правит код, пересобирает UI, гоняет тесты, коммитит и пушит в `main` на GitHub, ведёт отчёт `reports/FIXES-*.md` |
+
+Правила:
+1. **Источник правды — ветка `main` на GitHub** (`londoroblyat/rootedbrowser`). Архивы «полного проекта» и `newdesign/*.zip` от прежних работников больше не используются (см. архив).
+2. **C++ в песочнице не компилируется и не запускается.** Каждое изменение C++ проверяет владелец на Windows. В отчётах это всегда пишется явно.
+3. Баг-репорт → исправления → запись в `reports/FIXES-…md` (что, где, как проверить) → тесты → коммит → пуш.
+4. После любой правки `app/ui-source/` запускать `build.py`. Сгенерированные файлы коммитятся вместе с исходниками.
+5. Новые фичи с API (команды агента, методы модулей) — через контракт `app/api/rooted-api.source.json`. `build.py` сам проверяет и генерирует каталог, справку и заголовки.
+6. Всё, что узнаёт ИИ о браузере, берётся из `app/docs/browser-help.source.json`. Фичу обновлять вместе со справкой, иначе ИИ в чате ответит «не знаю».
 
 ---
 
-## Сборка
+## 3. Сборка и запуск (Windows)
+
+Нужно один раз: Visual Studio 2022 (Desktop C++), CMake ≥ 3.21, Python 3, CEF SDK в `cef_engine/cef_binary_144.0.34+g8fc21c8+chromium-144.0.7559.261_windows64_minimal/` (в git не входит).
 
 ```powershell
-# 1. Генерация UI из исходников (после КАЖДОЙ правки ui-source)
-python app\ui-source\build.py app
-
-# 2. Конфигурация (один раз или после смены CMakeLists)
-cmake -S app -B build -G "Visual Studio 17 2022" -A x64
-
-# 3. Сборка
-cmake --build build --config Release
-
-# 4. Запуск (exe ищет ui/ рядом с собой)
-build\Release\rooted.exe
+python app\ui-source\build.py app                      # 1. UI и generated-файлы из исходников
+cmake -S app -B build -G "Visual Studio 17 2022" -A x64  # 2. конфигурация (раз или после правки CMakeLists / логотипа)
+cmake --build build --config Release -- /m             # 3. сборка (закрыть запущенный ROOTED, иначе LNK1104)
+build\Release\rooted.exe                                # 4. запуск; ui\ и mcp\ копируются рядом с exe
 ```
 
-**CEF SDK**: `cef_engine/cef_binary_144.0.34+g8fc21c8...minimal/` В КОРНЕ репозитория — не трогать.
-**LNK4199** в выводе — безвредно, игнорировать.
+- Шаг 2 раскодирует логотип `app/icons/rooted-logo.ico.b64` → `app/rooted-logo.ico` (только стандартная библиотека Python).
+- Шаг 3 перед компиляцией сам запускает `build.py` (цель `rooted_resources`) и копирует CEF-файлы, `ui\` и `mcp\` в `build\Release`.
+- `LNK4199` в выводе безвреден. В Git Bash писать `-- -m`, а не `/m`.
+- **Установщика пока нет**, браузер запускается портативно из `build\Release`. Установщик: этапы 2–5 в [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md).
 
 ---
 
-## Важные правила (чтобы не ломать)
+## 4. Тесты
 
-### C++ ловушки (все уже раз ловили)
-1. **Capturing-лямбды в base::Bind запрещены** — только пустые `[]`. State через аргументы.
-2. **Строковые литералы >16K символов** — сегментировать (raw-string chunks ≤2048 Unicode).
-3. **LONG vs int в std::min/max** — static_cast<int>.
-4. **Все чистые методы Callback** — включая бинарный `Success(const void*, size_t)`.
-5. **Forward-декларации** — в глобальной области, НЕ в anonymous namespace.
-6. **storage.h** — включать ДО первого использования RootedStorage.
+```bash
+cd app/tests && npm ci                                   # Playwright для browser-группы (один раз)
+python app/tests/run_revision_checks.py --group syntax   # node --check всех JS
+python app/tests/run_revision_checks.py --group offline  # все *.py и *.mjs (кроме *_browser.mjs)
+python app/tests/run_revision_checks.py --group browser  # *_browser.mjs + phase6_visual_qa в Chromium
+```
 
-### UI-правила
-1. **build.py запускается после КАЖДОЙ правки ui-source** — иначе ui/ не обновится.
-2. **Новые навигационные ссылки** — добавлять в ОДНОМ месте (build.py sidebar() ИЛИ все самодостаточные страницы). Сейчас два места — это已知 баг.
-3. **browser-help.json обновлять вместе с фичей** — иначе ИИ отвечает «не знаю».
-4. **Архив работнику** = src + ui-source + ui + docs + api + examples + tests + tools + include CEF + ТЗ + отчёт. Без exe/dll/куки/профиля.
+- Ожидаемо сейчас: syntax **61/61**; offline **51/54** (3 давних падения из `app/tests/known_failures.txt`); браузерные — меню ИИ 8/8, восстановление 6/6, омнибокс 35/35, загрузки 10/10.
+- `known_failures.txt` — устаревшие тесты. Они запускаются и попадают в отчёт, но группу валит только **новое** падение. Строку убирать, как только тест обновлён.
+- Если падают `generated_resources_offline` / `regression_api_contract` / `run_api_checks`, значит, не перезапущен `build.py`.
+- Главные проверки текущей ревизии: `app/tests/bugs_r8955_offline.py` (по пунктам баг-репорта и хотфиксам) и `app/tests/installer_stage1_offline.py`.
+- CI: `.github/workflows/checks.yml` на каждый пуш в `main` гоняет build.py (проверка, что generated-файлы закоммичены) и все три группы.
+- Результаты прогонов пишутся в `app/verification/` (в git не нужны).
 
-### Процесс работы с работником
-1. Ты тестируешь → находишь баг → описываешь → я собираю gap-отчёт → пакуешь архив → отправляешь.
-2. Работник присылает архив с фиксами → я ставлю, собираю, тестирую → если баги, чиню → пакую обратно.
-3. Каждый архив работника — ПОЛНЫЙ проект (не диф), устанавливается полной заменой src/ui-source/ui/docs.
+Что тесты **не** покрывают: компиляцию C++, Win32/CEF-поведение (окна, DWM, панель задач, реестр), живые ИИ-провайдеры, MCP-серверы, импорт из реальных браузеров. Это проверяется на Windows вручную, список — в `docs/PROJECT-STATUS.md` §5.
 
 ---
 
-## Фазы проекта (текущий статус)
+## 5. Карта репозитория
 
-| Фаза | Статус | Что осталось |
+```
+/
+├── PROJECT-GUIDE.md        ← этот проводник
+├── README.md               ← короткая витрина + ссылки
+├── docs/
+│   ├── PROJECT-STATUS.md   ← состояние: сделано / работает / дальше
+│   ├── INSTALLER-PLAN.md   ← установщик (Inno Setup 6)
+│   └── archive/            ← «было, но не актуально»
+├── reports/                ← текущий баг-репорт владельца и отчёт исправлений
+├── tools/                  ← make_icons.py, stage_installer.py, installer_paths.py, installer-runtime.json
+├── .github/workflows/      ← CI
+└── app/                    ← весь браузер
+    ├── CMakeLists.txt  rooted.rc  rooted.manifest  rooted.ico (исходный рисунок лого)
+    ├── icons/              ← rooted-logo.ico.b64 (кастомный логотип текстом)
+    ├── src/                ← C++ ядро (§6)
+    ├── ui-source/          ← исходники интерфейса — ПРАВИТЬ ЗДЕСЬ (§7)
+    ├── ui/                 ← сгенерированный интерфейс (build.py), в git; руками не править
+    ├── mcp/                ← свои MCP-серверы (steam-mcp.mjs, zcode-mcp.mjs)
+    ├── transfer-extension/ ← расширение переноса cookies/паролей для Chrome/Edge/Яндекса
+    ├── api/                ← контракт API: rooted-api.source.json (правится) → catalog + lock (генерируются)
+    ├── docs/               ← справочники Module/Automation/Design API, browser-help, JSON-схемы, примеры тем
+    ├── examples/           ← примеры модулей и клиентов Automation API (Node, Python, Playwright)
+    ├── tests/              ← тесты (§4)
+    ├── tools/              ← generate_phase6_artifacts.py, phase6_docs.py (артефакты документации API)
+    └── verification/       ← результаты прогонов тестов
+```
+
+В git не входят: `build/`, `cef_engine/`, `backups/`, `newdesign/`, `demos/`, `app/preview.html` (7 МБ, генерируется), `app/rooted-logo.ico` (генерируется). Архивы `app/ui/*.zip` генерирует `build.py`: в песочнице они меняются при каждой сборке, но не коммитятся — CI и CMake пересобирают их сами.
+
+---
+
+## 6. C++ ядро (`app/src/`): что где
+
+| Область | Файлы | Что внутри |
 |---|---|---|
-| Ф0-Ф1 | ✅ | — |
-| Ф2 Данные | 🟡 ~80% | приватные окна, пароли DPAPI, SQLite |
-| Ф3 AI-ядро | 🟢 ~95% | живые смоуки провайдеров |
-| Ф4 Shields | ✅ | автозагрузка EasyList |
-| Ф5 Кастомизация | ✅ | — |
-| Ф6 Автономность | 🟢 ~90% | живые тесты media/memory/hooks |
-| Ф7 Импорт+Хоткеи+Загрузки | ✅ | — |
-| Ф7 Безопасность | 🔴 | sandbox, Crashpad, H.264 |
-| Ф8 Релиз | 🔴 | установщик — Inno Setup 6, ТЗ готово (newdesign/TZ-INSTALLER-2026-09-16.md); CI; подписи не будет (решение владельца) |
+| Вход и процесс | `rooted_main.cc`, `rooted_app.cc/.h`, `process_lifecycle.*` | `wWinMain`, ранние ключи (`--rnm-appbound`, `--rooted-uninstall-prepare`), один экземпляр (mutex + `WM_COPYDATA`: `url\|`, `tab\|`, `private\|`), динамическая иконка окна, CEF-инициализация, job object для дочерних процессов |
+| Окно и вкладки | `shell.cc/.h` (самый большой), `panels.cc`, `tab_drag.*`, `context_menu.cc`, `omnibox.*` + `omnibox_policy.h` | окно без рамки, вкладки, раскладки, **диспетчер всех команд UI** (`UiCommandHandler::OnQuery`: проверка, с какой страницы пришла команда), попапы (DWM-скругление), ПКМ, перетаскивание вкладок, окно подсказок омнибокса |
+| Схема `rooted://` | `scheme.cc/.h`, `appearance.cc` | белый список файлов, канонические адреса без `.html`, вшивание темы в `<head>` (без мигания) |
+| Данные | `storage.cc/.h`, `private_store.h`, `chat_store.cc`, `memory_store.*`, `bookmark_html.h` | история, закладки, настройки, загрузки (JSON), DPAPI-хранилища |
+| ИИ | `ai.cc/.h`, `ai_usage.cc`, `ai_panel_geometry.h`, `devtools.*`, `dom_tools.generated.h` | мост провайдеров и инструментов агента (основная логика агента — в JS, §7), токены, DevTools-инструменты |
+| MCP | `mcp.cc/.h` | клиент stdio/HTTP, пресеты (GitHub, Gmail, Mail.ru, Telegram, Discord, Steam, ZCode), аккаунты, QR-вход, файлы и архивы, Node (свой из `runtime\node`, затем `PATH`) |
+| Уведомления | `desktop_services.*`, `telegram_media.*` | Windows-уведомления, Telegram/Discord, управление чатом из Telegram |
+| Блокировщик | `shields.*`, `filter/` | EasyList-движок, встроенные списки (реклама, трекеры, телеметрия Яндекса), состояние и счётчики |
+| Automation / модули | `automation.*`, `modules.*`, `module_api_v2.*`, `module_ext.*`, `module_host_main.cc` (отдельный exe) | WS JSON-RPC + CDP, модули v1/v2, Override Registry, хуки, `page.observe`, `shields.override`, `popups` |
+| Дизайн | `design.*`, `design_catalog.inc` | Design API: документ темы, профили, пресеты |
+| Импорт и пароли | `import_wizard.*`, `import_transfer.inc`, `app_bound.*` (v20 — заморожено), `password_*.{cc,h}`, `device_auth.*` | импорт из браузеров, файл переноса, менеджер паролей, Windows Hello |
+| Оболочка Windows | `jumplist.*`, `external_protocol.*`, `hotkeys.*`, `installer_integration.*`, `version.h` | jump list и ярлык «Пуск», внешние протоколы, хоткеи, интеграция с установщиком (аргумент `"%1"`, маркер профиля, ключ `Setup`, «браузер по умолчанию», иконки ярлыков) |
+| Генерируемое | `*.generated.h` | **не править руками**, их пишет `build.py` / `api_contract.py` |
+
+Все `.cc` должны быть перечислены в `app/CMakeLists.txt`.
+
+**Ловушки C++** (каждую уже ловили):
+1. В `base::BindOnce` — только лямбды без захвата `[]`, состояние передавать аргументами.
+2. Строковые литералы > 16K символов MSVC не берёт — резать на куски.
+3. `std::min/max` с `LONG` и `int` — нужен `static_cast<int>`.
+4. У `Callback` реализовывать все чистые методы, включая `Success(const void*, size_t)`.
+5. Forward-декларации — в глобальной области, не в анонимном namespace.
+6. `storage.h` включать до первого использования `RootedStorage`.
+7. Имена вроде `CopyImage` конфликтуют с WinAPI-макросами — переименовывать.
+8. Исходники в UTF-8 без BOM (`/utf-8` в CMake), иначе кириллица превратится в кракозябры.
+9. CEF 144: окна браузеров — `CEF_RUNTIME_STYLE_ALLOY`. `Content-Type` для HTML — голый `text/html`, без charset. `CloseBrowser` вкладки посреди сессии роняет процесс — закрытые вкладки обрабатываются особым путём (`shell.cc`).
+10. `rooted.rc` прогоняется через препроцессор rc.exe: в подключаемых заголовках — include guard, не `#pragma once`.
 
 ---
 
-## Известные баги (не исправлены)
+## 7. Интерфейс (`app/ui-source/` → `app/ui/`)
 
-1. **Мигание темы** — chrome-фрейм применяет тему после рендера (FOUC). Решение: inline-тема в `<head>`.
-2. **Вкладки уезжают при AI-панели** — tabstrip overflow при узком окне.
-3. **Скроллбар на newtab при низкой высоте** — нужны компактные тире до 480px.
-4. **ai.raw.complete / subagent.spawn** — незавершённые (нужен provider bridge).
+`build.py` склеивает CSS/JS, собирает служебные страницы (меню, разделы настроек — прямо в `build.py`), проверяет контракт API и белый список ресурсов, генерирует `app/ui/*`, `app/src/*.generated.h` и `app/preview.html` (автономный предпросмотр с подменой нативного слоя через `preview.js`).
+
+| Что | Файлы |
+|---|---|
+| Оболочка (вкладки, тулбар, омнибокс, закладки) | `app.js`, `chrome.css`, `omnibox*.js/css`, `omnibox-worker.js`, `omnibox-popup.*` |
+| Общее для всех страниц | `common.js` (мост `R.json`/`R.query` к C++, **набор SVG-иконок** `paths`, тема), `common.css`, `module-design.js`, `design-api.js` (тема до первого кадра) |
+| Служебные страницы | `pages.js` (логика всех `rooted://` разделов), разметка — в `build.py` (`SECTIONS`, `settings=…`), `phase6.*`, `workspace.css`, `notifications.*`, `notification-settings.html`, `mcp-settings.js`, `providers.*`, `password-manager.*`, `downloads*.{js,html}`, `shields*.{js,html}`, `design.*`, `design-page.js` |
+| ИИ-панель | `ai.html/.css/.js` (основной агент), `ai-core.js`, `ai-runtime.js`, `agent-runtime.js` (подагенты), `ai-state.js`, `chat-view.js`, `model-catalog.js`, `model-picker.js`, `markdown-worker.js`, `drilldown.js`, `lightbox.js`, `greeting.js` |
+| Страницы сайтов | `dom-tools.js` (инструменты агента внутри страниц), `password-fill.js`, `password-page-agent.js` |
+| Новая вкладка | `newtab-base.html`, концепты — `newtab-concepts/` |
+| Контракт API | `api_contract.py`, `api-contract.generated.js` |
+
+**Правила UI:**
+- Никаких эмодзи в интерфейсе: только линейные SVG из `common.js` (`paths`, `currentColor`). Новая иконка добавляется туда же.
+- У вкладок `rooted://` своя иконка раздела (`app.js` `systemPageIcon`), у сайтов — их фавикон, пока страница грузится — спиннер.
+- Новую нативную команду UI добавлять в `shell.cc` (с проверкой страницы-источника: «только из настроек», «не из ИИ») и заглушку — в `preview.js`.
+- Новый файл в `app/ui/` добавлять в белый список `scheme.cc`, иначе `build.py` упадёт.
+- Пункт навигации служебных страниц — в одном месте: `SECTIONS` в `build.py`.
+- Тексты интерфейса — на русском.
+
+---
+
+## 8. Профиль (`%LOCALAPPDATA%\Rooted`)
+
+| Файл/папка | Что |
+|---|---|
+| `history.json`, `bookmarks.json`, `settings.json`, `downloads.json`, `session.json` | история, закладки, настройки, загрузки, сессия |
+| `design.json`, `design-profiles.json`, `boot-surface.txt` | активный дизайн, профили, цвет первого кадра |
+| `ai-config.dpapi`, `ai-usage.dpapi`, `AIChats/`, `AIMemory/` | ключи провайдеров, токены, чаты, память агента (DPAPI) |
+| `passwords.dpapi`, `notifications.dpapi` | пароли; токены Telegram/Discord (DPAPI) |
+| `mcp.dat`, `mcp\<id>\`, `mcp\npm-cache\` | MCP: конфиг и секреты (DPAPI), рабочие папки, кэш npm |
+| `modules/`, `modules-state.json`, `module-host-launch.dpapi`, `automation.json` | модули и Automation API |
+| `filters/` (`ads.txt`, `trackers.txt`, `telemetry.txt`, `custom.txt`) | списки блокировщика |
+| `dynamic-icons/` | иконки логотипа под текущую тему (для окна, ярлыков, jump list) |
+| `.rooted-profile` | маркер профиля для установщика |
+| кэш CEF, `debug.log` | данные Chromium, журнал |
+
+DPAPI привязан к пользователю Windows: на другом ПК или под другим пользователем пароли и ключи не читаются.
+
+---
+
+## 9. Установщик (кратко)
+
+Inno Setup 6, один полный офлайн-установщик со своим Node.js. По умолчанию «только для меня» (`%LOCALAPPDATA%\Programs\Rooted`, HKCU). При удалении данные по умолчанию сохраняются; удаляются только файлы из манифеста. Подписи кода нет.
+- **Этап 1 сделан:** изменения в браузере, логотип, `tools/stage_installer.py`, `tools/installer_paths.py`.
+- **Дальше:** `installer/rooted.iss`.
+
+Подробно — [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md).
+
+---
+
+## 10. Решения владельца (не переигрывать без него)
+
+- App-Bound v20 (новые Chrome/Edge): прямую расшифровку и обход проверки пути elevation-сервиса **не делаем**. Перенос — расширение + CSV.
+- Подписи кода пока нет.
+- Установщик — Inno Setup 6, per-user по умолчанию, данные при удалении сохраняются.
+- Логотип везде кастомный (динамическая иконка), стандартного больше нет.
+- Интерфейс без эмодзи.
+
+---
+
+## 11. Как обновлять документы
+
+- Что-то сделали → запись в текущий `reports/FIXES-…md` и правка `docs/PROJECT-STATUS.md`.
+- Поменялось устройство (новый файл, правило, команда сборки) → правка этого проводника.
+- Документ устарел → переносим в `docs/archive/` с плашкой «было, но не актуально» и строкой в `docs/archive/README.md`. Не удаляем молча и не оставляем рядом с актуальными.
+- Новый баг-репорт владельца → `reports/BUGS-rXXXX-…md`. Когда он закрыт, вместе с FIXES уходит в архив.

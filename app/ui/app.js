@@ -77,6 +77,21 @@ function prettyUrl(url) {
   return clean.replace(/^https:\/\/(www\.)?/, "");
 }
 
+// rooted:// pages have no site favicon: each gets its section's line SVG icon
+// (same set as the page sidebar, currentColor, no emoji). null = not ours.
+const SYSTEM_PAGE_ICONS = {
+  settings: "settings", history: "history", bookmarks: "bookmark", downloads: "downloads",
+  shields: "shield", design: "palette", automation: "automation", modules: "modules",
+  import: "import", hotkeys: "keyboard", passwords: "key", "password-manager": "key",
+  providers: "sparkle", newtab: "newtab", index: "newtab", data: "archive", error: "warning",
+};
+function systemPageIcon(url) {
+  const m = /^rooted:\/\/([^/?#]*)\/?([^?#]*)/i.exec(String(url || ""));
+  if (!m) return null;
+  let page = m[1].toLowerCase();
+  if (page === "app") page = (m[2].split("/").pop() || "index").replace(/\.html$/i, "").toLowerCase();
+  return SYSTEM_PAGE_ICONS[page] || "globe";
+}
 // Generic globe for tabs without a favicon (new tab page, etc).
 function audioIcon(muted) {
   const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 16 16");svg.setAttribute("aria-hidden","true");
@@ -151,8 +166,9 @@ function render() {
     /* favicon: while loading -> animated spinner (always, replaces it);
    once loaded and known -> img; otherwise -> globe */
     const fav = d.querySelector('.fav') || document.createElement("span");
-    fav.className = "fav";
-    const faviconKey = t.loading ? 'loading' : String(t.fav || 'globe');
+    const systemIcon = t.loading ? null : systemPageIcon(t.url);
+    fav.className = systemIcon ? "fav fav-system" : "fav";
+    const faviconKey = t.loading ? 'loading' : systemIcon ? 'system:' + systemIcon : String(t.fav || 'globe');
     if (fav.dataset.key !== faviconKey) {
     fav.dataset.key = faviconKey;
     fav.replaceChildren();
@@ -160,6 +176,8 @@ function render() {
       const spin = document.createElement("span");
       spin.className = "spin";
       fav.appendChild(spin);
+    } else if (systemIcon) {
+      fav.innerHTML = window.RootedUI.icon(systemIcon);
     } else if (window.RootedUI.safeFavicon(t.fav)) {
       const img = document.createElement("img");
       img.className = "favimg";
