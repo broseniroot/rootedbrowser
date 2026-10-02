@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Path-safety rules of docs/INSTALLER-PLAN.md §8, as testable pure logic.
 
-installer/rooted.iss implements the same rules in Pascal Script; this module
-is the reference (offline tests: app/tests/installer_stage1_offline.py) and is
-used by stage_installer.py for the staged manifest.
+installer/code/paths.pas and installer/code/manifest.pas implement the same
+rules in Pascal Script; this module is the reference (offline tests:
+app/tests/installer_stage1_offline.py, app/tests/installer_iss_offline.py).
+Scenario tests of the real installer: installer/tests/.
 
 All paths are Windows paths (ntpath), compared case-insensitively after
 normalisation. Filesystem probes (reparse points, emptiness) are injected so
@@ -62,20 +63,29 @@ class KnownFolders:
     onedrive: Iterable[str] = ("C:\\Users\\user\\OneDrive",)
     local_app_data: str = "C:\\Users\\user\\AppData\\Local"
     roaming_app_data: str = "C:\\Users\\user\\AppData\\Roaming"
+    public: str = "C:\\Users\\Public"
+    common_desktop: str = "C:\\Users\\Public\\Desktop"
+    common_documents: str = "C:\\Users\\Public\\Documents"
     extra: Iterable[str] = field(default_factory=tuple)
 
     @property
     def profile_dir(self) -> str:
         return ntpath.join(self.local_app_data, PRODUCT_DIR)
 
+    @property
+    def user_programs(self) -> str:
+        """{userpf}: %LOCALAPPDATA%\\Programs (the default parent, not a target)."""
+        return ntpath.join(self.local_app_data, "Programs")
+
     def exact_forbidden(self) -> list[str]:
         """Folders that may not BE the install dir (but may contain it)."""
         return [self.users, self.user_profile, self.local_app_data, self.roaming_app_data,
-                self.program_data, *self.program_files, *self.onedrive]
+                self.program_data, *self.program_files, *self.onedrive, self.user_programs, self.public]
 
     def tree_forbidden(self) -> list[str]:
         """Folders the install dir may be neither equal to nor inside."""
-        return [self.windows, self.desktop, self.documents, self.downloads, self.profile_dir, *self.extra]
+        return [self.windows, self.desktop, self.common_desktop, self.documents, self.common_documents,
+                self.downloads, self.profile_dir, ntpath.join(self.roaming_app_data, "Microsoft"), *self.extra]
 
 
 @dataclass
@@ -90,8 +100,12 @@ def check_install_dir(path: str, folders: KnownFolders, *,
                       is_reparse: Callable[[str], bool] = lambda p: False,
                       exists: Callable[[str], bool] = lambda p: False,
                       is_empty_dir: Callable[[str], bool] = lambda p: True,
-                      has_install_marker: Callable[[str], bool] = lambda p: False) -> Verdict:
-    """§8 rules 1-3. Returns the (possibly adjusted) install dir or a refusal."""
+                      has_install_marker: Callable[[str], bool] = lambda p: False,
+                      allow_adjust: bool = True) -> Verdict:
+    """§8 rules 1-3. Returns the (possibly adjusted) install dir or a refusal.
+
+    allow_adjust=False is the re-check right before copying (the folder page
+    already adjusted): a foreign non-empty folder is then refused."""
     if not path or not path.strip():
         return Verdict(False, path, "empty")
     raw = norm(path)
@@ -103,8 +117,15 @@ def check_install_dir(path: str, folders: KnownFolders, *,
     if any(ch in raw[len(drive):] for ch in '<>:"|?*'):
         return Verdict(False, raw, "invalid_characters")
     adjusted = False
+
+    def foreign(p: str) -> bool:
+        # A folder already named Rooted is ours (e.g. user files left after an
+        # uninstall) and is used as is.
+        return (exists(p) and not is_empty_dir(p) and not has_install_marker(p)
+                and ntpath.basename(norm(p)).casefold() != PRODUCT_DIR.casefold())
+
     # Rule 2: a non-empty foreign folder (no .rooted-install) gets \Rooted.
-    if exists(raw) and not is_empty_dir(raw) and not has_install_marker(raw):
+    if allow_adjust and foreign(raw):
         raw = ntpath.join(raw, PRODUCT_DIR)
         adjusted = True
     if is_drive_root(raw):
@@ -118,6 +139,8 @@ def check_install_dir(path: str, folders: KnownFolders, *,
     # The profile may never live inside the program folder either.
     if is_within(folders.profile_dir, raw):
         return Verdict(False, raw, "contains_profile")
+    if not allow_adjust and foreign(raw):
+        return Verdict(False, raw, "foreign_folder")
     # Rule 3: neither the folder nor any existing ancestor is a junction/link.
     probe = raw
     while True:
