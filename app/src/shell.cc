@@ -2,6 +2,7 @@
 #include "jumplist.h"
 #include "mcp.h"
 #include "shell.h"
+#include "installer_integration.h"
 void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "automation.h"
 #include "desktop_services.h"
@@ -817,6 +818,19 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
     const std::string url=page_url();
     if((url!="rooted://settings"&&url!="rooted://settings/"&&url.rfind("rooted://app/settings.html",0)!=0)){callback->Failure(-3,"MCP settings are user-only");return true;}
     return RootedMcpQuery(cmd,dict,callback,false,true);
+  }
+  // Installer integration: default-browser row in settings and the one-shot
+  // first-run handoff on the import page. User pages only, never the AI.
+  if(cmd=="defaultBrowserState"||cmd=="defaultBrowserOpen"||cmd=="setupHandoff"||cmd=="setupHandoffDone"){
+    const std::string url=page_url();
+    const bool settings_page=url=="rooted://settings"||url=="rooted://settings/"||url.rfind("rooted://app/settings.html",0)==0;
+    const bool import_page=url=="rooted://import"||url=="rooted://import/"||url.rfind("rooted://app/import.html",0)==0;
+    const bool setup=cmd.rfind("setup",0)==0;
+    if(shell_->IsAI(browser)||(setup?!import_page:!settings_page)){callback->Failure(-3,"Only from browser pages");return true;}
+    if(cmd=="defaultBrowserState"){callback->Success(RootedDefaultBrowserStateJson());return true;}
+    if(cmd=="defaultBrowserOpen"){const bool ok=RootedOpenDefaultBrowserSettings();callback->Success(std::string("{\"opened\":")+(ok?"true":"false")+"}");return true;}
+    if(cmd=="setupHandoff"){callback->Success(RootedSetupHandoffJson());return true;}
+    RootedSetupHandoffClear();callback->Success("{}");return true;
   }
   if(cmd.rfind("notifications",0)==0){
     const std::string url=page_url();

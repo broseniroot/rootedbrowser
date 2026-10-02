@@ -305,6 +305,14 @@
         };
       case "downloadsList":
         return { d: downloads };
+      case "defaultBrowserState":
+        return { state: "unregistered", current: "", version: "preview" };
+      case "defaultBrowserOpen":
+        return { opened: false };
+      case "setupHandoff":
+        return { present: false };
+      case "setupHandoffDone":
+        return {};
       case "settingsData":
         return { ...settings };
       case "setSetting":
