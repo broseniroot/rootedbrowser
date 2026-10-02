@@ -1,6 +1,6 @@
 # ROOTED Module API v2
 
-> Сгенерировано из `api/rooted-api.source.json`, сверено с native dispatch. API revision: `api-56ae03c489b1362ef17e`.
+> Сгенерировано из `api/rooted-api.source.json`, сверено с native dispatch. API revision: `api-e207d8baf29cafc13bd4`.
 
 ## Источник истины и обновление
 
