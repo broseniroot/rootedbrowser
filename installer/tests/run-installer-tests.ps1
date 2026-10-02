@@ -38,7 +38,11 @@ $StartM = [Environment]::GetFolderPath("Programs")
 # long paths, so the temp folder is listed in both spellings.
 $Volatile = @($env:TEMP, (Join-Path $env:LOCALAPPDATA "Temp"),
               (Join-Path $env:APPDATA "Microsoft\Windows\Recent\AutomaticDestinations"),
-              (Join-Path $env:APPDATA "Microsoft\Windows\Recent\CustomDestinations"))
+              (Join-Path $env:APPDATA "Microsoft\Windows\Recent\CustomDestinations"),
+              # Shell/search caches Windows rotates in the background (seen on runners).
+              (Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Caches"),
+              (Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Explorer"),
+              (Join-Path $env:LOCALAPPDATA "Microsoft\Windows\INetCache"))
 $script:AppDir = $App
 $script:Pass = 0; $script:Fail = 0; $script:Failed = @(); $script:Cur = ""
 
