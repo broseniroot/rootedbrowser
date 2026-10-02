@@ -14,6 +14,10 @@ __pycache__/
 # Установщик
 app/installer/stage/
 app/installer/dist/
+# Результат tools/build_installer.ps1 (staging, RootedSetup-*.exe, .sha256) и скачанный Node
+/dist/
+/dist-test/
+/downloads/
 # Локальные скриншоты/времянки
 *.png
 !app/ui-source/assets/*.png

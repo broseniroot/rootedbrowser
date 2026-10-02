@@ -1,0 +1,154 @@
+# GitHub Actions: full offline installer (docs/INSTALLER-PLAN.md §11, stage 7).
+# Lives here because the automation token cannot write .github/workflows/;
+# move it to .github/workflows/installer.yml to enable it.
+#
+#  build   — CEF 144 + CMake (Release) → staging → Inno Setup → RootedSetup-<ver>.exe + .sha256
+#  test    — scenario matrix (installer/tests/run-installer-tests.ps1) on installers
+#            built from a stub rooted.exe (same installer, no CEF window), plus a
+#            smoke install/uninstall of the real build
+#  release — on a v* tag: GitHub release with the installer and its SHA-256
+# Code signing: prepared and off (INSTALLER-PLAN §9); see tools/build_installer.ps1 -Sign.
+name: installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["installer/**", "tools/stage_installer.py", "tools/build_installer.ps1", "tools/installer_paths.py",
+            "tools/installer-runtime.json", "app/src/version.h", "app/src/installer_integration.*"]
+
+permissions:
+  contents: read
+
+env:
+  CEF_DIST: cef_binary_144.0.34+g8fc21c8+chromium-144.0.7559.261_windows64_minimal
+  INNO_VERSION: "6.7.3"
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python dependencies
+        run: python -m pip install --quiet pillow
+
+      - name: Installer offline contracts
+        run: |
+          python app/tests/installer_stage1_offline.py
+          python app/tests/installer_iss_offline.py
+
+      - name: Cache CEF
+        id: cef
+        uses: actions/cache@v4
+        with:
+          path: cef_engine
+          key: ${{ env.CEF_DIST }}
+
+      - name: Download CEF
+        if: steps.cef.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force cef_engine | Out-Null
+          $name = [uri]::EscapeDataString("$env:CEF_DIST.tar.bz2")
+          Invoke-WebRequest "https://cef-builds.spotifycdn.com/$name" -OutFile cef.tar.bz2
+          tar -xjf cef.tar.bz2 -C cef_engine
+          Remove-Item cef.tar.bz2
+
+      - name: Cache Node runtime
+        uses: actions/cache@v4
+        with:
+          path: downloads
+          key: node-${{ hashFiles('tools/installer-runtime.json') }}
+
+      - name: Inno Setup ${{ env.INNO_VERSION }}
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://files.jrsoftware.org/is/6/innosetup-$env:INNO_VERSION.exe" -OutFile is.exe
+          Start-Process is.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ALLUSERS", "/DIR=C:\IS6" -Wait
+          if (-not (Test-Path C:\IS6\ISCC.exe)) { throw "Inno Setup not installed" }
+
+      - name: Build ROOTED (Release)
+        run: |
+          cmake -S app -B app/build -A x64
+          cmake --build app/build --config Release --parallel
+
+      - name: Installer
+        shell: pwsh
+        run: tools/build_installer.ps1 -Build app/build/Release -DownloadNode -CefRoot "cef_engine/$env:CEF_DIST" -Iscc C:\IS6\ISCC.exe
+
+      - name: Test installers (stub browser)
+        shell: pwsh
+        run: |
+          # Stub rooted.exe: same window class/arguments the installer relies on.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $stub = "dist-test\build"
+          New-Item -ItemType Directory -Force $stub | Out-Null
+          Copy-Item app/build/Release/* $stub -Recurse -Force
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && cl /nologo /O2 /DUNICODE /D_UNICODE installer\tests\stub\rooted_stub.c /Fe:$stub\rooted.exe user32.lib advapi32.lib /link /SUBSYSTEM:WINDOWS && cl /nologo /O2 installer\tests\stub\locker.c /Fe:dist-test\locker.exe"
+          if ($LASTEXITCODE -ne 0) { throw "stub build failed" }
+          Copy-Item "$stub\rooted.exe" "$stub\rooted_module_host.exe" -Force
+          $v = (Get-Content dist/stage/rooted-version.txt -Raw).Trim()
+          $p = $v.Split("."); $p[3] = [string]([int]$p[3] + 1); $v2 = $p -join "."
+          $p[3] = [string]([int]$p[3] + 1); $v3 = $p -join "."
+          foreach ($ver in @($v, $v2, $v3)) {
+            tools/build_installer.ps1 -Build $stub -Out dist-test -DownloadNode -Iscc C:\IS6\ISCC.exe -VersionOverride $ver
+          }
+          installer/tests/run-installer-tests.ps1 -Dist dist-test -Locker dist-test\locker.exe -V1 $v -V2 $v2 -V3 $v3 -Logs "$env:RUNNER_TEMP\rooted-installer-tests"
+
+      - name: Smoke test (real build)
+        shell: pwsh
+        run: |
+          $v = (Get-Content dist/stage/rooted-version.txt -Raw).Trim()
+          $p = Start-Process "dist\RootedSetup-$v.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/LOG=`"$env:TEMP\smoke.log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "install failed: $($p.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\Rooted"
+          if (-not (Test-Path "$app\rooted.exe") -or -not (Test-Path "$app\runtime\node\node.exe")) { throw "files missing" }
+          & "$app\runtime\node\node.exe" --version
+          $p = Start-Process "$app\installer\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru
+          Start-Sleep 5
+          if (Test-Path "$app\rooted.exe") { throw "uninstall left rooted.exe" }
+
+      - name: Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: |
+            dist/RootedSetup-*.exe
+            dist/RootedSetup-*.exe.sha256
+          retention-days: 14
+
+      - name: Test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-test-logs
+          path: ${{ runner.temp }}/rooted-installer-tests
+          retention-days: 7
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          The installer is not code-signed yet: SmartScreen shows «Windows protected your PC» → «More info» → «Run anyway».
+          Verify the download first: `certutil -hashfile RootedSetup-<version>.exe SHA256` must match the .sha256 file.
+          NOTES
+          gh release create "${GITHUB_REF_NAME}" RootedSetup-*.exe RootedSetup-*.exe.sha256 --repo "${GITHUB_REPOSITORY}" --title "ROOTED ${GITHUB_REF_NAME}" --notes-file notes.md

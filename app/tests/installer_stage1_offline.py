@@ -161,6 +161,21 @@ class PathRules(unittest.TestCase):
         self.assertEqual((own.ok, own.adjusted, own.path), (True, False, r"D:\Apps\Rooted"))
         # A non-empty drive root becomes X:\Rooted, which is fine.
         self.assertTrue(self.verdict("D:\\", exists=lambda p: True, is_empty_dir=lambda p: False).ok)
+        # A folder named Rooted with leftovers (user files after an uninstall) is reused as is.
+        left = self.verdict(r"D:\Apps\Rooted", exists=lambda p: True, is_empty_dir=lambda p: False)
+        self.assertEqual((left.ok, left.adjusted, left.path), (True, False, r"D:\Apps\Rooted"))
+        # Re-check before copying (no adjusting any more): a foreign folder is refused.
+        late = self.verdict(r"D:\Apps", exists=lambda p: True, is_empty_dir=lambda p: False, allow_adjust=False)
+        self.assertEqual((late.ok, late.reason), (False, "foreign_folder"))
+
+    def test_more_shell_folders(self):
+        for p, reason in [(r"C:\Users\user\AppData\Local\Programs", "system_folder"), (r"C:\Users\Public", "system_folder"),
+                          (r"C:\Users\Public\Desktop\Rooted", "protected_tree"),
+                          (r"C:\Users\Public\Documents\Rooted", "protected_tree"),
+                          (r"C:\Users\user\AppData\Roaming\Microsoft\Rooted", "protected_tree")]:
+            v = self.verdict(p)
+            self.assertEqual((v.ok, v.reason), (False, reason), p)
+        self.assertTrue(self.verdict(r"C:\Users\user\AppData\Roaming\Rooted").ok)
 
     def test_reparse_points_refused(self):
         links = {paths.key(r"D:\Link")}

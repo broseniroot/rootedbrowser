@@ -9,7 +9,7 @@
 |---|---|
 | Проводник: устройство, сборка, тесты, правила | [`PROJECT-GUIDE.md`](PROJECT-GUIDE.md) |
 | Состояние: что сделано, что работает, что дальше | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) |
-| План установщика | [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md) |
+| Установщик: план и как он устроен | [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md) |
 | Текущий баг-репорт и исправления | [`reports/`](reports/) |
 | API для модулей и интеграций | [`app/docs/`](app/docs/) |
 | Старое и неактуальное | [`docs/archive/`](docs/archive/) |
@@ -24,3 +24,22 @@ python app/tests/run_revision_checks.py --group browser   # нужен npm ci в
 ```
 
 Сборка на Windows: [`PROJECT-GUIDE.md` §3](PROJECT-GUIDE.md#3-сборка-и-запуск-windows).
+
+## Установщик
+
+```powershell
+cmake --build app\build --config Release
+powershell -ExecutionPolicy Bypass -File tools\build_installer.ps1 -Build app\build\Release -DownloadNode
+# → dist\RootedSetup-<версия>.exe и dist\RootedSetup-<версия>.exe.sha256 (нужен Inno Setup 6.7+)
+```
+
+Установщик полный и офлайн (Node.js для MCP внутри), по умолчанию ставит «только для меня» без прав администратора; данные пользователя (`%LOCALAPPDATA%\Rooted`) при удалении по умолчанию сохраняются.
+
+**Установщик пока без цифровой подписи.** При первом запуске Windows SmartScreen покажет «Система Windows защитила ваш компьютер» → нажмите **«Подробнее»** → **«Выполнить в любом случае»**. Перед этим проверьте, что файл не подменён — SHA-256 должен совпасть с `.sha256` рядом с установщиком:
+
+```powershell
+certutil -hashfile RootedSetup-8.9.5.5.exe SHA256
+# или: (Get-FileHash RootedSetup-8.9.5.5.exe).Hash
+```
+
+Тихая установка/удаление: `RootedSetup-<версия>.exe /VERYSILENT` (параметры — [`docs/INSTALLER-PLAN.md` §13](docs/INSTALLER-PLAN.md#13-реализация-как-сделано)).

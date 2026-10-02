@@ -185,10 +185,31 @@ void SaveRemoved(std::vector<std::wstring> removed) {
 // the browser itself and carries the AppUserModelID, so the jump list and the
 // pinned taskbar button belong to the same identity (Inno [Icons]
 // AppUserModelID equivalent).
+// True when `lnk` exists and points to `exe`.
+bool ShortcutTargets(const std::wstring& lnk, const std::wstring& exe) {
+  if (lnk.empty() || ::GetFileAttributesW(lnk.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+  IShellLinkW* link = nullptr;
+  if (FAILED(::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) return false;
+  bool same = false;
+  IPersistFile* file = nullptr;
+  if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file))) && SUCCEEDED(file->Load(lnk.c_str(), STGM_READ))) {
+    wchar_t target[MAX_PATH] = {};
+    link->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH);
+    same = _wcsicmp(target, exe.c_str()) == 0;
+  }
+  if (file) file->Release();
+  link->Release();
+  return same;
+}
+
 void EnsureStartMenuShortcut(const std::wstring& exe) {
   static bool done = false;
   if (done) return;
   done = true;
+  // Installed «for all users»: the installer put Rooted.lnk into the common
+  // Start menu; a second per-user one would show ROOTED twice (INSTALLER-PLAN §10.7).
+  const std::wstring common = KnownFolder(FOLDERID_CommonPrograms);
+  if (!common.empty() && ShortcutTargets(common + L"\\Rooted.lnk", exe)) return;
   const std::wstring programs = KnownFolder(FOLDERID_Programs);
   if (programs.empty()) return;
   const std::wstring lnk = programs + L"\\Rooted.lnk";
