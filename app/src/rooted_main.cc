@@ -118,7 +118,7 @@ void RootedUpdatePinnedTaskbarIcon(const std::wstring& iconPath) {
   std::filesystem::path folder=std::filesystem::path(roaming)/L"Microsoft"/L"Internet Explorer"/L"Quick Launch"/L"User Pinned"/L"TaskBar";CoTaskMemFree(roaming);wchar_t executable[MAX_PATH]{};GetModuleFileNameW(nullptr,executable,MAX_PATH);std::error_code ec;
   for(std::filesystem::directory_iterator it(folder,ec),end;!ec&&it!=end;it.increment(ec)){if(it->path().extension()!=L".lnk")continue;IShellLinkW* link=nullptr;if(FAILED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link))))continue;IPersistFile* persist=nullptr;bool changed=false;
     if(SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&persist)))&&SUCCEEDED(persist->Load(it->path().c_str(),STGM_READWRITE))){wchar_t target[MAX_PATH]{};link->GetPath(target,MAX_PATH,nullptr,SLGP_RAWPATH);std::wstring stem=it->path().stem().wstring();std::transform(stem.begin(),stem.end(),stem.begin(),[](wchar_t c){return static_cast<wchar_t>(std::towlower(c));});if(_wcsicmp(target,executable)==0||stem.find(L"rooted")!=std::wstring::npos){link->SetIconLocation(iconPath.c_str(),0);changed=SUCCEEDED(persist->Save(nullptr,TRUE));}}
-    if(persist)persist->Release();link->Release();if(changed)SHChangeNotify(SHCNE_UPDATEITEM,SHCNF_PATHW|SHCNF_FLUSH,it->path().c_str(),nullptr);
+    if(persist)persist->Release();link->Release();if(changed)SHChangeNotify(SHCNE_UPDATEITEM,SHCNF_PATHW|SHCNF_FLUSHNOWAIT,it->path().c_str(),nullptr);
   }
 }
 
@@ -129,11 +129,16 @@ void RootedRefreshTaskbarIcon(HWND hwnd) {
   if(mode=="state"){LONG_PTR busy=GetWindowLongPtrW(hwnd,GWLP_USERDATA)?GetPropW(hwnd,L"RootedDownloadBusy")!=nullptr:0;if(busy)foreground=RGB(106,198,255);}
   static std::vector<RootedIconFrame> frames;static COLORREF framesForeground=0,framesBackground=0;static bool framesReady=false;
   if(!framesReady||framesForeground!=foreground||framesBackground!=background){std::vector<RootedIconFrame> next;for(int size:kRootedIconSizes){std::string dib=RootedRenderIconFrame(size,foreground,background);if(!dib.empty())next.push_back({size,std::move(dib)});}if(next.empty())return;frames.swap(next);framesForeground=foreground;framesBackground=background;framesReady=true;}
-  std::wstring pinnedIcon=RootedWriteDynamicIconFile(frames,foreground,background);const bool iconChanged=!pinnedIcon.empty()&&pinnedIcon!=g_rootedTaskIconPath;if(iconChanged){g_rootedTaskIconPath=pinnedIcon;RootedJumpListTouch();}
+  std::wstring pinnedIcon=RootedWriteDynamicIconFile(frames,foreground,background);const bool iconChanged=!pinnedIcon.empty()&&pinnedIcon!=g_rootedTaskIconPath;const std::wstring previousIconPath=g_rootedTaskIconPath;if(iconChanged){g_rootedTaskIconPath=pinnedIcon;RootedJumpListTouch();}
   int bigSize=32,smallSize=16;RootedWindowIconSizes(hwnd,&bigSize,&smallSize);HICON icon=RootedIconFromFrames(frames,bigSize);if(!icon)return;HICON iconSm=RootedIconFromFrames(frames,smallSize);if(!iconSm)iconSm=CopyIcon(icon);
   auto previous=(HICON)GetPropW(hwnd,L"RootedDynamicIcon");auto previousSm=(HICON)GetPropW(hwnd,L"RootedDynamicIconSm");SendMessageW(hwnd,WM_SETICON,ICON_BIG,(LPARAM)icon);SendMessageW(hwnd,WM_SETICON,ICON_SMALL,(LPARAM)iconSm);
   static HICON classIcon=nullptr,classIconSm=nullptr;HICON classCopy=CopyIcon(icon);if(classCopy){SetClassLongPtrW(hwnd,GCLP_HICON,(LONG_PTR)classCopy);if(classIcon)DestroyIcon(classIcon);classIcon=classCopy;}HICON classCopySm=iconSm?CopyIcon(iconSm):nullptr;if(classCopySm){SetClassLongPtrW(hwnd,GCLP_HICONSM,(LONG_PTR)classCopySm);if(classIconSm)DestroyIcon(classIconSm);classIconSm=classCopySm;}
-  ITaskbarList3*taskbar=nullptr;if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&taskbar)))){if(SUCCEEDED(taskbar->HrInit()))taskbar->SetOverlayIcon(hwnd,nullptr,L"");taskbar->Release();}RootedUpdatePinnedTaskbarIcon(pinnedIcon);RootedUpdateShortcutIcons(pinnedIcon);
+  ITaskbarList3*taskbar=nullptr;if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&taskbar)))){if(SUCCEEDED(taskbar->HrInit()))taskbar->SetOverlayIcon(hwnd,nullptr,L"");taskbar->Release();}RootedSetWindowTaskbarIcon(hwnd,pinnedIcon);RootedUpdatePinnedTaskbarIcon(pinnedIcon);RootedUpdateShortcutIcons(pinnedIcon);
+  // The taskbar keeps the image it extracted for a pinned/launch shortcut until
+  // the shell says that image changed: invalidate the previous logo file (and
+  // the exe icon used before the first dynamic logo) so the button re-resolves
+  // through the updated shortcut immediately instead of on the next Explorer refresh.
+  if(iconChanged){wchar_t exePath[MAX_PATH]{};GetModuleFileNameW(nullptr,exePath,MAX_PATH);for(const std::wstring& stale:{previousIconPath,std::wstring(exePath)}){if(stale.empty())continue;const int image=Shell_GetCachedImageIndexW(stale.c_str(),0,0);if(image>=0)SHUpdateImageW(stale.c_str(),0,0,image);}}
   SetPropW(hwnd,L"RootedDynamicIcon",icon);if(iconSm)SetPropW(hwnd,L"RootedDynamicIconSm",iconSm);if(previous&&previous!=icon)DestroyIcon(previous);if(previousSm&&previousSm!=iconSm)DestroyIcon(previousSm);if(iconChanged)SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST|SHCNF_FLUSHNOWAIT,nullptr,nullptr);
 }
 

@@ -5,6 +5,7 @@
 #include <propkey.h>
 #include <propvarutil.h>
 #include <shlobj.h>
+#include <shellapi.h>
 #include <shobjidl.h>
 #include <knownfolders.h>
 #include <cstdint>
@@ -89,6 +90,37 @@ IShellLinkW* MakeLink(const std::wstring& exe, const std::wstring& args, const s
 // Round 8: explicit identity again, but stamped only onto shortcuts ROOTED
 // created itself (pinned/user shortcuts with a different ID are left alone).
 const wchar_t kRootedAppUserModelId[] = L"Rooted.Browser";
+
+void RootedSetWindowTaskbarIcon(void* window, const std::wstring& icon_path) {
+  HWND hwnd = static_cast<HWND>(window);
+  if (!hwnd || icon_path.empty()) return;
+  IPropertyStore* store = nullptr;
+  if (FAILED(::SHGetPropertyStoreForWindow(hwnd, IID_PPV_ARGS(&store))) || !store) return;
+  const std::wstring icon = icon_path + L",0";
+  PROPVARIANT current;
+  ::PropVariantInit(&current);
+  const bool same = SUCCEEDED(store->GetValue(PKEY_AppUserModel_RelaunchIconResource, &current)) &&
+                    current.vt == VT_LPWSTR && current.pwszVal && icon == current.pwszVal;
+  ::PropVariantClear(&current);
+  if (!same) {
+    wchar_t exe[MAX_PATH] = {};
+    ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const std::wstring command = L"\"" + std::wstring(exe) + L"\"";
+    auto put = [store](const PROPERTYKEY& key, const wchar_t* text) {
+      PROPVARIANT value;
+      if (SUCCEEDED(::InitPropVariantFromString(text, &value))) {
+        store->SetValue(key, value);
+        ::PropVariantClear(&value);
+      }
+    };
+    put(PKEY_AppUserModel_ID, kRootedAppUserModelId);
+    put(PKEY_AppUserModel_RelaunchCommand, command.c_str());
+    put(PKEY_AppUserModel_RelaunchDisplayNameResource, L"Rooted");
+    put(PKEY_AppUserModel_RelaunchIconResource, icon.c_str());
+    store->Commit();
+  }
+  store->Release();
+}
 
 std::wstring KnownFolder(REFKNOWNFOLDERID id) {
   PWSTR raw = nullptr;
