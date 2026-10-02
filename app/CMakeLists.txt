@@ -15,6 +15,19 @@ add_custom_target(rooted_resources
   COMMENT "Check API contract, generate current help and UI resources"
   VERBATIM)
 
+# Custom logo (resource 1): committed as base64 text by tools/make_icons.py,
+# decoded here with the Python stdlib into app/rooted-logo.ico (gitignored).
+# rooted.ico stays the untinted master (resource 2) the runtime tints.
+execute_process(
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/make_icons.py"
+          --decode "${CMAKE_CURRENT_SOURCE_DIR}/rooted-logo.ico"
+  RESULT_VARIABLE ROOTED_LOGO_RESULT)
+if(NOT ROOTED_LOGO_RESULT EQUAL 0)
+  message(FATAL_ERROR "tools/make_icons.py --decode failed")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/icons/rooted-logo.ico.b64")
+
 # Binary CEF distribution downloaded from cef-builds.spotifycdn.com (no sources).
 set(CEF_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cef_engine/cef_binary_144.0.34+g8fc21c8+chromium-144.0.7559.261_windows64_minimal" CACHE PATH "Path to CEF 144 Windows x64 SDK")
 
@@ -89,6 +102,9 @@ add_executable(rooted WIN32
   src/ai_panel_geometry.h
   src/devtools.cc
   src/tab_drag.cc
+  src/installer_integration.cc
+  src/installer_integration.h
+  src/version.h
   src/ai.h
   src/dom_tools.generated.h
   rooted.rc)
@@ -107,7 +123,7 @@ target_link_libraries("rooted" PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STAND
 # The resource compiler embeds the complete application manifest (resource 1/24).
 # Do not let the linker replace it with a default manifest lacking supportedOS.
 target_link_options("rooted" PRIVATE "/ENTRY:wWinMainCRTStartup" "/MANIFEST:NO")
-set_property(SOURCE rooted.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rooted.manifest")
+set_property(SOURCE rooted.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/rooted.manifest" "${CMAKE_CURRENT_SOURCE_DIR}/src/version.h" "${CMAKE_CURRENT_SOURCE_DIR}/rooted.ico" "${CMAKE_CURRENT_SOURCE_DIR}/rooted-logo.ico")
 
 set(CEF_TARGET_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
 set_target_properties("rooted" PROPERTIES
