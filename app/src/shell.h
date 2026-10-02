@@ -12,7 +12,6 @@
 #include "import_wizard.h"
 
 #include "include/cef_app.h"
-#include "include/cef_audio_handler.h"
 #include "include/base/cef_bind.h"
 #include "include/base/cef_callback.h"
 #include "include/cef_browser.h"
@@ -72,7 +71,6 @@ class UIClient : public CefClient, public CefLifeSpanHandler, public CefLoadHand
 // ---------------------------------------------------------------------------
 // ContentClient hosts one web tab (a regular http(s) page).
 class ContentClient : public CefClient,
-                      public CefAudioHandler,
                       public CefLifeSpanHandler,
                       public CefDisplayHandler,
                       public CefLoadHandler,
@@ -88,7 +86,6 @@ class ContentClient : public CefClient,
   void set_tab_id(int64_t id) { tab_id_ = id; }
   void Rebind(RootedShell* shell,int64_t id) { shell_=shell; tab_id_=id; }
 
-  CefRefPtr<CefAudioHandler> GetAudioHandler() override { return this; }
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
@@ -153,17 +150,9 @@ class ContentClient : public CefClient,
                             bool can_go_back,
                             bool can_go_forward) override;
 
-  // CefAudioHandler: CEF 144 has no simple "tab is audible" display callback.
-  // The stream lifecycle is the authoritative playback signal; PCM packets are
-  // intentionally ignored because ROOTED only needs state, not audio data.
-  void OnAudioStreamStarted(CefRefPtr<CefBrowser> browser,
-                            const CefAudioParameters& params,
-                            int channels) override;
-  void OnAudioStreamPacket(CefRefPtr<CefBrowser>, const float**, int,
-                           int64_t) override {}
-  void OnAudioStreamStopped(CefRefPtr<CefBrowser> browser) override;
-  void OnAudioStreamError(CefRefPtr<CefBrowser> browser,
-                          const CefString& message) override;
+  // No CefAudioHandler: in CEF an audio handler CAPTURES the stream (the
+  // sound goes to the handler instead of the speakers). The tab «audible»
+  // state comes from the page media report (module_api_v2.cc).
 
   // CefKeyboardHandler:
   bool OnPreKeyEvent(CefRefPtr<CefBrowser> browser,

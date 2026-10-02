@@ -257,29 +257,6 @@ void ContentClient::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
   if (!is_loading) RootedPasswordManagerLoadingStopped(browser, PasswordActiveResolver(shell_->NativeWindow()));
 }
 
-namespace {
-void DeliverAudioState(RootedShell* shell, int64_t tab_id, bool audible) {
-  if (shell) shell->OnAudioState(tab_id, audible);
-}
-}
-
-void ContentClient::OnAudioStreamStarted(CefRefPtr<CefBrowser>,
-                                         const CefAudioParameters&,
-                                         int) {
-  // This callback is on CEF's audio thread. Move the state mutation to TID_UI.
-  CefPostTask(TID_UI, base::BindOnce(&DeliverAudioState, shell_, tab_id_, true));
-}
-
-void ContentClient::OnAudioStreamStopped(CefRefPtr<CefBrowser>) {
-  CEF_REQUIRE_UI_THREAD();
-  shell_->OnAudioState(tab_id_, false);
-}
-
-void ContentClient::OnAudioStreamError(CefRefPtr<CefBrowser>,
-                                       const CefString&) {
-  CefPostTask(TID_UI, base::BindOnce(&DeliverAudioState, shell_, tab_id_, false));
-}
-
 bool ContentClient::OnSetFocus(CefRefPtr<CefBrowser>,FocusSource) {
   CEF_REQUIRE_UI_THREAD();
   // A background navigation/script must not move keyboard focus to a hidden HWND.
