@@ -103,15 +103,15 @@ HICON RootedIconFromFrames(const std::vector<RootedIconFrame>& frames, int px) {
   return CreateIconFromResourceEx(reinterpret_cast<PBYTE>(const_cast<char*>(best->dib.data())), DWORD(best->dib.size()), TRUE, 0x00030000, px, px, LR_DEFAULTCOLOR);
 }
 // Window DPI without a hard dependency on the Windows 10 SDK target version.
-void RootedWindowIconSizes(HWND hwnd, int* big, int* small) {
+void RootedWindowIconSizes(HWND hwnd, int* bigPx, int* smallPx) {
   using DpiForWindow = UINT(WINAPI*)(HWND);using MetricsForDpi = int(WINAPI*)(int, UINT);
   HMODULE user = GetModuleHandleW(L"user32.dll");
   auto dpiFor = user ? reinterpret_cast<DpiForWindow>(GetProcAddress(user, "GetDpiForWindow")) : nullptr;
   auto metricsFor = user ? reinterpret_cast<MetricsForDpi>(GetProcAddress(user, "GetSystemMetricsForDpi")) : nullptr;
   const UINT dpi = dpiFor ? dpiFor(hwnd) : 0;
-  if (dpi && metricsFor) { *big = metricsFor(SM_CXICON, dpi);*small = metricsFor(SM_CXSMICON, dpi); }
-  else { *big = GetSystemMetrics(SM_CXICON);*small = GetSystemMetrics(SM_CXSMICON); }
-  if (*big <= 0) *big = 32;if (*small <= 0) *small = 16;
+  if (dpi && metricsFor) { *bigPx = metricsFor(SM_CXICON, dpi);*smallPx = metricsFor(SM_CXSMICON, dpi); }
+  else { *bigPx = GetSystemMetrics(SM_CXICON);*smallPx = GetSystemMetrics(SM_CXSMICON); }
+  if (*bigPx <= 0) *bigPx = 32;if (*smallPx <= 0) *smallPx = 16;
 }
 void RootedUpdatePinnedTaskbarIcon(const std::wstring& iconPath) {
   if(iconPath.empty())return;static std::wstring last;if(last==iconPath)return;last=iconPath;PWSTR roaming=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData,KF_FLAG_DEFAULT,nullptr,&roaming)))return;
