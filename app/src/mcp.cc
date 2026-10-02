@@ -288,8 +288,30 @@ std::string Quote(const std::wstring& arg) {
   return U(out);
 }
 
+// Installer (docs/INSTALLER-PLAN.md): a private Node.js ships in
+// {app}\runtime\node. node/npx/npm resolve there first, then via PATH, so MCP
+// presets work without a system Node install.
+std::wstring BundledNodeDir() {
+  wchar_t exe[MAX_PATH] = {};
+  if (!::GetModuleFileNameW(nullptr, exe, MAX_PATH)) return L"";
+  const std::filesystem::path dir = std::filesystem::path(exe).parent_path() / L"runtime" / L"node";
+  std::error_code ec;
+  return std::filesystem::is_regular_file(dir / L"node.exe", ec) ? dir.wstring() : L"";
+}
+
 std::wstring Resolve(const std::wstring& command) {
   if (command.find_first_of(L"\\/") != std::wstring::npos) return command;
+  std::wstring lower = command;
+  std::transform(lower.begin(), lower.end(), lower.begin(), ::towlower);
+  if (lower == L"node" || lower == L"npx" || lower == L"npm" || lower == L"node.exe" || lower == L"npx.cmd" || lower == L"npm.cmd") {
+    const std::wstring bundled = BundledNodeDir();
+    if (!bundled.empty()) {
+      const std::wstring base = lower.find(L'.') == std::wstring::npos ? lower : lower.substr(0, lower.find(L'.'));
+      const std::filesystem::path candidate = std::filesystem::path(bundled) / (base == L"node" ? L"node.exe" : base + L".cmd");
+      std::error_code ec;
+      if (std::filesystem::is_regular_file(candidate, ec)) return candidate.wstring();
+    }
+  }
   for (const wchar_t* ext : {L".exe", L".cmd", L".bat", L".com"}) {
     wchar_t found[MAX_PATH] = {};
     if (::SearchPathW(nullptr, command.c_str(), ext, MAX_PATH, found, nullptr)) return found;
@@ -348,6 +370,13 @@ bool StartProcess(const std::shared_ptr<Session>& s, std::string* error) {
     }
     ::FreeEnvironmentStringsW(block);
   }
+  // Bundled Node first on PATH (npx spawns node itself) and a cache inside the
+  // profile, so packages never land in the install directory.
+  if (const std::wstring bundled = BundledNodeDir(); !bundled.empty()) {
+    const std::wstring path = env.count(L"PATH") ? env[L"PATH"] : L"";
+    env[L"PATH"] = bundled + (path.empty() ? L"" : L";" + path);
+  }
+  if (!env.count(L"npm_config_cache")) env[L"npm_config_cache"] = RootedStorage::DataDir() + L"\\mcp\\npm-cache";
   auto apply = [&](CefRefPtr<CefDictionaryValue> d) {
     if (!d) return;
     CefDictionaryValue::KeyList keys;

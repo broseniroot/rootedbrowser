@@ -7,6 +7,7 @@
 #include "design.h"
 #include "jumplist.h"
 #include "mcp.h"
+#include "installer_integration.h"
 #include <windows.h>
 #include <dwmapi.h>
 #pragma comment(lib, "dwmapi.lib")
@@ -50,8 +51,8 @@ void RootedRefreshTaskbarIcon(HWND hwnd) {
   if(mode.empty()||mode=="theme"){foreground=RootedParseColor(themeForeground,RGB(182,233,199));background=RootedParseColor(themeBackground,RGB(19,25,22));}
   if(mode=="timeOfDay"){SYSTEMTIME st{};GetLocalTime(&st);if(st.wHour<7||st.wHour>=22){foreground=RGB(105,137,218);background=RGB(10,14,28);}else if(st.wHour<11){foreground=RGB(241,179,141);background=RGB(39,25,20);}else if(st.wHour>=16){foreground=RGB(239,143,174);background=RGB(40,18,29);}}
   if(mode=="state"){LONG_PTR busy=GetWindowLongPtrW(hwnd,GWLP_USERDATA)?GetPropW(hwnd,L"RootedDownloadBusy")!=nullptr:0;if(busy)foreground=RGB(106,198,255);}
-  HICON base=(HICON)LoadImageW(g_hInstance,MAKEINTRESOURCEW(1),IMAGE_ICON,32,32,LR_DEFAULTSIZE);if(!base)return;BITMAPV5HEADER bi{};bi.bV5Size=sizeof(bi);bi.bV5Width=32;bi.bV5Height=-32;bi.bV5Planes=1;bi.bV5BitCount=32;bi.bV5Compression=BI_BITFIELDS;bi.bV5RedMask=0x00FF0000;bi.bV5GreenMask=0x0000FF00;bi.bV5BlueMask=0x000000FF;bi.bV5AlphaMask=0xFF000000;void*bits=nullptr;HDC screen=GetDC(nullptr);HBITMAP color=CreateDIBSection(screen,(BITMAPINFO*)&bi,DIB_RGB_COLORS,&bits,nullptr,0);HDC mem=CreateCompatibleDC(screen);auto old=SelectObject(mem,color);DrawIconEx(mem,0,0,base,32,32,0,nullptr,DI_NORMAL);auto*p=(DWORD*)bits;for(int y=0;y<32;y++)for(int x=0;x<32;x++){int i=y*32+x;BYTE alpha=BYTE(p[i]>>24);int rx=x<9?9-x:(x>22?x-22:0),ry=y<9?9-y:(y>22?y-22:0);bool rounded=(x>=2&&x<=29&&y>=2&&y<=29)&&(rx*rx+ry*ry<=49);if(!rounded){p[i]=0;continue;}if(alpha){BYTE lum=BYTE((((p[i]>>16)&255)*54+((p[i]>>8)&255)*183+(p[i]&255)*19)>>8);BYTE rr=BYTE(GetRValue(foreground)*.78+lum*.22),gg=BYTE(GetGValue(foreground)*.78+lum*.22),bb=BYTE(GetBValue(foreground)*.78+lum*.22);p[i]=(DWORD(alpha)<<24)|(DWORD(rr)<<16)|(DWORD(gg)<<8)|bb;}else if(rounded)p[i]=0xFF000000|(DWORD(GetRValue(background))<<16)|(DWORD(GetGValue(background))<<8)|GetBValue(background);}
-  std::wstring pinnedIcon=RootedWriteDynamicIconFile(p,foreground,background);if(!pinnedIcon.empty()&&pinnedIcon!=g_rootedTaskIconPath){g_rootedTaskIconPath=pinnedIcon;RootedJumpListTouch();}SelectObject(mem,old);DeleteDC(mem);ReleaseDC(nullptr,screen);HBITMAP mask=CreateBitmap(32,32,1,1,nullptr);ICONINFO ii{TRUE,0,0,mask,color};HICON icon=CreateIconIndirect(&ii);DeleteObject(mask);DeleteObject(color);DestroyIcon(base);if(!icon)return;auto previous=(HICON)GetPropW(hwnd,L"RootedDynamicIcon");SendMessageW(hwnd,WM_SETICON,ICON_BIG,(LPARAM)icon);SendMessageW(hwnd,WM_SETICON,ICON_SMALL,(LPARAM)icon);static HICON classIcon=nullptr;HICON classCopy=CopyIcon(icon);if(classCopy){SetClassLongPtrW(hwnd,GCLP_HICON,(LONG_PTR)classCopy);SetClassLongPtrW(hwnd,GCLP_HICONSM,(LONG_PTR)classCopy);if(classIcon)DestroyIcon(classIcon);classIcon=classCopy;}ITaskbarList3*taskbar=nullptr;if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&taskbar)))){if(SUCCEEDED(taskbar->HrInit()))taskbar->SetOverlayIcon(hwnd,nullptr,L"");taskbar->Release();}RootedUpdatePinnedTaskbarIcon(pinnedIcon);SetPropW(hwnd,L"RootedDynamicIcon",icon);if(previous&&previous!=icon)DestroyIcon(previous);SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST|SHCNF_FLUSHNOWAIT,nullptr,nullptr);
+  HICON base=(HICON)LoadImageW(g_hInstance,MAKEINTRESOURCEW(2),IMAGE_ICON,32,32,LR_DEFAULTSIZE);if(!base)base=(HICON)LoadImageW(g_hInstance,MAKEINTRESOURCEW(1),IMAGE_ICON,32,32,LR_DEFAULTSIZE);if(!base)return;BITMAPV5HEADER bi{};bi.bV5Size=sizeof(bi);bi.bV5Width=32;bi.bV5Height=-32;bi.bV5Planes=1;bi.bV5BitCount=32;bi.bV5Compression=BI_BITFIELDS;bi.bV5RedMask=0x00FF0000;bi.bV5GreenMask=0x0000FF00;bi.bV5BlueMask=0x000000FF;bi.bV5AlphaMask=0xFF000000;void*bits=nullptr;HDC screen=GetDC(nullptr);HBITMAP color=CreateDIBSection(screen,(BITMAPINFO*)&bi,DIB_RGB_COLORS,&bits,nullptr,0);HDC mem=CreateCompatibleDC(screen);auto old=SelectObject(mem,color);DrawIconEx(mem,0,0,base,32,32,0,nullptr,DI_NORMAL);auto*p=(DWORD*)bits;for(int y=0;y<32;y++)for(int x=0;x<32;x++){int i=y*32+x;BYTE alpha=BYTE(p[i]>>24);int rx=x<9?9-x:(x>22?x-22:0),ry=y<9?9-y:(y>22?y-22:0);bool rounded=(x>=2&&x<=29&&y>=2&&y<=29)&&(rx*rx+ry*ry<=49);if(!rounded){p[i]=0;continue;}if(alpha){BYTE lum=BYTE((((p[i]>>16)&255)*54+((p[i]>>8)&255)*183+(p[i]&255)*19)>>8);BYTE rr=BYTE(GetRValue(foreground)*.78+lum*.22),gg=BYTE(GetGValue(foreground)*.78+lum*.22),bb=BYTE(GetBValue(foreground)*.78+lum*.22);p[i]=(DWORD(alpha)<<24)|(DWORD(rr)<<16)|(DWORD(gg)<<8)|bb;}else if(rounded)p[i]=0xFF000000|(DWORD(GetRValue(background))<<16)|(DWORD(GetGValue(background))<<8)|GetBValue(background);}
+  std::wstring pinnedIcon=RootedWriteDynamicIconFile(p,foreground,background);if(!pinnedIcon.empty()&&pinnedIcon!=g_rootedTaskIconPath){g_rootedTaskIconPath=pinnedIcon;RootedJumpListTouch();}SelectObject(mem,old);DeleteDC(mem);ReleaseDC(nullptr,screen);HBITMAP mask=CreateBitmap(32,32,1,1,nullptr);ICONINFO ii{TRUE,0,0,mask,color};HICON icon=CreateIconIndirect(&ii);DeleteObject(mask);DeleteObject(color);DestroyIcon(base);if(!icon)return;auto previous=(HICON)GetPropW(hwnd,L"RootedDynamicIcon");SendMessageW(hwnd,WM_SETICON,ICON_BIG,(LPARAM)icon);SendMessageW(hwnd,WM_SETICON,ICON_SMALL,(LPARAM)icon);static HICON classIcon=nullptr;HICON classCopy=CopyIcon(icon);if(classCopy){SetClassLongPtrW(hwnd,GCLP_HICON,(LONG_PTR)classCopy);SetClassLongPtrW(hwnd,GCLP_HICONSM,(LONG_PTR)classCopy);if(classIcon)DestroyIcon(classIcon);classIcon=classCopy;}ITaskbarList3*taskbar=nullptr;if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&taskbar)))){if(SUCCEEDED(taskbar->HrInit()))taskbar->SetOverlayIcon(hwnd,nullptr,L"");taskbar->Release();}RootedUpdatePinnedTaskbarIcon(pinnedIcon);RootedUpdateShortcutIcons(pinnedIcon);SetPropW(hwnd,L"RootedDynamicIcon",icon);if(previous&&previous!=icon)DestroyIcon(previous);SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST|SHCNF_FLUSHNOWAIT,nullptr,nullptr);
 }
 
 
@@ -359,6 +360,10 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
       if (*p > 0 && *p < 128) hex.push_back(static_cast<char>(*p));
     return AppBoundElevatorClientMain(hex);
   }
+  // Installer: the uninstaller runs this before removing files (jump list,
+  // recent destinations, pending setup handoff). No CEF, no user data touched.
+  if (::wcsstr(::GetCommandLineW(), L"--rooted-uninstall-prepare"))
+    return RootedUninstallPrepareMain();
   ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
   CefMainArgs main_args(hInstance);
@@ -387,7 +392,8 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
         CefCommandLine::ArgumentList args;
         command_line->GetArguments(args);
         if (!args.empty() && !args[0].empty())
-          arg = std::wstring(reinterpret_cast<const wchar_t*>(args[0].c_str()));
+          arg = RootedNormalizeLaunchArgument(
+              std::wstring(reinterpret_cast<const wchar_t*>(args[0].c_str())));
       }
       if (!arg.empty()) payload = L"url|" + arg;
       // Jump list switches (jumplist.cc): --rooted-tab opens a tab in the
@@ -428,6 +434,10 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   RootedJumpListSetAppId();
   RootedShell::SetSessionPath(GetRootedDataDir() + L"\\session.json");
   RootedStorage::SetDataDir(GetRootedDataDir());
+  // Installer: profile marker (detects an existing profile on reinstall) and
+  // the one-shot first-run handoff from HKCU\Software\Rooted\Setup.
+  RootedWriteProfileMarker(GetRootedDataDir());
+  const RootedSetupHandoff setup_handoff = RootedConsumeSetupHandoff();
   // Ф4: filter lists + shield settings live under <profile>\filters\ and must
   // be ready before the first tab issues a request.
   RootedShieldsInit();
@@ -441,11 +451,19 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
     CefCommandLine::ArgumentList args;
     command_line->GetArguments(args);
     if (!args.empty()) {
-      startup_url = std::wstring(
-          reinterpret_cast<const wchar_t*>(args[0].c_str()));
+      // `rooted.exe -- "%1"` from file/URL associations: a local file path
+      // becomes file:///, URLs pass through.
+      startup_url = RootedNormalizeLaunchArgument(std::wstring(
+          reinterpret_cast<const wchar_t*>(args[0].c_str())));
     }
   }
 
+  // First run after install with «import from …» or the transfer extension
+  // chosen: open the import page (it reads setupHandoff). A reused profile
+  // never gets an import offer.
+  if (startup_url.empty() && setup_handoff.present && !setup_handoff.profile_reused &&
+      (!setup_handoff.import_from.empty() || setup_handoff.transfer_extension))
+    startup_url = L"rooted://import";
   CreateRootedWindow(startup_url, n_cmd_show, false, nullptr,
                      command_line->HasSwitch("rooted-private"));
   // BUGS-r8955 §10: tasks + recently closed in the taskbar jump list.

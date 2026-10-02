@@ -216,7 +216,11 @@ void EnsureStartMenuShortcut(const std::wstring& exe) {
     if (write) {
       link->SetPath(exe.c_str());
       link->SetArguments(L"");
-      link->SetIconLocation(exe.c_str(), 0);
+      // Custom logo (current dynamic theme icon) when ready; the exe icon is
+      // the same rooted.ico and only a fallback. RootedUpdateShortcutIcons
+      // keeps it in sync with the theme afterwards.
+      const bool custom = !g_rootedTaskIconPath.empty() && ::GetFileAttributesW(g_rootedTaskIconPath.c_str()) != INVALID_FILE_ATTRIBUTES;
+      link->SetIconLocation(custom ? g_rootedTaskIconPath.c_str() : exe.c_str(), 0);
       link->SetDescription(L"ROOTED — браузер");
       const size_t slash = exe.find_last_of(L"\\/");
       if (slash != std::wstring::npos) link->SetWorkingDirectory(exe.substr(0, slash).c_str());

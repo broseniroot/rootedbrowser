@@ -1,2 +1,38 @@
-1 ICON "rooted.ico"
+#include <winver.h>
+#include "src/version.h"
+
+// 1: custom logo for the exe, installer and shortcuts — decoded by CMake from
+//    icons/rooted-logo.ico.b64 (tools/make_icons.py).
+// 2: untinted master artwork; RootedRefreshTaskbarIcon tints this one.
+1 ICON "rooted-logo.ico"
+2 ICON "rooted.ico"
 1 24 "rooted.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION ROOTED_VERSION_MAJOR,ROOTED_VERSION_MINOR,ROOTED_VERSION_PATCH,ROOTED_VERSION_BUILD
+ PRODUCTVERSION ROOTED_VERSION_MAJOR,ROOTED_VERSION_MINOR,ROOTED_VERSION_PATCH,ROOTED_VERSION_BUILD
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", ROOTED_PUBLISHER
+      VALUE "FileDescription", ROOTED_PRODUCT_NAME
+      VALUE "FileVersion", ROOTED_VERSION_STRING
+      VALUE "InternalName", "rooted"
+      VALUE "LegalCopyright", "ROOTED"
+      VALUE "OriginalFilename", "rooted.exe"
+      VALUE "ProductName", ROOTED_PRODUCT_NAME
+      VALUE "ProductVersion", ROOTED_VERSION_STRING
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END
