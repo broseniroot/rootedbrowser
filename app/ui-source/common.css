@@ -1630,3 +1630,14 @@ body[data-page=downloads] .dl-row progress{-webkit-appearance:none;appearance:no
 .mcp-account-shared{display:grid;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
 .mcp-account-shared>summary{cursor:pointer;color:var(--muted);font-size:12px}
 .mcp-account-shared[open]>summary{margin-bottom:4px}
+/* r8 hotfix 7: QR sign-in inside MCP settings (Telegram extra accounts) */
+.mcp-accounts .mcp-login{margin-top:10px;padding:14px 16px;border:1px solid var(--control-line);border-radius:12px;background:var(--surface)}
+.mcp-accounts .mcp-login-head{display:flex;align-items:center;gap:8px;margin-bottom:12px}.mcp-accounts .mcp-login-head strong{font-size:14px}
+.mcp-accounts .mcp-login-tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.mcp-accounts .mcp-login-body{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.mcp-accounts .mcp-qr{flex:none;width:172px;height:172px;padding:10px;border-radius:14px;background:#fff;display:grid;place-items:center;color:#333;font-size:12px;text-align:center}
+.mcp-accounts .mcp-qr img{width:100%;height:100%;image-rendering:pixelated;display:block}
+.mcp-accounts .mcp-qr-ok{font-size:64px;color:#2c6841;line-height:1}
+.mcp-accounts .mcp-login-side{flex:1 1 200px;min-width:0;display:grid;gap:10px}
+.mcp-accounts .mcp-login-steps{margin:0;padding-left:18px;font-size:13px;line-height:1.55}.mcp-accounts .mcp-login-steps li::marker{color:var(--accent)}
+.mcp-accounts .mcp-login-status{margin:0;font-size:12px;color:var(--muted)}.mcp-accounts .mcp-login-status.ok{color:var(--accent);font-weight:600}.mcp-accounts .mcp-login-status.error{color:var(--danger)}

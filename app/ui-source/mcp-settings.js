@@ -59,7 +59,7 @@
     return [{ id: "main", label: s.accountLabel || "Основной", values: s.values || {}, secretsSet: s.secretsSet || [], primary: true }, ...(s.accounts || [])];
   }
   function accountsBlock(s) {
-    const box = el("div", "mcp-accounts");
+    const box = el("div", "mcp-accounts"); box.dataset.server = s.id;
     const head = el("div", "mcp-accounts-head");
     head.append(el("span", "mcp-accounts-title", "Аккаунты"), el("small", "", "Активный аккаунт использует ИИ"));
     const chips = el("div", "mcp-account-chips");
@@ -74,7 +74,13 @@
       pick.onclick = async () => { if (a.id === active) return; try { await call("mcpAccountUse", { id: s.id, account: a.id }); await refresh(); say("«" + (s.name || s.id) + "»: активный аккаунт — " + a.label + "."); } catch (e) { say(e.message, true); } };
       const edit = el("button", "mcp-account-act", "✎"); edit.type = "button"; edit.title = a.primary ? "Переименовать / изменить основной" : "Изменить аккаунт"; edit.setAttribute("aria-label", edit.title);
       edit.onclick = () => accountForm(s, a, box);
-      chip.append(pick, edit);
+      chip.append(pick);
+      if (loginPreset(s)) {
+        const qr = el("button", "mcp-account-act", "QR"); qr.type = "button"; qr.title = "Войти по QR-коду"; qr.setAttribute("aria-label", "Войти по QR-коду: " + a.label);
+        qr.onclick = () => loginPanel(s, a.id, a.label, box);
+        chip.append(qr);
+      }
+      chip.append(edit);
       if (!a.primary) {
         const del = el("button", "mcp-account-act danger", "×"); del.type = "button"; del.title = "Удалить аккаунт"; del.setAttribute("aria-label", "Удалить аккаунт " + a.label);
         del.onclick = async () => { if (!(await RootedUI.confirm({ title: "Удалить аккаунт?", text: "«" + a.label + "» и его ключи будут удалены из ROOTED.", accept: "Удалить" }))) return; try { state = await call("mcpAccountRemove", { id: s.id, account: a.id }); render(); say("Аккаунт удалён."); } catch (e) { say(e.message, true); } };
@@ -92,6 +98,62 @@
     box.append(head, chips, opt);
     if (openAccount.has(s.id)) queueMicrotask(() => accountForm(s, openAccount.get(s.id), box));
     return box;
+  }
+  // ---- QR sign-in right in settings (Telegram): the preset's login tool is
+  // run for the chosen account (native mcpLogin switches the server to it),
+  // then its status tool is polled until the session is authorised.
+  const loginPreset = (s) => { const p = (state.presets || []).find((x) => x.id === s.preset); return p?.login ? p : null; };
+  const LOGIN_OK = /^Connected as|^Logged in|authori[sz]ed/i;
+  function loginPanel(s, accountId, accountLabel, box) {
+    box.querySelector(".mcp-login")?.remove();
+    const preset = loginPreset(s);
+    if (!preset) return;
+    let alive = true, timer = 0;
+    const card = el("div", "mcp-login");
+    const head = el("div", "mcp-login-head");
+    head.append(el("strong", "", "Вход в " + (preset.name || s.name || s.id)), el("span", "mcp-login-tag", accountLabel || "Аккаунт"));
+    const body = el("div", "mcp-login-body");
+    const frame = el("div", "mcp-qr"); const img = document.createElement("img"); img.alt = "QR-код для входа"; frame.append(el("span", "mcp-qr-wait", "Готовлю QR-код…"));
+    const side = el("div", "mcp-login-side");
+    const steps = el("ol", "mcp-login-steps");
+    for (const step of ["Откройте Telegram на телефоне", "Настройки → Устройства → Подключить устройство", "Наведите камеру на код"]) steps.append(el("li", "", step));
+    const stat = el("p", "mcp-login-status", "Запускаю сервер… первый запуск может скачивать пакет.");
+    const row = el("div", "mcp-row-actions");
+    const again = el("button", "quiet-button", "Обновить код"); again.type = "button";
+    const close = el("button", "quiet-button", "Закрыть"); close.type = "button";
+    row.append(again, close); side.append(steps, stat, row); body.append(frame, side); card.append(head, body);
+    const stop = () => { alive = false; clearTimeout(timer); };
+    close.onclick = () => { stop(); card.remove(); };
+    const textOf = (r) => (Array.isArray(r?.content) ? r.content : []).filter((p) => p?.type === "text").map((p) => String(p.text || "")).join("\n");
+    const hint = (t) => /SESSION_PASSWORD_NEEDED|2FA|password/i.test(t) ? " На аккаунте включён облачный пароль: укажите его в настройках аккаунта (✎) и нажмите «Обновить код»." : "";
+    const done = (t) => { stop(); frame.replaceChildren(el("span", "mcp-qr-ok", "✓")); stat.className = "mcp-login-status ok"; stat.textContent = (t.split("\n")[0] || "Вход выполнен") + " — аккаунт готов."; again.hidden = true; refresh(); };
+    async function poll() {
+      if (!alive || !card.isConnected) return stop();
+      try {
+        const r = await call("mcpLogin", { id: s.id, account: accountId, op: "status" }, 60000);
+        const t = textOf(r);
+        if (LOGIN_OK.test(t.trim())) return done(t);
+        if (hint(t)) { stat.className = "mcp-login-status error"; stat.textContent = "Ожидаю…" + hint(t); }
+      } catch {}
+      if (alive) timer = setTimeout(poll, 2500);
+    }
+    async function start() {
+      clearTimeout(timer); again.disabled = true; alive = true;
+      stat.className = "mcp-login-status"; stat.textContent = "Получаю QR-код…";
+      try {
+        const r = await call("mcpLogin", { id: s.id, account: accountId }, 190000);
+        const t = textOf(r);
+        const part = (r?.content || []).find((p) => p?.type === "image" && p.data);
+        if (part) { img.src = "data:" + (part.mimeType || "image/png") + ";base64," + part.data; frame.replaceChildren(img); stat.textContent = "Жду сканирования…"; timer = setTimeout(poll, 2500); }
+        else if (LOGIN_OK.test(t.trim()) || /already/i.test(t)) done(t);
+        else { stat.className = "mcp-login-status error"; stat.textContent = (t || "Сервер не вернул QR-код.") + hint(t); }
+      } catch (e) { stat.className = "mcp-login-status error"; stat.textContent = e.message + hint(e.message); }
+      again.disabled = false;
+    }
+    again.onclick = start;
+    box.append(card);
+    card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    start();
   }
   function accountForm(s, account, box) {
     box.querySelector(".mcp-account-form")?.remove();
@@ -161,9 +223,17 @@
       if (!primary && preset) { payload.values = {}; for (const input of fieldsBox.querySelectorAll("input")) payload.values[input.dataset.key] = input.dataset.secret && !input.value && input.dataset.saved ? KEEP : input.value.trim(); }
       else if (!primary) { payload.env = collectKv("env", envBox); payload.headers = collectKv("headers", headersBox); }
       try {
+        const before = new Set((s.accounts || []).map((a) => a.id));
         state = await call("mcpAccountSave", { id: s.id, account: payload, activate: !primary && activate.checked });
         for (const input of f.querySelectorAll('input[type="password"]')) input.value = "";
         openAccount.delete(s.id); render(); say("Аккаунт сохранён.");
+        // New/edited account of a QR-login preset: sign in right here.
+        const fresh = (state.servers || []).find((x) => x.id === s.id);
+        const savedId = account?.id || (fresh?.accounts || []).find((a) => !before.has(a.id))?.id;
+        if (!primary && savedId && fresh && loginPreset(fresh)) {
+          const holder = [...document.querySelectorAll("#mcpList .mcp-accounts")].find((b) => b.dataset.server === s.id);
+          if (holder) loginPanel(fresh, savedId, payload.label, holder);
+        }
       } catch (err) { say(err.message, true); }
     };
     box.append(f);
