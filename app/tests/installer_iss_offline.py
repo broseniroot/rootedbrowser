@@ -242,7 +242,9 @@ class Tests(unittest.TestCase):
     def test_ci_workflow_template(self):
         # The template is moved to .github/workflows/ to enable it; check whichever exists.
         live = REPO / ".github" / "workflows" / "installer.yml"
-        yml = (live if live.is_file() else INST / "ci" / "installer.yml").read_text(encoding="utf-8")
+        yml = (live if live.is_file() else REPO / "tools" / "ci" / "installer.yml").read_text(encoding="utf-8")
+        # Steps live in tools/ci/installer-ci.ps1 (the workflow only calls it).
+        yml += (REPO / "tools" / "ci" / "installer-ci.ps1").read_text(encoding="utf-8")
         cmake = (REPO / "app" / "CMakeLists.txt").read_text(encoding="utf-8")
         cef = re.search(r"CEF_DIST: (\S+)", yml).group(1)
         self.assertIn(cef, cmake, "CI downloads a different CEF than app/CMakeLists.txt uses")

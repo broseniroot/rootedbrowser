@@ -1,0 +1,98 @@
+# Steps of the installer CI (.github/workflows/installer.yml).
+# The workflow only wires caches/artifacts and calls this script, so the logic can
+# be fixed without touching .github/workflows/ (the automation token cannot).
+#   pwsh tools/ci/installer-ci.ps1 -Step offline|cef|inno|build|installer|stubtests|smoke
+param([Parameter(Mandatory)][ValidateSet("offline", "cef", "inno", "build", "installer", "stubtests", "smoke")][string]$Step)
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is 10x slower with the progress bar
+Set-Location (Resolve-Path "$PSScriptRoot\..\..")
+
+# Pinned tools (bump together with the hash).
+$InnoVersion = "6.7.3"
+$InnoTag     = "is-6_7_3"
+$InnoSha256  = "9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732"
+$Iscc        = "C:\IS6\ISCC.exe"
+
+function CefDist {
+  # Single source of truth: app/CMakeLists.txt (CEF_ROOT default).
+  $m = Select-String -Path app/CMakeLists.txt -Pattern 'cef_engine/(cef_binary_[^"\s]+)' | Select-Object -First 1
+  if (-not $m) { throw "CEF_ROOT not found in app/CMakeLists.txt" }
+  $name = $m.Matches[0].Groups[1].Value
+  if ($env:CEF_DIST -and $env:CEF_DIST -ne $name) { throw "CEF_DIST in the workflow ($env:CEF_DIST) differs from app/CMakeLists.txt ($name)" }
+  $name
+}
+function Download($url, $out) {
+  for ($i = 1; $i -le 3; $i++) {
+    try { Invoke-WebRequest $url -OutFile $out; return } catch { Write-Warning "download failed ($i/3): $_"; Start-Sleep 10 }
+  }
+  throw "cannot download $url"
+}
+function Version { (Get-Content dist/stage/rooted-version.txt -Raw).Trim() }
+function Check-Exit($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)" } }
+
+switch ($Step) {
+  "offline" {
+    python -m pip install --quiet pillow; Check-Exit "pip"
+    python app/tests/installer_stage1_offline.py; Check-Exit "installer_stage1_offline"
+    python app/tests/installer_iss_offline.py;    Check-Exit "installer_iss_offline"
+  }
+  "cef" {
+    $name = CefDist
+    if (Test-Path "cef_engine/$name/Release/libcef.dll") { Write-Host "CEF ${name}: cached"; break }
+    New-Item -ItemType Directory -Force cef_engine | Out-Null
+    Download "https://cef-builds.spotifycdn.com/$([uri]::EscapeDataString("$name.tar.bz2"))" cef.tar.bz2
+    tar -xjf cef.tar.bz2 -C cef_engine; Check-Exit "tar"
+    Remove-Item cef.tar.bz2
+    if (-not (Test-Path "cef_engine/$name/Release/libcef.dll")) { throw "CEF archive has an unexpected layout" }
+  }
+  "inno" {
+    if (Test-Path $Iscc) { Write-Host "Inno Setup: already installed"; break }
+    Download "https://github.com/jrsoftware/issrc/releases/download/$InnoTag/innosetup-$InnoVersion.exe" is.exe
+    $h = (Get-FileHash is.exe -Algorithm SHA256).Hash.ToLower()
+    if ($h -ne $InnoSha256) { throw "Inno Setup checksum mismatch: $h" }
+    $p = Start-Process .\is.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ALLUSERS", "/DIR=C:\IS6" -Wait -PassThru
+    if ($p.ExitCode -ne 0 -or -not (Test-Path $Iscc)) { throw "Inno Setup not installed (exit $($p.ExitCode))" }
+    Remove-Item is.exe
+  }
+  "build" {
+    $null = CefDist   # fails early if the workflow and CMakeLists disagree
+    cmake -S app -B app/build -A x64; Check-Exit "cmake configure"
+    cmake --build app/build --config Release --parallel; Check-Exit "cmake build"
+    if (-not (Test-Path app/build/Release/rooted.exe)) { throw "rooted.exe was not built" }
+  }
+  "installer" {
+    & tools/build_installer.ps1 -Build app/build/Release -DownloadNode -CefRoot "cef_engine/$(CefDist)" -Iscc $Iscc
+    Get-ChildItem dist/RootedSetup-*.exe | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+  }
+  "stubtests" {
+    # Stub rooted.exe: same window class/arguments the installer relies on.
+    $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+    $stub = "dist-test\build"
+    New-Item -ItemType Directory -Force $stub | Out-Null
+    Copy-Item app/build/Release/* $stub -Recurse -Force
+    cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /O2 /DUNICODE /D_UNICODE installer\tests\stub\rooted_stub.c /Fe:$stub\rooted.exe user32.lib advapi32.lib /link /SUBSYSTEM:WINDOWS && cl /nologo /O2 installer\tests\stub\locker.c /Fe:dist-test\locker.exe"
+    Check-Exit "stub build"
+    Copy-Item "$stub\rooted.exe" "$stub\rooted_module_host.exe" -Force
+    $v = Version
+    $p = $v.Split("."); $p[3] = [string]([int]$p[3] + 1); $v2 = $p -join "."
+    $p[3] = [string]([int]$p[3] + 1); $v3 = $p -join "."
+    foreach ($ver in @($v, $v2, $v3)) {
+      & tools/build_installer.ps1 -Build $stub -Out dist-test -DownloadNode -Iscc $Iscc -VersionOverride $ver
+    }
+    & installer/tests/run-installer-tests.ps1 -Dist dist-test -Locker dist-test\locker.exe -V1 $v -V2 $v2 -V3 $v3 -Logs "$env:RUNNER_TEMP\rooted-installer-tests"
+    Check-Exit "installer scenario tests"
+  }
+  "smoke" {
+    $v = Version
+    $p = Start-Process "dist\RootedSetup-$v.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/LOG=`"$env:TEMP\smoke.log`"" -Wait -PassThru
+    if ($p.ExitCode -ne 0) { Get-Content "$env:TEMP\smoke.log" -Tail 40; throw "install failed: $($p.ExitCode)" }
+    $app = "$env:LOCALAPPDATA\Programs\Rooted"
+    if (-not (Test-Path "$app\rooted.exe") -or -not (Test-Path "$app\runtime\node\node.exe")) { throw "files missing" }
+    & "$app\runtime\node\node.exe" --version
+    $size = (Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum
+    "installed size: {0:N0} MB" -f ($size / 1MB)
+    $p = Start-Process "$app\installer\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru
+    Start-Sleep 5
+    if (Test-Path "$app\rooted.exe") { throw "uninstall left rooted.exe" }
+  }
+}

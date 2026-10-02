@@ -269,8 +269,47 @@ function T-AllUsers {
   Check "removed (files + HKLM)" { -not (Test-Path "$env:ProgramFiles\Rooted") -and -not (Test-Path 'HKLM:\Software\Clients\StartMenuInternet\Rooted') }
 }
 
+function T-HostileUninstall {
+  # Tampered manifest, a junction in place of our folder, same-named processes elsewhere.
+  Reset
+  Setup $V1 hostile | Out-Null
+  $out = "$env:USERPROFILE\outside-target"; $other = "C:\Other"
+  New-Item -ItemType Directory -Force $out, $other | Out-Null
+  Set-Content "$env:USERPROFILE\victim1.txt" v; Set-Content "C:\victim2.txt" v; Set-Content "$env:LOCALAPPDATA\victim3.txt" v
+  Set-Content "$out\en-US.pak" v; Set-Content "$out\ru.pak" v
+  Add-Content "$App\installer\install-manifest.txt" -Value @(
+    "0`t1`t..\..\..\..\victim1.txt", "0`t1`tC:\victim2.txt", "0`t1`t\\?\C:\victim2.txt", "0`t1`truntime\..\..\..\victim3.txt",
+    "0`t1`tlocales\..\..\..\victim3.txt", "0`t1`t/victim2.txt", "0`t1`t.", "0`t1`tinstaller\..", "0`t1`tC:victim2.txt")
+  cmd /c rmdir /s /q "`"$App\locales`"" | Out-Null; Junction "$App\locales" $out
+  Copy-Item "$App\rooted.exe" "$other\rooted.exe"; Copy-Item "$App\runtime\node\node.exe" "$other\node.exe"
+  $r = Start-Process "$other\rooted.exe" -PassThru
+  $n = Start-Process "$other\node.exe" -ArgumentList "-e", "setInterval(()=>{},1000)" -WorkingDirectory $other -PassThru -WindowStyle Hidden
+  Start-Sleep 3
+  Check "uninstall exit 0" { (Unins hostile-un) -eq 0 }
+  Check "../ entry did not escape" { Test-Path "$env:USERPROFILE\victim1.txt" }
+  Check "absolute / \\?\ / drive-relative entries ignored" { Test-Path "C:\victim2.txt" }
+  Check "runtime\..\.. entry did not escape" { Test-Path "$env:LOCALAPPDATA\victim3.txt" }
+  Check "files behind a junction in place of locales\ kept" { (Test-Path "$out\en-US.pak") -and (Test-Path "$out\ru.pak") }
+  Check "our real files removed" { -not (Test-Path "$App\rooted.exe") -and -not (Test-Path "$App\runtime\node\node.exe") }
+  Check "same-named processes elsewhere not killed" { -not $r.HasExited -and -not $n.HasExited }
+  Check "the app is not left registered" { -not (Test-Path $UKey) }
+  Stop-Process -Id $r.Id, $n.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+  Remove-Item "$env:USERPROFILE\victim1.txt", "C:\victim2.txt", "$env:LOCALAPPDATA\victim3.txt" -Force -ErrorAction SilentlyContinue
+  cmd /c rmdir /s /q "`"$other`"" | Out-Null
+}
+
+function T-ForeignMarker {
+  # A marker from another installation => program files are kept.
+  Reset
+  Setup $V1 fm | Out-Null
+  (Get-Content "$App\.rooted-install") -replace '^appid=.*', 'appid={00000000-0000-0000-0000-000000000000}' | Set-Content "$App\.rooted-install"
+  Check "uninstall exit 0" { (Unins fm-un) -eq 0 }
+  Check "program files kept with a foreign marker" { (Test-Path "$App\rooted.exe") -and (Test-Path "$App\runtime\node\node.exe") }
+  Check "journal explains why" { Select-String -Path "$env:TEMP\RootedUninstall-*.log" -Pattern "NOT deleted|do not match" -Quiet }
+}
+
 $all = @("Fresh", "UninstallKeep", "ReinstallReuse", "DryRun", "UpgradeRunning", "Downgrade", "ModifyRepair", "CommitFailure",
-         "CleanProfileAndDelete", "ForbiddenDirs", "KilledMidway", "AllUsers")
+         "CleanProfileAndDelete", "ForbiddenDirs", "KilledMidway", "AllUsers", "HostileUninstall", "ForeignMarker")
 $run = if ($Only) { $Only } else { $all }
 foreach ($t in $run) { $script:Cur = $t; Write-Host "== $t"; & "T-$t" }
 Reset
