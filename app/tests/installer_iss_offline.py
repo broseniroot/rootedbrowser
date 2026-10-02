@@ -240,7 +240,9 @@ class Tests(unittest.TestCase):
             self.assertIn(f"t_{snake}()", sh)
 
     def test_ci_workflow_template(self):
-        yml = (INST / "ci" / "installer.yml").read_text(encoding="utf-8")
+        # The template is moved to .github/workflows/ to enable it; check whichever exists.
+        live = REPO / ".github" / "workflows" / "installer.yml"
+        yml = (live if live.is_file() else INST / "ci" / "installer.yml").read_text(encoding="utf-8")
         cmake = (REPO / "app" / "CMakeLists.txt").read_text(encoding="utf-8")
         cef = re.search(r"CEF_DIST: (\S+)", yml).group(1)
         self.assertIn(cef, cmake, "CI downloads a different CEF than app/CMakeLists.txt uses")

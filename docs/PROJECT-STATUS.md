@@ -30,7 +30,7 @@ build\Release\rooted.exe                                # портативный
 
 - CEF SDK лежит в `cef_engine/` (в git не входит).
 - Для сборки нужен Python 3 (только стандартная библиотека). Pillow нужен лишь тому, кто перерисовывает логотип (`tools/make_icons.py`).
-- **Установщик написан** (`installer/`, Inno Setup 6.7): `tools\build_installer.ps1 -Build app\build\Release -DownloadNode` → `dist\RootedSetup-<версия>.exe` + `.sha256`. Логика проверена под Wine (12 сценариев, 125 проверок — все пройдены), на настоящей Windows — после первого прогона CI (`installer/ci/installer.yml`). Портативный запуск из папки сборки по-прежнему работает. Профиль хранится в `%LOCALAPPDATA%\Rooted`.
+- **Установщик написан** (`installer/`, Inno Setup 6.7): `tools\build_installer.ps1 -Build app\build\Release -DownloadNode` → `dist\RootedSetup-<версия>.exe` + `.sha256`. Логика проверена под Wine (12 сценариев, 125 проверок — все пройдены), на настоящей Windows — после первого прогона CI (`.github/workflows/installer.yml`). Портативный запуск из папки сборки по-прежнему работает. Профиль хранится в `%LOCALAPPDATA%\Rooted`.
 
 ---
 
@@ -187,12 +187,12 @@ rooted.exe (одно окно Win32 без рамки на каждое окно
 | 2 | `installer/rooted.iss` (Inno Setup 6): установка «только для меня» / «для всех», выбор папки с проверками, ярлыки, регистрация браузера (`StartMenuInternet`, ProgID `RootedHTML`/`RootedURL`, ассоциации), Node, расширение переноса, ключ `Setup`, RU+EN | ✅ сделано, проверено под Wine |
 | 3 | Режимы повторного запуска (обновить / восстановить / изменить / удалить), найденный профиль («продолжить с данными» / «чистый профиль» с бэкапом), закрытие запущенного ROOTED | ✅ сделано, проверено под Wine |
 | 4 | Безопасное удаление: только файлы из манифеста, без ссылок, проверка GUID, сохранение данных по умолчанию, журнал, `/DRYRUN` | ✅ сделано, проверено под Wine |
-| 5 | Сборка в CI (windows-latest), SHA-256 рядом с установщиком, инструкция для SmartScreen, тесты в VM / Windows Sandbox | ✅ написано (`installer/ci/installer.yml` — перенести в `.github/workflows/`), ждёт первого прогона на Windows |
+| 5 | Сборка в CI (windows-latest), SHA-256 рядом с установщиком, инструкция для SmartScreen, тесты в VM / Windows Sandbox | ✅ написано (`.github/workflows/installer.yml`), первый прогон на Windows — в работе |
 
 Как устроен установщик и что проверено — `docs/INSTALLER-PLAN.md` §13.
 
 **Дальше по установщику:**
-1. Влить PR #2 и перенести `installer/ci/installer.yml` → `.github/workflows/installer.yml` (токен агента не может писать в workflows).
+1. ✅ PR #2 влит, workflow перенесён в `.github/workflows/installer.yml`.
 2. Прогнать CI на Windows, исправить то, что Wine не воспроизводит.
 3. Открытые вопросы владельцу: ярлык на рабочем столе по умолчанию; тёмное оформление мастера; `/UPDATE` только обновляет уже установленную копию (без установки с нуля).
 

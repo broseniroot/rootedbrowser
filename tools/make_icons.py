@@ -20,7 +20,7 @@ stage_installer.py into the staging folder.
 
 Usage: python3 tools/make_icons.py [--check] [--fg #RRGGBB] [--bg #RRGGBB]
        python3 tools/make_icons.py --decode OUT.ico
---check exits 1 when the committed logo differs from a fresh render.
+--check exits 1 when the committed logo differs from a fresh render (pixel by\npixel: PNG bytes legitimately differ between zlib builds).
 """
 from __future__ import annotations
 
@@ -131,6 +131,29 @@ def build(fg=DEFAULT_FG, bg=DEFAULT_BG) -> bytes:
     return buf.getvalue()
 
 
+def same_pixels(source: Path, fg=DEFAULT_FG, bg=DEFAULT_BG, tolerance: int = 1) -> bool:
+    """Compare the committed logo with a fresh render by PIXELS, not bytes.
+
+    The .ico frames are PNG-compressed, and zlib builds differ between
+    platforms (e.g. Pillow wheels for Windows vs Linux), so the same image can
+    be encoded into different bytes. A difference of at most `tolerance` per
+    channel is accepted (rounding in resampling)."""
+    from PIL import Image
+    data = base64.b64decode("".join(source.read_text(encoding="ascii").split()))
+    if data[:4] != b"\x00\x00\x01\x00":
+        return False
+    with Image.open(io.BytesIO(data)) as icon:
+        if sorted(s[0] for s in icon.info.get("sizes", ())) != sorted(SIZES):
+            return False
+        for size in SIZES:
+            icon.size = (size, size)
+            have = icon.convert("RGBA").tobytes()
+            want = render(size, fg, bg).convert("RGBA").tobytes()
+            if len(have) != len(want) or any(abs(a - b) > tolerance for a, b in zip(have, want)):
+                return False
+    return True
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--check", action="store_true")
@@ -142,11 +165,11 @@ def main(argv=None) -> int:
     if args.decode:  # stdlib only: no Pillow needed on the build machine
         decode_to(args.decode, args.output)
         return 0
-    text = encode(build(args.fg, args.bg))
     if args.check:
-        same = args.output.is_file() and args.output.read_text(encoding="ascii") == text
+        same = args.output.is_file() and same_pixels(args.output, args.fg, args.bg)
         print("logo up to date" if same else "logo is stale: run tools/make_icons.py")
         return 0 if same else 1
+    text = encode(build(args.fg, args.bg))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(text, encoding="ascii", newline="\n")
     print(f"wrote {args.output} (sizes {', '.join(map(str, SIZES))})")
