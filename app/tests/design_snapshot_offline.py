@@ -37,6 +37,13 @@ results["snapshot rebuilds only on a new generation"] = (
     "g_snapshot->generation == g_generation" in snapshot
     and "lock_guard<std::mutex>" in snapshot)
 
+# CEF values must not be read across threads: only the main (UI) thread
+# reuses the cached snapshot, other threads parse their own copy.
+results["cached snapshot is main-thread only"] = (
+    "main_thread && g_snapshot" in snapshot
+    and "if (main_thread)" in snapshot
+    and "g_main_thread_id = ::GetCurrentThreadId()" in design)
+
 results["RootedDesignDocument is declared read-only"] = (
     "CefRefPtr<CefDictionaryValue> RootedDesignDocument();" in header
     and "READ-ONLY" in header)
