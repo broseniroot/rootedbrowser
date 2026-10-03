@@ -1,5 +1,6 @@
 #include "ai.h"
 #include "memory_store.h"
+#include "ai_network.h"
 #include "private_store.h"
 #include <algorithm>
 #include <regex>
@@ -52,7 +53,7 @@ bool HandleAIChatsImpl(CefRefPtr<CefDictionaryValue> req,CefRefPtr<AiCallback> c
     auto list=CefListValue::Create();int i=0;std::error_code ec;
     if(std::filesystem::exists(Dir(),ec))for(auto const& item:std::filesystem::directory_iterator(Dir(),ec)){
       auto id=item.path().stem().string();if(item.path().extension()!=L".dpapi"||!ValidID(id))continue;
-      if(cmd=="aiChatsClear"){if(!RootedMemoryDelete(id)){cb->Failure(-1,"Не удалось удалить память диалога");return true;}if(std::filesystem::remove(item.path(),ec))deleted.insert(id);if(ec){cb->Failure(-1,"Не удалось удалить историю");return true;}continue;}
+      if(cmd=="aiChatsClear"){if(!RootedMemoryDelete(id)){cb->Failure(-1,"Не удалось удалить память диалога");return true;}RootedNetDeleteChat(id);if(std::filesystem::remove(item.path(),ec))deleted.insert(id);if(ec){cb->Failure(-1,"Не удалось удалить историю");return true;}continue;}
       if(SearchCancelled())break;
       if(i>=200)break;auto d=Read(item.path());if(!d)continue;auto doc=d->GetDictionary("document");if(!doc)continue;
       std::string query=req->GetString("q");if(query.size()>2000){cb->Failure(-2,"Слишком длинный поиск");return true;}
@@ -93,7 +94,7 @@ bool HandleAIChatsImpl(CefRefPtr<CefDictionaryValue> req,CefRefPtr<AiCallback> c
   }
   if(cmd=="aiChatPut"||cmd=="aiChatDelete"){
     if(req->GetInt("revision")!=revision||deleted.count(id)){cb->Failure(-9,"Диалог изменён или удалён в другом окне. Откройте его заново.");return true;}
-    if(cmd=="aiChatDelete"){if(!RootedMemoryDelete(id)){cb->Failure(-1,"Не удалось удалить память диалога");return true;}std::filesystem::remove(Path(id),ec);if(ec){cb->Failure(-1,"Ошибка удаления диалога");return true;}deleted.insert(id);cb->Success("{}");return true;}
+    if(cmd=="aiChatDelete"){if(!RootedMemoryDelete(id)){cb->Failure(-1,"Не удалось удалить память диалога");return true;}RootedNetDeleteChat(id);std::filesystem::remove(Path(id),ec);if(ec){cb->Failure(-1,"Ошибка удаления диалога");return true;}deleted.insert(id);cb->Success("{}");return true;}
     if(!old){size_t total=0;std::error_code countError;if(std::filesystem::exists(Dir(),countError))for(const auto& entry:std::filesystem::directory_iterator(Dir()))if(entry.path().extension()==L".dpapi"&&ValidID(entry.path().stem().string()))++total;if(total>=200){cb->Failure(-2,"Максимум 200 диалогов: удалите ненужные вручную");return true;}}
     auto document=req->GetDictionary("document");if(!document||!document->GetList("messages")||document->GetList("messages")->GetSize()>4000){cb->Failure(-2,"Неподдерживаемый размер диалога");return true;}
     auto d=CefDictionaryValue::Create();d->SetInt("version",2);d->SetInt("revision",revision+1);d->SetDictionary("document",document);

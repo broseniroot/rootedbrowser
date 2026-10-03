@@ -6,6 +6,7 @@
 #include "api_contract.generated.h"
 #include <cwctype>
 #include "ai.h"
+#include "ai_network.h"
 #include "memory_store.h"
 #include "modules.h"
 #include "shell.h"
@@ -121,7 +122,22 @@ void Stream(RootedShell* s,std::shared_ptr<Run> run,std::string id,std::string u
 class Cdp;
 std::set<Cdp*> cdpJobs;
 // Tabs created by the agent's openTab in this session (closeTab allowlist).
-std::set<int> agentTabs;
+// 8.9.9.0: each tab remembers its task (chatId or chatId:subagentId) and marks:
+// read (only read), local (page modified locally: setHTML/styles/evaluate/cdp),
+// acted (click/fill/select: forms, cart, results), handoff (user must act),
+// keep (agent/user asked to keep). scope:"task" closes only the task's
+// read-only tabs; marked tabs need force:true.
+struct AgentTab {std::string chat,task;std::set<std::string> marks;};
+std::map<int,AgentTab> agentTabs;
+bool TaskOwnsTab(const AgentTab& t,const std::string& chat,const std::string& task){
+  if(t.chat!=chat)return false;
+  return t.task==task||t.task.rfind(task+":",0)==0;
+}
+void MarkTab(int tab,const std::string& mark){auto it=agentTabs.find(tab);if(it!=agentTabs.end())it->second.marks.insert(mark);}
+std::string KeepReason(const AgentTab& t){
+  for(const char* m:{"handoff","keep","local","acted"})if(t.marks.count(m))return m;
+  return "";
+}
 class Cdp : public CefDevToolsMessageObserver {
  public:
   using Done=std::function<void(bool,CefRefPtr<CefDictionaryValue>)>;
@@ -133,7 +149,7 @@ class Cdp : public CefDevToolsMessageObserver {
 
   void Call(const std::string& method,CefRefPtr<CefDictionaryValue> params,Done done){
     done_=std::move(done);if(aborted_||run_->cancel||!b_){Finish(false,D("{\"error\":\"Tool cancelled\"}"));return;}if(!reg_)reg_=b_->GetHost()->AddDevToolsMessageObserver(this);
-    static int next=0;id_=++next;int serial=id_;
+    id_=RootedDevToolsNextId();int serial=id_;  // shared with the network recorder
     if(!b_->GetHost()->ExecuteDevToolsMethod(id_,method,params)){Finish(false,D("{\"error\":\"CDP method unavailable\"}"));return;}
     CefRefPtr<Cdp> self=this;CefPostDelayedTask(TID_UI,base::BindOnce(&Cdp::Timeout,self,serial),10000);
   }
@@ -245,8 +261,24 @@ void FetchJson(std::shared_ptr<Run> run,CefRefPtr<AiCallback> cb,std::string url
   if(error.empty()&&!D(result))error="Catalog did not return a JSON object";finish();
 }
 
+// 8.9.9.0: in Confirm mode the panel shows its in-chat card first and sends
+// confirmed:true. The native dialog stays as a fallback, now owned by the
+// browser window instead of floating ownerless behind it.
+bool Confirm(RootedShell* s,bool preconfirmed,const std::string& text,const wchar_t* title,UINT icon){
+  if(preconfirmed)return true;
+  CefSetOSModalLoop(true);int yes=MessageBoxW(s?s->NativeWindow():nullptr,CefString(text).ToWString().c_str(),title,MB_YESNO|icon|MB_DEFBUTTON2);CefSetOSModalLoop(false);
+  return yes==IDYES;
+}
 void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> cb){
   auto& state=states[s];auto run=state.run;std::string op=d->GetString("op");auto a=d->GetDictionary("args");if(!a)a=CefDictionaryValue::Create();
+  const bool preconfirmed=d->GetBool("confirmed");
+  // Task identity for tab ownership / network watches: chatId or chatId:subagentId.
+  std::string taskKey=d->GetString("taskId");if(taskKey.empty()||taskKey.size()>120||taskKey.rfind(state.chatId,0)!=0)taskKey=state.chatId;
+  if(op=="netRecordStart"||op=="netRecordStop"||op=="netFiles"||op=="netRead"||op=="netGrep"||op=="netExportHar"||op=="netWatch"||op=="netWatchList"||op=="netWatchStop"||op=="netWait"){
+    // Network observation is reading: allowed in every mode, never confirmed.
+    if(run->cancel){cb->Failure(-1,"Cancelled");return;}
+    RootedNetTool(s,state.chatId,taskKey,op,a,d->GetInt("tabId"),cb);return;
+  }
   if(op=="telegramSendFile"){
     if(state.mode=="read"){cb->Failure(-3,"Read-only mode: Telegram file sending requires Confirm or Full access");return;}
     if(run->cancel){cb->Failure(-1,"Cancelled");return;}
@@ -273,7 +305,7 @@ void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> c
   const bool design_tool=design_write||op=="designGet"||op=="designProfiles";
   if(design_tool){
     if(design_write&&state.mode=="read"){cb->Failure(-3,"Read-only mode. Design changes require Confirm or Full access.");return;}
-    if(design_write&&state.mode=="confirm"){std::string label=op;if(!a->GetString("name").empty())label+=" — "+a->GetString("name").ToString();CefSetOSModalLoop(true);int yes=MessageBoxW(nullptr,CefString("ИИ хочет изменить оформление браузера: "+label+".\n\nРазрешить одно действие?").ToWString().c_str(),L"ROOTED — Design API",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2);CefSetOSModalLoop(false);if(yes!=IDYES){cb->Failure(-3,"User denied design action");return;}}
+    if(design_write&&state.mode=="confirm"){std::string label=op;if(!a->GetString("name").empty())label+=" — "+a->GetString("name").ToString();if(!Confirm(s,preconfirmed,"ИИ хочет изменить оформление браузера: "+label+".\n\nРазрешить одно действие?",L"ROOTED — Design API",MB_ICONWARNING)){cb->Failure(-3,"User denied design action");return;}}
     if(run->cancel){cb->Failure(-1,"Cancelled");return;}
     if(op=="designGet"){auto out=CefDictionaryValue::Create();out->SetDictionary("design",D(RootedDesignJson()));out->SetDictionary("profiles",D(RootedDesignProfilesJson()));out->SetString("api","rooted.design/v1");cb->Success(J(out));return;}
     if(op=="designProfiles"){cb->Success(RootedDesignProfilesJson());return;}
@@ -307,35 +339,57 @@ void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> c
     if(state.mode=="read"){cb->Failure(-3,"Read-only mode");return;}
     const std::string url=a->GetString("url");CefURLParts parts;
     if(!CefParseURL(url,parts)||!CefString(&parts.username).empty()||!CefString(&parts.password).empty()||(CefString(&parts.scheme)!="http"&&CefString(&parts.scheme)!="https")){cb->Failure(-3,"Only HTTP(S) URLs without credentials");return;}
-    if(state.mode=="confirm"){CefSetOSModalLoop(true);int yes=MessageBoxW(nullptr,CefString("ИИ хочет открыть вкладку: "+url).ToWString().c_str(),L"ROOTED — открыть вкладку",MB_YESNO|MB_DEFBUTTON2);CefSetOSModalLoop(false);if(yes!=IDYES){cb->Failure(-3,"User denied action");return;}}
+    if(state.mode=="confirm"&&!Confirm(s,preconfirmed,"ИИ хочет открыть вкладку: "+url,L"ROOTED — открыть вкладку",0)){cb->Failure(-3,"User denied action");return;}
     if(run->cancel){cb->Failure(-1,"Cancelled");return;}
     // Presentation preference, NOT a permission check. Explicit openTab choice wins.
     const bool background=a->HasKey("background") ? a->GetBool("background")
       : (a->GetBool("silent") || state.interaction!="visible");
     const auto id=s->NewTab(url,!background);if(!id){cb->Failure(-1,"Could not create tab");return;}
-    agentTabs.insert(static_cast<int>(id));
+    agentTabs[static_cast<int>(id)]=AgentTab{state.chatId,taskKey,{"read"}};
     auto out=CefDictionaryValue::Create();out->SetInt("tabId",static_cast<int>(id));out->SetBool("background",background);out->SetString("note","Tab created; navigation is asynchronous. Refresh snapshot; do not create another tab as a loading retry.");cb->Success(J(out));return;
   }
   if(op=="closeTab"){
     // BUGS-r8955 §14: agents may close ONLY tabs they opened via openTab in
     // this browser session. User tabs are refused, never silently closed.
+    // 8.9.9.0: scope:"task" = this task's tabs (main task includes its
+    // subagents). Tabs marked local/acted/handoff/keep stay open unless force.
     if(state.mode=="read"){cb->Failure(-3,"Read-only mode");return;}
+    const bool force=a->GetBool("force");
     std::vector<int> ids;
-    if(a->GetString("scope")=="task")for(int id:agentTabs)ids.push_back(id);
+    if(a->GetString("scope")=="task")for(auto& [id,t]:agentTabs)if(TaskOwnsTab(t,state.chatId,taskKey))ids.push_back(id);
     if(auto list=a->GetList("tabIds"))for(size_t i=0;i<list->GetSize()&&i<100;++i)ids.push_back(list->GetInt(i));
     if(a->HasKey("tabId"))ids.push_back(a->GetInt("tabId"));
     std::sort(ids.begin(),ids.end());ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
-    if(ids.empty()){cb->Failure(-2,"Pass tabId, tabIds or scope:\"task\"");return;}
-    if(state.mode=="confirm"){CefSetOSModalLoop(true);int yes=MessageBoxW(nullptr,CefString("ИИ хочет закрыть открытые им вкладки: "+std::to_string(ids.size())).ToWString().c_str(),L"ROOTED — закрыть вкладки",MB_YESNO|MB_DEFBUTTON2);CefSetOSModalLoop(false);if(yes!=IDYES){cb->Failure(-3,"User denied action");return;}}
-    if(run->cancel){cb->Failure(-1,"Cancelled");return;}
-    auto closed=CefListValue::Create(),refused=CefListValue::Create();int nc=0,nr=0;
-    for(int id:ids){
-      auto o=RootedShell::OwnerForTab(id);
-      auto why=!o?"missing or already closed":!agentTabs.count(id)?"not opened by the agent: ask the user to close it":"";
-      if(*why){auto x=CefDictionaryValue::Create();x->SetInt("tabId",id);x->SetString("reason",why);refused->SetDictionary(nr++,x);if(!o)agentTabs.erase(id);continue;}
-      o->CloseTab(id);agentTabs.erase(id);closed->SetInt(nc++,id);
+    if(ids.empty()){
+      if(a->GetString("scope")=="task"){auto out=CefDictionaryValue::Create();out->SetList("closed",CefListValue::Create());out->SetList("kept",CefListValue::Create());out->SetList("refused",CefListValue::Create());out->SetString("note","This task has no open agent tabs");cb->Success(J(out));return;}
+      cb->Failure(-2,"Pass tabId, tabIds or scope:\"task\"");return;
     }
-    auto out=CefDictionaryValue::Create();out->SetList("closed",closed);out->SetList("refused",refused);out->SetInt("remainingAgentTabs",static_cast<int>(agentTabs.size()));cb->Success(J(out));return;
+    if(run->cancel){cb->Failure(-1,"Cancelled");return;}
+    auto closed=CefListValue::Create(),refused=CefListValue::Create(),kept=CefListValue::Create();int nc=0,nr=0,nk=0;std::vector<int> closing;
+    for(int id:ids){
+      auto o=RootedShell::OwnerForTab(id);auto it=agentTabs.find(id);
+      std::string why=!o?"missing or already closed":it==agentTabs.end()?"not opened by the agent: ask the user to close it":it->second.chat!=state.chatId?"opened by another chat's task":!TaskOwnsTab(it->second,state.chatId,taskKey)&&taskKey!=state.chatId?"opened by another task (subagent)":"";
+      if(!why.empty()){auto x=CefDictionaryValue::Create();x->SetInt("tabId",id);x->SetString("reason",why);refused->SetDictionary(nr++,x);if(!o)agentTabs.erase(id);continue;}
+      const std::string keep=force?std::string():KeepReason(it->second);
+      if(!keep.empty()){auto x=CefDictionaryValue::Create();x->SetInt("tabId",id);x->SetString("mark",keep);x->SetString("reason",keep=="handoff"?"user handoff tab: never closed automatically":keep=="keep"?"marked keep":keep=="local"?"page modified locally for the user":"agent acted here (form/cart/result)");kept->SetDictionary(nk++,x);continue;}
+      closing.push_back(id);
+    }
+    if(!closing.empty()&&state.mode=="confirm"&&!Confirm(s,preconfirmed,"ИИ хочет закрыть открытые им вкладки: "+std::to_string(closing.size()),L"ROOTED — закрыть вкладки",0)){cb->Failure(-3,"User denied action");return;}
+    for(int id:closing){auto o=RootedShell::OwnerForTab(id);if(o)o->CloseTab(id);agentTabs.erase(id);closed->SetInt(nc++,id);}
+    int remaining=0;for(auto& [id,t]:agentTabs)if(TaskOwnsTab(t,state.chatId,taskKey))++remaining;
+    auto out=CefDictionaryValue::Create();out->SetList("closed",closed);out->SetList("kept",kept);out->SetList("refused",refused);out->SetInt("remainingTaskTabs",remaining);
+    if(nk)out->SetString("note","Kept tabs stay open for the user; list them in the final answer. Pass force:true only when the user asked to close them.");
+    cb->Success(J(out));return;
+  }
+  if(op=="keepTab"){
+    // Marks an agent tab so cleanup never closes it (keep / handoff), or clears keep.
+    const int id=a->GetInt("tabId");auto it=agentTabs.find(id);
+    if(it==agentTabs.end()||it->second.chat!=state.chatId){cb->Failure(-2,"Only tabs opened by this chat's agent can be marked; user tabs are never closed by the agent anyway");return;}
+    std::string mark=a->GetString("mark");if(mark.empty())mark="keep";
+    if(mark!="keep"&&mark!="handoff"){cb->Failure(-2,"mark must be keep or handoff");return;}
+    if(a->HasKey("keep")&&!a->GetBool("keep"))it->second.marks.erase(mark);else it->second.marks.insert(mark);
+    auto out=CefDictionaryValue::Create();auto marks=CefListValue::Create();int n=0;for(auto& m:it->second.marks)marks->SetString(n++,m);
+    out->SetInt("tabId",id);out->SetList("marks",marks);out->SetString("task",it->second.task);cb->Success(J(out));return;
   }
   const int tab=d->GetInt("tabId");auto owner=RootedShell::OwnerForTab(tab);
   if(!owner){cb->Failure(-4,"TAB_CLOSED_OR_MISSING: task continues. Call tabs and explicitly choose a tabId, or openTab. Never substitute the user's active tab.");return;}
@@ -346,17 +400,37 @@ void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> c
   a=a->Copy(false);a->Remove("tabId");
   if(!a->HasKey("silent"))a->SetBool("silent",state.interaction!="visible");
   if(!WebTab(b)){cb->Failure(-3,"Only HTTP(S) tabs are available. Local files and internal pages are blocked.");return;}
-  static const std::set<std::string> methods={"selection","snapshot","extract","query","inspect","designElement","findText","waitFor","scroll","styles","click","fill","select","screenshot","frames","navigate","activate","back","reload","source","setHTML","setStyles","injectCSS","removeElement","removeAds","evaluate","cdp","networkStart","networkLog","responseBody","cookies","setCookie","deleteCookie","consoleLog","sourceResources","scriptSource","devtools"};
+  static const std::set<std::string> methods={"selection","snapshot","extract","query","inspect","designElement","findText","waitFor","scroll","styles","click","fill","select","screenshot","frames","navigate","activate","back","reload","source","setHTML","setStyles","injectCSS","removeElement","removeAds","evaluate","cdp","networkStart","networkLog","responseBody","cookies","setCookie","deleteCookie","consoleLog","sourceResources","scriptSource","devtools","clickAt","handoffProbe"};
   if(!methods.count(op)){cb->Failure(-3,"Unknown browser tool. Password manager and internal pages are unavailable.");return;}
-  static const std::set<std::string> restricted={"click","fill","select","navigate","back","reload","setHTML","setStyles","injectCSS","removeElement","removeAds","evaluate","cdp","networkStart","networkLog","responseBody","cookies","setCookie","deleteCookie","sourceResources","scriptSource"};
+  // 8.9.9.0: network/source observation (networkStart/networkLog/responseBody,
+  // sourceResources/scriptSource) is reading: no confirmation, allowed in read mode.
+  static const std::set<std::string> restricted={"click","clickAt","fill","select","navigate","back","reload","setHTML","setStyles","injectCSS","removeElement","removeAds","evaluate","cdp","cookies","setCookie","deleteCookie"};
   if(restricted.count(op)){
     if(state.mode=="read"){cb->Failure(-3,"Read-only mode. Choose Full browser access or Confirm actions.");return;}
-    if(state.mode=="confirm"){
-    std::string description="ИИ хочет выполнить "+op+" во вкладке "+std::to_string(tab)+".\n\nАргументы: "+J(a)+"\n\nРазрешить одно действие? Оно может отправить данные или изменить страницу.";
-    CefSetOSModalLoop(true);int yes=MessageBoxW(nullptr,CefString(description).ToWString().c_str(),L"ROOTED — подтверждение действия",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2);CefSetOSModalLoop(false);
-    if(yes!=IDYES){cb->Failure(-3,"User denied action");return;}
-    }
+    if(state.mode=="confirm"&&!Confirm(owner,preconfirmed,"ИИ хочет выполнить "+op+" во вкладке "+std::to_string(tab)+".\n\nАргументы: "+J(a)+"\n\nРазрешить одно действие? Оно может отправить данные или изменить страницу.",L"ROOTED — подтверждение действия",MB_ICONWARNING)){cb->Failure(-3,"User denied action");return;}
     if(run->cancel||!WebTab(b)){cb->Failure(-1,"Cancelled or tab unavailable");return;}
+  }
+  {
+    static const std::set<std::string> local={"setHTML","setStyles","injectCSS","removeElement","removeAds","evaluate","cdp"};
+    static const std::set<std::string> acted={"click","clickAt","fill","select"};
+    if(local.count(op))MarkTab(tab,"local");else if(acted.count(op))MarkTab(tab,"acted");
+  }
+  if(op=="clickAt"){
+    // Real pointer input at viewport CSS pixels (image captchas, canvas widgets).
+    const double x=a->GetType("x")==VTYPE_INT?a->GetInt("x"):a->GetDouble("x"),y=a->GetType("y")==VTYPE_INT?a->GetInt("y"):a->GetDouble("y");
+    if(x<0||y<0||x>20000||y>20000){cb->Failure(-2,"x/y must be viewport CSS pixels from a screenshot");return;}
+    CefRefPtr<Cdp> job=new Cdp(b,run);int version=owner->NavVersion(tab);
+    auto ev=[x,y](const char* type){auto p=CefDictionaryValue::Create();p->SetString("type",type);p->SetDouble("x",x);p->SetDouble("y",y);p->SetString("button",std::string(type)=="mouseMoved"?"none":"left");p->SetInt("clickCount",std::string(type)=="mouseMoved"?0:1);if(std::string(type)=="mousePressed")p->SetInt("buttons",1);return p;};
+    job->Call("Input.dispatchMouseEvent",ev("mouseMoved"),[job,ev,cb,owner,tab,version,x,y](bool ok,CefRefPtr<CefDictionaryValue>){
+      if(!ok){cb->Failure(-1,"Pointer input failed");return;}
+      job->Call("Input.dispatchMouseEvent",ev("mousePressed"),[job,ev,cb,owner,tab,version,x,y](bool ok2,CefRefPtr<CefDictionaryValue>){
+        if(!ok2){cb->Failure(-1,"Pointer input failed");return;}
+        job->Call("Input.dispatchMouseEvent",ev("mouseReleased"),[cb,owner,tab,version,x,y](bool ok3,CefRefPtr<CefDictionaryValue>){
+          if(!ok3){cb->Failure(-1,"Pointer input failed");return;}
+          auto out=CefDictionaryValue::Create();out->SetDouble("x",x);out->SetDouble("y",y);out->SetBool("clicked",true);out->SetBool("navigated",owner->NavVersion(tab)!=version);out->SetString("note","Trusted pointer click dispatched; take a screenshot to verify the widget state.");cb->Success(J(out));
+        });
+      });
+    });return;
   }
   if(AdvancedTool(owner,b,run,op,a,cb,tab))return;
   if(op=="activate"){owner->ActivateTab(tab);cb->Success("{\"activated\":true}");return;}
@@ -389,7 +463,7 @@ void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> c
       int context=r->GetInt("executionContextId");if(context<=0){cb->Failure(-1,"Missing isolated execution context");return;}auto p=CefDictionaryValue::Create();
       std::string name=op=="screenshot"?"mask":op;
       p->SetString("expression",std::string("(")+kRootedDOM+")("+Q(name)+","+J(a)+")");p->SetInt("contextId",context);p->SetBool("returnByValue",true);p->SetBool("awaitPromise",true);
-      job->Call("Runtime.evaluate",p,[job,b,run,op,cb,original,context,s,tab,version](bool ok,CefRefPtr<CefDictionaryValue> r){
+      job->Call("Runtime.evaluate",p,[job,b,run,op,a,cb,original,context,s,tab,version](bool ok,CefRefPtr<CefDictionaryValue> r){
         if(run->cancel){cb->Failure(-1,"Page tool cancelled");return;}
         if(s->NavVersion(tab)!=version){cb->Failure(-1,"Page navigated during tool execution; refresh context");return;}
         if(!ok){cb->Failure(-1,"CDP evaluation failed: "+J(r).substr(0,1800));return;}
@@ -397,17 +471,18 @@ void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> c
         if(op!="screenshot"){auto result=r->GetDictionary("result");auto value=result?result->GetValue("value"):nullptr;cb->Success(value?CefWriteJSON(value,JSON_WRITER_DEFAULT).ToString():"{}");return;}
         if(s->NavVersion(tab)!=version||b->GetMainFrame()->GetURL()!=original){cb->Failure(-1,"Navigation during screenshot");return;}
         auto capture=D("{\"format\":\"jpeg\",\"quality\":70,\"captureBeyondViewport\":false}");
-        job->Call("Page.captureScreenshot",capture,[job,cb,context,run,s,tab,version](bool ok,CefRefPtr<CefDictionaryValue> image){
+        if(auto clip=a->GetDictionary("clip")){auto c=CefDictionaryValue::Create();for(const char* k:{"x","y","width","height"})c->SetDouble(k,clip->GetType(k)==VTYPE_INT?clip->GetInt(k):clip->GetDouble(k));c->SetDouble("scale",1);if(c->GetDouble("width")>0&&c->GetDouble("height")>0)capture->SetDictionary("clip",c);}
+        job->Call("Page.captureScreenshot",capture,[job,a,cb,context,run,s,tab,version](bool ok,CefRefPtr<CefDictionaryValue> image){
           auto unmask=CefDictionaryValue::Create();unmask->SetString("expression","globalThis.__rootedDOMState?.restore?.();true");unmask->SetInt("contextId",context);unmask->SetBool("returnByValue",true);
-          job->Call("Runtime.evaluate",unmask,[cb,image,ok,run,s,tab,version](bool,CefRefPtr<CefDictionaryValue>){if(!ok||run->cancel||s->NavVersion(tab)!=version){cb->Failure(-1,"Screenshot failed or cancelled");return;}auto out=CefDictionaryValue::Create();out->SetString("mime","image/jpeg");out->SetString("image",image->GetString("data"));out->SetString("note","Viewport only. Inputs, editors, iframes and embedded documents masked. Other page pixels may contain personal data.");cb->Success(J(out));});
+          job->Call("Runtime.evaluate",unmask,[a,cb,image,ok,run,s,tab,version](bool,CefRefPtr<CefDictionaryValue>){if(!ok||run->cancel||s->NavVersion(tab)!=version){cb->Failure(-1,"Screenshot failed or cancelled");return;}auto out=CefDictionaryValue::Create();out->SetString("mime","image/jpeg");out->SetString("image",image->GetString("data"));out->SetString("note",a->GetBool("showFrames")?"Viewport only. Inputs and editors masked; iframes (captcha widgets) visible. Other page pixels may contain personal data.":"Viewport only. Inputs, editors, iframes and embedded documents masked (showFrames:true shows captcha iframes). Other page pixels may contain personal data.");cb->Success(J(out));});
         });
       });
     });
   });
 }
 }
-void AiTabClosing(int browserId){CancelCdp(browserId);auto it=monitors.find(browserId);if(it!=monitors.end()){it->second->registration=nullptr;monitors.erase(it);}}
-void AiCancel(RootedShell* s){CancelChatSearch(s);auto& st=states[s];st.run->Cancel();CancelCdp(0,st.run);for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();st.run=std::make_shared<Run>();}
+void AiTabClosing(int browserId){CancelCdp(browserId);RootedNetTabClosing(browserId);auto it=monitors.find(browserId);if(it!=monitors.end()){it->second->registration=nullptr;monitors.erase(it);}}
+void AiCancel(RootedShell* s){CancelChatSearch(s);auto& st=states[s];if(!st.chatId.empty())RootedNetCancelWaits(st.chatId);st.run->Cancel();CancelCdp(0,st.run);for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();st.run=std::make_shared<Run>();}
 void AiWindowOpened(){shuttingDown=false;RootedNotificationsResume();}
 void AiRunWorker(std::function<void()> work){
  for(auto it=workers.begin();it!=workers.end();){if(it->done->load()){if(it->thread.joinable())it->thread.join();it=workers.erase(it);}else ++it;}
@@ -416,7 +491,7 @@ void AiRunWorker(std::function<void()> work){
  workers.push_back({std::move(thread),done});
 }
 void AiBeginShutdown(){shuttingDown=true;CancelChatSearch(nullptr);RootedNotificationsCancel();CancelCdp();for(auto& [s,st]:states){st.run->Cancel();for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();}StopMonitors();}
-void AiShutdown(){shuttingDown=true;CancelCdp();StopMonitors();for(auto& [s,st]:states){st.run->Cancel();for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();}RootedNotificationsCancel();for(auto& w:workers)if(w.thread.joinable())w.thread.join();workers.clear();}
+void AiShutdown(){shuttingDown=true;CancelCdp();StopMonitors();RootedNetShutdown();for(auto& [s,st]:states){st.run->Cancel();for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();}RootedNotificationsCancel();for(auto& w:workers)if(w.thread.joinable())w.thread.join();workers.clear();}
 void AiDispatchImpl(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> cb){
   std::string cmd=d->GetString("cmd");
   if(cmd=="aiCancel"){
@@ -491,6 +566,11 @@ void AiDispatchImpl(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiC
     if(!SaveConfig(next)){cb->Failure(-1,"Не удалось сохранить настройки DPAPI");return;}config=next->Copy(false);cb->Success("{}");CefPostTask(TID_UI,base::BindOnce(&RootedShell::NotifyAIConfig));return;
   }
   if(cmd=="aiTool"){Tool(s,d,cb);return;}
+  if(cmd=="aiNetTaskEnd"){
+    // Task-lifetime network watches/recorders end with their task (files stay).
+    const std::string id=d->GetString("chatId");if(RootedMemoryID(id))RootedNetTaskEnded(id,d->GetString("taskId"));
+    cb->Success("{}");return;
+  }
   if(cmd=="aiRequest"){
     if(d->GetString("apiRevision")!=kRootedApiRevision){cb->Failure(-9,"API_REVISION_MISMATCH: regenerate UI and help for this browser build before sending");return;}
     if(d->HasKey("configRevision")&&d->GetInt("configRevision")!=Config()->GetInt("revision")){cb->Failure(-9,"Настройки провайдера изменены. Текущий ответ сохранён; отправьте продолжение с новыми настройками.");return;}

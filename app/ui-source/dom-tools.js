@@ -76,12 +76,31 @@ async function rootedDOM(op, a = {}) {
       ...(sensitive?{}:{checked:e.matches('input[type=checkbox],input[type=radio]')?e.checked:e.getAttribute('aria-checked'),expanded:e.getAttribute('aria-expanded'),selected:e.getAttribute('aria-selected')})
     };
   };
-  const target = () => {
+  // 8.9.9.0: fill may write (never read) a password the user provided.
+  const target = (writePassword = false) => {
     const e = S.ids.get(Number(a.id));
     if (!e || !e.isConnected) throw Error("STALE_ELEMENT: refresh snapshot");
-    if (secret(e))
+    if (secret(e) && !(writePassword && e.matches('input:not([type="file"])')))
       throw Error("SENSITIVE_ELEMENT: password/file controls unavailable");
     return e;
+  };
+  // Captcha / challenge widgets and login state, without reading secret values.
+  const blockers = () => {
+    const out = [];
+    const frames = [...document.querySelectorAll("iframe")];
+    const src = (re) => frames.filter((f) => re.test(f.src || "") && visible(f));
+    const token = (sel) => [...document.querySelectorAll(sel)].some((t) => String(t.value || "").length > 20);
+    const rect = (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }; };
+    const add = (kind, list, solved) => { if (list.length || solved) out.push({ kind, widgets: list.slice(0, 4).map(rect), solved: !!solved }); };
+    add("recaptcha", src(/google\.com\/recaptcha|recaptcha\.net|gstatic\.com\/recaptcha/i), token('textarea[name="g-recaptcha-response"],#g-recaptcha-response'));
+    add("hcaptcha", src(/hcaptcha\.com/i), token('textarea[name="h-captcha-response"],[name="h-captcha-response"]'));
+    add("turnstile", src(/challenges\.cloudflare\.com/i), token('input[name="cf-turnstile-response"]'));
+    add("arkose", src(/arkoselabs|funcaptcha/i), false);
+    if (/just a moment|checking your browser|attention required|проверка браузера/i.test(document.title) || document.querySelector("#challenge-form,#cf-challenge-running,.cf-browser-verification"))
+      out.push({ kind: "cloudflare-challenge", widgets: [], solved: false });
+    const pw = [...document.querySelectorAll('input[type="password"]')].filter(visible).length;
+    if (pw) out.push({ kind: "password-field", count: pw });
+    return out;
   };
   const limit = Math.max(1, Math.min(60000, Number(a.limit) || 18000)),
     offset = Math.max(0, Number(a.offset) || 0);
@@ -292,8 +311,9 @@ async function rootedDOM(op, a = {}) {
         elementOffset + elementsLimit < elements.length
           ? elementOffset + elementsLimit
           : null,
+      blockers: blockers(),
       frameNote:
-        "Iframes listed by frames tool; use frameId for separate snapshots. Closed shadow DOM, canvas and virtualized offscreen content may require screenshots or scrolling.",
+        "Iframes listed by frames tool; use frameId for separate snapshots. Closed shadow DOM, canvas and virtualized offscreen content may require screenshots or scrolling. blockers lists captcha/challenge widgets (viewport rects) and password fields.",
       redacted:
         "Input values, editors, private fields, embedded documents and recognized secret URL parameters omitted. URLs may still contain personal data.",
     };
@@ -336,7 +356,7 @@ async function rootedDOM(op, a = {}) {
     return { clicked: a.id };
   }
   if (op === "fill") {
-    const e = target();
+    const e = target(true);
     const editor = e.isContentEditable;
     if ((!editor && !e.matches('input:not([type="hidden"]),textarea')) ||
         !visible(e) || e.readOnly || e.disabled || e.getAttribute('aria-disabled') === 'true')
@@ -381,11 +401,27 @@ async function rootedDOM(op, a = {}) {
     if(!e.isConnected||e.value!==a.value)throw Error('Select changed during input; verify before retrying');
     return { selected: a.id, domValueMatches:true, note:'DOM selection matches; not proof of server persistence.' };
   }
+  if (op === "handoffProbe") {
+    const list = blockers();
+    const captcha = list.filter((b) => ["recaptcha", "hcaptcha", "turnstile", "arkose"].includes(b.kind));
+    let selectorMatched = null;
+    if (typeof a.selector === "string" && a.selector) { try { selectorMatched = !!document.querySelector(a.selector); } catch { selectorMatched = null; } }
+    return {
+      untrusted: true, url: cleanURL(location.href), title: cut(document.title), readyState: document.readyState,
+      blockers: list,
+      captcha: { present: captcha.some((b) => b.widgets.length), solved: captcha.some((b) => b.solved) },
+      challenge: list.some((b) => b.kind === "cloudflare-challenge"),
+      passwordFields: list.find((b) => b.kind === "password-field")?.count || 0,
+      selectorMatched,
+    };
+  }
   if (op === "mask") {
     if (S.restore) S.restore();
     const saved = [];
+    // showFrames: captcha widgets stay visible for the vision model; inputs stay masked.
+    const hidden = a.showFrames ? privateSelector.split(",").filter((x) => !/^(iframe|object|embed)$/.test(x.trim())).join(",") : privateSelector;
     for (const e of all(document)) {
-      if (e.matches(privateSelector)) {
+      if (e.matches(hidden)) {
         saved.push([
           e,
           e.style.getPropertyValue("visibility"),

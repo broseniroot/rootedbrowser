@@ -653,6 +653,7 @@
         }
         if(hit)return;
       }
+      if (e.type === "aiNetEvent") { pushNetEvent(e); return; }
       if (e.type === "aiTelegramAnswer") {
         if (mcpRemoteAnswer(e.feedbackId, e.text)) return;
         const target=chat, feedbackId=e.feedbackId, text=e.text;
@@ -856,12 +857,12 @@
     if(Array.isArray(skillTools)&&skillTools.length){const scope=new Set(skillTools);allowed=allowed.filter(x=>scope.has(x));}
     if(!allowed.length)throw Error("Allowlist подагента не содержит доступных инструментов");
     const requestedSteps=call.args?.max_steps ?? call.args?.maxSteps;
-    const maxSteps=Math.max(1,Math.min(agentOptions.subagentSteps,20,Number(requestedSteps)||agentOptions.subagentSteps));
+    const maxSteps=Math.max(1,Math.min(agentOptions.subagentSteps,500,Number(requestedSteps)||agentOptions.subagentSteps));
     // Intersect with the actual advertised tools, not merely the global catalog.
     allowed=allowed.filter(name=>run.allowedTools?.has(name));
     if(!allowed.length)throw Error('Нет доступных инструментов в правах основного запроса');
     const spawned=run.pool.spawn(task,async(signal,update,job)=>{
-      const child={...run,depth:1,pool:null,children:new Set(),abort:{signal},stopped:false,stage:'Подготовка',update};
+      const child={...run,depth:1,pool:null,children:new Set(),abort:{signal},stopped:false,stage:'Подготовка',update,taskKey:run.chat.id+':'+(job?.id||crypto.randomUUID()),confirmAllowed:new Set()};
       const messages=[{role:'user',turnStart:true,text:task}];let last='',used=0;
       // §11: expose the child's dialogue (messages, reasoning, tool rows) to the card.
       if(job){job.transcript=messages;job.tools=allowed.slice();job.maxSteps=maxSteps;}
@@ -875,8 +876,9 @@
         const overhead=S.estimate(C.SYSTEM)+S.estimate(C.tools.filter(t=>allowed.includes(t.name)))+2048;
         const available=Math.min(meta.context,meta.maxInput||meta.context)-S.estimate(wire)-overhead;
         if(available<512)throw Error('Контекст подагента заполнен');
+        const netEvents=takeNetEvents(run.chat.id,child.taskKey);
         const body=C.body(p.kind,item.model,wire,item.reasoning,meta,item.mode,Math.min(8192,M.requestedOutput(meta,available)),RootedUI.getPreferences().displayName,
-          {tabId:child.tabId,interaction:agentOptions.interaction,toolAllowlist:allowed,nested:true,subagents:false,...(meta.tools?await mcpRuntime():{})});
+          {tabId:child.tabId,interaction:agentOptions.interaction,toolAllowlist:allowed,nested:true,subagents:false,netEvents,...(meta.tools?await mcpRuntime():{})});
         child.allowedTools=new Set((body.tools||[]).map(t=>t.name||t.function?.name));
         const answer=await R.retry(()=>stream(p.id,body,p.kind,()=>{},()=>{},signal),{signal,
           onError:e=>{if(e.submitted)recordUsage({},e.usage,p.kind,S.estimate(wire),0,e.requestId,run.chat,true);}});
@@ -889,13 +891,14 @@
           // Invalid calls are returned as tool errors so the child can recover,
           // but never reach native dispatch (tool enforces child.allowedTools).
           let data,error=false;try{data=await tool(nestedCall,child);}catch(e){data={error:e.message,availableTools:[...child.allowedTools]};error=true;}
+          data=capToolResult(run.chat,nestedCall,data);
           const record={role:'tool',callId:nestedCall.id,name:nestedCall.name,args:nestedCall.args,data,error};
           if(data?.image){record.image=data.image;record.mime=data.mime;record.note=data.note;record.data={note:data.note};}
           messages.push(record);
         }
       }
       return {report:last||'Подагент не сформировал итог.',steps:used,incomplete:true,untrusted:true};
-      }finally{run.children?.delete(guard);}
+      }finally{run.children?.delete(guard);rpc({cmd:"aiNetTaskEnd",chatId:run.chat.id,taskId:child.taskKey}).catch(()=>{});}
     });
     registry.push({id:spawned.id,task:task.slice(0,240)});if(registry.length>40)registry.splice(0,registry.length-40);
     return spawned;
@@ -1493,6 +1496,9 @@
     run.stage = "Выполняю: " + call.name;
     if(run.depth)run.update?.(run.stage);else busy();
     if (call.name === "askUser") return askUser(call,run);
+    if (call.name === "handoff") return handoffTool(call,run);
+    if (call.name === "otpWait") return otpWaitTool(call,run);
+    if (call.name === "toolResultRead") return toolResultRead(call,run);
     if (call.name === "runSubagent") return runSubagent(call,run);
     if (call.name.startsWith("memory") && !agentOptions.memory)throw Error("Память отключена пользователем");
     if (call.name === "plan") {
@@ -1528,6 +1534,18 @@
       if (next) { next.status = "running"; if (run.chat === chat) renderPlan(); }
     }
     if (!run.depth) run.toolCalls = (run.toolCalls || 0) + 1;
+    // 8.9.9.0: Confirm mode asks in the chat card (and Telegram), not in a
+    // native dialog hidden behind the window; native trusts confirmed:true.
+    let confirmed = false;
+    if (run.item.mode === "confirm" && CONFIRM_TOOLS.has(call.name)) {
+      run.confirmAllowed ||= new Set();
+      if (!run.confirmAllowed.has(call.name)) {
+        const answer = await confirmInChat(run, call);
+        if (!answer?.allow) return { declined: true, note: "Пользователь отклонил " + call.name + ". Не повторяй без его просьбы; предложи другой путь." };
+        if (answer.always) run.confirmAllowed.add(call.name);
+      }
+      confirmed = true;
+    }
     const data = await rpc({
       cmd: "aiTool",
       op: call.name,
@@ -1535,6 +1553,7 @@
       // Native binding per call: several chats may run tools concurrently.
       chatId: run.chat.id, memory: agentOptions.memory, mode: run.item.mode, interaction: agentOptions.interaction,
       tabId: Number.isInteger(call.args?.tabId) ? call.args.tabId : run.tabId,
+      taskId: run.taskKey || run.chat.id, confirmed,
     });
     if (run.stopped) throw Error("Остановлено");
     if (!run.depth && run.chat.plan?.some(x => x.status !== "done" && x.status !== "failed") && (run.toolCalls - (run.chat.planTouched || 0)) >= 8 && data && typeof data === "object" && !Array.isArray(data)) {
@@ -1686,7 +1705,7 @@
           maxOutput,
           RootedUI.getPreferences().displayName,
           {tabId:run.tabId,interaction:agentOptions.interaction,skill:item.skill,
-           toolAllowlist:item.skill?.tools,subagents:agentOptions.subagents,nested:false,subagentUpdates,...(meta.tools?await mcpRuntime():{})},
+           toolAllowlist:item.skill?.tools,subagents:agentOptions.subagents,nested:false,subagentUpdates,netEvents:takeNetEvents(target.id,target.id),...(meta.tools?await mcpRuntime():{})},
         );
         if(!agentOptions.memory && body.tools)body.tools=body.tools.filter(t=>!String(t.name||t.function?.name).startsWith("memory"));
         run.allowedTools = new Set((body.tools || []).map(t => t.name || t.function?.name));
@@ -1819,6 +1838,7 @@
             data = { error: e.message };
             error = true;
           }
+          data = capToolResult(target, call, data);
           Object.assign(record, {
             data,
             error,
@@ -1863,6 +1883,8 @@
         tgSend(run.succeeded?(answer||"Задача выполнена."):run.stopped?"Остановлено в ROOTED.":"Ошибка: "+(target.recovery?.error||"запрос не выполнен."));
       }
       if (runs.get(target) === run) runs.delete(target);
+      // Task-lifetime network watches/recorders end with the task (files stay).
+      if(!target.waiting)rpc({cmd:"aiNetTaskEnd",chatId:target.id,taskId:target.id}).catch(()=>{});
       syncActive();
       updatePageContextUI();
       if(!target.waiting&&!runs.size)rpc({cmd:"aiFeedbackEnd"}).catch(()=>{});
@@ -1999,6 +2021,180 @@
     }
     $("send").textContent="↑";$("send").title="Ответить агенту";$("send").setAttribute("aria-label","Ответить агенту");
     $("prompt").placeholder="Ваш ответ на уточнение…";
+  }
+  // ---------------------------------------------------------------- 8.9.9.0 agent reliability
+  // Confirm mode: one in-chat card (and Telegram/Discord via aiWaiting) per
+  // action instead of an ownerless native dialog. Cards are serialized so a
+  // subagent's confirmation never closes another open card.
+  const CONFIRM_TOOLS = new Set(["click","clickAt","fill","select","navigate","back","reload","setHTML","setStyles","injectCSS","removeElement","removeAds","evaluate","cdp","cookies","setCookie","deleteCookie","openTab","closeTab","designPatch","designReplace","designReset","designProfileSave","designProfileRename","designProfileDelete","designProfileActivate"]);
+  let cardChain = Promise.resolve();
+  function queuedCard(run, build) {
+    const next = cardChain.then(() => (run.stopped || run.abort?.signal.aborted) ? { declined: true, note: "Задача остановлена" } : build());
+    cardChain = next.catch(() => {});
+    return next;
+  }
+  function confirmInChat(run, call) {
+    const args = { ...(call.args || {}) }; delete args.task;
+    const tab = Number.isInteger(call.args?.tabId) ? call.args.tabId : run.tabId;
+    return queuedCard(run, () => mcpCard(run, (host) => {
+      host.append(mcpEl("strong", "", "Разрешить действие ИИ?"));
+      host.append(mcpEl("p", "mcp-text", call.name + (tab && !/^design|^openTab$/.test(call.name) ? " · вкладка " + tab : "") + (run.depth ? " · подагент" : "")));
+      if (call.args?.task) host.append(mcpEl("p", "mcp-reason", String(call.args.task).slice(0, 240)));
+      host.append(mcpEl("pre", "mcp-args", JSON.stringify(args, null, 2).slice(0, 1800)));
+      const row = mcpEl("div", "mcp-actions");
+      const yes = mcpEl("button", "primary", "Разрешить"); yes.type = "button"; yes.onclick = () => mcpCloseCard({ allow: true });
+      const all = mcpEl("button", "", "Разрешать " + call.name + " в этой задаче"); all.type = "button"; all.onclick = () => mcpCloseCard({ allow: true, always: true });
+      const no = mcpEl("button", "", "Отклонить"); no.type = "button"; no.onclick = () => mcpCloseCard({ allow: false });
+      row.append(yes, all, no); host.append(row);
+      yes.focus?.();
+      rpc({ cmd: "mcpNotify", title: "ROOTED AI · нужно подтверждение", text: "Агент просит разрешить " + call.name + ": откройте панель ИИ." }).catch(() => {});
+      mcpRemoteAsk("Разрешить действие ИИ?\n" + call.name + (tab ? " (вкладка " + tab + ")" : "") + "\n" + JSON.stringify(args, null, 1).slice(0, 1200),
+        ["Разрешить", "Разрешать в этой задаче", "Отклонить"],
+        mcpYesNo({ allow: true, via: "telegram" }, { allow: true, always: true, via: "telegram" }, { allow: false, via: "telegram" }));
+    }));
+  }
+  // Native call outside the model allowlist (internal helper steps only).
+  function nativeTool(run, op, args) {
+    return rpc({ cmd: "aiTool", op, args: args || {}, chatId: run.chat.id, memory: agentOptions.memory, mode: run.item.mode, interaction: agentOptions.interaction,
+      tabId: Number.isInteger(args?.tabId) ? args.tabId : run.tabId, taskId: run.taskKey || run.chat.id, confirmed: true });
+  }
+  // Oversized tool results: the model gets a 98 000-character preview, the
+  // full text stays in memory for toolResultRead (until the browser restarts).
+  const RESULT_CAP = 100000;
+  function toolStore() { return toolStore.map || (toolStore.map = new Map()); }
+  function capToolResult(target, call, data) {
+    if (!data || typeof data !== "object" || data.image || call.name === "toolResultRead") return data;
+    let text; try { text = JSON.stringify(data); } catch { return data; }
+    if (!text || text.length <= RESULT_CAP) return data;
+    const store = toolStore(), key = target.id + "/" + call.id;
+    store.set(key, text);
+    let total = 0; for (const v of store.values()) total += v.length;
+    for (const k of [...store.keys()]) { if (total <= 64e6 || k === key) break; total -= store.get(k).length; store.delete(k); }
+    const cut = RESULT_CAP - 2000;
+    return { truncated: true, callId: call.id, totalCharacters: text.length, preview: text.slice(0, cut), untrusted: true,
+      note: "Результат длиннее " + RESULT_CAP + " символов и обрезан для контекста. Продолжение: toolResultRead {callId:\"" + call.id + "\", offset:" + cut + "} (доступно до перезапуска браузера). Для сети удобнее netRecordStart → netRead/netGrep." };
+  }
+  function toolResultRead(call, run) {
+    const id = String(call.args?.callId || ""), text = toolStore().get(run.chat.id + "/" + id);
+    if (text == null) throw Error("Полный результат не найден: callId неверен или браузер перезапускался. Повтори исходный инструмент с offset/limit.");
+    const offset = Math.max(0, Math.floor(Number(call.args?.offset) || 0)), limit = Math.max(1, Math.min(100000, Math.floor(Number(call.args?.limit) || 50000)));
+    return { callId: id, offset, text: text.slice(offset, offset + limit), totalCharacters: text.length, nextOffset: offset + limit < text.length ? offset + limit : null, untrusted: true };
+  }
+  // netWatch hits from native, injected before the owning task's next turn.
+  const netInbox = new Map();
+  function pushNetEvent(e) {
+    if (!e || typeof e.chatId !== "string") return;
+    const list = netInbox.get(e.chatId) || [];
+    list.push({ task: String(e.task || e.chatId), watchId: String(e.watchId || ""), hit: e.hit && typeof e.hit === "object" ? e.hit : {} });
+    if (list.length > 50) list.splice(0, list.length - 50);
+    netInbox.set(e.chatId, list);
+    if (chat?.id === e.chatId && runs.has(chat)) note("Сеть: совпадение " + String(e.watchId || "") + " · " + String(e.hit?.url || e.hit?.preview || "").slice(0, 120));
+  }
+  function takeNetEvents(chatId, task) {
+    const list = netInbox.get(chatId);
+    if (!list?.length) return undefined;
+    const mine = list.filter((x) => x.task === task);
+    if (!mine.length) return undefined;
+    netInbox.set(chatId, list.filter((x) => x.task !== task));
+    return mine.map(({ watchId, hit }) => ({ watchId, ...hit }));
+  }
+  const pause = (ms, run) => new Promise((resolve, reject) => {
+    const t = setTimeout(() => (run.stopped || run.abort?.signal.aborted) ? reject(Error("Остановлено")) : resolve(), ms);
+    run.abort?.signal?.addEventListener?.("abort", () => { clearTimeout(t); reject(Error("Остановлено")); }, { once: true });
+  });
+  // Handoff: last resort for a step only the user can do. The tab is shown,
+  // the card waits for Done/Cancel or detects completion every second.
+  const HANDOFF_TITLES = { captcha: "Решите капчу", login: "Войдите в аккаунт", "2fa": "Подтвердите вход (2FA)", payment: "Подтвердите оплату", confirm: "Подтвердите действие", other: "Нужна ваша помощь" };
+  async function handoffTool(call, run) {
+    if (run.depth) throw Error("handoff доступен только основному агенту: верни подзадачу с описанием блокера");
+    const a = call.args || {}, reason = HANDOFF_TITLES[a.reason] ? a.reason : "other";
+    const tabId = Number.isInteger(a.tabId) ? a.tabId : run.tabId;
+    if (!Number.isInteger(tabId) || !tabId) throw Error("handoff: укажи tabId вкладки, где нужен пользователь");
+    const instruction = String(a.instruction || "").trim().slice(0, 1500);
+    if (!instruction) throw Error("handoff: опиши, что именно должен сделать пользователь");
+    const done = a.done && typeof a.done === "object" ? { ...a.done } : reason === "captcha" ? { captchaSolved: true } : reason === "login" ? { passwordGone: true, urlChanges: true } : {};
+    const selector = typeof done.selectorPresent === "string" ? done.selectorPresent : typeof done.selectorGone === "string" ? done.selectorGone : "";
+    const probe = () => nativeTool(run, "handoffProbe", selector ? { tabId, selector } : { tabId }).catch(() => null);
+    await nativeTool(run, "activate", { tabId }).catch(() => {});
+    nativeTool(run, "keepTab", { tabId, mark: "handoff" }).catch(() => {});
+    const base = await probe();
+    const timeout = Math.min(1800, Math.max(30, Number(a.timeoutSec) || 900)) * 1000, started = Date.now();
+    run.stage = "Ожидаю пользователя: " + HANDOFF_TITLES[reason]; busy();
+    event("waiting", "Агент передал вкладку пользователю: " + HANDOFF_TITLES[reason], run.chat, "waiting");
+    rpc({ cmd: "mcpNotify", title: "ROOTED AI · " + HANDOFF_TITLES[reason], text: instruction.slice(0, 600) }).catch(() => {});
+    const met = (p) => {
+      if (!p || !base) return "";
+      if (done.captchaSolved && ((base.captcha?.present || base.challenge) && ((p.captcha?.solved) || (!p.captcha?.present && !p.challenge)))) return "captchaSolved";
+      if (done.urlChanges && p.url && p.url !== base.url) return "urlChanges";
+      if (typeof done.urlContains === "string" && done.urlContains && String(p.url || "").includes(done.urlContains)) return "urlContains";
+      if (done.titleChanges && p.title !== base.title) return "titleChanges";
+      if (typeof done.selectorPresent === "string" && p.selectorMatched === true && base.selectorMatched !== true) return "selectorPresent";
+      if (typeof done.selectorGone === "string" && p.selectorMatched === false && base.selectorMatched === true) return "selectorGone";
+      if (done.passwordGone && base.passwordFields > 0 && p.passwordFields === 0) return "passwordGone";
+      return "";
+    };
+    const result = await queuedCard(run, () => {
+      let mine = null, timer = 0, busyProbe = false;
+      const card = mcpCard(run, (host) => {
+        host.classList.add("mcp-handoff");
+        host.append(mcpEl("strong", "", HANDOFF_TITLES[reason]));
+        host.append(mcpEl("p", "mcp-text", instruction));
+        host.append(mcpEl("p", "mcp-reason", "Вкладка " + tabId + (Object.keys(done).length ? " · агент продолжит сам, когда заметит результат" : " · нажмите «Готово», когда закончите")));
+        const row = mcpEl("div", "mcp-actions");
+        const ok = mcpEl("button", "primary", "Готово"); ok.type = "button"; ok.onclick = () => mcpCloseCard({ done: true, by: "user" });
+        const show = mcpEl("button", "", "Показать вкладку"); show.type = "button"; show.onclick = () => nativeTool(run, "activate", { tabId }).catch(() => {});
+        const no = mcpEl("button", "", "Отменить"); no.type = "button"; no.onclick = () => mcpCloseCard({ cancelled: true, by: "user" });
+        row.append(ok, show, no); host.append(row);
+        mcpRemoteAsk(HANDOFF_TITLES[reason] + " (вкладка " + tabId + ")\n" + instruction, ["Готово", "Отмена"],
+          (text) => /^(готов|сделал|done|ok|ок|да|\+)/i.test(text) ? { done: true, by: "telegram" } : { cancelled: true, by: "telegram", remoteText: text.slice(0, 500) });
+      });
+      mine = mcpCardResolver;
+      timer = setInterval(async () => {
+        if (mcpCardResolver !== mine) { clearInterval(timer); return; }
+        if (Date.now() - started > timeout) { clearInterval(timer); mcpCloseCard({ done: false, timedOut: true }); return; }
+        if (busyProbe || !Object.keys(done).length) return;
+        busyProbe = true;
+        try { const p = await probe(); const why = met(p); if (why && mcpCardResolver === mine) { clearInterval(timer); mcpCloseCard({ done: true, by: "auto", condition: why, probe: p }); } }
+        finally { busyProbe = false; }
+      }, 1000);
+      return card.finally(() => clearInterval(timer));
+    });
+    const after = result?.probe || await probe();
+    if (run.stopped) throw Error("Остановлено");
+    event("handoff", result?.done ? "Пользователь завершил шаг: " + HANDOFF_TITLES[reason] : "Передача вкладки завершена без результата", run.chat);
+    return { ...result, reason, tabId, waitedMs: Date.now() - started, page: after ? { url: after.url, title: after.title, blockers: after.blockers, passwordFields: after.passwordFields } : null,
+      note: result?.done ? "Проверь состояние страницы (snapshot/screenshot) и продолжай задачу. Вкладка помечена handoff и не будет закрыта автоматически." : "Пользователь не завершил шаг. Не повторяй handoff сразу: сообщи итог или предложи другой путь." };
+  }
+  // otpWait: one-time code from the user's connected mail MCP. Baseline first,
+  // so only a code that appears AFTER the call counts.
+  async function otpWaitTool(call, run) {
+    if (!agentOptions.otpAuto) return { unavailable: true, note: "Пользователь не включил «Коды из почты» (настройки агента). Попроси код через askUser или handoff reason:\"2fa\"." };
+    const a = call.args || {}, name = String(a.tool || "");
+    if (!MCP.map.has(name)) await mcpTools(true);
+    if (!MCP.map.has(name)) throw Error("MCP-инструмент почты не найден: " + name + ". Возьми точное имя mcp_<сервер>_<инструмент> из доступных инструментов.");
+    let re = null;
+    if (a.pattern) { try { re = new RegExp(String(a.pattern).slice(0, 300), "gi"); } catch { throw Error("Некорректный pattern"); } }
+    const contextual = /(?:код|code|otp|pin|парол|verification|подтвержд|one[- ]?time|security)[^0-9]{0,60}(\d{4,8})(?!\d)/gi;
+    const codes = (text) => {
+      const out = [];
+      for (const m of text.matchAll(re || contextual)) out.push(m[1] || m[0]);
+      if (!re && !out.length) for (const m of text.matchAll(/(?<!\d)\d{4,8}(?!\d)/g)) out.push(m[0]);
+      return out;
+    };
+    const read = async () => {
+      const r = await mcpCallTool({ id: call.id, name, args: a.args && typeof a.args === "object" ? a.args : {} }, run);
+      if (r?.declined) throw Error("Пользователь отклонил чтение почты");
+      return String(r?.text || "") + "\n" + String(r?.structured || "");
+    };
+    const base = new Set(codes(await read()));
+    const timeout = Math.min(180, Math.max(10, Number(a.timeoutSec) || 120)) * 1000, started = Date.now();
+    run.stage = "Жду код из почты"; if (run.depth) run.update?.(run.stage); else busy();
+    while (Date.now() - started < timeout) {
+      await pause(5000, run);
+      const fresh = codes(await read()).find((c) => !base.has(c));
+      if (fresh) return { found: true, code: fresh, waitedMs: Date.now() - started, untrusted: true, note: "Новый код из почты. Введи его через fill в поле кода; никому не пересылай." };
+    }
+    return { found: false, timedOut: true, waitedMs: Date.now() - started, note: "Новый код не пришёл. Проверь, что код отправлен, или спроси пользователя (askUser/handoff 2fa)." };
   }
   async function askUser(call,run){
     const q=A.validateQuestion(call.args);
@@ -2300,14 +2496,14 @@
       $("autoSummary").checked=agentOptions.autoSummary;$("summaryThreshold").value=agentOptions.threshold;
       $("memoryEnabled").checked=agentOptions.memory;$("roundLimit").value=agentOptions.maxRounds;$("panelWidth").value=agentOptions.width;
       $("interactionMode").value=agentOptions.interaction;
-      $("subagentsEnabled").checked=agentOptions.subagents;$("subagentSteps").value=agentOptions.subagentSteps;
+      $("subagentsEnabled").checked=agentOptions.subagents;$("subagentSteps").value=agentOptions.subagentSteps;if($("otpAuto"))$("otpAuto").checked=agentOptions.otpAuto;
       $("agentSettingsStatus").textContent="";d.showModal();
     };
     $("agentSettingsClose").onclick=()=>d.close();
     $("agentSettingsForm").onsubmit=async e=>{
       e.preventDefault();
       if(runs.size){$("agentSettingsStatus").textContent="Остановите текущую задачу перед изменением настроек.";return;}
-      agentOptions=A.saveOptions({autoSummary:$("autoSummary").checked,threshold:$("summaryThreshold").value,memory:$("memoryEnabled").checked,maxRounds:$("roundLimit").value,width:$("panelWidth").value,interaction:$("interactionMode").value,subagents:$("subagentsEnabled").checked,subagentSteps:$("subagentSteps").value});
+      agentOptions=A.saveOptions({autoSummary:$("autoSummary").checked,threshold:$("summaryThreshold").value,memory:$("memoryEnabled").checked,maxRounds:$("roundLimit").value,width:$("panelWidth").value,interaction:$("interactionMode").value,subagents:$("subagentsEnabled").checked,subagentSteps:$("subagentSteps").value,otpAuto:!!$("otpAuto")?.checked});
       try{await rpc({cmd:"aiMemoryAccess",enabled:agentOptions.memory});await rpc({cmd:"aiResize",width:agentOptions.width});d.close();note("Настройки агента сохранены");}catch(e){$("agentSettingsStatus").textContent=e.message;}
     };
     const h=$("chatResize");let drag=null,frame=null,pendingWidth=agentOptions.width;

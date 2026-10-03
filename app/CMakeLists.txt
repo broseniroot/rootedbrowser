@@ -82,6 +82,8 @@ add_executable(rooted WIN32
   src/filter/shields_state.cc
   src/filter/shields_state.h
   src/ai.cc
+  src/ai_network.cc
+  src/ai_network.h
   src/automation.cc
   src/automation.h
   src/automation_catalog.generated.h
