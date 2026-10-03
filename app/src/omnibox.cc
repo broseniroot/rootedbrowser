@@ -94,7 +94,12 @@ void Position(const std::shared_ptr<State>& s){
     POINT origin{b.x,b.y+offset};ClientToScreen(owner,&origin);
     ShowWindow(child,SW_SHOWNOACTIVATE);
     SetWindowPos(s->host,HWND_TOP,origin.x,origin.y,b.width,visible,SWP_NOACTIVATE|SWP_SHOWWINDOW);
-  }else ShowWindow(s->host,SW_HIDE);
+  }else{
+    // A pick by mouse may have activated the host; hand activation back to
+    // the browser window before the host disappears.
+    if(GetActiveWindow()==s->host&&IsWindowVisible(owner))SetActiveWindow(owner);
+    ShowWindow(s->host,SW_HIDE);
+  }
 }
 void Animate(const std::shared_ptr<State>& s,double target,bool immediate=false){
   // Opening unfolds a little slower than closing folds: same CSS duration, two

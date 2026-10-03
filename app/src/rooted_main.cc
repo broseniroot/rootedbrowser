@@ -424,7 +424,13 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
       if(wparam==0x524F&&shell){shell->TickSessionMotion();return 0;}
       if(wparam==0x5250&&shell){RootedOmniboxTick(shell);return 0;}break;
     case WM_ACTIVATE:
-      if(shell){if(LOWORD(wparam)==WA_INACTIVE)RootedOmniboxHide(shell);else{shell->ReadAI();RootedRequestDevToolsLayout(shell);}}break;
+      if(shell){if(LOWORD(wparam)==WA_INACTIVE){
+        // A click on a suggestion activates the omnibox host window (owned
+        // top-level). That is not "leaving the browser": hiding here dropped the
+        // card before its pointerdown reached the page, so mouse picks did nothing.
+        wchar_t cls[32]{};HWND to=reinterpret_cast<HWND>(lparam);
+        const bool suggestions=to&&GetWindow(to,GW_OWNER)==hwnd&&GetClassNameW(to,cls,32)&&wcscmp(cls,L"RootedOmniboxHost")==0;
+        if(!suggestions)RootedOmniboxHide(shell);}else{shell->ReadAI();RootedRequestDevToolsLayout(shell);}}break;
     case WM_CLOSE:
       if (shell) {
         shell->CloseWindow();
