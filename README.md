@@ -9,6 +9,7 @@
 |---|---|
 | Проводник: устройство, сборка, тесты, правила | [`PROJECT-GUIDE.md`](PROJECT-GUIDE.md) |
 | Состояние: что сделано, что работает, что дальше | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) |
+| Ветки: какая для чего, куда коммитить, как сливать | [`docs/BRANCHES.md`](docs/BRANCHES.md) |
 | Установщик: план и как он устроен | [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md) |
 | Текущий баг-репорт и исправления | [`reports/`](reports/) |
 | API для модулей и интеграций | [`app/docs/`](app/docs/) |
