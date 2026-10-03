@@ -95,15 +95,7 @@
 - Системные библиотеки Windows: `mfplat`, `mfuuid`, `mf`, `wmcodecdspuuid`, `d3d11`, `dxgi` — ничего не поставляем.
 - Новая цель CMake `rooted_codec_host`; файл попадает в установщик рядом с `rooted.exe`; `THIRD-PARTY-NOTICES` дополняется лицензиями libvpx и Opus (BSD).
 - **Windows CI:** на `windows-latest` (Windows Server) декодеры MF могут отсутствовать без компонента `Server-Media-Foundation` — проверить и при необходимости ставить (`Install-WindowsFeature Server-Media-Foundation`) до тестов декодирования. Тесты: эталонные ролики (H.264 baseline/main/high, AAC-LC/HE-AAC) через `rooted_codec_host --file`.
-- **Linux CI (`checks.yml`)** — уже работает для переносимого ядра: `app/tests/codec_core_offline.py` (сборка g++ с ASan/UBSan, где есть; синтетические потоки, ошибки, 4000 испорченных входов; при наличии ffmpeg — сверка с ffprobe до CRC32 каждого сэмпла, Annex B → декодирование, WebM → побитно одинаковые кадры). Чтобы эти сверки шли и в CI, в `checks.yml` нужен шаг установки ffmpeg — его добавляет владелец (токен агента не может менять `.github/workflows/`):
-  ```yaml
-        - name: Test dependencies
-          run: |
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq --no-install-recommends ffmpeg
-            # ... дальше как было
-  ```
-  Без ffmpeg тест не падает, а пишет `SKIP real-media checks`. Позже — node-тесты прослойки (`SourceBuffer` с моками) и браузерный тест MSE в Chromium.
+- **Linux CI (`checks.yml`)** — уже работает для переносимого ядра: `app/tests/codec_core_offline.py` (сборка g++ с ASan/UBSan, где есть; синтетические потоки, ошибки, 4000 испорченных входов; при наличии ffmpeg — сверка с ffprobe до CRC32 каждого сэмпла, Annex B → декодирование, WebM → побитно одинаковые кадры). В `checks.yml` ffmpeg ставится шагом `Test dependencies` (коммит `ba32b1c`), поэтому сверки идут и в CI. Без ffmpeg тест не падает, а пишет `SKIP real-media checks`. Позже — node-тесты прослойки (`SourceBuffer` с моками) и браузерный тест MSE в Chromium.
 - **Фаззинг** `fmp4.cc` в CI: сейчас — детерминированные мутации в self-test; дальше — libFuzzer-цель (clang) с корпусом из эталонных файлов.
 
 ### 3.5 Производительность — ожидания и лимиты
@@ -172,4 +164,5 @@ node tools/codec/codec-probe-run.mjs https://www.twitch.tv/<канал> --cdp ht
 | 2026-10-03 | Этап 0: инструмент разведки | `tools/codec/codec-probe.js`, `tools/codec/codec-probe-run.mjs`, тест `app/tests/codec_probe_offline.mjs` |
 | 2026-10-03 | Этап 1, переносимое ядро: разбор fMP4, NAL, упаковка WebM | `app/src/codec/{fmp4,nal,webm_muxer}.{h,cc}`, тест `app/tests/codec_core_offline.{cc,py}` |
 | 2026-10-03 | Проверено в песочнице (Linux): разбор совпадает с ffprobe для каждого сэмпла (pts, dts, размер, ключевой кадр, CRC32) — целиком и при подаче кусками по 1–5 байт, в т.ч. CMAF по одному кадру; Annex B декодируется ffmpeg без ошибок; WebM после перепаковки (VP8, Opus) даёт побитно те же кадры; WebM из упаковщика играет через MSE в Chromium без разрывов в `buffered`. Найдено: Chromium запрещает `addSourceBuffer` после первого append → реальные буферы создавать сразу (§3.1) | — |
+| 2026-10-03 | CI: установка ffmpeg в `checks.yml` — сверки с ffprobe/ffmpeg идут и в CI | `.github/workflows/checks.yml` |
 | дальше | В CMake ядро пока не подключено (подключается вместе с целью `rooted_codec_host`, чтобы не трогать сборку `rooted.exe`). Следующее: прогон разведки владельцем → MF-декодеры, кодировщики, `rooted_codec_host --file`, CI на Windows | — |
