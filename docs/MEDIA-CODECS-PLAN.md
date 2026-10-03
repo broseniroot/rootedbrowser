@@ -64,6 +64,8 @@
 - Переключатель в настройках «Совместимость H.264/AAC» (вкл. по умолчанию) и список сайтов (разрешённые → исключения, см. выше).
 
 ### 3.2 Транспорт — схема `rooted-codec://`
+> **Обновлено (§9, шаг 7):** основной транспорт — нативная функция V8 `__rootedCodec` + сообщения процессов CEF (CSP сайтов может запретить fetch на чужую схему). Схема ниже — запасной вариант.
+
 - Регистрируется как стандартная, безопасная, с CORS и fetch (`CEF_SCHEME_OPTION_STANDARD | SECURE | CORS_ENABLED | FETCH_ENABLED`), обработчик — `CefResourceHandler` в браузерном процессе.
 - `POST rooted-codec://s/<session>/init` — init-сегмент (`moov`), ответ: параметры дорожек, WebM init-сегменты или ошибка «кодек недоступен».
 - `POST rooted-codec://s/<session>/append` — любые байты, которые плеер передал в `appendBuffer` (не обязательно целые боксы), ответ: готовые WebM-кластеры по дорожкам (может быть пустым, если фрагмент ещё не дошёл).
@@ -159,6 +161,8 @@ node tools/codec/codec-probe-run.mjs https://www.twitch.tv/<канал> --cdp ht
 
 | Дата | Что | Где |
 |---|---|---|
+| 2026-10-03 | Влита `perf/design-snapshot` (PR #6, `e5b7e66`): ветка кодеков — полная сборка для проверки | — |
+| 2026-10-03 | Расписано по шагам, что осталось и как делать; транспорт меняется с `fetch rooted-codec://` на нативную функцию V8 (CSP сайтов) | §9 |
 | 2026-10-03 | Ветка `feature/media-codecs` от тестовой `feature/viz-order-tab-close` | — |
 | 2026-10-03 | План дополнен по итогам разбора: непрерывные сессии и ключевые кадры только по IDR, непрерывный звук, список разрешённых сайтов и `powerEfficient:false`, `canPlayType` после этапа 5, урезанные права и фаззинг хоста, интерфейс кодировщика (VP9/аппаратный) с этапа 1, MF на Windows Server в CI | этот файл |
 | 2026-10-03 | Этап 0: инструмент разведки | `tools/codec/codec-probe.js`, `tools/codec/codec-probe-run.mjs`, тест `app/tests/codec_probe_offline.mjs` |
@@ -166,4 +170,131 @@ node tools/codec/codec-probe-run.mjs https://www.twitch.tv/<канал> --cdp ht
 | 2026-10-03 | Проверено в песочнице (Linux): разбор совпадает с ffprobe для каждого сэмпла (pts, dts, размер, ключевой кадр, CRC32) — целиком и при подаче кусками по 1–5 байт, в т.ч. CMAF по одному кадру; Annex B декодируется ffmpeg без ошибок; WebM после перепаковки (VP8, Opus) даёт побитно те же кадры; WebM из упаковщика играет через MSE в Chromium без разрывов в `buffered`. Найдено: Chromium запрещает `addSourceBuffer` после первого append → реальные буферы создавать сразу (§3.1) | — |
 | 2026-10-03 | CI: установка ffmpeg в `checks.yml` — сверки с ffprobe/ffmpeg идут и в CI | `.github/workflows/checks.yml` |
 | 2026-10-03 | Этап 0, ROOTED на Twitch (Amazon IVS Player SDK 1.57.0, воркер `amazon-ivs-wasmworker`): ошибка `Error #4000` / `ErrorNotSupported code 0 - No playable format` (ожидаемо). MSE `false` и `canPlayType ''` для `avc1`/`avc3`/`hvc1`/`hev1`/`mp4a.40.2`/`.5`/`.29`/`ac-3`/`ec-3`/`mp2t`. MSE `true` и `probably` для `audio/mpeg`, WebM VP8/VP9/AV1/Opus/Vorbis, **`video/mp4` с `vp09`/`av01`, `audio/mp4` с `opus`/`flac`** → хост может отдавать fMP4 (VP9/AV1 + Opus) вместо WebM. Отчёт из Chrome ещё не получен | — |
-| дальше | В CMake ядро пока не подключено (подключается вместе с целью `rooted_codec_host`, чтобы не трогать сборку `rooted.exe`). Следующее: прогон разведки владельцем → MF-декодеры, кодировщики, `rooted_codec_host --file`, CI на Windows | — |
+| дальше | В CMake ядро пока не подключено (подключается вместе с целью `rooted_codec_host`, чтобы не трогать сборку `rooted.exe`). Следующее — по шагам §9: зависимости и цель CMake → MF-декодеры → кодировщики → конвейер → `rooted_codec_host --file` (первая проверка владельцем) | §9 |
+
+## 9. Что осталось и как делать — по шагам
+
+Состояние на 2026-10-03. **Готово:** разбор fMP4 (`fmp4.{h,cc}`), NAL и Annex B (`nal.{h,cc}`), упаковка WebM (`webm_muxer.{h,cc}`), инструмент разведки (`tools/codec/`), тесты ядра в Linux CI. **Не готово всё остальное:** в браузере кодеки пока не работают совсем. Ниже — что именно осталось, в каком порядке и как делать. После шагов 1–5 владелец проверяет первую сборку (перекодирование файла), после 6–8 — Twitch.
+
+| Шаг | Что | Новые файлы | Проверка владельцем | Оценка |
+|---|---|---|---|---|
+| 1 | Зависимости и цель CMake `rooted_codec_host` | `app/src/codec/CMakeLists` (или блок в `app/CMakeLists.txt`), `vcpkg.json` | — | 1–2 дня |
+| 2 | Декодеры Windows: H.264 и AAC | `mf_decoder.{h,cc}` | — | 3–4 дня |
+| 3 | Кодировщики VP9 и Opus | `video_encoder.h`, `vpx_encoder.cc`, `opus_encoder.{h,cc}`, `resampler.{h,cc}` | — | 3–4 дня |
+| 4 | Конвейер сессии: MP4 → кадры → WebM | `session.{h,cc}` | — | 2–3 дня |
+| 5 | Утилита `rooted_codec_host --file` и тесты на Windows | `codec_host_main.cc`, `tools/ci/codec-tests.ps1` | **да**: `.mp4` → два `.webm`, оба играют в ROOTED | 2 дня |
+| 6 | Процесс-хост: канал, урезанные права, перезапуск | `codec_host_ipc.{h,cc}`, `codec_bridge.{h,cc}` (браузер) | — | 3–4 дня |
+| 7 | Транспорт страница ↔ браузер | `codec_renderer.{h,cc}` (рендерер) | из консоли страницы `__rootedCodec.selfTest()` возвращает WebM | 3 дня |
+| 8 | Прослойка MSE на странице | `app/ui-source/codec-shim.js` → `codec_shim.generated.h` | **да: Twitch играет** (эфир, запись, смена качества, перемотка) | 2 недели |
+| 9 | Совместимость, `.mp4` по ссылке, опции, оптимизация | — | список сайтов из §5 | этапы 4–7 из §4 |
+
+Правило для всех шагов: `rooted.exe` не меняется до шага 6, поэтому дизайн, анимации и остальные функции браузера шаги 1–5 задеть не могут.
+
+### Шаг 1. Зависимости и сборка
+- **libvpx** и **opus** — через vcpkg, триплет `x64-windows-static` (статически, без лишних DLL рядом с `rooted.exe`). Манифест `vcpkg.json` в корне: `{"dependencies":["libvpx","opus"]}`. В `cmake` — `-DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static`.
+- Цель `rooted_codec_host` (консольная подсистема для `--file`, окна нет): исходники `app/src/codec/*.cc`, библиотеки `mfplat mfuuid mf wmcodecdspuuid d3d11 dxgi ole32` + `unofficial::libvpx` / `Opus::opus`. **Без** `libcef.dll`: хост не зависит от CEF.
+- Опция `ROOTED_CODECS` (по умолчанию `ON`). Если vcpkg не найден — цель не собирается, а `rooted.exe` собирается как раньше (сборка у владельца не ломается).
+- Установщик: `rooted_codec_host.exe` кладётся рядом с `rooted.exe` (`stage_installer.py` + манифест удаления), в `THIRD-PARTY-NOTICES` — лицензии libvpx и Opus (BSD).
+- CI на Windows: workflow-файлы автоматический токен не правит (см. шапку `installer.yml`), поэтому шаги идут в `tools/ci/installer-ci.ps1` (`-Step build` собирает и хост; кэш vcpkg — `%LOCALAPPDATA%\vcpkg\archives`).
+
+### Шаг 2. Декодеры Windows (Media Foundation) — `mf_decoder.{h,cc}`
+Интерфейс (один объект на дорожку на всю сессию):
+```cpp
+class VideoDecoder { // H.264, позже HEVC
+  bool Configure(const TrackInfo& track);              // из InitSegment
+  bool Decode(const Sample& s, std::vector<VideoFrame>* out); // 0..n кадров
+  void Flush();                                        // reset сессии: выбросить всё
+  bool Drain(std::vector<VideoFrame>* out);            // конец потока: отдать хвост
+};
+struct VideoFrame { int64_t pts_100ns; int64_t duration_100ns; int w, h; std::vector<uint8_t> nv12; int stride; };
+class AudioDecoder { /* то же для AAC → PCM float, interleaved */ };
+```
+Как сделать:
+1. `MFStartup(MF_VERSION, MFSTARTUP_LITE)` один раз на процесс; COM — `CoInitializeEx(COINIT_MULTITHREADED)` в каждом рабочем потоке.
+2. **H.264:** `CoCreateInstance(CLSID_MSH264DecoderMFT)`. Входной тип: `MFMediaType_Video` + `MFVideoFormat_H264`, `MF_MT_FRAME_SIZE` из `tkhd`/SPS, `MF_MT_INTERLACE_MODE = Progressive`. Выходной: перебрать `GetOutputAvailableType`, взять `MFVideoFormat_NV12`. Включить `CODECAPI_AVLowLatencyMode = TRUE` (Twitch LL — без лишней задержки декодера).
+3. Вход декодера — Annex B: перед первым сэмплом и после каждого нового init-сегмента (`TakeInitChanged()`) добавить SPS/PPS (`AvcConfigToAnnexB`), затем сам сэмпл (`LengthPrefixedToAnnexB`). Время — в единицах 100 нс: `pts * 10'000'000 / timescale` (через 128-бит или деление по частям — без переполнения), `MFSetSampleTime`/`SetSampleDuration`. Ключевой кадр — `MFSampleExtension_CleanPoint`.
+4. Цикл: `ProcessInput` → пока `ProcessOutput` отдаёт кадры, забирать их; `MF_E_TRANSFORM_NEED_MORE_INPUT` — подать следующий сэмпл; `MF_E_TRANSFORM_STREAM_CHANGE` — заново выбрать выходной тип (смена разрешения при смене качества) и сообщить конвейеру новый размер. B-кадры декодер переупорядочивает сам — на выходе кадры по возрастанию pts.
+5. `Flush()` = `MFT_MESSAGE_COMMAND_FLUSH`; `Drain()` = `MFT_MESSAGE_COMMAND_DRAIN` и забрать остаток.
+6. Ускорение видеокартой (D3D11, `MF_SA_D3D11_AWARE` + `IMFDXGIDeviceManager`) — **на этапе 7**, сначала программный выход NV12 в обычной памяти: проще, и для 1080p декодер Windows справляется сам.
+7. **AAC:** `CoCreateInstance(CLSID_MSAACDecMFT)`. Вход: `MFAudioFormat_AAC`, `MF_MT_AAC_PAYLOAD_TYPE = 0` (сырые кадры), `MF_MT_AUDIO_SAMPLES_PER_SECOND`/`NUM_CHANNELS` из `TrackInfo`, `MF_MT_USER_DATA` = 12 байт хвоста `HEAACWAVEINFO` (`wPayloadType=0`, `wAudioProfileLevelIndication=0xFE`, `wStructType=0`, остальное 0) + AudioSpecificConfig (`track.codec_config`). Выход: `MFAudioFormat_Float`. HE-AAC (SBR) декодер Windows раскрывает сам — частота на выходе может быть вдвое выше заявленной: брать её из выходного типа, а не из `esds`.
+8. Если декодера нет (Windows N без Media Feature Pack, Server без `Server-Media-Foundation`) — `Configure` возвращает ошибку `codec-unavailable`; прослойка тогда отвечает сайту «не поддерживается» (как сейчас), ничего не ломается.
+
+### Шаг 3. Кодировщики — `video_encoder.h`, `vpx_encoder.cc`, `opus_encoder.{h,cc}`
+```cpp
+class VideoEncoder {  // реализации: VpxEncoder (VP9, запасной VP8), позже MfHardwareEncoder
+  virtual bool Configure(int w, int h, double fps, int bitrate_kbps) = 0;
+  virtual bool Encode(const VideoFrame& f, bool force_keyframe, std::vector<EncodedFrame>* out) = 0;
+  virtual bool Flush(std::vector<EncodedFrame>* out) = 0;
+  virtual const char* WebmCodecId() const = 0;  // "V_VP9" / "V_VP8"
+};
+```
+**VP9 (libvpx):** `vpx_codec_enc_config_default(vpx_codec_vp9_cx())`, затем `g_w/g_h`, `g_timebase = 1/1000` (мс; точность pts сохраняем сами), `rc_end_usage = VPX_CBR`, `rc_target_bitrate` ≈ 1,5–2× исходного (по размеру сэмплов за последние 2 с), `g_lag_in_frames = 0` (без задержки), `g_threads` = ядра−1 (не больше 8), `kf_mode = VPX_KF_DISABLED` (ключевые кадры ставим только сами). Контролы: `VP8E_SET_CPUUSED 8` (1080p60 — 9), `VP9E_SET_ROW_MT 1`, `VP9E_SET_TILE_COLUMNS` = log2(ширина/256), `VP9E_SET_AQ_MODE 3`, `VP9E_SET_FRAME_PARALLEL_DECODING 1`. Вход: libvpx принимает NV12 (`VPX_IMG_FMT_NV12`) — без конвертации; если сборка vcpkg без NV12 — конвертировать в I420 (простая перестановка плоскости UV).
+- **Ключевой кадр** (`VPX_EFLAG_FORCE_KF`) — только когда во входе IDR (`H264SampleHasIdr`, флаг передаёт конвейер). Так перемотка и смена качества работают (плеер начинает с IDR), а куски LL без IDR стоят дёшево.
+- Смена разрешения → `vpx_codec_destroy` + новый `Configure`, первый кадр — ключевой; конвейер выпускает новый WebM init-сегмент (новые `width/height` в `Tracks`).
+**Opus (libopus):** `opus_encoder_create(48000, channels, OPUS_APPLICATION_AUDIO)`, `OPUS_SET_BITRATE(160000)` для стерео, `OPUS_SET_COMPLEXITY(8)`, кадр 20 мс (960 сэмплов). `OPUS_GET_LOOKAHEAD` → pre-skip → `BuildOpusHead` и `codec_delay_ns` в `WebmTrackConfig` (один раз на сессию).
+- **Ресемплер** 44,1/22,05 кГц → 48 кГц (`resampler.{h,cc}`): DSP Windows `CLSID_CResamplerMediaObject` (входит в Windows, без новых зависимостей) или speexdsp (BSD) из vcpkg, если с DSP будут проблемы. Один ресемплер и один кодировщик на всю сессию — иначе щелчки на стыках (§3.3).
+- Время звука считаем по счётчику сэмплов от первого pts сессии: `ts_ns = start_ns + samples_out * 1e9 / 48000` — не по сегментам.
+- Больше 2 каналов (5.1) — сведение в стерео перед кодированием (этап 6; для AAC с Twitch всегда стерео).
+
+### Шаг 4. Конвейер сессии — `session.{h,cc}`
+Одна сессия = один виртуальный `SourceBuffer` страницы.
+```cpp
+class Session {
+  bool Init(const uint8_t* d, size_t n, InitResult* out);     // init-сегмент → дорожки + WebM init
+  bool Append(const uint8_t* d, size_t n, AppendResult* out); // любые байты → WebM кластеры по дорожкам
+  void Reset();  // abort / смена timestampOffset / changeType: ResetParserState + Flush декодеров и кодировщиков
+};
+struct TrackOutput { uint32_t track_id; bool video; std::vector<uint8_t> init; /*не пусто, если сменился*/ std::vector<uint8_t> media; };
+```
+- Поток: `Fmp4Demuxer::Append` → `TakeSamples()` → по `track_id` в декодер → кадры в кодировщик → `WebmMuxer::MediaSegment` → `TrackOutput.media`.
+- **Время выхода = время входа.** pts в WebM (нс) = pts исходного сэмпла (с учётом `edit_media_time`). Тогда `buffered`, перемотка и `timestampOffset` у реального буфера совпадают с тем, что ждёт плеер. Кодировщик без B-кадров, поэтому выход монотонный; если вдруг нет (ошибка сайта) — кадр отбрасывается, а не ломает `MediaSegment`.
+- Кадры, ещё сидящие в декодере (задержка 1–3 кадра), уходят в следующем append — это нормально; `Drain` — только по концу потока (`endOfStream`) или закрытию.
+- Если в init-сегменте открытый кодек (VP9/Opus/AAC без видео и т.д.) — сессия его не трогает: прослойка такие типы вообще не перехватывает.
+- Лимиты: размер одного append ≤ 16 МБ, готовых кадров в очереди ≤ 2 куска на дорожку, на вкладку ≤ 4 сессии; превышение — ошибка `limit`, прослойка отдаёт плееру `error`.
+- **Вариант на будущее (из разведки, §8):** движок ROOTED принимает и `video/mp4; codecs="vp09…"` / `audio/mp4; codecs="opus"`. Если с WebM найдутся проблемы (например, разрывы `buffered` на LL), можно выводить fMP4 с VP9/Opus — добавить `fmp4_muxer.cc` за тем же интерфейсом. Пока остаёмся на WebM: упаковщик готов и проверен.
+
+### Шаг 5. Утилита `--file` и тесты на Windows — первая проверка владельцем
+- `rooted_codec_host --file in.mp4 out` → `out.video.webm` + `out.audio.webm` (у каждого WebM одна дорожка — так же, как в браузере). Ключи: `--chunk N` (подавать файл кусками по N байт, как плеер), `--vp8`, `--bitrate`. Обычный (не фрагментированный) MP4 утилита сначала читает целиком (moov + mdat) — нужен отдельный разборщик `stbl` (`mp4_file.cc`), он же понадобится для `.mp4` по ссылке (этап 5).
+- Тесты (`tools/ci/codec-tests.ps1`, вызывается из `installer-ci.ps1`): эталонные ролики делаются ffmpeg прямо в CI (`testsrc2` + `sine`, H.264 baseline/main/high, AAC-LC/HE-AAC, 720p/1080p, 30/60 fps, фрагменты `frag_keyframe+empty_moov` и CMAF по одному кадру). Проверка: `ffprobe` выходных WebM (число кадров, длительность ±1 кадр, монотонные pts, ключевые кадры там же, где IDR входа), декодирование `ffmpeg -v error -i out.video.webm -f null -` без ошибок, звук без разрывов (сумма длительностей = длительность входа ±20 мс).
+- MF на раннере: проверить `Get-WindowsFeature Server-Media-Foundation`; если не установлен — `Install-WindowsFeature` (нужна перезагрузка → тогда декодирующие тесты помечаются `SKIP`, а запускаются у владельца).
+- **Владельцу:** установить сборку, выполнить `rooted_codec_host --file любой.mp4 test` в папке с ROOTED, перетащить `test.video.webm` и `test.audio.webm` в ROOTED — видео и звук играют.
+
+### Шаг 6. Процесс-хост — `codec_host_ipc.{h,cc}` (хост) и `codec_bridge.{h,cc}` (браузер)
+- Запуск — как `rooted_module_host` (`module_host_main.cc`): браузер стартует хост при первой сессии, один хост на профиль, гасит через 60 с без сессий.
+- **Урезанные права:** `CreateRestrictedToken` (`DISABLE_MAX_PRIVILEGE`) + low integrity (`S-1-16-4096` через `SetTokenInformation(TokenIntegrityLevel)`), `CreateProcessAsUserW`. Job Object: `JOB_OBJECT_LIMIT_PROCESS_MEMORY` (1,5 ГБ), `JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 1` (запрет дочерних), `KILL_ON_JOB_CLOSE`, UI-ограничения (`JOB_OBJECT_UILIMIT_*`). Рабочая папка — временная, без доступа к профилю. Media Foundation и D3D11 под low integrity работают; AppContainer — позже.
+- **Канал:** именованный канал `\\.\pipe\rooted-codec-<pid>-<случайные 128 бит>`, DACL только на текущего пользователя, `PIPE_REJECT_REMOTE_CLIENTS`, хост подключается один раз. Сообщения: `[u32 type][u32 session][u32 request_id][u32 length][payload]`; типы `INIT/APPEND/RESET/CLOSE` и ответы `OK/ERROR/SLOW`. Куски Twitch — 50 КБ–2 МБ, по каналу это быстро; общая память — только если замеры покажут нужду.
+- В хосте: поток чтения канала + по рабочему потоку на сессию (видео и звук сессии — в одном потоке по очереди, чтобы не перемешать порядок ответов).
+- В браузере: свой поток для канала (не UI и не IO CEF — они не должны ждать), ответы возвращаются через `CefPostTask(TID_UI, …)`.
+- **Падение хоста:** все сессии получают `ERROR host-crashed`, прослойка отдаёт плееру `error` на текущем append (плееры сами перезагружают поток), следующий append открывает новую сессию в перезапущенном хосте. Больше 3 падений за минуту — кодеки выключаются до перезапуска браузера, в журнал `rooted.log` — причина.
+
+### Шаг 7. Транспорт страница ↔ браузер — `codec_renderer.{h,cc}`
+**Меняем подход из §3.2:** вместо `fetch('rooted-codec://…')` — нативная функция в V8. Причины: (1) CSP сайта (`connect-src`) может запретить fetch на чужую схему — у Twitch CSP есть; (2) не нужен CORS; (3) двоичные данные идут без лишних копий. Схема `rooted-codec://` остаётся запасным вариантом.
+- В рендерере (`RootedApp::OnContextCreated`, рядом с `RootedPasswordManagerContextCreated`): только для главного и дочерних фреймов `http(s)`, только для сайтов из списка (§3.1) — создать скрытый объект `__rootedCodec` с функциями `init/append/reset/close` (`CefV8Handler`). Аргумент — `ArrayBuffer`/`TypedArray`: читаем через `GetArrayBufferData()`/`GetArrayBufferByteLength()` (есть в CEF 144).
+- В браузер — `CefProcessMessage`; для кусков > 64 КБ — `CefSharedProcessMessageBuilder` (общая память, без копирования через IPC-строки). Каждый запрос получает `request_id`, функция возвращает `Promise` (`CefV8Value::CreatePromise`), ответ из браузера → `ResolvePromise` в своём контексте (`context->Enter()`), данные — `CefV8Value::CreateArrayBufferWithCopy`.
+- Браузер (`UIClient::OnProcessMessageReceived`) проверяет: сообщение пришло от фрейма этой вкладки, сайт в списке, лимиты; передаёт в `codec_bridge`. Сессии привязаны к `browser id + frame id`, закрываются при навигации фрейма и закрытии вкладки (`OnBeforeClose`).
+- Проверка: в DevTools на Twitch — `await __rootedCodec.selfTest()` (встроенный в хост крошечный H.264-ролик 2 с → WebM) возвращает `{ok:true, videoBytes:…, audioBytes:…}`.
+
+### Шаг 8. Прослойка MSE — `app/ui-source/codec-shim.js`
+- **Вставка до скриптов сайта:** текст прослойки вшивается при сборке в `app/src/codec_shim.generated.h` (`build.py`, как `password_agent.generated.h`) и выполняется в `OnContextCreated` через `context->Eval(...)` — это раньше любого скрипта страницы. `ExecuteJavaScript` по `OnLoadEnd` (как у модулей) не подходит: плеер успеет спросить о поддержке.
+- Что делает (подробно — §3.1):
+  1. Подменяет `MediaSource.isTypeSupported`, `ManagedMediaSource.isTypeSupported`, `mediaCapabilities.decodingInfo` (`supported:true, smooth:<по лимиту>, powerEfficient:false`) для `avc1/avc3/mp4a` — только если `__rootedCodec.available()` (хост есть, декодер Windows есть). `MediaSource.canConstructInDedicatedWorker = false`.
+  2. `addSourceBuffer(type)`: для H.264/AAC создаёт **сразу** реальные `video/webm; codecs="vp9"` и/или `audio/webm; codecs="opus"` и возвращает виртуальный `SourceBuffer` (класс-наследник `EventTarget` с прототипом `SourceBuffer.prototype`, чтобы `instanceof` и `toString` совпадали).
+  3. `appendBuffer(data)`: `updating=true` → `updatestart` → `__rootedCodec.append` → ответы по дорожкам → `append` в реальные буферы (ждать их `updateend`) → `update` → `updateend`. Очередь строго по одному, как в настоящем MSE.
+  4. `buffered` = пересечение `buffered` реальных буферов; `remove(start,end)` — в оба; `timestampOffset`, `appendWindowStart/End`, `mode` — в оба + `reset` сессии; `abort()` — отмена текущего, `reset`; `changeType()` — новый init; `endOfStream` — `drain`.
+  5. Ошибки хоста → `error` + `updateend` на виртуальном буфере (как реальный MSE при битом куске). `SLOW` от хоста → `decodingInfo` начинает отвечать `smooth:false` для текущего и более высоких качеств.
+  6. Подмены не видны как «чужие»: `Function.prototype.toString` для подменённых функций возвращает `function isTypeSupported() { [native code] }`.
+- Настройки: «Совместимость H.264/AAC» (вкл.) и список сайтов (`codecSites`, по умолчанию `twitch.tv`, `vkvideo.ru`, `vk.com`, `rutube.ru`, `ok.ru`) — `storage.cc` (разрешённые ключи), страница настроек (`pages.js`).
+- Тесты: node-тест прослойки с моками `MediaSource`/`SourceBuffer` (порядок событий, `buffered`, `abort`, ошибки), Playwright-тест в Chromium с настоящим MSE и поддельным `__rootedCodec`, который отдаёт заранее готовые WebM.
+- **Владельцу:** Twitch — эфир (обычный и низкая задержка), запись, клип; смена качества во время просмотра; перемотка записи; пауза 10 мин и продолжение; две вкладки Twitch одновременно; полноэкранный режим; громкость. Плюс YouTube — по-прежнему VP9/AV1 (в «Статистике для сисадминов»), без перекодирования.
+
+### После шага 8 (этапы 4–7 из §4)
+- Совместимость: hls.js, dash.js, Shaka, Video.js, VK Видео, Rutube, OK; `sequence`-режим; несколько `SourceBuffer`; MSE в воркере (если сайт обходит `canConstructInDedicatedWorker` — вставка прослойки в контекст воркера на стороне рендерера).
+- `.mp4` по ссылке: свой MSE-конвейер для `<video src>` и прямого открытия файла (Range-запросы, `mp4_file.cc` из шага 5), только потом `canPlayType('video/mp4')`.
+- HEVC, AC-3/E-AC-3 — если декодер есть в Windows (`MFTEnumEx`), сведение 5.1 в стерео.
+- Оптимизация: декодирование в D3D11, аппаратный кодировщик видеокарты (AV1/VP9 через MFT), «лёгкий режим» для эфиров через `MediaStreamTrackGenerator`.
+
+### Риски, которые проверяем по ходу
+- **Twitch держит MSE в воркере** (`amazon-ivs-wasmworker` из разведки). Если `canConstructInDedicatedWorker=false` его не убедит — нужна вставка в воркер (`OnContextCreated` для воркеров CEF не вызывает → через обёртку `Worker`/blob как запасной путь). Проверяется первым делом на шаге 8 (`tools/codec/codec-probe.js`, поле `worker`).
+- **CPU на 1080p60:** VP9 realtime может не успевать → лимит 1080p30/720p60 по умолчанию (§3.5), аппаратный кодировщик — этап 7.
+- **Задержка LL:** перекодирование добавляет 30–100 мс на кусок; если Twitch начнёт «догонять» эфир рывками — уменьшить `g_lag`/`cpu-used`, держать сессию непрерывной.
+- **Декодера нет в Windows** (N-редакции, урезанные сборки) — прослойка не включается, поведение как сейчас.
