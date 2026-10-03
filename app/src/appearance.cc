@@ -117,8 +117,7 @@ void BootLayerApply(CefRefPtr<CefDictionaryValue> layer,std::string* vars,std::s
 
 unsigned int RootedThemeSurfaceArgb(const std::string& scope){
  COLORREF color=RootedCurrentColors().bg;
- auto parsed=CefParseJSON(RootedDesignJson(),JSON_PARSER_RFC);
- auto design=parsed&&parsed->GetType()==VTYPE_DICTIONARY?parsed->GetDictionary():nullptr;
+ auto design=RootedDesignDocument();
  std::string vars,surface,css;BootLayer background;
  if(design){
   BootLayerApply(design,&vars,&surface,&background,&css);
@@ -156,9 +155,7 @@ std::string RootedThemeBootStyle(const std::string& scope){
  RootedColors colors=RootedCurrentColors();
  char bg[8];sprintf_s(bg,"#%02x%02x%02x",GetRValue(colors.bg),GetGValue(colors.bg),GetBValue(colors.bg));
  std::string vars,surface,css;BootLayer background;
- CefRefPtr<CefValue> parsed=CefParseJSON(RootedDesignJson(),JSON_PARSER_RFC);
- CefRefPtr<CefDictionaryValue> design=
-     parsed&&parsed->GetType()==VTYPE_DICTIONARY?parsed->GetDictionary():nullptr;
+ CefRefPtr<CefDictionaryValue> design=RootedDesignDocument();
  if(design){
   BootLayerApply(design,&vars,&surface,&background,&css);
   CefRefPtr<CefDictionaryValue> scopes=design->GetDictionary("scopes");
