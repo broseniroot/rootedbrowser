@@ -61,6 +61,11 @@ bool RootedDesignProfileActivate(const std::string& id,
 
 RootedDesignGeometry RootedDesignCurrentGeometry();
 
+// Parsed snapshot of the active document, re-parsed only when it changes.
+// Shared and READ-ONLY: never modify it (use Copy(false) for a mutable copy).
+// Use it instead of CefParseJSON(RootedDesignJson()) on hot paths.
+CefRefPtr<CefDictionaryValue> RootedDesignDocument();
+
 // A CSS token from the current document (for native drag/devtools colors).
 // Empty means "use the built-in palette".
 std::string RootedDesignToken(const std::string& name);

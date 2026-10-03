@@ -1860,8 +1860,7 @@ CefRect RootedShell::MenuRect() const {
 void RootedShell::BeginMenuMotion(bool show){
   if(!menu_browser_||!menu_ready_)return;
   menu_motion_duration_=240;
-  auto value=CefParseJSON(RootedDesignJson(),JSON_PARSER_RFC);
-  auto design=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;
+  auto design=RootedDesignDocument();
   auto scopes=design?design->GetDictionary("scopes"):nullptr;
   auto menu=scopes?scopes->GetDictionary("menu"):nullptr;
   auto motion=menu?menu->GetDictionary("panelMotion"):nullptr;
