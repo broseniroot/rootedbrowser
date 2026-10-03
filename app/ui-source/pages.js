@@ -270,11 +270,20 @@
     search.disabled = bar.disabled = true;
     const audioViz=$("audioVisualizer");
     if(audioViz){
-      const vizStyle=$("audioVizStyle"),vizScope=$("audioVizScope");
-      const vizSync=(on)=>{if(vizStyle)vizStyle.disabled=!on;if(vizScope)vizScope.disabled=!on;};
-      R.json({cmd:"settingsData"}).then(s=>{const on=s.audioVisualizer!=="0";audioViz.setAttribute("aria-checked",String(on));if(vizStyle){let extra=[];try{extra=JSON.parse(localStorage.getItem("rooted.audioViz.styles")||"[]");}catch{}const want=s.audioVizStyle||"bars";for(const st of Array.isArray(extra)?extra:[]){if(!st||!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(st.id)||[...vizStyle.options].some(o=>o.value===st.id))continue;const o=document.createElement("option");o.value=st.id;o.textContent=String(st.label||st.id).slice(0,48);vizStyle.append(o);}if(![...vizStyle.options].some(o=>o.value===want)){const o=document.createElement("option");o.value=want;o.textContent=want+" (модуль не загружен)";vizStyle.append(o);}vizStyle.value=want;}if(vizScope)vizScope.value=s.audioVizScope||"browser";vizSync(on);}).catch(()=>{});
-      for(const [el,key] of [[vizStyle,"audioVizStyle"],[vizScope,"audioVizScope"]])if(el)el.onchange=async()=>{try{await R.query({cmd:"setSetting",k:key,v:el.value});}catch(e){R.toast(e.message);}};
+      const vizStyle=$("audioVizStyle"),vizScope=$("audioVizScope"),vizOrder=$("audioVizOrder"),vizFade=$("audioVizFade"),vizReset=$("audioVizReset");
+      // Defaults: the same values storage.cc reports for an unset key.
+      const VIZ_DEFAULTS=[["audioVisualizer","1"],["audioVizStyle","bars"],["audioVizScope","browser"],["audioVizOrder","inner"],["audioVizFade","out"]];
+      const vizSync=(on)=>{for(const el of [vizStyle,vizScope,vizOrder,vizFade])if(el)el.disabled=!on;};
+      const vizApply=(s)=>{const on=s.audioVisualizer!=="0";audioViz.setAttribute("aria-checked",String(on));if(vizStyle){let extra=[];try{extra=JSON.parse(localStorage.getItem("rooted.audioViz.styles")||"[]");}catch{}const want=s.audioVizStyle||"bars";for(const st of Array.isArray(extra)?extra:[]){if(!st||!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(st.id)||[...vizStyle.options].some(o=>o.value===st.id))continue;const o=document.createElement("option");o.value=st.id;o.textContent=String(st.label||st.id).slice(0,48);vizStyle.append(o);}if(![...vizStyle.options].some(o=>o.value===want)){const o=document.createElement("option");o.value=want;o.textContent=want+" (модуль не загружен)";vizStyle.append(o);}vizStyle.value=want;}if(vizScope)vizScope.value=s.audioVizScope||"browser";if(vizOrder)vizOrder.value=s.audioVizOrder||"inner";if(vizFade)vizFade.value=s.audioVizFade||"out";vizSync(on);};
+      R.json({cmd:"settingsData"}).then(vizApply).catch(()=>{});
+      for(const [el,key] of [[vizStyle,"audioVizStyle"],[vizScope,"audioVizScope"],[vizOrder,"audioVizOrder"],[vizFade,"audioVizFade"]])if(el)el.onchange=async()=>{try{await R.query({cmd:"setSetting",k:key,v:el.value});}catch(e){R.toast(e.message);}};
       audioViz.onclick=async()=>{if(audioViz.disabled)return;audioViz.disabled=true;const next=audioViz.getAttribute("aria-checked")==="true"?"0":"1";try{await R.query({cmd:"setSetting",k:"audioVisualizer",v:next});audioViz.setAttribute("aria-checked",String(next==="1"));vizSync(next==="1");}catch(e){R.toast(e.message);}finally{audioViz.disabled=false;}};
+      if(vizReset)vizReset.onclick=async()=>{if(vizReset.disabled)return;vizReset.disabled=true;try{for(const [k,v] of VIZ_DEFAULTS)await R.query({cmd:"setSetting",k,v});vizApply(Object.fromEntries(VIZ_DEFAULTS));R.toast("Визуализация сброшена");}catch(e){R.toast(e.message);}finally{vizReset.disabled=false;}};
+    }
+    const lastTabClose=$("lastTabClose");
+    if(lastTabClose){
+      R.json({cmd:"settingsData"}).then(s=>{lastTabClose.value=["confirm","close","keep"].includes(s.lastTabClose)?s.lastTabClose:"confirm";}).catch(()=>{});
+      lastTabClose.onchange=async()=>{try{await R.query({cmd:"setSetting",k:"lastTabClose",v:lastTabClose.value});}catch(e){R.toast(e.message);}};
     }
     function renderAppearance() {
       const pref = R.getAppearance(), design = window.RootedDesign?.get?.(), custom = !!design && Object.keys(design.tokens || {}).length > 0;

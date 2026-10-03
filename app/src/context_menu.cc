@@ -356,7 +356,7 @@ void RootedShell::RunTabContextCommand(int64_t id,int command){
   case TabMenuNewWindow:{if(tabs_.size()<2||incognito_)break;const std::string url=it->url;NewWindowWithUrl(url);CloseTab(id);break;}
   case TabMenuReload:if(it->browser)it->browser->Reload();break;
   case TabMenuMute:ToggleTabAudio(id);break;
-  case TabMenuClose:CloseTab(id);break;
+  case TabMenuClose:CloseTab(id,true);break;
   case TabMenuCloseOthers:{std::vector<int64_t> ids;for(const auto& t:tabs_)if(t.id!=id)ids.push_back(t.id);ActivateTab(id);for(const int64_t x:ids)CloseTab(x);break;}
   case TabMenuCloseRight:{std::vector<int64_t> ids;bool after=false;for(const auto& t:tabs_){if(after)ids.push_back(t.id);if(t.id==id)after=true;}for(const int64_t x:ids)CloseTab(x);break;}
   case TabMenuReopen:ReopenClosedTab();break;

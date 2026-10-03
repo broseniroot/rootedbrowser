@@ -38,6 +38,8 @@ window.__rootedEvent = function (json) {
     state.audioViz = ev.audioViz !== false;
     state.audioVizStyle = /^[a-z0-9][a-z0-9_-]{0,31}$/.test(ev.audioVizStyle || "") ? ev.audioVizStyle : "bars";
     state.audioVizScope = ev.audioVizScope === "tab" ? "tab" : "browser";
+    state.audioVizOrder = ["inner", "outer", "ltr", "rtl"].includes(ev.audioVizOrder) ? ev.audioVizOrder : "inner";
+    state.audioVizFade = ["out", "in", "none"].includes(ev.audioVizFade) ? ev.audioVizFade : "out";
     if (state.audioVizScope === "tab") { const a = state.tabs.find((t) => t.id === state.active); if (!a || !a.audible || a.muted) window.RootedAudioViz?.frame([]); }
     for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id)) closingTabIds.delete(id);
     scheduleRender();
@@ -386,7 +388,9 @@ function renderBar() {
 // The native close is immediate. Visual ghosts animate independently of CEF.
 function closeTab(t, chip) {
   if (closingTabIds.has(t.id)) return;
-  closingTabIds.add(t.id);
+  // Last tab: the core may ask for confirmation (Settings «Закрытие последней
+  // вкладки») and keep it, so it must not vanish optimistically.
+  if (state.tabs.length > 1) closingTabIds.add(t.id);
   scheduleRender();
   window.RootedUI.query({cmd:'closeTab',id:t.id}).catch(error => {
     closingTabIds.delete(t.id); scheduleRender(); toast(error.message || 'Не удалось закрыть вкладку');
@@ -815,24 +819,40 @@ window.RootedAudioViz=(()=>{
    if(p!=='right'){const a=Math.max(leftLimit+6,w.left-gap-cfg.width);size(canvases[0],a,y,Math.floor(w.left-gap-a),h,'0');}
    if(p!=='left'){const b=Math.min(rightLimit-6,w.right+gap+cfg.width);size(canvases[1],w.right+gap,y,Math.floor(b-w.right-gap),h,'0');}}
  }
- // Value of column k (0 = next to the omnibox / centre) out of count.
- const at=(k,count)=>levels[Math.min(levels.length-1,Math.floor(k/count*levels.length))]||0;
- const fade=(g,W,side,color)=>{const grad=g.createLinearGradient(side===0?W:0,0,side===0?0:W,0);grad.addColorStop(0,color);grad.addColorStop(1,'transparent');return grad;};
+ // Settings → «Порядок частот» / «Затухание» (audioVizOrder / audioVizFade).
+ const vizOrder=()=>state.audioVizOrder||'inner',vizFade=()=>state.audioVizFade||'out';
+ // Both halves are drawn (sides / under / behind) — ltr/rtl then span the whole width.
+ const twoSided=()=>cfg.placement!=='left'&&cfg.placement!=='right';
+ // Spectrum position 0..1 (0 = lowest band) of column k (0 = next to the omnibox / centre) out of count on side 0 (left) / 1 (right).
+ function bandPos(k,count,side){
+  const n=Math.max(1,count),o=vizOrder();
+  if(o==='outer')return (n-1-k)/n;
+  if(o!=='ltr'&&o!=='rtl')return k/n;
+  // Screen position left → right; on the left half column 0 is its rightmost column.
+  const both=twoSided(),width=both?2*n:n;
+  const x=side===0?n-1-k:(both?n+k:k);
+  return (o==='ltr'?x:width-1-x)/width;
+ }
+ // Value of column k (0 = next to the omnibox / centre) out of count, on |side| (default left).
+ const at=(k,count,side=0)=>levels[Math.max(0,Math.min(levels.length-1,Math.floor(bandPos(k,count,side)*levels.length)))]||0;
+ // Brightness step 0..1 of column k: 0 = brightest. «К краям» keeps the original look.
+ const fadeT=(k,count)=>{const f=vizFade(),t=k/Math.max(1,count);return f==='none'?0:f==='in'?1-t:t;};
+ const fade=(g,W,side,color)=>{const f=vizFade();if(f==='none')return color;const toEdge=f!=='in',grad=g.createLinearGradient(side===0?W:0,0,side===0?0:W,0);grad.addColorStop(0,toEdge?color:'transparent');grad.addColorStop(1,toEdge?'transparent':color);return grad;};
  const BUILTIN={
   bars(g,W,H,side,dpr,color){const step=Math.max(1,Math.round(cfg.step*dpr)),bw=Math.max(1,Math.min(step,Math.round(cfg.bar*dpr))),count=Math.floor(W/step),a=g.globalAlpha;
-   for(let k=0;k<count;k++){const v=at(k,count),h=Math.max(bw,Math.round(v*H*.9)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*(.6-.42*k/count);g.fillRect(x,Math.round((H-h)/2),bw,h);}},
+   for(let k=0;k<count;k++){const v=at(k,count,side),h=Math.max(bw,Math.round(v*H*.9)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*(.6-.42*fadeT(k,count));g.fillRect(x,Math.round((H-h)/2),bw,h);}},
   wave(g,W,H,side,dpr,color){const count=Math.max(8,Math.floor(W/(cfg.step*dpr))),mid=H/2,pts=[];
-   for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count;pts.push([x,Math.max(dpr,at(k,count)*H*.45)]);}
+   for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count;pts.push([x,Math.max(dpr,at(k,count,side)*H*.45)]);}
    g.fillStyle=fade(g,W,side,color);g.globalAlpha*=.55;g.beginPath();g.moveTo(pts[0][0],mid);
    for(let i=0;i<pts.length-1;i++){const [x0,y0]=pts[i],[x1,y1]=pts[i+1];g.quadraticCurveTo(x0,mid-y0,(x0+x1)/2,mid-(y0+y1)/2);}
    for(let i=pts.length-1;i>0;i--){const [x0,y0]=pts[i],[x1,y1]=pts[i-1];g.quadraticCurveTo(x0,mid+y0,(x0+x1)/2,mid+(y0+y1)/2);}
    g.closePath();g.fill();},
   dots(g,W,H,side,dpr,color){const step=Math.max(2,Math.round((cfg.step+1)*dpr)),size=Math.max(1,Math.min(step,Math.round(cfg.bar*dpr))),rows=Math.max(3,Math.floor(H/step)|1),count=Math.floor(W/step),half=(rows-1)/2,a=g.globalAlpha;
-   for(let k=0;k<count;k++){const v=at(k,count),lit=Math.round(v*half),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*(.65-.45*k/count);
+   for(let k=0;k<count;k++){const v=at(k,count,side),lit=Math.round(v*half),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*(.65-.45*fadeT(k,count));
     for(let r=-lit;r<=lit;r++)g.fillRect(x,Math.round(H/2+r*step-size/2),size,size);}},
   line(g,W,H,side,dpr,color){const count=Math.max(8,Math.floor(W/(Math.max(1,cfg.step-1)*dpr))),mid=H/2;
    g.strokeStyle=fade(g,W,side,color);g.lineWidth=Math.max(1,cfg.bar*.7*dpr);g.lineJoin='round';g.beginPath();
-   for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count,y=mid+(k%2?1:-1)*at(k,count)*H*.42;if(k)g.lineTo(x,y);else g.moveTo(x,y);}
+   for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count,y=mid+(k%2?1:-1)*at(k,count,side)*H*.42;if(k)g.lineTo(x,y);else g.moveTo(x,y);}
    g.stroke();}
  };
  const LABELS={bars:'Полоски',wave:'Волна',dots:'Точки',line:'Линия'};
@@ -841,7 +861,7 @@ window.RootedAudioViz=(()=>{
  function paint(g,W,H,side,dpr,color,id,time){
   const s=custom.get(id);
   if(!s){(BUILTIN[id]||BUILTIN.bars)(g,W,H,side,dpr,color);return;}
-  try{s.draw(g,{width:W,height:H,dpr,side:side===0?'left':'right',levels:levels.slice(),bands:target.slice(),color,time,at,step:cfg.step,bar:cfg.bar,placement:cfg.placement});s.errors=0;}
+  try{s.draw(g,{width:W,height:H,dpr,side:side===0?'left':'right',levels:levels.slice(),bands:target.slice(),color,time,at:(k,count)=>at(k,count,side),fade:(k,count)=>fadeT(k,count),order:vizOrder(),fadeMode:vizFade(),step:cfg.step,bar:cfg.bar,placement:cfg.placement});s.errors=0;}
   catch(e){console.warn('RootedAudioViz style "'+id+'" failed',e);if(++s.errors>=3){custom.delete(id);publish();}}
  }
  function draw(now){
@@ -878,7 +898,7 @@ window.RootedAudioViz=(()=>{
   unregisterStyle(id){const ok=custom.delete(String(id||'').toLowerCase());if(ok)publish();return ok;},
   styles(){return[...Object.keys(BUILTIN).filter(id=>!custom.has(id)).map(id=>({id,label:LABELS[id],builtin:true})),...[...custom].map(([id,s])=>({id,label:s.label,builtin:false,replaces:!!BUILTIN[id]}))];},
   subscribe(fn){if(typeof fn!=='function')throw new TypeError('subscribe(fn)');subs.add(fn);return()=>subs.delete(fn);},
-  config(){return{...cfg,style:styleId(),setting:state.audioVizStyle||'bars',scope:state.audioVizScope||'browser',enabled:enabled()};},
+  config(){return{...cfg,style:styleId(),setting:state.audioVizStyle||'bars',scope:state.audioVizScope||'browser',order:vizOrder(),fade:vizFade(),enabled:enabled()};},
   refresh(){place();}
  });
 })();

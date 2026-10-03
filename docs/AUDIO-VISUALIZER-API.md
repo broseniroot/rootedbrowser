@@ -39,6 +39,13 @@
    выбор пользователя). Неизвестный id → `bars`. Хранение и проверка id —
    `storage.cc`/`storage.h` (`RootedAudioVizStyleId`), отправка в UI — `shell.cc`
    (`SendTabsState`).
+6. **Порядок частот и затухание** (8.9.8.0, «Оформление»).
+   `audioVizOrder`: `inner` (по умолчанию — басы у адресной строки, как раньше),
+   `outer` (басы с краёв), `ltr` (слева направо: басы слева), `rtl` (справа налево).
+   Для `ltr`/`rtl` при двух сторонах спектр идёт через обе половины, при одной — внутри неё.
+   `audioVizFade`: `out` (по умолчанию — гаснет к концу спектра), `in` (наоборот), `none`.
+   Кнопка «Сбросить визуализацию» возвращает: вкл., «Полоски», «Во всём браузере», `inner`, `out`.
+   Проверка значений — `RootedAudioVizOrderId` / `RootedAudioVizFadeId` (`storage.h`).
 
 ### Что такое «стиль»
 
@@ -56,7 +63,7 @@
 | `app/src/audio_visualizer.cc/.h` | WASAPI loopback, БПФ, 24 полосы |
 | `app/src/shell.cc/.h` | рассылка кадров, режим вкладки, настройки в событии `tabs` |
 | `app/src/module_api_v2.cc` | анализатор страницы `__rootedVizTap` |
-| `app/src/storage.cc/.h` | настройки `audioVisualizer`, `audioVizStyle`, `audioVizScope` |
+| `app/src/storage.cc/.h` | настройки `audioVisualizer`, `audioVizStyle`, `audioVizScope`, `audioVizOrder`, `audioVizFade` |
 | `app/src/design_catalog.inc`, `app/ui-source/design-api.js` | элементы `chrome.audioViz*` |
 | `app/ui-source/app.js` | `window.RootedAudioViz`: раскладка, стили, API |
 | `app/ui-source/chrome.css` | базовые стили canvas'ов (появление/исчезание) |
@@ -104,13 +111,15 @@
   После 3 ошибок подряд в `draw` стиль снимается.
 - `unregisterStyle(id)`, `styles()` — список встроенных и зарегистрированных.
 - `subscribe(fn)` → отписка. Каждый кадр: `{bands, levels, time, live, style}`.
-- `config()` — текущая конфигурация (размещение, размеры, выбранный стиль, scope).
+- `config()` — текущая конфигурация (размещение, размеры, выбранный стиль, scope, `order`, `fade`).
 - `refresh()` — пересчитать положение.
 
 `info` в `draw`: `width`, `height` (px canvas'а), `dpr`, `side` (`'left'|'right'`;
 колонка 0 — у адресной строки или в центре), `levels` (сглаженные 0..1), `bands`
-(сырые), `at(k, count)` — уровень для колонки k из count, `color`, `time`, `step`, `bar`,
-`placement`. `ctx.fillStyle`/`strokeStyle` уже равны цвету, `globalAlpha` — прозрачности.
+(сырые), `at(k, count)` — уровень для колонки k из count **уже с учётом порядка частот
+и стороны** (колонка 0 — у адресной строки/в центре, как и раньше), `fade(k, count)` — 0..1,
+насколько «погасить» колонку по настройке затухания (0 — не гасить), `order`, `fadeMode`,
+`color`, `time`, `step`, `bar`, `placement`. `ctx.fillStyle`/`strokeStyle` уже равны цвету, `globalAlpha` — прозрачности.
 Для `under`/`behind` `draw` вызывается дважды — для левой и правой (зеркальной) половины.
 
 Свои стили попадают в «Настройки → Вид визуализации» (список берётся из

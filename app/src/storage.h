@@ -11,6 +11,18 @@
 // Audio visualizer style id (Settings «Вид визуализации»): built-ins
 // bars/wave/dots/line, "theme" (taken from --rooted-audio-viz-style) or a
 // module-registered id matching /^[a-z0-9][a-z0-9_-]{0,31}$/.
+// Visualizer frequency order / fade mode and last-tab-close behaviour
+// (Settings «Порядок частот», «Затухание», «Закрытие последней вкладки»).
+// Unknown values fall back to the defaults.
+inline std::string RootedAudioVizOrderId(const std::string& v) {
+  return (v == "outer" || v == "ltr" || v == "rtl") ? v : std::string("inner");
+}
+inline std::string RootedAudioVizFadeId(const std::string& v) {
+  return (v == "in" || v == "none") ? v : std::string("out");
+}
+inline std::string RootedLastTabCloseMode(const std::string& v) {
+  return (v == "close" || v == "keep") ? v : std::string("confirm");
+}
 inline bool RootedAudioVizStyleId(const std::string& id) {
   if (id.empty() || id.size() > 32) return false;
   for (size_t i = 0; i < id.size(); ++i) {

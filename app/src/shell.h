@@ -454,7 +454,8 @@ class RootedShell {
                      CefWindowInfo& window_info,
                      CefRefPtr<CefClient>& client,
                      CefBrowserSettings& settings);
-  void CloseTab(int64_t id);
+  // user_initiated: ×, Ctrl+W, tab context menu — honours «lastTabClose».
+  void CloseTab(int64_t id, bool user_initiated = false);
   void ActivateTab(int64_t id, bool focus = true);
   void Back();
   void Forward();

@@ -77,6 +77,33 @@ void CloseBrowserDeferred(CefRefPtr<CefBrowser> browser) {
   }
 }
 
+// 8.9.8.0: closed tabs are no longer parked in browser_pool_ (the parked
+// browser leaked its back-history into the next new tab: «Назад» → about:blank).
+// The old pool is kept only behind ROOTED_TAB_POOL=1 for A/B diagnostics.
+bool TabPoolEnabled() {
+  static const bool enabled = [] {
+    wchar_t value[4] = {};
+    const DWORD n = ::GetEnvironmentVariableW(L"ROOTED_TAB_POOL", value, 4);
+    return n == 1 && value[0] == L'1';
+  }();
+  return enabled;
+}
+
+// Tab teardown without the pool: never destroy a browser that is still
+// initialising (CEF 144 observers_ CHECK) or still has DevTools attached.
+// Re-checks every 100 ms; after ~2 s it closes anyway.
+void CloseTabBrowserWhenSafe(CefRefPtr<CefBrowser> browser,
+                             uint64_t not_before, int tries) {
+  if (!browser || !browser->IsValid()) return;
+  const bool young = ::GetTickCount64() < not_before;
+  if (tries < 20 && (young || browser->GetHost()->HasDevTools())) {
+    CefPostDelayedTask(TID_UI, base::BindOnce(&CloseTabBrowserWhenSafe, browser,
+                                              not_before, tries + 1), 100);
+    return;
+  }
+  browser->GetHost()->CloseBrowser(true);
+}
+
 std::string EscapeJson(const std::string& s) {
   std::string out;
   out.reserve(s.size() + 8);
@@ -864,7 +891,7 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
   } else if (cmd == "newTab") {
     shell_->NewTab(dict->GetString("url"));
   } else if (cmd == "closeTab") {
-    shell_->CloseTab(dict->GetInt("id"));
+    shell_->CloseTab(dict->GetInt("id"), true);
   } else if (cmd == "activateTab") {
     shell_->ActivateTab(dict->GetInt("id"), !dict->HasKey("focus") || dict->GetBool("focus"));
   } else if (cmd == "tabContextTarget") {
@@ -2176,13 +2203,21 @@ int64_t RootedShell::NewTab(std::string url, bool activate) {
   return created?new_id:0;
 }
 
-void RootedShell::CloseTab(int64_t id) {
+void RootedShell::CloseTab(int64_t id, bool user_initiated) {
   if (closing_) {
     return;
   }
   TabIt it = Find(id);
   if (it == tabs_.end()) {
     return;
+  }
+  // Settings «Закрытие последней вкладки»: confirm (default) / close / keep.
+  // Only user actions (×, Ctrl+W, tab menu) close the window; automation,
+  // window.close() and bulk closes keep the old «replace with new tab» path.
+  if (user_initiated && tabs_.size() == 1) {
+    const std::string mode = RootedLastTabCloseMode(RootedStorage::Setting("lastTabClose"));
+    if (mode == "close") { CloseAll(); return; }
+    if (mode == "confirm") { ShowCloseConfirm(); return; }
   }
   RootedExternalProtocolInvalidate(main_window_);
   if (it->browser) {
@@ -2199,6 +2234,7 @@ void RootedShell::CloseTab(int64_t id) {
   const bool is_last = false;
   CefRefPtr<CefBrowser> browser = it->browser;
   CefRefPtr<ContentClient> client = it->client;
+  const uint64_t created_at = it->created_at;
 
   // A script-opened tab returns to its opener, even after tab reordering.
   // If that tab was closed, use the adjacent surviving tab instead.
@@ -2210,7 +2246,7 @@ void RootedShell::CloseTab(int64_t id) {
       if (next == tabs_.end()) next = std::prev(it);
     }
   }
-  if(browser)AiTabClosing(browser->GetIdentifier());
+  if(browser){AiTabClosing(browser->GetIdentifier());RootedCloseDevToolsForBrowser(browser->GetIdentifier());}
   auto closed=CefDictionaryValue::Create();closed->SetString("type","aiTabClosed");closed->SetInt("tabId",static_cast<int>(id));
   auto cv=CefValue::Create();cv->SetDictionary(closed);BroadcastAI(CefWriteJSON(cv,JSON_WRITER_DEFAULT));
   tabs_.erase(it);
@@ -2232,15 +2268,18 @@ void RootedShell::CloseTab(int64_t id) {
   if (browser) {
     ::ShowWindow(browser->GetHost()->GetWindowHandle(), SW_HIDE);
     browser->GetHost()->SetAudioMuted(false);
-    // CEF 144 crashes destroying browsers mid-session; park for reuse.
-    if (!incognito_ && browser_pool_.size() < 1 && client && !browser->IsPopup()) {
+    // Legacy pool (ROOTED_TAB_POOL=1 only): park one browser for reuse.
+    if (TabPoolEnabled() && !incognito_ && browser_pool_.size() < 1 && client && !browser->IsPopup()) {
       browser->StopLoad();
       browser->GetMainFrame()->LoadURL("about:blank");
       browser_pool_.push_back(browser);
       pool_clients_.push_back(client);
     } else {
-      CefPostDelayedTask(TID_UI, base::BindOnce(&CloseBrowserDeferred, browser),
-                         300);
+      // At least 300 ms from now (as before) and 800 ms from creation.
+      const uint64_t now = ::GetTickCount64();
+      const uint64_t not_before = created_at + 800 > now ? created_at + 800 : now;
+      CefPostDelayedTask(TID_UI, base::BindOnce(&CloseTabBrowserWhenSafe, browser,
+                                                not_before, 0), 300);
     }
   }
 }
@@ -2653,6 +2692,10 @@ void RootedShell::SendTabsState() {
   json += RootedAudioVizStyleId(viz_style) ? viz_style : "bars";
   json += "\",\"audioVizScope\":\"";
   json += tab_mode ? "tab" : "browser";
+  json += "\",\"audioVizOrder\":\"";
+  json += RootedAudioVizOrderId(RootedStorage::Setting("audioVizOrder"));
+  json += "\",\"audioVizFade\":\"";
+  json += RootedAudioVizFadeId(RootedStorage::Setting("audioVizFade"));
   json += "\"}";
   PushEvent(json);
   // Tab mode: only the active, audible tab runs its page analyser. Calling

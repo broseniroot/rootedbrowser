@@ -437,6 +437,13 @@ void RootedCloseDevTools(RootedShell* shell) {
   for (auto& h : copy) h->RequestClose("owner-close");
 }
 
+void RootedCloseDevToolsForBrowser(int browserId) {
+  auto it = hosts.find(browserId);
+  if (it == hosts.end()) return;
+  std::shared_ptr<Host> h = it->second;
+  if (h) h->RequestClose("tab-close");
+}
+
 // Defer visibility/layout changes from other CEF lifespan handlers as well.
 void RootedRequestDevToolsLayout(RootedShell* shell) {
   for (auto& [id,h] : hosts) if (h->shell == shell && !h->layoutQueued) {
