@@ -36,7 +36,7 @@ window.__rootedEvent = function (json) {
       : [];
     state.showBar = ![false, 0, "0"].includes(ev.showBar);
     state.audioViz = ev.audioViz !== false;
-    state.audioVizStyle = ["bars","wave","dots","line"].includes(ev.audioVizStyle) ? ev.audioVizStyle : "bars";
+    state.audioVizStyle = /^[a-z0-9][a-z0-9_-]{0,31}$/.test(ev.audioVizStyle || "") ? ev.audioVizStyle : "bars";
     state.audioVizScope = ev.audioVizScope === "tab" ? "tab" : "browser";
     if (state.audioVizScope === "tab") { const a = state.tabs.find((t) => t.id === state.active); if (!a || !a.audible || a.muted) window.RootedAudioViz?.frame([]); }
     for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id)) closingTabIds.delete(id);
@@ -776,59 +776,109 @@ if (new URLSearchParams(location.search).get("private") === "1") {
   else mark();
 }
 
-// Audio visualizer beside the omnibox: spectrum bars in the free toolbar space
-// left and right of the address field while a tab plays sound. Frames come
-// from audio_visualizer.cc (~30/s); Settings → «Визуализация звука» turns it off.
+// Audio visualizer beside the omnibox: spectrum in the free toolbar space
+// while a tab plays sound. Frames come from audio_visualizer.cc / the page
+// analyser (~30/s); Settings → «Визуализация звука» turns it off.
+// Design API: chrome.audioViz(.left/.right/.single) + --rooted-audio-viz-* vars.
+// Modules: window.RootedAudioViz.registerStyle/subscribe (docs/AUDIO-VISUALIZER-API.md).
 window.RootedAudioViz=(()=>{
  const bar=$("toolbar"),wrap=$("url-wrap");if(!bar||!wrap)return null;
- const canvases=['left','right'].map(side=>{const c=document.createElement('canvas');c.className='audio-viz audio-viz-'+side;c.setAttribute('aria-hidden','true');bar.append(c);return c;});
- let target=[],levels=[],lastFrame=0,raf=0,color='',colorAt=0;
+ const mk=cls=>{const c=document.createElement('canvas');c.className='audio-viz '+cls;c.setAttribute('aria-hidden','true');c.hidden=true;bar.append(c);return c;};
+ const canvases=[mk('audio-viz-left'),mk('audio-viz-right')],single=mk('audio-viz-single'),all=[...canvases,single];
+ const ID=/^[a-z0-9][a-z0-9_-]{0,31}$/,PLACEMENTS=['sides','left','right','under','behind'];
+ let target=[],levels=[],lastFrame=0,raf=0,cfgAt=0,cfgSig='';
+ let cfg={style:'',color:'#7ee0b0',placement:'sides',width:180,gap:8,height:0,opacity:1,step:4,bar:2};
+ const custom=new Map(),subs=new Set();
  const enabled=()=>state.audioViz!==false&&tabMotion()&&!verticalTabs();
- // Theme / accent can change while sound plays: re-read the accent a few times a second.
- function readColor(now){color=getComputedStyle(wrap).getPropertyValue('--accent').trim()||getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#7ee0b0';colorAt=now;}
+ const num=(cs,name,def,lo,hi)=>{const v=parseFloat(cs.getPropertyValue(name));return Number.isFinite(v)?Math.max(lo,Math.min(hi,v)):def;};
+ const str=(cs,name)=>cs.getPropertyValue(name).trim().replace(/^["']|["']$/g,'');
+ // Theme / accent / module CSS can change while sound plays: re-read a few times a second.
+ function readConfig(now){
+  cfgAt=now;const cs=getComputedStyle(single),accent=getComputedStyle(wrap).getPropertyValue('--accent').trim()||getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#7ee0b0';
+  const placement=str(cs,'--rooted-audio-viz-placement');
+  cfg={style:str(cs,'--rooted-audio-viz-style').toLowerCase(),color:str(cs,'--rooted-audio-viz-color')||accent,placement:PLACEMENTS.includes(placement)?placement:'sides',
+   width:num(cs,'--rooted-audio-viz-width',180,24,600),gap:num(cs,'--rooted-audio-viz-gap',8,0,64),height:num(cs,'--rooted-audio-viz-height',0,0,96),
+   opacity:num(cs,'--rooted-audio-viz-opacity',placement==='behind'?.22:1,0,1),step:num(cs,'--rooted-audio-viz-step',4,1,32),bar:num(cs,'--rooted-audio-viz-bar',2,1,32)};
+  for(const c of all){const own=getComputedStyle(c);c._color=str(own,'--rooted-audio-viz-color')||cfg.color;c._alpha=num(own,'--rooted-audio-viz-opacity',cfg.opacity,0,1);}
+  const sig=[cfg.placement,cfg.width,cfg.gap,cfg.height].join('|');if(sig!==cfgSig){cfgSig=sig;return true;}return false;
+ }
  function place(){
+  readConfig(performance.now());
   const tb=bar.getBoundingClientRect(),w=wrap.getBoundingClientRect();let leftLimit=tb.left,rightLimit=tb.right;
   for(const child of bar.children){if(child.classList.contains('audio-viz')||child===wrap||child.hidden)continue;const r=child.getBoundingClientRect();if(!r.width)continue;if(r.right<=w.left+1)leftLimit=Math.max(leftLimit,r.right);else if(r.left>=w.right-1)rightLimit=Math.min(rightLimit,r.left);}
-  const height=Math.max(12,Math.round(w.height+4)),top=Math.round(w.top-tb.top-2),dpr=devicePixelRatio||1;
-  const spans=[[Math.max(leftLimit+6,w.left-8-180),w.left-8],[w.right+8,Math.min(rightLimit-6,w.right+8+180)]];
-  canvases.forEach((c,i)=>{const [a,b]=spans[i],width=Math.floor(b-a);c.hidden=width<24;if(c.hidden)return;Object.assign(c.style,{left:Math.round(a-tb.left)+'px',top:top+'px',width:width+'px',height:height+'px'});const pw=Math.round(width*dpr),ph=Math.round(height*dpr);if(c.width!==pw||c.height!==ph){c.width=pw;c.height=ph;}});
-  readColor(performance.now());
+  const dpr=devicePixelRatio||1,p=cfg.placement,gap=cfg.gap;
+  const size=(c,x,y,width,height,z)=>{c.hidden=width<24||height<2;if(c.hidden)return;Object.assign(c.style,{left:Math.round(x-tb.left)+'px',top:Math.round(y-tb.top)+'px',width:width+'px',height:height+'px',zIndex:z});const pw=Math.round(width*dpr),ph=Math.round(height*dpr);if(c.width!==pw||c.height!==ph){c.width=pw;c.height=ph;}};
+  for(const c of all)c.hidden=true;
+  if(p==='under'){const h=cfg.height||4;size(single,w.left+8,w.bottom-h-1,Math.floor(w.width-16),h,'1');}
+  else if(p==='behind'){const a=Math.max(leftLimit+6,w.left-gap-cfg.width),b=Math.min(rightLimit-6,w.right+gap+cfg.width),h=cfg.height||Math.round(w.height+8);size(single,a,w.top+(w.height-h)/2,Math.floor(b-a),h,'0');}
+  else{const h=cfg.height||Math.max(12,Math.round(w.height+4)),y=w.top+(w.height-h)/2;
+   if(p!=='right'){const a=Math.max(leftLimit+6,w.left-gap-cfg.width);size(canvases[0],a,y,Math.floor(w.left-gap-a),h,'0');}
+   if(p!=='left'){const b=Math.min(rightLimit-6,w.right+gap+cfg.width);size(canvases[1],w.right+gap,y,Math.floor(b-w.right-gap),h,'0');}}
  }
- // Value of column k (0 = next to the omnibox) out of count.
+ // Value of column k (0 = next to the omnibox / centre) out of count.
  const at=(k,count)=>levels[Math.min(levels.length-1,Math.floor(k/count*levels.length))]||0;
- const STYLES={
-  bars(g,W,H,side,dpr){const step=Math.round(4*dpr),bw=Math.max(1,Math.round(2*dpr)),count=Math.floor(W/step);
-   for(let k=0;k<count;k++){const v=at(k,count),h=Math.max(bw,Math.round(v*H*.9)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=.6-.42*k/count;g.fillRect(x,Math.round((H-h)/2),bw,h);}},
-  wave(g,W,H,side,dpr){const count=Math.max(8,Math.floor(W/(4*dpr))),mid=H/2,pts=[];
+ const fade=(g,W,side,color)=>{const grad=g.createLinearGradient(side===0?W:0,0,side===0?0:W,0);grad.addColorStop(0,color);grad.addColorStop(1,'transparent');return grad;};
+ const BUILTIN={
+  bars(g,W,H,side,dpr,color){const step=Math.max(1,Math.round(cfg.step*dpr)),bw=Math.max(1,Math.min(step,Math.round(cfg.bar*dpr))),count=Math.floor(W/step),a=g.globalAlpha;
+   for(let k=0;k<count;k++){const v=at(k,count),h=Math.max(bw,Math.round(v*H*.9)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*(.6-.42*k/count);g.fillRect(x,Math.round((H-h)/2),bw,h);}},
+  wave(g,W,H,side,dpr,color){const count=Math.max(8,Math.floor(W/(cfg.step*dpr))),mid=H/2,pts=[];
    for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count;pts.push([x,Math.max(dpr,at(k,count)*H*.45)]);}
-   const grad=g.createLinearGradient(side===0?W:0,0,side===0?0:W,0);grad.addColorStop(0,color);grad.addColorStop(1,'transparent');
-   g.fillStyle=grad;g.globalAlpha=.55;g.beginPath();g.moveTo(pts[0][0],mid);
+   g.fillStyle=fade(g,W,side,color);g.globalAlpha*=.55;g.beginPath();g.moveTo(pts[0][0],mid);
    for(let i=0;i<pts.length-1;i++){const [x0,y0]=pts[i],[x1,y1]=pts[i+1];g.quadraticCurveTo(x0,mid-y0,(x0+x1)/2,mid-(y0+y1)/2);}
    for(let i=pts.length-1;i>0;i--){const [x0,y0]=pts[i],[x1,y1]=pts[i-1];g.quadraticCurveTo(x0,mid+y0,(x0+x1)/2,mid+(y0+y1)/2);}
-   g.closePath();g.fill();g.globalAlpha=1;},
-  dots(g,W,H,side,dpr){const step=Math.round(5*dpr),size=Math.max(1,Math.round(2*dpr)),rows=Math.max(3,Math.floor(H/step)|1),count=Math.floor(W/step),half=(rows-1)/2;
-   for(let k=0;k<count;k++){const v=at(k,count),lit=Math.round(v*half),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=.65-.45*k/count;
-    for(let r=-lit;r<=lit;r++)g.fillRect(x,Math.round(H/2+r*step-size/2),size,size);}g.globalAlpha=1;},
-  line(g,W,H,side,dpr){const count=Math.max(8,Math.floor(W/(3*dpr))),mid=H/2;
-   const grad=g.createLinearGradient(side===0?W:0,0,side===0?0:W,0);grad.addColorStop(0,color);grad.addColorStop(1,'transparent');
-   g.strokeStyle=grad;g.lineWidth=Math.max(1,1.4*dpr);g.lineJoin='round';g.beginPath();
+   g.closePath();g.fill();},
+  dots(g,W,H,side,dpr,color){const step=Math.max(2,Math.round((cfg.step+1)*dpr)),size=Math.max(1,Math.min(step,Math.round(cfg.bar*dpr))),rows=Math.max(3,Math.floor(H/step)|1),count=Math.floor(W/step),half=(rows-1)/2,a=g.globalAlpha;
+   for(let k=0;k<count;k++){const v=at(k,count),lit=Math.round(v*half),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*(.65-.45*k/count);
+    for(let r=-lit;r<=lit;r++)g.fillRect(x,Math.round(H/2+r*step-size/2),size,size);}},
+  line(g,W,H,side,dpr,color){const count=Math.max(8,Math.floor(W/(Math.max(1,cfg.step-1)*dpr))),mid=H/2;
+   g.strokeStyle=fade(g,W,side,color);g.lineWidth=Math.max(1,cfg.bar*.7*dpr);g.lineJoin='round';g.beginPath();
    for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count,y=mid+(k%2?1:-1)*at(k,count)*H*.42;if(k)g.lineTo(x,y);else g.moveTo(x,y);}
    g.stroke();}
  };
+ const LABELS={bars:'Полоски',wave:'Волна',dots:'Точки',line:'Линия'};
+ function styleId(){let id=state.audioVizStyle||'bars';if(id==='theme')id=ID.test(cfg.style)?cfg.style:'bars';return custom.has(id)||BUILTIN[id]?id:'bars';}
+ function publish(){try{localStorage.setItem('rooted.audioViz.styles',JSON.stringify([...custom].filter(([id])=>!BUILTIN[id]).map(([id,s])=>({id,label:s.label}))));}catch{}}
+ function paint(g,W,H,side,dpr,color,id,time){
+  const s=custom.get(id);
+  if(!s){(BUILTIN[id]||BUILTIN.bars)(g,W,H,side,dpr,color);return;}
+  try{s.draw(g,{width:W,height:H,dpr,side:side===0?'left':'right',levels:levels.slice(),bands:target.slice(),color,time,at,step:cfg.step,bar:cfg.bar,placement:cfg.placement});s.errors=0;}
+  catch(e){console.warn('RootedAudioViz style "'+id+'" failed',e);if(++s.errors>=3){custom.delete(id);publish();}}
+ }
  function draw(now){
   raf=0;const stale=now-lastFrame>250;let alive=false;
-  if(now-colorAt>300)readColor(now);
+  if(now-cfgAt>300&&readConfig(now))place();
   for(let i=0;i<target.length;i++){const goal=stale?0:target[i]||0,cur=levels[i]||0;levels[i]=goal>cur?cur+(goal-cur)*.55:cur+(goal-cur)*.12;if(levels[i]>.01)alive=true;}
-  const paint=STYLES[state.audioVizStyle]||STYLES.bars;
-  canvases.forEach((c,side)=>{if(c.hidden)return;const g=c.getContext('2d'),dpr=devicePixelRatio||1,W=c.width,H=c.height;g.clearRect(0,0,W,H);if(!levels.length)return;g.globalAlpha=1;g.fillStyle=color;paint(g,W,H,side,dpr);g.globalAlpha=1;});
-  for(const c of canvases)c.classList.toggle('live',alive);
+  const id=styleId(),dpr=devicePixelRatio||1;
+  for(const c of all){if(c.hidden)continue;const g=c.getContext('2d'),W=c.width,H=c.height;g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);if(!levels.length)continue;
+   const halves=c===single?[[0,Math.floor(W/2)],[1,Math.ceil(W/2)]]:[[c===canvases[0]?0:1,W]];
+   for(const [side,hw] of halves){g.save();if(c===single){const x0=side===0?0:W-hw;g.beginPath();g.rect(x0,0,hw,H);g.clip();g.translate(x0,0);}
+    g.globalAlpha=c._alpha??cfg.opacity;g.fillStyle=g.strokeStyle=c._color||cfg.color;paint(g,hw,H,side,dpr,c._color||cfg.color,id,now);g.restore();}}
+  for(const c of all)c.classList.toggle('live',alive);
+  if(subs.size){const info={bands:target.slice(),levels:levels.slice(),time:now,live:alive,style:id};for(const fn of subs){try{fn(info);}catch(e){console.warn('RootedAudioViz subscriber failed',e);subs.delete(fn);}}}
   if(alive||!stale)raf=requestAnimationFrame(draw);else{levels=[];target=[];}
  }
  new ResizeObserver(place).observe(bar);addEventListener('resize',place,{passive:true});
- return{frame(bands){
-  if(!enabled()||!Array.isArray(bands)){target=[];if(!raf&&levels.length)raf=requestAnimationFrame(draw);return;}
-  if(!levels.length)place();
-  target=bands.map(v=>Math.max(0,Math.min(1,+v||0)));lastFrame=performance.now();if(!bands.length)lastFrame=0;
-  if(!raf)raf=requestAnimationFrame(draw);
- }};
+ publish();
+ return Object.freeze({
+  frame(bands){
+   if(!enabled()||!Array.isArray(bands)){target=[];if(!raf&&levels.length)raf=requestAnimationFrame(draw);return;}
+   if(!levels.length)place();
+   target=bands.slice(0,128).map(v=>Math.max(0,Math.min(1,+v||0)));lastFrame=performance.now();if(!bands.length)lastFrame=0;
+   if(!raf)raf=requestAnimationFrame(draw);
+  },
+  // registerStyle('neon',{label:'Неон',draw(ctx,info){...}}) → unregister(). Re-registering a custom id
+  // replaces it (ui.mount js re-runs); {replace:true} is needed to override a built-in id.
+  registerStyle(id,spec,opts){
+   id=String(id||'').toLowerCase();if(!ID.test(id)||id==='theme')throw new TypeError('audioViz style id must match /^[a-z0-9][a-z0-9_-]{0,31}$/');
+   if(!spec||typeof spec.draw!=='function')throw new TypeError('audioViz style needs draw(ctx, info)');
+   if(BUILTIN[id]&&!custom.has(id)&&!(opts&&opts.replace))throw new Error('audioViz style "'+id+'" is built in; pass {replace:true} to override it');
+   const entry={label:String(spec.label||LABELS[id]||id).slice(0,48),draw:spec.draw,errors:0};custom.set(id,entry);publish();
+   return()=>{if(custom.get(id)===entry){custom.delete(id);publish();}};
+  },
+  unregisterStyle(id){const ok=custom.delete(String(id||'').toLowerCase());if(ok)publish();return ok;},
+  styles(){return[...Object.keys(BUILTIN).filter(id=>!custom.has(id)).map(id=>({id,label:LABELS[id],builtin:true})),...[...custom].map(([id,s])=>({id,label:s.label,builtin:false,replaces:!!BUILTIN[id]}))];},
+  subscribe(fn){if(typeof fn!=='function')throw new TypeError('subscribe(fn)');subs.add(fn);return()=>subs.delete(fn);},
+  config(){return{...cfg,style:styleId(),setting:state.audioVizStyle||'bars',scope:state.audioVizScope||'browser',enabled:enabled()};},
+  refresh(){place();}
+ });
 })();

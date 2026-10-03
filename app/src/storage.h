@@ -8,6 +8,19 @@
 // the CEF UI thread (OnQuery / client callbacks). The API is intentionally
 // narrow so the JSON backend can later be swapped for SQLite (TODO Ф2) or a
 // DPAPI-protected password store without touching callers.
+// Audio visualizer style id (Settings «Вид визуализации»): built-ins
+// bars/wave/dots/line, "theme" (taken from --rooted-audio-viz-style) or a
+// module-registered id matching /^[a-z0-9][a-z0-9_-]{0,31}$/.
+inline bool RootedAudioVizStyleId(const std::string& id) {
+  if (id.empty() || id.size() > 32) return false;
+  for (size_t i = 0; i < id.size(); ++i) {
+    const char c = id[i];
+    const bool alnum = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    if (!alnum && (i == 0 || (c != '_' && c != '-'))) return false;
+  }
+  return true;
+}
+
 class RootedStorage {
  public:
   static std::wstring DataDir();

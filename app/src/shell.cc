@@ -2650,7 +2650,7 @@ void RootedShell::SendTabsState() {
   json += ",\"audioViz\":";
   json += audio_viz ? "true" : "false";
   json += ",\"audioVizStyle\":\"";
-  json += viz_style == "wave" || viz_style == "dots" || viz_style == "line" ? viz_style : "bars";
+  json += RootedAudioVizStyleId(viz_style) ? viz_style : "bars";
   json += "\",\"audioVizScope\":\"";
   json += tab_mode ? "tab" : "browser";
   json += "\"}";
