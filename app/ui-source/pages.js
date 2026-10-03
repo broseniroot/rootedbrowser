@@ -270,8 +270,11 @@
     search.disabled = bar.disabled = true;
     const audioViz=$("audioVisualizer");
     if(audioViz){
-      R.json({cmd:"settingsData"}).then(s=>audioViz.setAttribute("aria-checked",String(s.audioVisualizer!=="0"))).catch(()=>{});
-      audioViz.onclick=async()=>{if(audioViz.disabled)return;audioViz.disabled=true;const next=audioViz.getAttribute("aria-checked")==="true"?"0":"1";try{await R.query({cmd:"setSetting",k:"audioVisualizer",v:next});audioViz.setAttribute("aria-checked",String(next==="1"));}catch(e){R.toast(e.message);}finally{audioViz.disabled=false;}};
+      const vizStyle=$("audioVizStyle"),vizScope=$("audioVizScope");
+      const vizSync=(on)=>{if(vizStyle)vizStyle.disabled=!on;if(vizScope)vizScope.disabled=!on;};
+      R.json({cmd:"settingsData"}).then(s=>{const on=s.audioVisualizer!=="0";audioViz.setAttribute("aria-checked",String(on));if(vizStyle)vizStyle.value=s.audioVizStyle||"bars";if(vizScope)vizScope.value=s.audioVizScope||"browser";vizSync(on);}).catch(()=>{});
+      for(const [el,key] of [[vizStyle,"audioVizStyle"],[vizScope,"audioVizScope"]])if(el)el.onchange=async()=>{try{await R.query({cmd:"setSetting",k:key,v:el.value});}catch(e){R.toast(e.message);}};
+      audioViz.onclick=async()=>{if(audioViz.disabled)return;audioViz.disabled=true;const next=audioViz.getAttribute("aria-checked")==="true"?"0":"1";try{await R.query({cmd:"setSetting",k:"audioVisualizer",v:next});audioViz.setAttribute("aria-checked",String(next==="1"));vizSync(next==="1");}catch(e){R.toast(e.message);}finally{audioViz.disabled=false;}};
     }
     function renderAppearance() {
       const pref = R.getAppearance(), design = window.RootedDesign?.get?.(), custom = !!design && Object.keys(design.tokens || {}).length > 0;

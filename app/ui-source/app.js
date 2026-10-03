@@ -36,6 +36,9 @@ window.__rootedEvent = function (json) {
       : [];
     state.showBar = ![false, 0, "0"].includes(ev.showBar);
     state.audioViz = ev.audioViz !== false;
+    state.audioVizStyle = ["bars","wave","dots","line"].includes(ev.audioVizStyle) ? ev.audioVizStyle : "bars";
+    state.audioVizScope = ev.audioVizScope === "tab" ? "tab" : "browser";
+    if (state.audioVizScope === "tab") { const a = state.tabs.find((t) => t.id === state.active); if (!a || !a.audible || a.muted) window.RootedAudioViz?.frame([]); }
     for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id)) closingTabIds.delete(id);
     scheduleRender();
     refreshShields();
@@ -779,22 +782,45 @@ if (new URLSearchParams(location.search).get("private") === "1") {
 window.RootedAudioViz=(()=>{
  const bar=$("toolbar"),wrap=$("url-wrap");if(!bar||!wrap)return null;
  const canvases=['left','right'].map(side=>{const c=document.createElement('canvas');c.className='audio-viz audio-viz-'+side;c.setAttribute('aria-hidden','true');bar.append(c);return c;});
- let target=[],levels=[],lastFrame=0,raf=0,color='';
+ let target=[],levels=[],lastFrame=0,raf=0,color='',colorAt=0;
  const enabled=()=>state.audioViz!==false&&tabMotion()&&!verticalTabs();
+ // Theme / accent can change while sound plays: re-read the accent a few times a second.
+ function readColor(now){color=getComputedStyle(wrap).getPropertyValue('--accent').trim()||getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#7ee0b0';colorAt=now;}
  function place(){
   const tb=bar.getBoundingClientRect(),w=wrap.getBoundingClientRect();let leftLimit=tb.left,rightLimit=tb.right;
   for(const child of bar.children){if(child.classList.contains('audio-viz')||child===wrap||child.hidden)continue;const r=child.getBoundingClientRect();if(!r.width)continue;if(r.right<=w.left+1)leftLimit=Math.max(leftLimit,r.right);else if(r.left>=w.right-1)rightLimit=Math.min(rightLimit,r.left);}
   const height=Math.max(12,Math.round(w.height+4)),top=Math.round(w.top-tb.top-2),dpr=devicePixelRatio||1;
   const spans=[[Math.max(leftLimit+6,w.left-8-180),w.left-8],[w.right+8,Math.min(rightLimit-6,w.right+8+180)]];
   canvases.forEach((c,i)=>{const [a,b]=spans[i],width=Math.floor(b-a);c.hidden=width<24;if(c.hidden)return;Object.assign(c.style,{left:Math.round(a-tb.left)+'px',top:top+'px',width:width+'px',height:height+'px'});const pw=Math.round(width*dpr),ph=Math.round(height*dpr);if(c.width!==pw||c.height!==ph){c.width=pw;c.height=ph;}});
-  color=getComputedStyle(wrap).getPropertyValue('--accent').trim()||getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#7ee0b0';
+  readColor(performance.now());
  }
+ // Value of column k (0 = next to the omnibox) out of count.
+ const at=(k,count)=>levels[Math.min(levels.length-1,Math.floor(k/count*levels.length))]||0;
+ const STYLES={
+  bars(g,W,H,side,dpr){const step=Math.round(4*dpr),bw=Math.max(1,Math.round(2*dpr)),count=Math.floor(W/step);
+   for(let k=0;k<count;k++){const v=at(k,count),h=Math.max(bw,Math.round(v*H*.9)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=.6-.42*k/count;g.fillRect(x,Math.round((H-h)/2),bw,h);}},
+  wave(g,W,H,side,dpr){const count=Math.max(8,Math.floor(W/(4*dpr))),mid=H/2,pts=[];
+   for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count;pts.push([x,Math.max(dpr,at(k,count)*H*.45)]);}
+   const grad=g.createLinearGradient(side===0?W:0,0,side===0?0:W,0);grad.addColorStop(0,color);grad.addColorStop(1,'transparent');
+   g.fillStyle=grad;g.globalAlpha=.55;g.beginPath();g.moveTo(pts[0][0],mid);
+   for(let i=0;i<pts.length-1;i++){const [x0,y0]=pts[i],[x1,y1]=pts[i+1];g.quadraticCurveTo(x0,mid-y0,(x0+x1)/2,mid-(y0+y1)/2);}
+   for(let i=pts.length-1;i>0;i--){const [x0,y0]=pts[i],[x1,y1]=pts[i-1];g.quadraticCurveTo(x0,mid+y0,(x0+x1)/2,mid+(y0+y1)/2);}
+   g.closePath();g.fill();g.globalAlpha=1;},
+  dots(g,W,H,side,dpr){const step=Math.round(5*dpr),size=Math.max(1,Math.round(2*dpr)),rows=Math.max(3,Math.floor(H/step)|1),count=Math.floor(W/step),half=(rows-1)/2;
+   for(let k=0;k<count;k++){const v=at(k,count),lit=Math.round(v*half),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=.65-.45*k/count;
+    for(let r=-lit;r<=lit;r++)g.fillRect(x,Math.round(H/2+r*step-size/2),size,size);}g.globalAlpha=1;},
+  line(g,W,H,side,dpr){const count=Math.max(8,Math.floor(W/(3*dpr))),mid=H/2;
+   const grad=g.createLinearGradient(side===0?W:0,0,side===0?0:W,0);grad.addColorStop(0,color);grad.addColorStop(1,'transparent');
+   g.strokeStyle=grad;g.lineWidth=Math.max(1,1.4*dpr);g.lineJoin='round';g.beginPath();
+   for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count,y=mid+(k%2?1:-1)*at(k,count)*H*.42;if(k)g.lineTo(x,y);else g.moveTo(x,y);}
+   g.stroke();}
+ };
  function draw(now){
   raf=0;const stale=now-lastFrame>250;let alive=false;
+  if(now-colorAt>300)readColor(now);
   for(let i=0;i<target.length;i++){const goal=stale?0:target[i]||0,cur=levels[i]||0;levels[i]=goal>cur?cur+(goal-cur)*.55:cur+(goal-cur)*.12;if(levels[i]>.01)alive=true;}
-  canvases.forEach((c,side)=>{if(c.hidden)return;const g=c.getContext('2d'),dpr=devicePixelRatio||1,W=c.width,H=c.height,step=Math.round(4*dpr),bw=Math.max(1,Math.round(2*dpr)),count=Math.floor(W/step);g.clearRect(0,0,W,H);if(!levels.length)return;g.fillStyle=color;
-   for(let k=0;k<count;k++){const band=Math.min(levels.length-1,Math.floor(k/count*levels.length)),v=levels[band]||0,h=Math.max(bw,Math.round(v*H*.9)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=.6-.42*k/count;g.fillRect(x,Math.round((H-h)/2),bw,h);}
-  });
+  const paint=STYLES[state.audioVizStyle]||STYLES.bars;
+  canvases.forEach((c,side)=>{if(c.hidden)return;const g=c.getContext('2d'),dpr=devicePixelRatio||1,W=c.width,H=c.height;g.clearRect(0,0,W,H);if(!levels.length)return;g.globalAlpha=1;g.fillStyle=color;paint(g,W,H,side,dpr);g.globalAlpha=1;});
   for(const c of canvases)c.classList.toggle('live',alive);
   if(alive||!stale)raf=requestAnimationFrame(draw);else{levels=[];target=[];}
  }

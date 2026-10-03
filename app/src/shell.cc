@@ -730,7 +730,7 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
                                bool,
                                CefRefPtr<Callback> callback) {
   CEF_REQUIRE_UI_THREAD();
-  if(frame&&frame->IsMain()&&!RootedTrustedPage(frame->GetURL().ToString())){auto value=CefParseJSON(request,JSON_PARSER_RFC);auto d=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;if(d&&d->GetString("cmd")=="moduleMediaReport")return RootedModuleV2MediaReport(shell_,browser,d,callback);if(d&&d->GetString("cmd")=="modulePageEvent")return RootedModuleExtPageEvent(shell_,browser,d,callback);callback->Failure(-3,"forbidden");return true;}
+  if(frame&&frame->IsMain()&&!RootedTrustedPage(frame->GetURL().ToString())){auto value=CefParseJSON(request,JSON_PARSER_RFC);auto d=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;if(d&&d->GetString("cmd")=="moduleMediaReport")return RootedModuleV2MediaReport(shell_,browser,d,callback);if(d&&d->GetString("cmd")=="audioVizBands")return shell_->OnPageAudioViz(browser,d,callback);if(d&&d->GetString("cmd")=="modulePageEvent")return RootedModuleExtPageEvent(shell_,browser,d,callback);callback->Failure(-3,"forbidden");return true;}
   // Security gate: window.cefQuery() is injected into EVERY renderer context
   // (RootedApp::OnContextCreated has no scheme filter), so without this check
   // any web page could drive the shell — close tabs/windows, navigate, spawn
@@ -1100,12 +1100,29 @@ void RootedShell::BroadcastAI(const std::string& json) {
   for(auto [hwnd,s]:g_shells)if(!s->closing_)s->AiEvent(json);
 }
 void RootedShell::BroadcastAudioViz(const std::string& json) {
+  // Loopback frames: the whole browser mix.
   const bool silence = json.find("[]") != std::string::npos;
+  const bool tab_mode = AudioVizTabMode();
+  int audible_total = 0;
+  for (auto [hwnd, s] : g_shells) {
+    if (s->closing_) continue;
+    for (const auto& t : s->tabs_) if (t.audible && !t.muted) ++audible_total;
+  }
   for (auto [hwnd, s] : g_shells) {
     if (s->closing_ || ::IsIconic(hwnd)) continue;
-    bool playing = false;
-    for (const auto& t : s->tabs_) if (t.audible && !t.muted) { playing = true; break; }
-    if (playing || silence) s->PushEvent(json);
+    if (!tab_mode) {
+      bool playing = false;
+      for (const auto& t : s->tabs_) if (t.audible && !t.muted) { playing = true; break; }
+      if (playing || silence) s->PushEvent(json);
+      continue;
+    }
+    // Tab mode: the mix belongs to the active tab only if it is the one
+    // sound source of the whole browser, and only while its own page
+    // analyser is not delivering (unsupported page / not started yet).
+    if (s->PageVizLive()) continue;
+    auto active = s->Find(s->active_id_);
+    const bool own = active != s->tabs_.end() && active->audible && !active->muted && audible_total == 1;
+    if (own || silence) s->PushEvent(json);
   }
 }
 bool RootedShell::AnyAudibleTab() {
@@ -1114,6 +1131,58 @@ bool RootedShell::AnyAudibleTab() {
     for (const auto& t : s->tabs_) if (t.audible && !t.muted) return true;
   }
   return false;
+}
+bool RootedShell::AudioVizTabMode() { return RootedStorage::Setting("audioVizScope") == "tab"; }
+bool RootedShell::AudioLoopbackWanted() {
+  if (RootedStorage::Setting("audioVisualizer") == "0") return false;
+  if (!AudioVizTabMode()) return AnyAudibleTab();
+  int audible_total = 0;
+  bool active_single = false;
+  for (auto [hwnd, s] : g_shells) {
+    if (s->closing_) continue;
+    for (const auto& t : s->tabs_) {
+      if (!t.audible || t.muted) continue;
+      ++audible_total;
+      if (t.id == s->active_id_ && !s->PageVizLive()) active_single = true;
+    }
+  }
+  return audible_total == 1 && active_single;
+}
+bool RootedShell::OnPageAudioViz(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> request,
+                                 CefRefPtr<CefMessageRouterBrowserSide::Callback> callback) {
+  CEF_REQUIRE_UI_THREAD();
+  const int64_t id = TabIdForBrowser(browser);
+  auto bands = request->GetList("bands");
+  if (!id || !bands || bands->GetSize() > 64) { callback->Failure(-2, "invalid audio frame"); return true; }
+  // Stale frames from a tab that is no longer the tapped active tab are dropped.
+  if (id != viz_tap_tab_ || id != active_id_ || !AudioVizTabMode() || RootedStorage::Setting("audioVisualizer") == "0") {
+    callback->Success("{}");
+    return true;
+  }
+  const bool was_live = PageVizLive();
+  if (request->GetBool("unsupported")) {
+    page_viz_tab_ = 0;
+    page_viz_time_ = 0;
+    RootedAudioVisualizerSetActive(AudioLoopbackWanted());
+    callback->Success("{}");
+    return true;
+  }
+  std::string json = "{\"type\":\"audioViz\",\"source\":\"tab\",\"bands\":[";
+  for (size_t i = 0; i < bands->GetSize(); ++i) {
+    double v = bands->GetType(i) == VTYPE_INT ? bands->GetInt(i) : bands->GetType(i) == VTYPE_DOUBLE ? bands->GetDouble(i) : 0.0;
+    if (!(v >= 0.0)) v = 0.0;
+    if (v > 1.0) v = 1.0;
+    char buffer[16];
+    std::snprintf(buffer, sizeof(buffer), "%s%.2f", i ? "," : "", v);
+    json += buffer;
+  }
+  json += "]}";
+  page_viz_tab_ = id;
+  page_viz_time_ = ::GetTickCount64();
+  if (main_window_ && !::IsIconic(main_window_)) PushEvent(json);
+  if (!was_live) RootedAudioVisualizerSetActive(AudioLoopbackWanted());
+  callback->Success("{}");
+  return true;
 }
 bool UIClient::OnPreKeyEvent(CefRefPtr<CefBrowser>,const CefKeyEvent& e,CefEventHandle,bool*) {
   return shell_->HandleGlobalKey(e);
@@ -2576,11 +2645,36 @@ void RootedShell::SendTabsState() {
   json += ",\"showBar\":";
   json += RootedStorage::Setting("showBar") == "0" ? "false" : "true";
   const bool audio_viz = RootedStorage::Setting("audioVisualizer") != "0";
+  const std::string viz_style = RootedStorage::Setting("audioVizStyle");
+  const bool tab_mode = AudioVizTabMode();
   json += ",\"audioViz\":";
   json += audio_viz ? "true" : "false";
-  json += "}";
+  json += ",\"audioVizStyle\":\"";
+  json += viz_style == "wave" || viz_style == "dots" || viz_style == "line" ? viz_style : "bars";
+  json += "\",\"audioVizScope\":\"";
+  json += tab_mode ? "tab" : "browser";
+  json += "\"}";
   PushEvent(json);
-  RootedAudioVisualizerSetActive(audio_viz && AnyAudibleTab());
+  // Tab mode: only the active, audible tab runs its page analyser. Calling
+  // __rootedVizTap(1) again is a no-op, and it re-arms after a reload.
+  int64_t tap = 0;
+  if (audio_viz && tab_mode) {
+    auto active = Find(active_id_);
+    if (active != tabs_.end() && active->audible && !active->muted && active->browser) tap = active->id;
+  }
+  if (viz_tap_tab_ && viz_tap_tab_ != tap) {
+    auto previous = Find(viz_tap_tab_);
+    if (previous != tabs_.end() && previous->browser && previous->browser->GetMainFrame())
+      previous->browser->GetMainFrame()->ExecuteJavaScript("window.__rootedVizTap&&window.__rootedVizTap(0)", "", 0);
+  }
+  if (tap) {
+    auto active = Find(tap);
+    if (active->browser->GetMainFrame())
+      active->browser->GetMainFrame()->ExecuteJavaScript("window.__rootedVizTap&&window.__rootedVizTap(1)", "", 0);
+  }
+  if (tap != viz_tap_tab_) { page_viz_tab_ = 0; page_viz_time_ = 0; }
+  viz_tap_tab_ = tap;
+  RootedAudioVisualizerSetActive(AudioLoopbackWanted());
   RootedAutomationEmit("tabs.changed", TabsForAI());
   Layout();
 }
@@ -2631,7 +2725,7 @@ void RootedShell::ReinjectModuleObservers(){
 void RootedShell::SettingsChanged(){
   const std::string e="{\"type\":\"settingsChanged\",\"design\":"+RootedDesignJson()+",\"moduleDesignOverrides\":"+RootedModuleV2DesignJson()+"}";
   RootedModuleV2SystemChanged();  // system.watch subscribers
-  for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;RootedRefreshTaskbarIcon(s->main_window_);s->PushEventTo(s->ui_browser_,e);s->PushEventTo(s->menu_browser_,e);s->PushEventTo(s->ai_browser_,e);s->PushEventTo(s->error_browser_,e);s->PushEventTo(s->downloads_browser_,e);s->PushEventTo(s->shields_browser_,e);s->PushEventTo(s->session_browser_,e);RootedOmniboxSettingsChanged(s,e);for(const auto& tab:s->tabs_)if(RootedTrustedPage(tab.url))s->PushEventTo(tab.browser,e);else if(tab.browser)RootedApplyAllScrollbars(tab.browser);for(auto b:{s->ui_browser_,s->menu_browser_,s->ai_browser_,s->downloads_browser_,s->shields_browser_,s->session_browser_})if(b&&b->GetMainFrame())RootedModuleV2InjectFrame(b->GetMainFrame());for(const auto& tab:s->tabs_)if(tab.browser&&RootedTrustedPage(tab.url)&&tab.browser->GetMainFrame())RootedModuleV2InjectFrame(tab.browser->GetMainFrame());s->SyncErrorOverlay();s->Layout();RootedRefreshDevTools(s);}
+  for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;RootedRefreshTaskbarIcon(s->main_window_);s->SendTabsState();s->PushEventTo(s->ui_browser_,e);s->PushEventTo(s->menu_browser_,e);s->PushEventTo(s->ai_browser_,e);s->PushEventTo(s->error_browser_,e);s->PushEventTo(s->downloads_browser_,e);s->PushEventTo(s->shields_browser_,e);s->PushEventTo(s->session_browser_,e);RootedOmniboxSettingsChanged(s,e);for(const auto& tab:s->tabs_)if(RootedTrustedPage(tab.url))s->PushEventTo(tab.browser,e);else if(tab.browser)RootedApplyAllScrollbars(tab.browser);for(auto b:{s->ui_browser_,s->menu_browser_,s->ai_browser_,s->downloads_browser_,s->shields_browser_,s->session_browser_})if(b&&b->GetMainFrame())RootedModuleV2InjectFrame(b->GetMainFrame());for(const auto& tab:s->tabs_)if(tab.browser&&RootedTrustedPage(tab.url)&&tab.browser->GetMainFrame())RootedModuleV2InjectFrame(tab.browser->GetMainFrame());s->SyncErrorOverlay();s->Layout();RootedRefreshDevTools(s);}
 }
 
 int RootedShell::MotionDelay(){BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);return enabled&&RootedStorage::Setting("motion")!="none"?200:0;}

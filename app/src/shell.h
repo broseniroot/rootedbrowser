@@ -482,6 +482,12 @@ class RootedShell {
   // Toolbar audio visualizer frames (audio_visualizer.cc) for windows with a playing tab.
   static void BroadcastAudioViz(const std::string& json);
   static bool AnyAudibleTab();
+  // Per-tab spectrum (Settings → «Где показывать» = «Только на вкладке со звуком»):
+  // frames from the active tab's page analyser (cmd audioVizBands).
+  bool OnPageAudioViz(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDictionaryValue> request,
+                      CefRefPtr<CefMessageRouterBrowserSide::Callback> callback);
+  static bool AudioVizTabMode();
+  static bool AudioLoopbackWanted();
   // Tab context menu (context_menu.cc): the chrome page reports the right-clicked
   // tab on pointerdown, the menu itself is CEF's (same look as the page menu).
   void SetTabContextTarget(int64_t id) { tab_context_target_ = id; tab_context_time_ = ::GetTickCount64(); }
@@ -744,6 +750,10 @@ class RootedShell {
   std::list<Tab> tabs_;
   int64_t tab_context_target_ = 0;
   ULONGLONG tab_context_time_ = 0;
+  int64_t viz_tap_tab_ = 0;      // tab whose page analyser is switched on
+  int64_t page_viz_tab_ = 0;     // tab that delivered the last page frame
+  ULONGLONG page_viz_time_ = 0;  // when; loopback frames are suppressed while fresh
+  bool PageVizLive() const { return page_viz_tab_ && page_viz_tab_ == active_id_ && ::GetTickCount64() - page_viz_time_ < 1000; }
   int64_t active_id_ = 0;
   static int64_t next_id_; // Process-unique, stable across window transfers.
   double page_zoom_level_ = 0.0;
