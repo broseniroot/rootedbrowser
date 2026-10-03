@@ -421,12 +421,41 @@ class Client : public CefClient, public CefLifeSpanHandler, public CefKeyboardHa
 void Fill(HDC dc, const RECT& r, COLORREF color) {
   auto brush = CreateSolidBrush(color); FillRect(dc, &r, brush); DeleteObject(brush);
 }
+// Anti-aliased rounded rectangle without GDI+/Direct2D: draw 4x supersampled
+// over a copy of the background, then HALFTONE-downscale (8.9.9.2; plain GDI
+// RoundRect gave jagged corners on the dock buttons).
 void Round(HDC dc, const RECT& r, int radius, COLORREF fill, COLORREF edge) {
-  auto pen = CreatePen(PS_SOLID, 1, edge);
+  constexpr int kScale = 4;
+  const int w = int(r.right - r.left), hgt = int(r.bottom - r.top);
+  if (w <= 0 || hgt <= 0) return;
+  HDC big = CreateCompatibleDC(dc);
+  HBITMAP bitmap = big ? CreateCompatibleBitmap(dc, w * kScale, hgt * kScale) : nullptr;
+  if (!bitmap) {
+    if (big) DeleteDC(big);
+    auto pen = CreatePen(PS_SOLID, 1, edge);
+    auto brush = CreateSolidBrush(fill);
+    auto op = SelectObject(dc, pen), ob = SelectObject(dc, brush);
+    RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
+    SelectObject(dc, op); SelectObject(dc, ob); DeleteObject(pen); DeleteObject(brush);
+    return;
+  }
+  HGDIOBJ oldBitmap = SelectObject(big, bitmap);
+  SetStretchBltMode(big, COLORONCOLOR);
+  StretchBlt(big, 0, 0, w * kScale, hgt * kScale, dc, r.left, r.top, w, hgt, SRCCOPY);
+  auto pen = CreatePen(PS_SOLID, kScale, edge);
   auto brush = CreateSolidBrush(fill);
-  auto op = SelectObject(dc, pen), ob = SelectObject(dc, brush);
-  RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
-  SelectObject(dc, op); SelectObject(dc, ob); DeleteObject(pen); DeleteObject(brush);
+  auto op = SelectObject(big, pen), ob = SelectObject(big, brush);
+  const int inset = kScale / 2;
+  RoundRect(big, inset, inset, w * kScale - inset + 1, hgt * kScale - inset + 1,
+            radius * kScale, radius * kScale);
+  SelectObject(big, op); SelectObject(big, ob); DeleteObject(pen); DeleteObject(brush);
+  const int oldMode = SetStretchBltMode(dc, HALFTONE);
+  POINT oldOrigin{};
+  SetBrushOrgEx(dc, 0, 0, &oldOrigin);
+  StretchBlt(dc, r.left, r.top, w, hgt, big, 0, 0, w * kScale, hgt * kScale, SRCCOPY);
+  SetBrushOrgEx(dc, oldOrigin.x, oldOrigin.y, nullptr);
+  SetStretchBltMode(dc, oldMode);
+  SelectObject(big, oldBitmap); DeleteObject(bitmap); DeleteDC(big);
 }
 // Fallback line icons when no icon font exists (pre-Windows 10 images).
 void LineIcon(HDC dc, const Host& h, int index, const RECT& r, COLORREF ink) {
