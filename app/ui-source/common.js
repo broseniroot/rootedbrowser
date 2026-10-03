@@ -1362,3 +1362,11 @@
 // Round 8: pressing a link/button on internal pages must not start a native
 // drag (Chromium paints a white drag image the size of the element).
 addEventListener("dragstart",e=>{if(document.body?.classList.contains("chrome")||location.pathname.endsWith("omnibox-popup.html"))return;const t=e.target instanceof Element?e.target:null;if(t&&!t.closest('[draggable="true"]')&&(t.closest("a,button,[role=tab],[role=menuitem],.nav-link")||t.tagName==="IMG"))e.preventDefault();},true);
+
+// Focus ring only after keyboard navigation. Dialogs focus their safe button
+// programmatically (e.g. «Отмена» in «Закрыть браузер?»); Chromium treats a
+// script focus without prior pointer input as :focus-visible, so the ring
+// showed up although the user never touched the keyboard.
+(()=>{const root=document.documentElement,keys=new Set(["Tab","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," ","Enter"]);
+addEventListener("keydown",e=>{if(keys.has(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey)root.dataset.keyboardFocus="1";},true);
+addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})();
