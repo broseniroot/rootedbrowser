@@ -13,7 +13,10 @@ small appends:
   - output keyframes exactly at input IDR frames;
   - Opus packets continuous (20 ms spacing), audio length matches input;
   - ffmpeg decodes both WebM files without errors;
-  - resolution switch (ROOTED_FAKE_SWITCH_AT) produces a valid second init.
+  - resolution switch (ROOTED_FAKE_SWITCH_AT) produces a valid second init;
+  - timeline restart: the same fMP4 appended twice (init + fragments from 0
+    again, no reset) - what Twitch does after a long pause - is transcoded
+    twice, the second run starting with a keyframe.
 SKIP when g++, libvpx/libopus headers or ffmpeg/ffprobe are missing.
 """
 import json
@@ -162,6 +165,27 @@ def check(exe, name, src, folder, chunk, env=None):
     return out_video
 
 
+def check_restart(exe, src, folder):
+    twice = folder / 'restart.mp4'
+    twice.write_bytes(src.read_bytes() * 2)
+    base = folder / 'out_restart'
+    out = run([exe, '--file', twice, base, '--chunk', 9000],
+              env=dict(os.environ, ROOTED_CODEC_DEBUG='1'))
+    result = json.loads(out.stdout.strip().splitlines()[-1])
+    assert result['ok'] and not result['error'], result
+    assert 'timeline went back' in out.stderr, out.stderr[-500:]
+    src_count = len({round(t, 3) for t, _ in packets(src, 'v:0')})
+    video = packets(pathlib.Path(f'{base}.video.webm'), 'v:0')
+    audio = packets(pathlib.Path(f'{base}.audio.webm'), 'a:0')
+    restart = next(i for i in range(1, len(video)) if video[i][0] < video[i - 1][0])
+    assert video[restart][1] and video[0][1], (restart, video[restart])
+    # Frames still inside the decoder at the jump are dropped (old timeline).
+    assert src_count * 2 - 8 <= len(video) <= src_count * 2, (len(video), src_count)
+    assert any(b[0] < a[0] for a, b in zip(audio, audio[1:])), 'audio did not restart'
+    print(f'PASS timeline restart: {len(video)} VP9 frames for 2x{src_count}, '
+          f'keyframe at restart {video[restart][0]:.3f} s, {len(audio)} Opus packets')
+
+
 def main():
     if not shutil.which('g++'):
         print('SKIP: g++ not installed')
@@ -190,6 +214,7 @@ def main():
                           part]).stdout.strip() for part in parts]
             assert sizes == ['640,360', '320,180'] and switched, sizes
             print(f'PASS resolution switch: init segments {sizes}')
+            check_restart(exe, clips['frag'], folder)
         except subprocess.CalledProcessError as error:
             print(error.stdout, error.stderr, file=sys.stderr)
             raise

@@ -26,6 +26,7 @@ struct Session::Track {
   bool need_params = true;
   std::deque<int64_t> idr_pts;  // input IDR times not yet seen on output
   int64_t last_out_pts = INT64_MIN;
+  int64_t last_in_dts = INT64_MIN;  // ticks; backwards = new timeline
   int enc_width = 0, enc_height = 0;
   double fps = 30;
   // Source bitrate estimate (bytes / duration over ~2 s windows).
@@ -200,6 +201,16 @@ bool Session::ProcessSamples(std::vector<Sample>& samples, AppendResult* out) {
     for (size_t i = 0; i < tracks_.size(); ++i) {
       Track& t = *tracks_[i];
       if (t.info.track_id != s.track_id) continue;
+      // MSE allows appending an earlier time range without abort() or a new
+      // timestampOffset (seek back; Twitch restarts its timeline at 0 after a
+      // long pause on a live stream). The decoders, encoders and the WebM
+      // muxer need monotonic time, so start a fresh timeline for the track.
+      const int64_t dts = ToTicks(t, s.dts);
+      if (t.last_in_dts != INT64_MIN && dts < t.last_in_dts) {
+        if (!Emit(t, encoded[i], out)) return false;
+        Discontinuity(t, dts);
+      }
+      t.last_in_dts = dts;
       bool ok = t.video ? FeedVideo(t, s, &encoded[i], out)
                         : FeedAudio(t, s, &encoded[i], out);
       if (!ok) return Fail(out, error_);
@@ -447,6 +458,28 @@ bool Session::EndOfStream(AppendResult* out) {
   return true;
 }
 
+void Session::Discontinuity(Track& t, int64_t dts) {
+  static const bool debug = std::getenv("ROOTED_CODEC_DEBUG") != nullptr;
+  if (debug) {
+    std::fprintf(stderr, "session: %s timeline went back %.3f s -> %.3f s, restart\n",
+                 t.video ? "video" : "audio", double(t.last_in_dts) / kTicksPerSecond,
+                 double(dts) / kTicksPerSecond);
+  }
+  // Frames of the old timeline still inside the decoder are dropped.
+  if (t.vdec) t.vdec->Flush();
+  if (t.adec) t.adec->Flush();
+  if (t.venc && t.enc_width) {
+    std::vector<EncodedFrame> drop;
+    std::string ignored;
+    t.venc->Flush(&drop, &ignored);  // next frame is a keyframe
+  }
+  if (t.aenc) t.aenc->Reset();
+  t.idr_pts.clear();
+  t.last_out_pts = INT64_MIN;
+  t.need_params = true;
+  if (t.mux) t.mux.reset(new WebmMuxer(t.mux_config));
+}
+
 void Session::Reset() {
   demuxer_.ResetParserState();
   for (auto& tp : tracks_) {
@@ -461,6 +494,7 @@ void Session::Reset() {
     if (t.aenc) t.aenc->Reset();
     t.idr_pts.clear();
     t.last_out_pts = INT64_MIN;
+    t.last_in_dts = INT64_MIN;
     t.need_params = true;
     // Timestamps may go backwards after a seek: same track config, fresh
     // muxer state (the real SourceBuffer keeps its init segment).

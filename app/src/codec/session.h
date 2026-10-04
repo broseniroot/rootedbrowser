@@ -96,6 +96,7 @@ class Session {
   bool EncodeAudio(Track& t, std::vector<AudioFrame>& frames,
                    std::vector<EncodedFrame>* enc, AppendResult* out);
   bool Emit(Track& t, std::vector<EncodedFrame>& enc, AppendResult* out);
+  void Discontinuity(Track& t, int64_t dts);
   TrackOutput& OutputFor(Track& t, AppendResult* out);
   int64_t ToTicks(const Track& t, int64_t media_time) const;
   void UpdateSlow(double media_seconds, double wall_seconds, AppendResult* out);

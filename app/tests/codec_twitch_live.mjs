@@ -66,6 +66,22 @@ const init = `{
     selfTest: async () => '{"ok":true}'};
   window.__shimResult = eval(${JSON.stringify(shim)});
   delete globalThis.__rootedCodecNative;
+  if (${JSON.stringify(!!process.env.TRACE)}) {  // TRACE=1: page-side MSE calls
+    const log = window.__mseTrace = [], t0 = performance.now(), at = () => ((performance.now() - t0) / 1000).toFixed(1);
+    const tfdt = (u8) => { for (let i = 0; i + 16 < u8.length; i++) if (u8[i + 4] === 116 && u8[i + 5] === 102 && u8[i + 6] === 100 && u8[i + 7] === 116) {
+      const v = u8[i + 8]; const dv = new DataView(u8.buffer, u8.byteOffset + i + 12); return v ? Number(dv.getBigUint64(0)) : dv.getUint32(0); } return null; };
+    const kind = (sb) => (sb.__k || '?');
+    const P = SourceBuffer.prototype, ap = P.appendBuffer, rm = P.remove, ab = P.abort, tso = Object.getOwnPropertyDescriptor(P, 'timestampOffset');
+    P.appendBuffer = function (d) { const u8 = d instanceof ArrayBuffer ? new Uint8Array(d) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
+      const isInit = u8.length > 8 && String.fromCharCode(...u8.subarray(4, 8)) === 'ftyp'; log.push(at() + ' append ' + kind(this) + ' ' + u8.length + (isInit ? ' init' : '') + ' tfdt=' + tfdt(u8)); return ap.apply(this, arguments); };
+    P.remove = function (a, b) { log.push(at() + ' remove ' + kind(this) + ' ' + a + '..' + b); return rm.apply(this, arguments); };
+    P.abort = function () { log.push(at() + ' abort ' + kind(this)); return ab.apply(this, arguments); };
+    Object.defineProperty(P, 'timestampOffset', {get: tso.get, set(v) { log.push(at() + ' tso ' + kind(this) + ' ' + v); return tso.set.call(this, v); }, configurable: true});
+    const add = MediaSource.prototype.addSourceBuffer;
+    MediaSource.prototype.addSourceBuffer = function (t) { const sb = add.apply(this, arguments); sb.__k = /video/.test(t) ? 'V' : 'A'; log.push(at() + ' add ' + t); return sb; };
+    const eos = MediaSource.prototype.endOfStream;
+    MediaSource.prototype.endOfStream = function (e) { log.push(at() + ' eos ' + e); return eos.apply(this, arguments); };
+  }
 }`;
 
 const browser = await chromium.launch({headless: true, executablePath: process.env.CHROMIUM_PATH || undefined,
@@ -86,14 +102,38 @@ const logs = [];
 page.on('console', (m) => { const t = m.text(); if (/4000|NotSupported|playable|rooted|MediaSource|error/i.test(t)) logs.push(t.slice(0, 300)); });
 page.on('worker', (w) => logs.push('worker: ' + w.url().slice(0, 120)));
 await page.goto(url, {waitUntil: 'domcontentloaded', timeout: 60000});
-const sample = () => page.evaluate(() => ({shim: window.__shimResult,
+const sampleFn = () => ({shim: window.__shimResult,
   videos: [...document.querySelectorAll('video')].map((v) => ({t: +v.currentTime.toFixed(2), rs: v.readyState, paused: v.paused, err: v.error && v.error.code,
     buffered: v.buffered.length ? [+v.buffered.start(0).toFixed(1), +v.buffered.end(v.buffered.length - 1).toFixed(1)] : null})),
-  error4000: /#4000|not supported in this browser/i.test(document.body.innerText)}));
-for (let i = 0; i < 9; i++) {
-  await page.waitForTimeout(5000);
-  console.log(JSON.stringify({s: (i + 1) * 5, ...(await sample().catch((e) => ({err: String(e)}))), native: {...stats, errors: stats.errors.slice(0, 3)}}));
+  error4000: /#4000|not supported in this browser/i.test(document.body.innerText)});
+let clock = 0;
+const report = async (p = page, label = '') => console.log(JSON.stringify({s: clock, label, ...(await p.evaluate(sampleFn).catch((e) => ({err: String(e)}))), native: {...stats, errors: stats.errors.slice(0, 3)}}));
+const run = async (seconds, p = page, label = '') => { for (let i = 0; i < seconds / 5; i++) { await p.waitForTimeout(5000); clock += 5; await report(p, label); } };
+const toggle = (p) => p.click('[data-a-target="player-play-pause-button"]', {timeout: 10000}).catch((e) => console.log('click failed: ' + String(e).slice(0, 120)));
+// SCENARIO (optional): the owner's bug reports after a long pause.
+//   pause-tab   pause → YouTube in another tab for PAUSE_S → back → play
+//   pause-nav   pause → YouTube in the same tab → history back → play
+//   pause       pause for PAUSE_S → play
+const scenario = process.env.SCENARIO || '', pauseS = Number(process.env.PAUSE_S || 90);
+await run(scenario ? 20 : 45);
+if (scenario) {
+  await toggle(page); console.log('paused'); await run(10, page, 'paused');
+  if (scenario === 'pause-tab') {
+    const yt = await context.newPage();
+    await yt.goto('https://www.youtube.com/watch?v=jNQXAC9IVRw', {waitUntil: 'domcontentloaded'}).catch(() => {});
+    await yt.waitForTimeout(pauseS * 1000); clock += pauseS;
+    await page.bringToFront(); await yt.close();
+  } else if (scenario === 'pause-nav') {
+    await page.goto('https://www.youtube.com/watch?v=jNQXAC9IVRw', {waitUntil: 'domcontentloaded'}).catch(() => {});
+    await page.waitForTimeout(pauseS * 1000); clock += pauseS;
+    await page.goBack({waitUntil: 'domcontentloaded'}).catch((e) => console.log('back failed ' + e));
+    await page.waitForTimeout(5000);
+  } else { await page.waitForTimeout(pauseS * 1000); clock += pauseS; }
+  await report(page, 'before play');
+  await toggle(page); console.log('play');
+  await run(30, page, 'resumed');
 }
+if (process.env.TRACE) { const tr = await page.evaluate(() => window.__mseTrace || []).catch(() => []); console.log('--- MSE trace (last 60)\n' + tr.slice(-60).join('\n')); }
 await page.screenshot({path: path.join(tmp, 'twitch.png')});
 console.log('screenshot', path.join(tmp, 'twitch.png'));
 console.log(logs.slice(0, 40).join('\n'));
