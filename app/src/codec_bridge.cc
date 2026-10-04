@@ -746,8 +746,11 @@ bool RootedCodecValidCaps(const std::string& value) {
 
 void RootedCodecInitialize() {
   CEF_REQUIRE_UI_THREAD();
-  if (!FeatureEnabled() || !HostExeExists()) return;
-  PostUi([] { Bridge::Get().Probe(); }, kProbeDelayMs);
+  // Runs inside CefInitialize, before RootedStorage::SetDataDir(): no
+  // settings reads here, the delayed probe checks them.
+  PostUi([] {
+    if (FeatureEnabled() && HostExeExists()) Bridge::Get().Probe();
+  }, kProbeDelayMs);
 }
 
 void RootedCodecPrepareChildCommand(CefRefPtr<CefCommandLine> command) {

@@ -121,10 +121,13 @@ void LoadIfEmpty() {
   if (st.loaded) {
     return;
   }
-  st.loaded = true;
+  // Not before SetDataDir(): a read during CefInitialize (OnContextInitialized,
+  // child process launch) must not mark the store as loaded while empty,
+  // otherwise the next save overwrites history/bookmarks/settings on disk.
   if (st.dir.empty()) {
     return;
   }
+  st.loaded = true;
   // History.
   {
     std::ifstream f(st.dir + L"\\history.json", std::ios::binary);
@@ -214,7 +217,7 @@ void LoadIfEmpty() {
 
 void SaveHistory() {
   const G& st = g();
-  if (st.dir.empty()) return;
+  if (st.dir.empty() || !st.loaded) return;
   std::string json = "{\"visits\":[";
   bool first = true;
   for (const auto& [url, visit] : st.history) {
@@ -234,7 +237,7 @@ void SaveHistory() {
 
 void SaveBookmarks() {
   const G& st = g();
-  if (st.dir.empty()) return;
+  if (st.dir.empty() || !st.loaded) return;
   std::string json = "{\"bookmarks\":[";
   bool first = true;
   for (const auto& [url, title, fav] : st.bookmarks) {
@@ -251,7 +254,7 @@ void SaveBookmarks() {
 }
 
 void SaveSettings() {
-  const G& st=g();if(st.dir.empty())return;
+  const G& st=g();if(st.dir.empty()||!st.loaded)return;
   auto d=CefDictionaryValue::Create();for(const auto& pair:st.settings)d->SetString(pair.first,pair.second);
   auto v=CefValue::Create();v->SetDictionary(d);std::string json=CefWriteJSON(v,JSON_WRITER_DEFAULT);
   auto path=st.dir+L"\\settings.json";std::ofstream f(path+L".tmp",std::ios::binary|std::ios::trunc);if(!f)return;f<<json;f.flush();bool ok=static_cast<bool>(f);f.close();if(ok)MoveFileExW((path+L".tmp").c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
@@ -870,7 +873,7 @@ std::string RootedStorage::NewtabJson(size_t top_limit) {
 
 void SaveDownloads() {
   const G& st = g();
-  if (st.dir.empty()) return;
+  if (st.dir.empty() || !st.loaded) return;
   std::string json = "{\"downloads\":[";
   bool first = true;
   for (const auto& rec : st.downloads) {

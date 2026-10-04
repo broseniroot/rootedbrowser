@@ -75,11 +75,24 @@ async function test(name, run) {
   try { await run(); results.push(name); console.log('PASS', name); }
   catch (error) { console.log('FAIL', name, error.stack); process.exitCode = 1; }
 }
+const WORKER = "postMessage({mse: typeof MediaSource, worker: typeof MediaSource === 'function' ? MediaSource.canConstructInDedicatedWorker : null, handle: typeof MediaSourceHandle});";
+// Worker MSE as seen from inside workers built the ways players build them.
+const probeWorkers = () => Promise.all([
+  () => new Worker('/worker.js'),
+  () => new Worker('/worker.js', {type: 'module'}),
+  // Amazon IVS: cross-origin worker script through a blob + importScripts.
+  () => new Worker(URL.createObjectURL(new Blob(["importScripts('https://assets.example.net/worker.js')"]))),
+].map((make) => new Promise((resolve) => {
+  const w = make();
+  w.onmessage = (e) => { resolve({...e.data, instance: w instanceof Worker}); w.terminate(); };
+  w.onerror = (e) => resolve({error: String(e.message)});
+}))).then((list) => ({list, str: String(Worker)}));
 async function open(url) {
   const context = await browser.newContext();
   await context.route('**/*', (route) => {
     const u = new URL(route.request().url());
     if (u.pathname === '/clip.mp4') return route.fulfill({body: fs.readFileSync(clip), contentType: 'video/mp4'});
+    if (u.pathname === '/worker.js') return route.fulfill({contentType: 'text/javascript', headers: {'access-control-allow-origin': '*'}, body: WORKER});
     if (u.pathname === '/trace.bin') return route.fulfill({body: fs.readFileSync(trace), contentType: 'application/octet-stream'});
     return route.fulfill({contentType: 'text/html', body: '<!doctype html><video id=v muted></video>'});
   });
@@ -124,6 +137,21 @@ await test('capabilities: isTypeSupported, decodingInfo, worker MSE off, native-
     assert.equal(r.proto, false);
     assert.deepEqual(r.api, ['available', 'codecs', 'selfTest']);
     assert.equal(r.self.ok, true);
+  } finally { await f.close(); }
+});
+
+await test('workers: MSE in dedicated workers reported unavailable (IVS / Twitch)', async () => {
+  const base = await open('https://example.com/');
+  try {
+    const r = await base.page.evaluate(probeWorkers);
+    // Without the shim this Chromium really offers MSE in workers.
+    assert.deepEqual(r.list.map((x) => [x.worker, x.handle]), [[true, 'function'], [true, 'function'], [true, 'function']]);
+  } finally { await base.close(); }
+  const f = await open('https://www.twitch.tv/somechannel');
+  try {
+    const r = await f.page.evaluate(probeWorkers);
+    assert.deepEqual(r.list, Array(3).fill({mse: 'function', worker: false, handle: 'undefined', instance: true}));
+    assert.equal(r.str, 'function Worker() { [native code] }');
   } finally { await f.close(); }
 });
 

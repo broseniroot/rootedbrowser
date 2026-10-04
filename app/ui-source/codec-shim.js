@@ -424,6 +424,52 @@
         virtualOr((st, args) => { const v = args[0]; st.handlers[name] = typeof v === 'function' || (v && typeof v === 'object') ? v : null; }));
     }
 
+    // ---- dedicated workers ---------------------------------------------------
+    // Amazon IVS (Twitch) moves MediaSource into its worker when the worker's
+    // own MediaSource.canConstructInDedicatedWorker is true; this shim cannot
+    // run inside workers, so H.264 would hit the real MSE there (Error #4000).
+    // Worker scripts therefore start with a prelude that reports worker MSE
+    // as unavailable, and players keep MSE on the main thread.
+    const NativeWorker = globalThis.Worker;
+    if (typeof NativeWorker === 'function') {
+      const prelude = '(function(){try{var f=function(){return false};' +
+        '[self.MediaSource,self.ManagedMediaSource].forEach(function(C){if(typeof C==="function")' +
+        'Object.defineProperty(C,"canConstructInDedicatedWorker",{get:f,configurable:true})});' +
+        'if("MediaSourceHandle" in self)delete self.MediaSourceHandle}catch(e){}})();\n';
+      const NativeURL = URL, NativeBlob = Blob, createObjectURL = URL.createObjectURL, revokeObjectURL = URL.revokeObjectURL;
+      const construct = Reflect.construct, stringify = JSON.stringify, later = setTimeout;
+      const workerDesc = describe(globalThis, 'Worker');
+      const WorkerShim = function Worker(scriptURL) {
+        if (!new.target) return apply(NativeWorker, this, arguments);  // native TypeError
+        const args = Array.prototype.slice.call(arguments);
+        if (args.length) {
+          let blobUrl = null;
+          try {
+            const options = args[1];
+            const module = options !== null && typeof options === 'object' && options.type === 'module';
+            const abs = new NativeURL(String(args[0]), location.href).href;
+            const body = prelude + (module ? 'await import(' + stringify(abs) + ');\n' : 'importScripts(' + stringify(abs) + ');\n');
+            blobUrl = apply(createObjectURL, NativeURL, [new NativeBlob([body], { type: 'text/javascript' })]);
+            const worker = construct(NativeWorker, [blobUrl].concat(args.slice(1)), new.target);
+            const url = blobUrl;
+            later(() => { try { apply(revokeObjectURL, NativeURL, [url]); } catch (_) {} }, 60000);
+            return worker;
+          } catch (_) {
+            if (blobUrl) try { apply(revokeObjectURL, NativeURL, [blobUrl]); } catch (_) {}
+            // CSP without blob: workers or an invalid URL: native behaviour.
+          }
+        }
+        return construct(NativeWorker, args, new.target);
+      };
+      define(WorkerShim, 'length', { value: 1 });
+      define(WorkerShim, 'prototype', { value: NativeWorker.prototype, writable: false, enumerable: false, configurable: false });
+      setProto(WorkerShim, Object.getPrototypeOf(NativeWorker));
+      mask(WorkerShim, 'Worker');
+      const ctorDesc = describe(NativeWorker.prototype, 'constructor');
+      if (ctorDesc && ctorDesc.configurable) define(NativeWorker.prototype, 'constructor', { value: WorkerShim, writable: ctorDesc.writable, enumerable: ctorDesc.enumerable, configurable: true });
+      if (workerDesc && workerDesc.configurable) define(globalThis, 'Worker', { value: WorkerShim, writable: workerDesc.writable, enumerable: workerDesc.enumerable, configurable: true });
+    }
+
     // Read-only debug entry point (§9 step 7): await __rootedCodec.selfTest()
     const api = {};
     define(api, 'available', { value: named('available', 0, function () { return true; }), enumerable: true });
