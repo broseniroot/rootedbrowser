@@ -35,6 +35,7 @@ execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x3
   'sine=frequency=440:sample_rate=44100', '-t', '4', '-c:v', 'libx264', '-bf', '2', '-g', '45', '-pix_fmt', 'yuv420p',
   '-c:a', 'aac', '-ac', '2', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', clip]);
 execFileSync(exe, ['--file', clip, path.join(tmp, 'out'), '--chunk', '9000', '--trace', trace]);
+const cefEmulation = fs.readFileSync(new URL('./codec_cef_emulation.js', import.meta.url), 'utf8');
 const shim = fs.readFileSync(path.join(app, 'ui-source/codec-shim.js'), 'utf8');
 
 // Replays the trace: same records the browser bridge would deliver.
@@ -61,9 +62,8 @@ const fakeNative = `(() => {
     selfTest: async () => '{"ok":true,"videoBytes":1,"audioBytes":1}'};
 })()`;
 const init = `{
-  // This Chromium may know H.264 natively; the shim must still take over.
-  const real = MediaSource.isTypeSupported;
-  MediaSource.isTypeSupported = function isTypeSupported(t) { return /avc1|mp4a/.test(t) ? false : real.call(this, t); };
+  // This Chromium knows H.264 natively; answer like CEF (page and workers).
+  eval(${JSON.stringify(cefEmulation)});
   globalThis.__rootedCodecNative = ${fakeNative};
   window.__shimResult = eval(${JSON.stringify(shim)});
   delete globalThis.__rootedCodecNative;
@@ -75,7 +75,9 @@ async function test(name, run) {
   try { await run(); results.push(name); console.log('PASS', name); }
   catch (error) { console.log('FAIL', name, error.stack); process.exitCode = 1; }
 }
-const WORKER = "postMessage({mse: typeof MediaSource, worker: typeof MediaSource === 'function' ? MediaSource.canConstructInDedicatedWorker : null, handle: typeof MediaSourceHandle});";
+const WORKER = "navigator.mediaCapabilities.decodingInfo({type: 'media-source', video: {contentType: 'video/mp4;codecs=avc1.64002A', width: 1280, height: 720, bitrate: 3e6, framerate: 30}, audio: {contentType: 'audio/mp4;codecs=mp4a.40.2'}})" +
+  ".then((i) => postMessage({mse: typeof MediaSource, worker: typeof MediaSource === 'function' ? MediaSource.canConstructInDedicatedWorker : null, handle: typeof MediaSourceHandle," +
+  " avc: MediaSource.isTypeSupported('video/mp4;codecs=avc1.64002A'), info: i.supported, str: String(MediaSource.isTypeSupported)}));";
 // Worker MSE as seen from inside workers built the ways players build them.
 const probeWorkers = () => Promise.all([
   () => new Worker('/worker.js'),
@@ -145,12 +147,14 @@ await test('workers: MSE in dedicated workers reported unavailable (IVS / Twitch
   try {
     const r = await base.page.evaluate(probeWorkers);
     // Without the shim this Chromium really offers MSE in workers.
-    assert.deepEqual(r.list.map((x) => [x.worker, x.handle]), [[true, 'function'], [true, 'function'], [true, 'function']]);
+    assert.deepEqual(r.list.map((x) => [x.worker, x.handle, x.avc, x.info]), Array(3).fill([true, 'function', false, false]));
   } finally { await base.close(); }
   const f = await open('https://www.twitch.tv/somechannel');
   try {
     const r = await f.page.evaluate(probeWorkers);
-    assert.deepEqual(r.list, Array(3).fill({mse: 'function', worker: false, handle: 'undefined', instance: true}));
+    // IVS checks formats inside the worker too ("No playable format" otherwise).
+    assert.deepEqual(r.list, Array(3).fill({mse: 'function', worker: false, handle: 'undefined', avc: true, info: true,
+      str: 'function isTypeSupported() { [native code] }', instance: true}));
     assert.equal(r.str, 'function Worker() { [native code] }');
   } finally { await f.close(); }
 });

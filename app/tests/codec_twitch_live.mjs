@@ -40,10 +40,11 @@ const call = (type, session, payload = Buffer.alloc(0)) => new Promise((resolve)
   waiting.set(req, resolve); host.stdin.write(Buffer.concat([head, payload]));
 });
 
+const cefEmulation = fs.readFileSync(new URL('./codec_cef_emulation.js', import.meta.url), 'utf8');
 const shim = fs.readFileSync(path.join(app, 'ui-source/codec-shim.js'), 'utf8');
 const init = `{
-  const real = MediaSource.isTypeSupported;  // behave like CEF: no H.264
-  MediaSource.isTypeSupported = function isTypeSupported(t) { return /avc1|avc3|mp4a/.test(t) ? false : real.call(this, t); };
+  // This Chromium knows H.264 natively; answer like CEF (page and workers).
+  eval(${JSON.stringify(cefEmulation)});
   const u32 = (p, i) => (p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24)) >>> 0;
   const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); };
   const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));

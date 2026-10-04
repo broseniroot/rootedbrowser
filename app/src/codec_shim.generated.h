@@ -443,17 +443,94 @@ R"ROOTEDPAGE(ndWindowStart', 'appendWindowEnd']) {
     // run inside workers, so H.264 would hit the real MSE there (Error #4000).
     // Worker scripts therefore start with a prelude that reports worker MSE
     // as unavailable, and players keep MSE on the main thread.
+    // The IVS worker also checks formats itself (navigator.mediaCapabilities
+    // .decodingInfo, MediaSource.isTypeSupported inside the worker) and stops
+    // with "No playable format" when H.264 is missing there, so the prelude
+    // answers those the same way as the main thread. Self-contained: it is
+    // serialized into the worker's blob, nothing from this closure is visible.
+    function workerPrelude(capsList, limitPixels) {
+      try {
+        var caps = {}; capsList.forEach(function (c) { caps[c] = true; });
+        var apply = Reflect.apply, define = Object.defineProperty, describe = Object.getOwnPropertyDescriptor;
+        var fnToString = Function.prototype.toString, masks = new WeakMap();
+        var toSt)ROOTEDPAGE"
+R"ROOTEDPAGE(ring = { toString: function () { var m = masks.get(this); return m !== undefined ? m : apply(fnToString, this, arguments); } }.toString;
+        masks.set(toString, 'function toString() { [native code] }');
+        define(Function.prototype, 'toString', { value: toString, writable: true, configurable: true, enumerable: false });
+        var named = function (name, length, fn) {
+          var m = ({ [name](...a) { return apply(fn, this, a); } })[name];
+          define(m, 'name', { value: name }); define(m, 'length', { value: length });
+          masks.set(m, 'function ' + name + '() { [native code] }');
+          return m;
+        };
+        var MS = self.MediaSource, MMS = self.ManagedMediaSource;
+        var nativeIts = typeof MS === 'function' ? MS.isTypeSupported : null;
+        var kind = function (codec) {
+          var c = codec.toLowerCase();
+          if (/^avc[13](\.[0-9a-f]{6})?$/.test(c)) return caps.h264 ? 'video' : null;
+          if (/^(hvc1|hev1)(\.|$)/.test(c)) return caps.hevc ? 'video' : null;
+          if (/^mp4a\.40\.(2|5|29)$/.test(c) || c === 'mp4a.40' || c === 'mp4a') return caps.aac ? 'audio' : null;
+          if (c === 'ac-3' || c === 'mp4a.a5') return caps.ac3 ? 'audio' : null;
+          if (c === 'ec-3' || c === 'mp4a.a6') return caps.eac3 ? 'audio' : null;
+          return null;
+        };
+        var nativeSupports = function (type) { try { return !!(nativeIts && apply(nativeIts, MS, [type])); } catch (e) { return false; } };
+        var plan = function (type) {
+          var m = /^\s*([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)\s*(?:;([\s\S]*))?$/i.exec(String(type));
+          if (!m) return null;
+          var container = m[1].toLowerCase(), c = /(?:^|;)\s*codecs\s*=\s*(?:"([^"]*)"|([^;\s]*))/i.exec(m[2] || '');
+          var codecs = c ? (c[1] !== undefined ? c[1] : c[2] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean) : [];
+          if ((container !== 'video/mp4' && container !== 'audio/mp4') || !codecs.length) return null;
+          var video = false, audio)ROOTEDPAGE"
+R"ROOTEDPAGE( = false;
+          for (var i = 0; i < codecs.length; i++) {
+            var k = kind(codecs[i]);
+            if (!k || (k === 'video' && (video || container === 'audio/mp4')) || (k === 'audio' && audio)) return null;
+            if (k === 'video') video = true; else audio = true;
+          }
+          return nativeSupports(type) ? null : { video: video, audio: audio };
+        };
+        [MS, MMS].forEach(function (C) {
+          if (typeof C !== 'function') return;
+          define(C, 'canConstructInDedicatedWorker', { get: named('get canConstructInDedicatedWorker', 0, function () { return false; }), configurable: true });
+          var d = describe(C, 'isTypeSupported');
+          if (d && typeof d.value === 'function') {
+            var original = d.value;
+            define(C, 'isTypeSupported', { value: named('isTypeSupported', original.length, function (type) {
+              if (arguments.length && plan(type)) return true;
+              return apply(original, this, arguments);
+            }), writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
+          }
+        });
+        if ('MediaSourceHandle' in self) delete self.MediaSourceHandle;
+        var MC = self.MediaCapabilities, dd = MC && MC.prototype ? describe(MC.prototype, 'decodingInfo') : null;
+        if (dd && typeof dd.value === 'function') {
+          var decodingInfo = dd.value;
+          define(MC.prototype, 'decodingInfo', { value: named('decodingInfo', decodingInfo.length, function (config) {
+            try {
+              if (config && typeof config === 'object' && config.type === 'media-source' && !config.keySystemConfiguration) {
+                var v = config.video, a = config.audio;
+                var pv = v && v.contentType ? plan(v.contentType) : null, pa = a && a.contentType ? plan(a.contentType) : null;
+                if (pv || pa) {
+                  var supported = (!v || !!pv || nativeSupports(v.contentType)) && (!a || !!pa || nativeSupports(a.contentType));
+                  var smooth = supported )ROOTEDPAGE"
+R"ROOTEDPAGE(&& (!pv || (Number(v.width) || 1920) * (Number(v.height) || 1080) * (Number(v.framerate) || 30) <= limitPixels * 1.02);
+                  return Promise.resolve({ supported: supported, smooth: smooth, powerEfficient: false, keySystemAccess: null, configuration: config });
+                }
+              }
+            } catch (e) { /* native answer */ }
+            return apply(decodingInfo, this, arguments);
+          }), writable: dd.writable, enumerable: dd.enumerable, configurable: dd.configurable });
+        }
+      } catch (e) { /* the worker runs natively */ }
+    }
     const NativeWorker = globalThis.Worker;
     if (typeof NativeWorker === 'function') {
-      const prelude = '(function(){try{var f=function(){return false};' +
-        '[self.MediaSource,self.ManagedMediaSource].forEach(function(C){if(typeof C==="function")' +
-        'Object.defineProperty(C,"canConstructInDedicatedWorker",{get:f,configurable:true})});' +
-        'if("MediaSourceHandle" in self)delete self.MediaSourceHandle}catch(e){}})();\n';
+      const preludeSource = apply(fnToString, workerPrelude, []);
       const NativeURL = URL, NativeBlob = Blob, createObjectURL = URL.createObjectURL, revokeObjectURL = URL.revokeObjectURL;
       const construct = Reflect.construct, stringify = JSON.stringify, later = setTimeout;
       const workerDesc = describe(globalThis, 'Worker');
-      )ROOTEDPAGE"
-R"ROOTEDPAGE(const WorkerShim = function Worker(scriptURL) {
+      const WorkerShim = function Worker(scriptURL) {
         if (!new.target) return apply(NativeWorker, this, arguments);  // native TypeError
         const args = Array.prototype.slice.call(arguments);
         if (args.length) {
@@ -462,11 +539,13 @@ R"ROOTEDPAGE(const WorkerShim = function Worker(scriptURL) {
             const options = args[1];
             const module = options !== null && typeof options === 'object' && options.type === 'module';
             const abs = new NativeURL(String(args[0]), location.href).href;
+            const prelude = '(' + preludeSource + ')(' + stringify([...caps]) + ',' + LADDER[limit] + ');\n';
             const body = prelude + (module ? 'await import(' + stringify(abs) + ');\n' : 'importScripts(' + stringify(abs) + ');\n');
             blobUrl = apply(createObjectURL, NativeURL, [new NativeBlob([body], { type: 'text/javascript' })]);
             const worker = construct(NativeWorker, [blobUrl].concat(args.slice(1)), new.target);
             const url = blobUrl;
-            later(() => { try { apply(revokeObjectURL, NativeURL, [url]); } catch (_) {} }, 60000);
+            later(() => { try { apply(revokeObjectURL, Na)ROOTEDPAGE"
+R"ROOTEDPAGE(tiveURL, [url]); } catch (_) {} }, 60000);
             return worker;
           } catch (_) {
             if (blobUrl) try { apply(revokeObjectURL, NativeURL, [blobUrl]); } catch (_) {}
@@ -484,8 +563,7 @@ R"ROOTEDPAGE(const WorkerShim = function Worker(scriptURL) {
       if (workerDesc && workerDesc.configurable) define(globalThis, 'Worker', { value: WorkerShim, writable: workerDesc.writable, enumerable: workerDesc.enumerable, configurable: true });
     }
 
-    // Read-only debug entry)ROOTEDPAGE"
-R"ROOTEDPAGE( point (§9 step 7): await __rootedCodec.selfTest()
+    // Read-only debug entry point (§9 step 7): await __rootedCodec.selfTest()
     const api = {};
     define(api, 'available', { value: named('available', 0, function () { return true; }), enumerable: true });
     define(api, 'codecs', { value: Object.freeze([...caps]), enumerable: true });
