@@ -756,47 +756,20 @@ void IconPaletteOf(CefRefPtr<CefDictionaryValue> root,std::string* foreground,st
 
 std::shared_ptr<const DesignSnapshot> g_snapshot;
 
-// CEF value objects are not shared between threads: a dictionary parsed on
-// one thread must not be read on another (CEF may silently return empty
-// values there). The cached snapshot therefore belongs to the main thread
-// (CEF UI thread: CefRunMessageLoop runs on it, and every boot-time call
-// before CefInitialize is there too). Other threads (the rooted:// scheme
-// handler on IO) get a private snapshot parsed for them, as before.
-// Static initialization runs on the main thread, before main().
-const DWORD g_main_thread_id = ::GetCurrentThreadId();
-
-std::shared_ptr<const DesignSnapshot> BuildSnapshot(unsigned long long generation,
-                                                    const std::string& json) {
+std::shared_ptr<const DesignSnapshot> Snapshot() {
+  Load();
+  std::lock_guard<std::mutex> lock(g_json_mutex);
+  if (g_snapshot && g_snapshot->generation == g_generation) return g_snapshot;
   auto next = std::make_shared<DesignSnapshot>();
-  next->generation = generation;
-  next->root = ParseDictionary(json);
+  next->generation = g_generation;
+  next->root = ParseDictionary(g_json);
   next->geometry = GeometryOf(next->root);
   IconPaletteOf(next->root, &next->icon_foreground, &next->icon_background);
   next->revision = next->root && next->root->GetType("revision") == VTYPE_INT
                        ? next->root->GetInt("revision")
                        : 0;
-  return next;
-}
-
-std::shared_ptr<const DesignSnapshot> Snapshot() {
-  Load();
-  const bool main_thread = ::GetCurrentThreadId() == g_main_thread_id;
-  std::string json;
-  unsigned long long generation = 0;
-  {
-    std::lock_guard<std::mutex> lock(g_json_mutex);
-    if (main_thread && g_snapshot && g_snapshot->generation == g_generation)
-      return g_snapshot;
-    json = g_json;
-    generation = g_generation;
-  }
-  // Parse outside the lock: a large document must not stall other threads.
-  auto next = BuildSnapshot(generation, json);
-  if (main_thread) {
-    std::lock_guard<std::mutex> lock(g_json_mutex);
-    if (generation == g_generation) g_snapshot = next;
-  }
-  return next;
+  g_snapshot = next;
+  return g_snapshot;
 }
 
 int CurrentRevision() { return Snapshot()->revision; }
