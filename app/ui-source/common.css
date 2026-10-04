@@ -1648,3 +1648,8 @@ body[data-page=downloads] .dl-row progress{-webkit-appearance:none;appearance:no
 .mcp-accounts .mcp-login-status{margin:0;font-size:12px;color:var(--muted)}.mcp-accounts .mcp-login-status.ok{color:var(--accent);font-weight:600}.mcp-accounts .mcp-login-status.error{color:var(--danger)}
 /* Keyboard-only focus ring (see common.js): programmatic focus stays quiet until the user navigates with the keyboard. */
 html:not([data-keyboard-focus]) :focus-visible:not(input,textarea,select,[contenteditable]){outline:none!important;box-shadow:none!important}
+/* Settings → «Сила затухания» (audioVizFadeStrength). */
+.setting-row .range-field{display:flex;align-items:center;gap:10px;flex:0 1 240px;min-width:0;margin-left:auto}
+.setting-row .range-field input[type=range]{flex:1 1 auto;min-width:110px;accent-color:var(--accent)}
+.setting-row .range-field output{flex:none;min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.setting-row .range-field input[type=range]:disabled{opacity:.45}

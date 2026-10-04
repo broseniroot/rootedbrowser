@@ -508,3 +508,8 @@ html[data-rooted-tabs="bottom"] body.chrome .tab.active:after{content:"";positio
 .chrome .audio-viz{position:absolute;pointer-events:none;opacity:0;transition:opacity .4s ease;z-index:0}
 .chrome .audio-viz.live{opacity:1}
 html[data-motion="none"] .chrome .audio-viz{display:none}
+/* Horizontal tab strip: 2px of paint room above/below the chips so the open /
+   reorder animation and the active chip's border are not cut by a pixel or two
+   (#tabs is a scroll container with contain:paint; #tabswrap clips too). */
+html:not([data-rooted-tabs="left"]):not([data-rooted-tabs="right"]) body.chrome #tabs{box-sizing:content-box;padding-block:2px;margin-block:-2px}
+html:not([data-rooted-tabs="left"]):not([data-rooted-tabs="right"]) body.chrome #tabswrap{overflow:clip;overflow-clip-margin:2px}

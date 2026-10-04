@@ -67,6 +67,8 @@
     const diff=Math.round((day(t)-day(d))/864e5);if(diff===0)return 'Сегодня';if(diff===1)return 'Вчера';
     return d.toLocaleDateString('ru-RU',{day:'numeric',month:'long',...(d.getFullYear()!==t.getFullYear()?{year:'numeric'}:{})});
   }
+  // «осталось 1 ч 5 мин» / «3 мин 20 с» / «45 с» — short enough to fit the popup row.
+  const eta=sec=>{const n=Math.ceil(Number(sec)||0);if(n<60)return n+' с';const m=Math.floor(n/60);if(m<60){const s=n%60;return m+' мин'+(s&&m<10?' '+s+' с':'');}const h=Math.floor(m/60);return h+' ч'+(m%60?' '+m%60+' мин':'');};
   function updatePopupRow(view,d){
     const active=activeStates.has(d.state),done=d.state==='completed'||d.state==='complete',gone=done&&d.exists===false;
     const total=Math.max(0,Number(d.total)||0),received=Math.max(0,Number(d.received)||0),speed=d.state==='progress'?Math.max(0,Number(d.speed)||0):0;
@@ -75,7 +77,7 @@
     let text,bad=false;
     if(gone)text='Удалено';
     else if(done)text=bytes(total||received);
-    else if(d.state==='progress'){text=bytes(received)+(total>0?' из '+bytes(total):'')+' · '+bytes(speed)+'/с';if(Number(d.remaining)>0&&Number.isFinite(Number(d.remaining)))text+=' · осталось '+Math.ceil(d.remaining)+' с';}
+    else if(d.state==='progress'){text=bytes(received)+(total>0?' из '+bytes(total):'')+' · '+bytes(speed)+'/с';if(Number(d.remaining)>0&&Number.isFinite(Number(d.remaining)))text+=' · осталось '+eta(d.remaining);}
     else if(d.state==='paused')text='На паузе · '+bytes(received)+(total>0?' из '+bytes(total):'');
     else if(d.state==='start')text='Подготовка…';
     else if(d.state==='interrupted'){text='Прервано · не удалось скачать файл';bad=true;}

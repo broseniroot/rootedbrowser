@@ -2713,7 +2713,9 @@ void RootedShell::SendTabsState() {
   json += RootedAudioVizOrderId(RootedStorage::Setting("audioVizOrder"));
   json += "\",\"audioVizFade\":\"";
   json += RootedAudioVizFadeId(RootedStorage::Setting("audioVizFade"));
-  json += "\"}";
+  json += "\",\"audioVizFadeStrength\":";
+  json += RootedAudioVizFadeStrength(RootedStorage::Setting("audioVizFadeStrength"));
+  json += "}";
   PushEvent(json);
   // Tab mode: only the active, audible tab runs its page analyser. Calling
   // __rootedVizTap(1) again is a no-op, and it re-arms after a reload.
