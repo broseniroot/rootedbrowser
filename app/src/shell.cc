@@ -57,8 +57,9 @@ namespace {
 
 // BUGS-r8955 §1: a window region can only cut hard pixels, so NO popup
 // (downloads, shields, overlay/confirm, session) gets a SetWindowRgn clip any
-// more. The HWNDs stay rectangular; each page paints its own anti-aliased
-// rounded card over a themed html background (see common.css "popup-surface").
+// more. The HWNDs stay rectangular. Since 8.9.9.4 they are square child
+// windows of the browser window with square cards (panels.cc,
+// RootedPopupWindowInfo); only the omnibox suggestions are DWM-rounded.
 
 // BUGS-r8954: вариант (а) из BUGS-r8953 §3 ОТМЕНЁН владельцем — жёсткий
 // round-регион режет антиалиасинг CSS-углов («пиксельная дуга», подтверждено
@@ -1472,12 +1473,10 @@ void RootedShell::PositionSessionWindow(){
   // The native child owns the slide: Chromium cannot move its own window, and
   // an opaque child parked at the final rect kept painting a dark card after
   // the web layer had faded, which is what looked like "no animation".
-  // r8 hotfix 7: the bar is an owned DWM-rounded popup (no square backdrop
-  // behind the CSS card, like the downloads/shields popups). A top-level
-  // window cannot slide under the toolbar, so it stays at its rect and the
-  // page animates in/out (body.banner-in).
-  POINT p{r.x,r.y};::ClientToScreen(main_window_,&p);
-  ::SetWindowPos(hwnd,nullptr,p.x,p.y,r.width,r.height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+  // 8.9.9.4: a square child of the browser window again (r8 hotfix 7 made it
+  // an owned DWM-rounded popup, which showed up before the browser on start /
+  // restore). It stays at its rect and the page animates in/out (body.banner-in).
+  ::SetWindowPos(hwnd,nullptr,r.x,r.y,r.width,r.height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
 }
 void RootedShell::BeginSessionMotion(bool show){
   if(!session_browser_||!session_ready_)return;
@@ -1776,7 +1775,7 @@ void RootedShell::ShowCloseConfirm() {
     // Reuse the hidden overlay: refresh the counter and bring it back.
     HWND oh = overlay_browser_->GetHost()->GetWindowHandle();
     RootedPopupPlace(main_window_, oh, CenteredRect(460, 240));
-    ::ShowWindow(oh, SW_SHOW);  // owned top-level: activation → keyboard focus
+    ::ShowWindow(oh, SW_SHOWNOACTIVATE);  // child window: keyboard focus via SetFocus below
     overlay_visible_ = true;RootedRequestDevToolsLayout(this);Layout();
     PushEventTo(overlay_browser_, payload);
     overlay_browser_->GetHost()->SetFocus(true);
@@ -1785,7 +1784,7 @@ void RootedShell::ShowCloseConfirm() {
   if(overlay_creating_)return;overlay_creating_=true;
   const CefRect rect = CenteredRect(460, 240);
   CefWindowInfo window_info;
-  RootedPopupWindowInfo(window_info, main_window_, rect, true);  // round 8: DWM-rounded owned window
+  RootedPopupWindowInfo(window_info, main_window_, rect, true);  // 8.9.9.4: square child window
   CefBrowserSettings settings;
   settings.background_color = RootedThemeSurfaceArgb("confirm");
   const std::string url =
@@ -1807,7 +1806,6 @@ void RootedShell::AttachOverlay(CefRefPtr<CefBrowser> browser) {
   RootedPopupRound(browser->GetHost()->GetWindowHandle());
   overlay_visible_ = true;RootedRequestDevToolsLayout(this);
   Layout();
-  ::SetActiveWindow(browser->GetHost()->GetWindowHandle());
   browser->GetHost()->SetFocus(true);
 }
 

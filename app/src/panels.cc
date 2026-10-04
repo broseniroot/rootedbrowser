@@ -15,30 +15,27 @@
 #include "include/cef_image.h"
 #include <dwmapi.h>
 
-// Round 8 (owner): the downloads/shields popups and the confirm card are owned
-// top-level windows. Only a top-level HWND can be rounded by DWM with
-// anti-aliasing (Windows 11); a child HWND could only get a hard SetWindowRgn,
-// which is forbidden (BUGS-r8955 §1 «пиксельная дуга»). The page fills the
-// window edge to edge, so there is no square backdrop behind a CSS card.
-// The owner keeps them above the browser window and hides them with it on
-// minimize; Layout() (WM_MOVE/WM_SIZE) moves them in screen coordinates.
+// 8.9.9.4 (owner): downloads / shields / confirm / session are plain CHILD
+// windows of the browser window again, with square corners. Round 8 made them
+// owned top-level windows so DWM could round them, but such windows live on
+// their own: they reappeared before the browser on start / restore, got the
+// Windows 11 frame + shadow and did not move with the chrome. A child window
+// is part of the browser window — shown, minimized, restored, moved and
+// painted together with it. No window region is ever set (BUGS-r8955 §1
+// «пиксельная дуга»), the pages fill the window edge to edge (common.css).
+// Only the omnibox suggestions keep the DWM-rounded owned host (omnibox.cc).
+// Coordinates are client coordinates of |owner|.
 void RootedPopupWindowInfo(CefWindowInfo& wi,HWND owner,const CefRect& client,bool visible){
-  POINT p{client.x,client.y};::ClientToScreen(owner,&p);
-  wi.SetAsPopup(owner,"");
-  wi.style=WS_POPUP|WS_CLIPCHILDREN|WS_CLIPSIBLINGS|(visible?WS_VISIBLE:0);
-  wi.ex_style=WS_EX_TOOLWINDOW;
-  wi.bounds.x=p.x;wi.bounds.y=p.y;wi.bounds.width=client.width;wi.bounds.height=client.height;
+  wi.SetAsChild(owner,client);
+  if(!visible)wi.style&=~WS_VISIBLE;
   wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
 }
-void RootedPopupRound(HWND hwnd){
-  if(!hwnd)return;
-  const DWORD round=2;  // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND (ignored before Win11)
-  ::DwmSetWindowAttribute(hwnd,33,&round,sizeof(round));
-}
+// Kept for callers: child windows are never rounded (DWM ignores them and a
+// region would cut hard pixels).
+void RootedPopupRound(HWND){}
 void RootedPopupPlace(HWND owner,HWND hwnd,const CefRect& client){
   if(!owner||!hwnd)return;
-  POINT p{client.x,client.y};::ClientToScreen(owner,&p);
-  ::SetWindowPos(hwnd,HWND_TOP,p.x,p.y,client.width,client.height,SWP_NOACTIVATE);
+  ::SetWindowPos(hwnd,HWND_TOP,client.x,client.y,client.width,client.height,SWP_NOACTIVATE);
 }
 
 namespace {
@@ -54,7 +51,7 @@ void RootedHideToolbarPopup(HWND hwnd){
   RECT r{};::GetWindowRect(hwnd,&r);HWND parent=::GetWindow(hwnd,GW_OWNER);if(!parent)parent=::GetParent(hwnd);
   const bool was_active=::GetActiveWindow()==hwnd;
   ::SetWindowPos(hwnd,nullptr,0,0,0,0,SWP_HIDEWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
-  if(was_active&&parent)::SetActiveWindow(parent);  // round 8: owned popup → give activation back
+  if(was_active&&parent)::SetActiveWindow(parent);  // only if an owned window was active (legacy)
   if(parent){::MapWindowPoints(HWND_DESKTOP,parent,reinterpret_cast<POINT*>(&r),2);
     ::RedrawWindow(parent,&r,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);}
   ::DwmFlush();

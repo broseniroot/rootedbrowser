@@ -46,7 +46,7 @@ contract = json.loads(read("api/rooted-api.source.json"))
 
 # §1 popups paint their own background, no GDI region corners.
 check("§1 no popup window regions", "RootedClipPopupWindow(" not in shell)
-# Round 8: popups became DWM-rounded owned windows; the page fills the window.
+# Round 8: the page fills the popup window edge to edge (square child windows since 8.9.9.4).
 check("§1 popup pages fill their DWM-rounded window", 'html:has(>body[data-page="downloadsPopup"])' in read("ui-source/common.css") and "RootedPopupRound" in panels)
 # §2 chevron flips while the picker is open.
 check("§2 chevron rotates on aria-expanded", '[aria-expanded="true"] .chip-chevron' in ai_css)
@@ -165,7 +165,9 @@ check("r8 chats run concurrently (per-chat runs, per-call native binding)", "run
 check("r8 sensitive-content auto-retry clears paused notices", "sensitiveDelays" in rt8 and "sensitive content" in rt8 and '"err:"+(item.resumeUser||item.id)' in ai8)
 check("r8 model menu item removed", 'id="modelOptions"' not in read("ui-source/ai.html"))
 check("r8 search suggestions survive typing", "keepPrefix(remote)" in omni8 and "remoteSeq" in omni8)
-check("r8 popups are DWM-rounded owned windows", "RootedPopupWindowInfo(wi,main_window_,DownloadsRect()" in panels and "RootedPopupWindowInfo(window_info, main_window_, rect, true)" in shell and "DwmSetWindowAttribute(hwnd,33" in panels)
+# 8.9.9.4 (owner): the popups are square child windows again (DWM-rounded owned
+# windows appeared before the browser on start/restore); still no region.
+check("8.9.9.4 popups are square child windows, no region", "RootedPopupWindowInfo(wi,main_window_,DownloadsRect()" in panels and "RootedPopupWindowInfo(window_info, main_window_, rect, true)" in shell and "wi.SetAsChild(owner,client)" in panels and "SetAsPopup" not in panels and "SetWindowRgn" not in panels.split("void RootedPopupPlace")[0])
 check("r8 Brave-like downloads popup with native file icons", "Последние скачанные файлы" in read("ui-source/downloads-popup.html") and "Все скачанные файлы" in read("ui-source/downloads-popup.html") and "downloadIcon" in read("ui-source/downloads.js") and "RootedFileIconDataUri" in shell and "SHGetFileInfoW" in read("src/import_wizard.cc"))
 check("r8 settings gates ignore #section fragments (MCP user-only bug)", 'find_first_of("#?")' in shell and 'if(cmd.rfind("mcp",0)==0){\n    const std::string url=page_url();' in shell)
 
