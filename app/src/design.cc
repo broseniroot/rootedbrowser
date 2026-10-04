@@ -7,6 +7,8 @@
 #include <ctime>
 #include <fstream>
 #include <iterator>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -50,6 +52,12 @@ const char kDefaultProfiles[] = R"ROOTEDPROFILES({"revision":0,"active":"","prof
 
 bool g_loaded = false;
 std::string g_json;
+// Every assignment to g_json bumps the generation. Readers get a parsed
+// snapshot that is rebuilt only when the generation changed, instead of
+// re-parsing the whole document (up to 8 MiB with inline media) on each call.
+// Layout() alone used to parse it 3-7 times per tab event and per motion frame.
+std::mutex g_json_mutex;
+unsigned long long g_generation = 0;
 bool g_profiles_loaded = false;
 std::string g_profiles_json;
 
@@ -91,13 +99,6 @@ int ReadInteger(CefRefPtr<CefDictionaryValue> dict,
   else if (dict->GetType(key) == VTYPE_DOUBLE) value = dict->GetDouble(key);
   else return fallback;
   return (std::max)(minimum, (std::min)(maximum, static_cast<int>(value)));
-}
-
-int RevisionOf(const std::string& json) {
-  CefRefPtr<CefDictionaryValue> dict = ParseDictionary(json);
-  return dict && dict->GetType("revision") == VTYPE_INT
-             ? dict->GetInt("revision")
-             : 0;
 }
 
 bool CssIsSafe(const std::string& css, std::string* error) {
@@ -514,7 +515,11 @@ bool Validate(CefRefPtr<CefDictionaryValue> dict, std::string* error) {
 void Load() {
   if (g_loaded) return;
   g_loaded = true;
-  g_json = kDefaultDesign;
+  {
+    std::lock_guard<std::mutex> lock(g_json_mutex);
+    g_json = kDefaultDesign;
+    ++g_generation;
+  }
   const std::wstring path = DesignPath();
   if (path.empty()) return;
   std::ifstream file(path, std::ios::binary);
@@ -523,7 +528,11 @@ void Load() {
                         std::istreambuf_iterator<char>());
   std::string error;
   CefRefPtr<CefDictionaryValue> dict = ParseDictionary(candidate);
-  if (dict && Validate(dict, &error)) g_json = std::move(candidate);
+  if (dict && Validate(dict, &error)) {
+    std::lock_guard<std::mutex> lock(g_json_mutex);
+    g_json = std::move(candidate);
+    ++g_generation;
+  }
 }
 
 bool Write(CefRefPtr<CefDictionaryValue> dict,
@@ -555,8 +564,12 @@ bool Write(CefRefPtr<CefDictionaryValue> dict,
       return false;
     }
   }
-  g_json = json;
-  if (saved_json) *saved_json = g_json;
+  {
+    std::lock_guard<std::mutex> lock(g_json_mutex);
+    g_json = json;
+    ++g_generation;
+  }
+  if (saved_json) *saved_json = json;
   return true;
 }
 
@@ -704,11 +717,73 @@ void MergeDictionary(CefRefPtr<CefDictionaryValue> base,
   }
 }
 
+// Read-only parsed snapshot of the active document plus the values native
+// code asks for on hot paths. Shared between callers: never modified after
+// it is built (a new snapshot replaces it when the document changes).
+struct DesignSnapshot {
+  unsigned long long generation = 0;
+  CefRefPtr<CefDictionaryValue> root;
+  RootedDesignGeometry geometry;
+  std::string icon_foreground;
+  std::string icon_background;
+  int revision = 0;
+};
+
+RootedDesignGeometry GeometryOf(CefRefPtr<CefDictionaryValue> root) {
+  RootedDesignGeometry result;
+  if (!root) return result;
+  CefRefPtr<CefDictionaryValue> layout = root->GetDictionary("layout");
+  if (layout) {
+    const std::string position = layout->GetString("tabsPosition");
+    if (position == "left" || position == "right" || position == "top" || position == "bottom")
+      result.tabs_position = position;
+  }
+  CefRefPtr<CefDictionaryValue> metrics = root->GetDictionary("metrics");
+  result.tab_height = ReadInteger(metrics, "tabHeight", 34, 26, 64);
+  result.toolbar_height = ReadInteger(metrics, "toolbarHeight", 30, 28, 72);
+  result.bookmarks_height = ReadInteger(metrics, "bookmarksHeight", 26, 20, 64);
+  result.chrome_width = ReadInteger(metrics, "chromeWidth", 264, 180, 520);
+  return result;
+}
+
+void IconPaletteOf(CefRefPtr<CefDictionaryValue> root,std::string* foreground,std::string* background){
+  if(!root)return;auto tokens=root->GetDictionary("tokens");auto appearance=root->GetDictionary("appearance");auto bg=root->GetDictionary("background");
+  std::string fg=tokens&&tokens->GetType("accent")==VTYPE_STRING?tokens->GetString("accent").ToString():"";std::string back=tokens&&tokens->GetType("bg")==VTYPE_STRING?tokens->GetString("bg").ToString():"";
+  if(fg.empty()){std::string a=appearance?appearance->GetString("accent").ToString():"mint";fg=a=="ice"?"#b3d3ff":a=="sand"?"#edc8a0":a=="lilac"?"#d2c3f5":"#b6e9c7";}
+  if(back.empty()&&bg&&bg->GetType("color")==VTYPE_STRING)back=bg->GetString("color").ToString();if(back.empty())back=appearance&&appearance->GetString("theme")=="light"?"#f4f7f5":"#131916";
+  if(foreground)*foreground=fg;if(background)*background=back;
+}
+
+std::shared_ptr<const DesignSnapshot> g_snapshot;
+
+std::shared_ptr<const DesignSnapshot> Snapshot() {
+  Load();
+  std::lock_guard<std::mutex> lock(g_json_mutex);
+  if (g_snapshot && g_snapshot->generation == g_generation) return g_snapshot;
+  auto next = std::make_shared<DesignSnapshot>();
+  next->generation = g_generation;
+  next->root = ParseDictionary(g_json);
+  next->geometry = GeometryOf(next->root);
+  IconPaletteOf(next->root, &next->icon_foreground, &next->icon_background);
+  next->revision = next->root && next->root->GetType("revision") == VTYPE_INT
+                       ? next->root->GetInt("revision")
+                       : 0;
+  g_snapshot = next;
+  return g_snapshot;
+}
+
+int CurrentRevision() { return Snapshot()->revision; }
+
 }  // namespace
 
 std::string RootedDesignJson() {
   Load();
+  std::lock_guard<std::mutex> lock(g_json_mutex);
   return g_json;
+}
+
+CefRefPtr<CefDictionaryValue> RootedDesignDocument() {
+  return Snapshot()->root;
 }
 
 // Dry-run validation. Same rules as a real write, nothing is stored, so any
@@ -717,7 +792,7 @@ bool RootedDesignValidate(CefRefPtr<CefDictionaryValue> design,
                           int* revision,
                           std::string* error) {
   Load();
-  if (revision) *revision = RevisionOf(g_json);
+  if (revision) *revision = CurrentRevision();
   if (!design) {
     if (error) *error = "design must be an object";
     return false;
@@ -732,7 +807,7 @@ bool RootedDesignValidatePatch(CefRefPtr<CefDictionaryValue> patch,
                                int* revision,
                                std::string* error) {
   Load();
-  if (revision) *revision = RevisionOf(g_json);
+  if (revision) *revision = CurrentRevision();
   if (!patch) {
     if (error) *error = "patch must be an object";
     return false;
@@ -756,7 +831,7 @@ bool RootedDesignSave(CefRefPtr<CefDictionaryValue> design,
   Load();
   if (!Validate(design, error)) return false;
   if (!CatalogKeysAreKnown(design, error)) return false;
-  const int current_revision = RevisionOf(g_json);
+  const int current_revision = CurrentRevision();
   if (expected_revision >= 0 && expected_revision != current_revision) {
     if (error) *error = "revision-conflict";
     return false;
@@ -784,7 +859,7 @@ bool RootedDesignPatch(CefRefPtr<CefDictionaryValue> patch,
   CefRefPtr<CefDictionaryValue> next = current->Copy(false);
   MergeDictionary(next, patch);
   next->SetString("api", "rooted.design/v1");
-  next->SetInt("revision", RevisionOf(g_json));
+  next->SetInt("revision", CurrentRevision());
   return RootedDesignSave(next, expected_revision, saved_json, error);
 }
 
@@ -792,7 +867,7 @@ bool RootedDesignReset(int expected_revision,
                        std::string* saved_json,
                        std::string* error) {
   Load();
-  const int current_revision = RevisionOf(g_json);
+  const int current_revision = CurrentRevision();
   if (expected_revision >= 0 && expected_revision != current_revision) {
     if (error) *error = "revision-conflict";
     return false;
@@ -816,7 +891,7 @@ bool RootedDesignProfileSave(const std::string& requested_id,const std::string& 
   if (!ProfileNameIsSafe(name)) { if (error) *error = "profile name must be 1 to 120 characters"; return false; }
   const std::string id = requested_id.empty() ? NewProfileId() : requested_id;
   if (!ProfileIdIsSafe(id)) { if (error) *error = "invalid profile id"; return false; }
-  const int current_revision=RevisionOf(g_json);if(expected_revision>=0&&expected_revision!=current_revision){if(error)*error="revision-conflict";return false;}
+  const int current_revision=CurrentRevision();if(expected_revision>=0&&expected_revision!=current_revision){if(error)*error="revision-conflict";return false;}
   CefRefPtr<CefDictionaryValue> snapshot = design ? design->Copy(false) : ParseDictionary(g_json);
   if (!snapshot || !Validate(snapshot, error)) return false;
   snapshot->SetInt("revision",current_revision+1);snapshot->SetString("api","rooted.design/v1");
@@ -886,7 +961,7 @@ bool RootedDesignProfileActivate(const std::string& id,
   CefRefPtr<CefListValue> profiles = root->GetList("profiles");
   const int index = FindProfile(profiles, id);
   if (index < 0) { if (error) *error = "profile not found"; return false; }
-  const int current_revision = RevisionOf(g_json);
+  const int current_revision = CurrentRevision();
   if (expected_design_revision >= 0 && expected_design_revision != current_revision) {
     if (error) *error = "revision-conflict";
     return false;
@@ -906,27 +981,11 @@ bool RootedDesignProfileActivate(const std::string& id,
 }
 
 RootedDesignGeometry RootedDesignCurrentGeometry() {
-  Load();
-  RootedDesignGeometry result;
-  CefRefPtr<CefDictionaryValue> root = ParseDictionary(g_json);
-  if (!root) return result;
-  CefRefPtr<CefDictionaryValue> layout = root->GetDictionary("layout");
-  if (layout) {
-    const std::string position = layout->GetString("tabsPosition");
-    if (position == "left" || position == "right" || position == "top" || position == "bottom")
-      result.tabs_position = position;
-  }
-  CefRefPtr<CefDictionaryValue> metrics = root->GetDictionary("metrics");
-  result.tab_height = ReadInteger(metrics, "tabHeight", 34, 26, 64);
-  result.toolbar_height = ReadInteger(metrics, "toolbarHeight", 30, 28, 72);
-  result.bookmarks_height = ReadInteger(metrics, "bookmarksHeight", 26, 20, 64);
-  result.chrome_width = ReadInteger(metrics, "chromeWidth", 264, 180, 520);
-  return result;
+  return Snapshot()->geometry;
 }
 
 std::string RootedDesignToken(const std::string& name) {
-  Load();
-  CefRefPtr<CefDictionaryValue> root = ParseDictionary(g_json);
+  CefRefPtr<CefDictionaryValue> root = Snapshot()->root;
   CefRefPtr<CefDictionaryValue> tokens = root ? root->GetDictionary("tokens") : nullptr;
   return tokens && tokens->GetType(name) == VTYPE_STRING
              ? tokens->GetString(name).ToString()
@@ -934,9 +993,6 @@ std::string RootedDesignToken(const std::string& name) {
 }
 
 void RootedDesignIconPalette(std::string* foreground,std::string* background){
-  Load();auto root=ParseDictionary(g_json);if(!root)return;auto tokens=root->GetDictionary("tokens");auto appearance=root->GetDictionary("appearance");auto bg=root->GetDictionary("background");
-  std::string fg=tokens&&tokens->GetType("accent")==VTYPE_STRING?tokens->GetString("accent").ToString():"";std::string back=tokens&&tokens->GetType("bg")==VTYPE_STRING?tokens->GetString("bg").ToString():"";
-  if(fg.empty()){std::string a=appearance?appearance->GetString("accent").ToString():"mint";fg=a=="ice"?"#b3d3ff":a=="sand"?"#edc8a0":a=="lilac"?"#d2c3f5":"#b6e9c7";}
-  if(back.empty()&&bg&&bg->GetType("color")==VTYPE_STRING)back=bg->GetString("color").ToString();if(back.empty())back=appearance&&appearance->GetString("theme")=="light"?"#f4f7f5":"#131916";
-  if(foreground)*foreground=fg;if(background)*background=back;
+  const auto snapshot=Snapshot();if(!snapshot->root)return;
+  if(foreground)*foreground=snapshot->icon_foreground;if(background)*background=snapshot->icon_background;
 }

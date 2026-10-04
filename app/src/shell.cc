@@ -1476,8 +1476,14 @@ void RootedShell::PositionSessionWindow(){
   // behind the CSS card, like the downloads/shields popups). A top-level
   // window cannot slide under the toolbar, so it stays at its rect and the
   // page animates in/out (body.banner-in).
+  // Уход (Восстановить / Не нужно / Esc): окно сворачивается к своему верхнему
+  // краю, а полоса в странице прижата к низу окна (common.css banner-out) —
+  // она уезжает вверх под край и гаснет. Открытие не меняется.
+  int height=r.height;
+  if(session_motion_to_<=0&&session_motion_progress_<1.0)
+    height=(std::max)(1,static_cast<int>(std::lround(r.height*(std::max)(0.0,session_motion_progress_))));
   POINT p{r.x,r.y};::ClientToScreen(main_window_,&p);
-  ::SetWindowPos(hwnd,nullptr,p.x,p.y,r.width,r.height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+  ::SetWindowPos(hwnd,nullptr,p.x,p.y,r.width,height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
 }
 void RootedShell::BeginSessionMotion(bool show){
   if(!session_browser_||!session_ready_)return;
@@ -1860,8 +1866,7 @@ CefRect RootedShell::MenuRect() const {
 void RootedShell::BeginMenuMotion(bool show){
   if(!menu_browser_||!menu_ready_)return;
   menu_motion_duration_=240;
-  auto value=CefParseJSON(RootedDesignJson(),JSON_PARSER_RFC);
-  auto design=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;
+  auto design=RootedDesignDocument();
   auto scopes=design?design->GetDictionary("scopes"):nullptr;
   auto menu=scopes?scopes->GetDictionary("menu"):nullptr;
   auto motion=menu?menu->GetDictionary("panelMotion"):nullptr;

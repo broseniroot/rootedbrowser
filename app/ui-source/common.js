@@ -784,8 +784,10 @@
   let nativeAiSerial = -1, nativeAiDone = false;
   function motion(show, state = null) {
     // r8955: the restore bar is moved by the native window; the page only
-    // staggers its contents in (CSS on body.banner-in).
-    if (document.body?.classList.contains("session-banner")) { document.body.classList.toggle("banner-in", !!show); return Promise.resolve(); }
+    // staggers its contents in (CSS on body.banner-in). On close the window
+    // shrinks to its top edge and body.banner-out pins the bar to the bottom,
+    // so it slides up under the edge and fades.
+    if (document.body?.classList.contains("session-banner")) { document.body.classList.toggle("banner-in", !!show); document.body.classList.toggle("banner-out", !show); return Promise.resolve(); }
     const target = document.querySelector(".popup-body") || document.body;
     if (!target) return Promise.resolve();
     if (motionScope() === "ai" && typeof window.cefQuery === "function") {

@@ -1282,10 +1282,15 @@ body.session-banner.banner-in .session-bar>:nth-child(2){animation-delay:.05s}
 body.session-banner.banner-in .session-bar>:nth-child(3){animation-delay:.1s}
 body.session-banner.banner-in .session-bar>:nth-child(4){animation-delay:.14s}
 @keyframes session-item-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+/* Уход панели: окно сворачивается к верхнему краю (shell.cc PositionSessionWindow), полоса прижата к низу окна — уезжает вверх под край и гаснет. */
+body.session-banner.banner-out .session-bar{position:fixed;left:0;right:0;bottom:0;height:68px;animation:session-bar-out .24s cubic-bezier(.4,0,1,1) both}
+@keyframes session-bar-out{from{opacity:1}to{opacity:0}}
 @media(max-width:760px){.session-sites,.session-hint{display:none}}
 @media(max-width:520px){.session-copy p{display:none}.session-actions .button{padding:0 10px}}
 @media(prefers-reduced-motion:reduce){body.session-banner.banner-in .session-bar>*{animation:none}}
 html[data-motion=none] body.session-banner.banner-in .session-bar>*{animation:none}
+@media(prefers-reduced-motion:reduce){body.session-banner.banner-out .session-bar{animation:none}}
+html[data-motion=none] body.session-banner.banner-out .session-bar{animation:none}
 body[data-page="menu"],body[data-page="downloadsPopup"],body[data-page="shieldsPopup"]{border-radius:16px!important;overflow:hidden!important;background:var(--bg)!important}
 body[data-page="menu"] .popup-body,body[data-page="downloadsPopup"]>*,body[data-page="shieldsPopup"]>*{overflow-clip-margin:0}
 body[data-page="menu"] #rooted-design-background,body[data-page="downloadsPopup"] #rooted-design-background,body[data-page="shieldsPopup"] #rooted-design-background,body[data-page="confirm"] #rooted-design-background,body[data-page="session"] #rooted-design-background{border-radius:inherit;overflow:hidden}
