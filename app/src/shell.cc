@@ -45,6 +45,9 @@ void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "include/cef_parser.h"
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
+#if defined(ROOTED_HAS_CODEC_HOST)
+#include "codec_bridge.h"
+#endif
 
 int64_t RootedShell::next_id_ = 1;
 int RootedShell::g_pendingImports = 0;
@@ -243,6 +246,10 @@ void ContentClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   shell_->CancelBrowserImports(browser->GetIdentifier());
   RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
   AiTabClosing(browser->GetIdentifier());
+  RootedShell::DownloadSourceClosed(browser);
+#if defined(ROOTED_HAS_CODEC_HOST)
+  RootedCodecBrowserGone(browser->GetIdentifier());
+#endif
   shell_->OnTabClosed(browser);
 }
 
@@ -479,6 +486,9 @@ void ContentClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
   CEF_REQUIRE_UI_THREAD();
   RootedExternalProtocolInvalidate(shell_->NativeWindow());
   RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
+#if defined(ROOTED_HAS_CODEC_HOST)
+  RootedCodecBrowserGone(browser->GetIdentifier());
+#endif
   shell_->ContentRendererTerminated(browser);
 }
 
@@ -530,6 +540,9 @@ bool ContentClient::OnProcessMessageReceived(
     CefRefPtr<CefFrame> frame,
     CefProcessId source_process,
     CefRefPtr<CefProcessMessage> message) {
+#if defined(ROOTED_HAS_CODEC_HOST)
+  if (RootedCodecBrowserMessage(browser, frame, source_process, message)) return true;
+#endif
   if (RootedPasswordManagerBrowserMessage(browser, frame, source_process, message,
       shell_->NativeWindow(), PasswordActiveResolver(shell_->NativeWindow()))) return true;
   return shell_->HandleUiMessage(browser, frame, source_process, message);
@@ -587,7 +600,7 @@ void RootedShell::PushDownloadEvent(const std::string& json) {
   // Storage is shared across windows; progress and controls must be shared too.
   auto value=CefParseJSON(json,JSON_PARSER_RFC);
   auto data=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;
-  int active=0;for(const auto& [hwnd,shell]:g_shells)if(shell&&!shell->closing_&&shell->download_client_)active+=static_cast<int>(shell->download_client_->live.size());
+  const int active=ActiveDownloads();  // process-wide registry, interrupted rows excluded
   if(data)data->SetInt("active",active);
   const std::string eventJson=data?CefWriteJSON(value,JSON_WRITER_DEFAULT):json;
   for(const auto& [hwnd,shell]:g_shells){
@@ -968,9 +981,9 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
   } else if (cmd == "openDownload") {
     shell_->OpenDownload(dict->GetInt("id")); callback->Success("{}"); return true;
   } else if (cmd == "downloadRemove") {
-    bool ok=RootedStorage::RemoveDownload(dict->GetInt("id"),dict->GetBool("deleteFile"));if(ok)shell_->PushDownloadEvent("{\"type\":\"download\"}");callback->Success(ok?"{\"removed\":true}":"{\"removed\":false}");return true;
+    const int result=RootedShell::RemoveDownloadRow(dict->GetInt("id"),dict->GetBool("deleteFile"));callback->Success(result>0?"{\"removed\":true}":result<0?"{\"removed\":false,\"active\":true}":"{\"removed\":false}");return true;
   } else if (cmd == "downloadsClear") {
-    RootedStorage::ClearDownloads(dict->GetBool("deleteFiles"));shell_->PushDownloadEvent("{\"type\":\"download\"}");callback->Success("{}");return true;
+    RootedShell::ClearDownloadRows(dict->GetBool("deleteFiles"));callback->Success("{}");return true;
   } else if (cmd == "downloadsOpenFolder") {
     ShellExecuteW(shell_->NativeWindow(),L"open",DownloadsDir().c_str(),nullptr,nullptr,SW_SHOWNORMAL);callback->Success("{}");return true;
   } else if (cmd == "downloadShowInFolder") {
@@ -1476,7 +1489,13 @@ void RootedShell::PositionSessionWindow(){
   // 8.9.9.4: a square child of the browser window again (r8 hotfix 7 made it
   // an owned DWM-rounded popup, which showed up before the browser on start /
   // restore). It stays at its rect and the page animates in/out (body.banner-in).
-  ::SetWindowPos(hwnd,nullptr,r.x,r.y,r.width,r.height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+  // Уход (Восстановить / Не нужно / Esc): окно сворачивается к своему верхнему
+  // краю, а полоса в странице прижата к низу окна (common.css banner-out) —
+  // она уезжает вверх под край и гаснет. Открытие не меняется.
+  int height=r.height;
+  if(session_motion_to_<=0&&session_motion_progress_<1.0)
+    height=(std::max)(1,static_cast<int>(std::lround(r.height*(std::max)(0.0,session_motion_progress_))));
+  ::SetWindowPos(hwnd,nullptr,r.x,r.y,r.width,height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
 }
 void RootedShell::BeginSessionMotion(bool show){
   if(!session_browser_||!session_ready_)return;
@@ -1623,7 +1642,6 @@ void RootedShell::Init(HWND main_window) {
   RootedCancelExitDeadline();
   AiWindowOpened();
   main_window_ = main_window;
-  download_client_ = new DownloadClient(this);
   RegisterShell(main_window_, this);
   RootedTelegramControlSync(main_window_); // Enabled control also works before the AI panel is opened.
   RootedExternalProtocolRegisterWindow(main_window_);
@@ -1750,7 +1768,7 @@ void RootedShell::Layout() {
     const double p=(std::max)(0.0,(std::min)(1.0,menu_motion_progress_));const int minw=(std::max)(8,::MulDiv(22,::GetDpiForWindow(main_window_),96));const int minh=(std::max)(8,::MulDiv(16,::GetDpiForWindow(main_window_),96));const int rw=minw+static_cast<int>((r.width-minw)*p);const int rh=minh+static_cast<int>((r.height-minh)*p);HRGN region=CreateRoundRectRgn(r.width-rw,0,r.width+1,rh+1,(std::max)(4,static_cast<int>(16*p)),(std::max)(4,static_cast<int>(16*p)));SetWindowRgn(hwnd,region,TRUE);::ShowWindow(hwnd,menu_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(menu_browser_)::ShowWindow(menu_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (overlay_browser_ && overlay_visible_) {
-    RootedPopupPlace(main_window_,overlay_browser_->GetHost()->GetWindowHandle(),CenteredRect(460,240));
+    RootedPopupPlace(main_window_,overlay_browser_->GetHost()->GetWindowHandle(),CenteredRect(460,overlay_height_css_));
   }
 }
 
@@ -1768,13 +1786,17 @@ void RootedShell::ShowCloseConfirm() {
   if (closing_) {
     return;
   }
+  // Closing the last window cancels running downloads: say how many.
+  const int downloads = ExitCancelsDownloads() ? ActiveDownloads() : 0;
+  const int height = downloads > 0 ? 268 : 240;
+  overlay_height_css_ = height;
   const std::string payload =
       "{\"type\":\"confirmClose\",\"count\":" + std::to_string(tabs_.size()) +
-      "}";
+      ",\"downloads\":" + std::to_string(downloads) + "}";
   if (overlay_browser_) {
     // Reuse the hidden overlay: refresh the counter and bring it back.
     HWND oh = overlay_browser_->GetHost()->GetWindowHandle();
-    RootedPopupPlace(main_window_, oh, CenteredRect(460, 240));
+    RootedPopupPlace(main_window_, oh, CenteredRect(460, height));
     ::ShowWindow(oh, SW_SHOWNOACTIVATE);  // child window: keyboard focus via SetFocus below
     overlay_visible_ = true;RootedRequestDevToolsLayout(this);Layout();
     PushEventTo(overlay_browser_, payload);
@@ -1782,13 +1804,14 @@ void RootedShell::ShowCloseConfirm() {
     return;
   }
   if(overlay_creating_)return;overlay_creating_=true;
-  const CefRect rect = CenteredRect(460, 240);
+  const CefRect rect = CenteredRect(460, height);
   CefWindowInfo window_info;
   RootedPopupWindowInfo(window_info, main_window_, rect, true);  // 8.9.9.4: square child window
   CefBrowserSettings settings;
   settings.background_color = RootedThemeSurfaceArgb("confirm");
   const std::string url =
-      "rooted://app/confirm.html?count=" + std::to_string(tabs_.size());
+      "rooted://app/confirm.html?count=" + std::to_string(tabs_.size()) +
+      "&downloads=" + std::to_string(downloads);
   const bool created = CefBrowserHost::CreateBrowser(
       window_info, new ConfirmClient(this), url, settings, nullptr, nullptr);
   if(created)NoteBrowserCreated();else overlay_creating_=false;
@@ -1858,8 +1881,7 @@ CefRect RootedShell::MenuRect() const {
 void RootedShell::BeginMenuMotion(bool show){
   if(!menu_browser_||!menu_ready_)return;
   menu_motion_duration_=240;
-  auto value=CefParseJSON(RootedDesignJson(),JSON_PARSER_RFC);
-  auto design=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;
+  auto design=RootedDesignDocument();
   auto scopes=design?design->GetDictionary("scopes"):nullptr;
   auto menu=scopes?scopes->GetDictionary("menu"):nullptr;
   auto motion=menu?menu->GetDictionary("panelMotion"):nullptr;
@@ -1970,7 +1992,13 @@ void RootedShell::CloseAll() {
   const bool last_window = (Primary() == nullptr);
   bool other_normal=false;for(const auto& [hwnd,other]:g_shells)other_normal=other_normal||(other&&other!=this&&!other->closing_&&!other->incognito_);
   if(!incognito_&&!other_normal)SaveSession(); // Do not overwrite the surviving window session with an empty transfer source.
-  if(last_window){AiBeginShutdown();if(g_pendingImports==0)RootedArmExitDeadline();}
+  if(last_window){
+    // A second launch must not adopt this hidden, dying window (cause C).
+    if(main_window_)::SetPropW(main_window_,L"RootedExiting",reinterpret_cast<HANDLE>(1));
+    // Confirmed in the close dialog: cancel, record «Отменено», release the
+    // browsers kept for downloads of already closed tabs.
+    ShutdownDownloads();
+    AiBeginShutdown();if(g_pendingImports==0)RootedArmExitDeadline();}
   if (main_window_) {
     ::ShowWindow(main_window_, SW_HIDE);  // instant visual close
   } else {
@@ -1995,6 +2023,8 @@ void RootedShell::CloseAll() {
   for (const Tab& tab : tabs_) {
     if (tab.browser) {
       AiTabClosing(tab.browser->GetIdentifier());
+      // Other windows stay open: a running download keeps its source browser.
+      if (!last_window && KeepDownloadSource(tab.browser)) continue;
       tab.browser->GetHost()->CloseBrowser(true);
     }
   }
@@ -2047,11 +2077,18 @@ void RootedShell::CloseWindow() {
     return;
   }
   LOG(INFO) << "rooted: closeWindow, tabs=" << tabs_.size();
-  if (tabs_.size() > 1) {
+  if (tabs_.size() > 1 || ExitCancelsDownloads()) {
     ShowCloseConfirm();  // full-window overlay, Brave-style
   } else {
     CloseAll();  // single tab (or none): force close right away
   }
+}
+
+bool RootedShell::ExitCancelsDownloads() const {
+  if (closing_ || ActiveDownloads() <= 0) return false;
+  for (const auto& [hwnd, other] : g_shells)
+    if (other && other != this && !other->closing_) return false;
+  return true;
 }
 
 void RootedShell::ReorderTabs(std::vector<int64_t> order) {
@@ -2214,7 +2251,7 @@ void RootedShell::CloseTab(int64_t id, bool user_initiated) {
   // window.close() and bulk closes keep the old «replace with new tab» path.
   if (user_initiated && tabs_.size() == 1) {
     const std::string mode = RootedLastTabCloseMode(RootedStorage::Setting("lastTabClose"));
-    if (mode == "close") { CloseAll(); return; }
+    if (mode == "close") { if (ExitCancelsDownloads()) ShowCloseConfirm(); else CloseAll(); return; }
     if (mode == "confirm") { ShowCloseConfirm(); return; }
   }
   RootedExternalProtocolInvalidate(main_window_);
@@ -2272,6 +2309,9 @@ void RootedShell::CloseTab(int64_t id, bool user_initiated) {
       browser->GetMainFrame()->LoadURL("about:blank");
       browser_pool_.push_back(browser);
       pool_clients_.push_back(client);
+    } else if (KeepDownloadSource(browser)) {
+      // Its download still runs: CEF reports (and on 144 keeps) it only while
+      // this browser lives. Closed by the registry once the download ends.
     } else {
       // At least 300 ms from now (as before) and 800 ms from creation.
       const uint64_t now = ::GetTickCount64();

@@ -358,6 +358,14 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
       // Handoff from a second rooted.exe launch: open a new window with our
       // own shell (like Brave does), never a chrome-style window.
       auto* cds = reinterpret_cast<COPYDATASTRUCT*>(lparam);
+      // A hidden window of a closing ROOTED must not adopt the new launch
+      // (DOWNLOADS-STALL-ANALYSIS, cause C): hand it to a live window, or
+      // refuse so the new rooted.exe waits for this process to exit.
+      if (shell && shell->IsClosing()) {
+        shell = RootedShell::Primary();
+        if (!shell || !shell->NativeWindow()) return FALSE;
+        hwnd = shell->NativeWindow();
+      }
       if (shell && cds && cds->lpData && cds->cbData >= sizeof(wchar_t) && cds->cbData <= 65536 && cds->cbData % sizeof(wchar_t) == 0 && cds->dwData == kRootedCopyDataMagic) {
         const std::wstring payload(static_cast<const wchar_t*>(cds->lpData),
                                    cds->cbData / sizeof(wchar_t) - 1);
@@ -437,7 +445,7 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
         return 0;  // quit happens when the last window closes
       }
       break;
-    case WM_DESTROY:{KillTimer(hwnd,0x524C);KillTimer(hwnd,0x524D);KillTimer(hwnd,0x524E);KillTimer(hwnd,0x524F);auto icon=(HICON)RemovePropW(hwnd,L"RootedDynamicIcon");if(icon)DestroyIcon(icon);auto iconSm=(HICON)RemovePropW(hwnd,L"RootedDynamicIconSm");if(iconSm)DestroyIcon(iconSm);RootedRemoveNotification(hwnd);break;}
+    case WM_DESTROY:{KillTimer(hwnd,0x524C);KillTimer(hwnd,0x524D);KillTimer(hwnd,0x524E);KillTimer(hwnd,0x524F);auto icon=(HICON)RemovePropW(hwnd,L"RootedDynamicIcon");if(icon)DestroyIcon(icon);auto iconSm=(HICON)RemovePropW(hwnd,L"RootedDynamicIconSm");if(iconSm)DestroyIcon(iconSm);RootedRemoveNotification(hwnd);RemovePropW(hwnd,L"RootedExiting");break;}
   }
   return ::DefWindowProcW(hwnd, msg, wparam, lparam);
 }
@@ -491,7 +499,9 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
       ::CreateMutexW(nullptr, TRUE, L"Rooted_BrowserSingleInstance");
   if (instance_mutex && ::GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND target = ::FindWindowW(L"RootedMainWindow", nullptr);
-    if (target) {
+    // A window marked RootedExiting belongs to a process that is shutting down.
+    bool handed = false;
+    if (target && !::GetPropW(target, L"RootedExiting")) {
       std::wstring payload = L"openwindow";
       std::wstring arg;
       if (command_line->HasArguments()) {
@@ -512,11 +522,15 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
       cds.lpData = (PVOID)payload.c_str();
       DWORD_PTR result = 0;
       ::AllowSetForegroundWindow(ASFW_ANY);
-      ::SendMessageTimeoutW(target, WM_COPYDATA, 0, (LPARAM)&cds, SMTO_NORMAL,
-                            2000, &result);
-      ::SetForegroundWindow(target);
+      handed = ::SendMessageTimeoutW(target, WM_COPYDATA, 0, (LPARAM)&cds, SMTO_NORMAL,
+                                     2000, &result) != 0 && result != 0;
+      if (handed) ::SetForegroundWindow(target);
     }
-    return 0;
+    if (handed) return 0;
+    // The running instance is exiting (or has no window left): wait until it
+    // releases the mutex, then start normally instead of losing this launch.
+    const DWORD wait = ::WaitForSingleObject(instance_mutex, 30000);
+    if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED) return 0;
   }
 
   RootedInitializeProcessLifecycle();

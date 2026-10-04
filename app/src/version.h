@@ -7,9 +7,9 @@
 #define ROOTED_VERSION_MAJOR 8
 #define ROOTED_VERSION_MINOR 9
 #define ROOTED_VERSION_PATCH 9
-#define ROOTED_VERSION_BUILD 4
-#define ROOTED_VERSION_STRING "8.9.9.4"
-#define ROOTED_VERSION_WSTRING L"8.9.9.4"
+#define ROOTED_VERSION_BUILD 5
+#define ROOTED_VERSION_STRING "8.9.9.5"
+#define ROOTED_VERSION_WSTRING L"8.9.9.5"
 #define ROOTED_PRODUCT_NAME "ROOTED Browser"
 #define ROOTED_PUBLISHER "ROOTED"
 // Same identity the installer registers (AUMID; RegisteredApplications value name

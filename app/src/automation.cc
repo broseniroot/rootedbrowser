@@ -940,7 +940,7 @@ void DispatchOnUi(std::shared_ptr<Pending> pending, std::string method,
   if (method == "downloads.list") { callback->Success(shell->AllDownloadsJson()); return; }
   if (method == "downloads.cancel") { if(shell->DownloadControl(params->GetInt("id"),"cancel"))callback->Success("{\"cancelled\":true}");else callback->Failure(-2,"Download is no longer active");return; }
   if (method == "downloads.open") { shell->OpenDownload(params->GetInt("id"));callback->Success("{\"opened\":true}");return; }
-  if (method == "downloads.remove") { bool ok=RootedStorage::RemoveDownload(params->GetInt("id"),params->GetBool("deleteFile"));callback->Success(ok?"{\"removed\":true}":"{\"removed\":false}");return; }
+  if (method == "downloads.remove") { const int result=RootedShell::RemoveDownloadRow(params->GetInt("id"),params->GetBool("deleteFile"));callback->Success(result>0?"{\"removed\":true}":result<0?"{\"removed\":false,\"active\":true}":"{\"removed\":false}");return; }
   if (method == "tabs.list") {
     callback->Success(shell->TabsForAI());
     return;
