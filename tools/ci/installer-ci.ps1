@@ -56,9 +56,30 @@ switch ($Step) {
   }
   "build" {
     $null = CefDist   # fails early if the workflow and CMakeLists disagree
-    cmake -S app -B app/build -A x64; Check-Exit "cmake configure"
+    # rooted_codec_host needs libvpx + opus from vcpkg (preinstalled on GitHub
+    # runners as VCPKG_INSTALLATION_ROOT). If that configure fails, build
+    # without the codec host: rooted.exe must never depend on it.
+    $configured = $false
+    $vcpkg = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } elseif ($env:VCPKG_INSTALLATION_ROOT) { $env:VCPKG_INSTALLATION_ROOT } else { "" }
+    if ($vcpkg -and (Test-Path "$vcpkg/scripts/buildsystems/vcpkg.cmake")) {
+      cmake -S app -B app/build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" `
+        -DVCPKG_TARGET_TRIPLET=x64-windows-static "-DVCPKG_MANIFEST_DIR=$((Get-Location).Path)"
+      if ($LASTEXITCODE -eq 0) { $configured = $true } else {
+        Write-Warning "configure with vcpkg failed: building without rooted_codec_host"
+        Remove-Item -Recurse -Force app/build -ErrorAction SilentlyContinue
+      }
+    }
+    if (-not $configured) { cmake -S app -B app/build -A x64; Check-Exit "cmake configure" }
     cmake --build app/build --config Release --parallel; Check-Exit "cmake build"
     if (-not (Test-Path app/build/Release/rooted.exe)) { throw "rooted.exe was not built" }
+    if (Test-Path app/build/Release/rooted_codec_host.exe) {
+      & tools/ci/codec-tests.ps1 -HostExe app/build/Release/rooted_codec_host.exe -Work "$env:RUNNER_TEMP/codec-tests"
+      if ($LASTEXITCODE -ne 0) {
+        if ($env:ROOTED_CODEC_TESTS_STRICT -eq "1") { throw "codec tests failed" }
+        Write-Warning "CODEC TESTS FAILED (non-fatal until the owner's first check, MEDIA-CODECS-PLAN §9 step 5)"
+        $global:LASTEXITCODE = 0  # non-fatal: the step must not fail on the leftover exit code
+      }
+    } else { Write-Warning "rooted_codec_host.exe was not built (no vcpkg): H.264/AAC compatibility is off in this build" }
   }
   "installer" {
     & tools/build_installer.ps1 -Build app/build/Release -DownloadNode -CefRoot "cef_engine/$(CefDist)" -Iscc $Iscc
@@ -96,3 +117,4 @@ switch ($Step) {
     if (Test-Path "$app\rooted.exe") { throw "uninstall left rooted.exe" }
   }
 }
+

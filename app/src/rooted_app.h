@@ -8,6 +8,10 @@
 
 #include "include/cef_app.h"
 #include "include/wrapper/cef_message_router.h"
+#if defined(ROOTED_HAS_CODEC_HOST)
+#include "codec_bridge.h"
+#include "codec_renderer.h"
+#endif
 
 // Application-level CEF callbacks. rooted.exe doubles as the browser process
 // and every subprocess (renderer/GPU/network/...), dispatched by --type=.
@@ -16,7 +20,12 @@ class RootedApp : public CefApp,
                   public CefRenderProcessHandler {
  public:
   RootedApp() = default;
-  void OnBeforeChildProcessLaunch(CefRefPtr<CefCommandLine> command) override { RootedPrepareChildCommand(command); }
+  void OnBeforeChildProcessLaunch(CefRefPtr<CefCommandLine> command) override {
+    RootedPrepareChildCommand(command);
+#if defined(ROOTED_HAS_CODEC_HOST)
+    RootedCodecPrepareChildCommand(command);  // renderer only: sites + caps
+#endif
+  }
 
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override {
     return this;
@@ -93,12 +102,19 @@ class RootedApp : public CefApp,
     // browser-side gate in UiCommandHandler::OnQuery only accepts commands
     // from RootedTrustedPage() frames (media reports excepted).
     render_router_->OnContextCreated(browser, frame, context);
+#if defined(ROOTED_HAS_CODEC_HOST)
+    // Before any page script: installs the MSE shim on configured sites only.
+    RootedCodecContextCreated(browser, frame, context);
+#endif
   }
 
   void OnContextReleased(CefRefPtr<CefBrowser> browser,
                          CefRefPtr<CefFrame> frame,
                          CefRefPtr<CefV8Context> context) override {
     RootedPasswordManagerContextReleased(context);
+#if defined(ROOTED_HAS_CODEC_HOST)
+    RootedCodecContextReleased(context);
+#endif
     render_router_->OnContextReleased(browser, frame, context);
   }
 
@@ -106,6 +122,9 @@ class RootedApp : public CefApp,
                                 CefRefPtr<CefFrame> frame,
                                 CefProcessId source_process,
                                 CefRefPtr<CefProcessMessage> message) override {
+#if defined(ROOTED_HAS_CODEC_HOST)
+    if (RootedCodecRendererMessage(browser, frame, source_process, message)) return true;
+#endif
     if (RootedPasswordManagerRendererMessage(browser, frame, source_process, message)) return true;
     return render_router_->OnProcessMessageReceived(browser, frame,
                                                     source_process, message);

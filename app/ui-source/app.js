@@ -38,6 +38,9 @@ window.__rootedEvent = function (json) {
     state.audioViz = ev.audioViz !== false;
     state.audioVizStyle = /^[a-z0-9][a-z0-9_-]{0,31}$/.test(ev.audioVizStyle || "") ? ev.audioVizStyle : "bars";
     state.audioVizScope = ev.audioVizScope === "tab" ? "tab" : "browser";
+    state.audioVizOrder = ["inner", "outer", "ltr", "rtl", "center"].includes(ev.audioVizOrder) ? ev.audioVizOrder : "inner";
+    state.audioVizFade = ["out", "in", "none", "mid", "ends", "level"].includes(ev.audioVizFade) ? ev.audioVizFade : "out";
+    state.audioVizFadeStrength = Number.isFinite(ev.audioVizFadeStrength) ? Math.max(0, Math.min(100, ev.audioVizFadeStrength)) : 70;
     if (state.audioVizScope === "tab") { const a = state.tabs.find((t) => t.id === state.active); if (!a || !a.audible || a.muted) window.RootedAudioViz?.frame([]); }
     for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id)) closingTabIds.delete(id);
     scheduleRender();
@@ -276,7 +279,10 @@ function render() {
     for (const [node, rect] of after) {
       node._tabAnimation?.cancel();
       const old = before.get(node.dataset.id);
-      const frames = old ? [{transform:`translate(${old.left-rect.left}px,${old.top-rect.top}px) scaleX(${rect.width ? old.width/rect.width : 1})`},{transform:'none'}] : [{opacity:0,transform:'translateY(5px) scale(.96)'},{opacity:1,transform:'none'}];
+      // Whole-pixel offsets and no vertical slide-in: fractional / downward transforms
+      // left a 1–2px edge of the chip unpainted or clipped by the strip.
+      const dx = Math.round(old ? old.left-rect.left : 0), dy = Math.round(old ? old.top-rect.top : 0);
+      const frames = old ? [{transform:`translate(${dx}px,${dy}px) scaleX(${rect.width ? Math.round(old.width/rect.width*1000)/1000 : 1})`},{transform:'none'}] : [{opacity:0,transform:'scale(.96)'},{opacity:1,transform:'none'}];
       if (node.animate) node._tabAnimation = node.animate(frames,{duration:200,easing:'cubic-bezier(.2,.8,.2,1)'});
     }
   }
@@ -386,7 +392,9 @@ function renderBar() {
 // The native close is immediate. Visual ghosts animate independently of CEF.
 function closeTab(t, chip) {
   if (closingTabIds.has(t.id)) return;
-  closingTabIds.add(t.id);
+  // Last tab: the core may ask for confirmation (Settings «Закрытие последней
+  // вкладки») and keep it, so it must not vanish optimistically.
+  if (state.tabs.length > 1) closingTabIds.add(t.id);
   scheduleRender();
   window.RootedUI.query({cmd:'closeTab',id:t.id}).catch(error => {
     closingTabIds.delete(t.id); scheduleRender(); toast(error.message || 'Не удалось закрыть вкладку');
@@ -786,7 +794,7 @@ window.RootedAudioViz=(()=>{
  const mk=cls=>{const c=document.createElement('canvas');c.className='audio-viz '+cls;c.setAttribute('aria-hidden','true');c.hidden=true;bar.append(c);return c;};
  const canvases=[mk('audio-viz-left'),mk('audio-viz-right')],single=mk('audio-viz-single'),all=[...canvases,single];
  const ID=/^[a-z0-9][a-z0-9_-]{0,31}$/,PLACEMENTS=['sides','left','right','under','behind'];
- let target=[],levels=[],lastFrame=0,raf=0,cfgAt=0,cfgSig='';
+ let target=[],levels=[],lastFrame=0,raf=0,cfgAt=0,cfgSig='',layoutSig='';
  let cfg={style:'',color:'#7ee0b0',placement:'sides',width:180,gap:8,height:0,opacity:1,step:4,bar:2};
  const custom=new Map(),subs=new Set();
  const enabled=()=>state.audioViz!==false&&tabMotion()&&!verticalTabs();
@@ -802,51 +810,99 @@ window.RootedAudioViz=(()=>{
   for(const c of all){const own=getComputedStyle(c);c._color=str(own,'--rooted-audio-viz-color')||cfg.color;c._alpha=num(own,'--rooted-audio-viz-opacity',cfg.opacity,0,1);}
   const sig=[cfg.placement,cfg.width,cfg.gap,cfg.height].join('|');if(sig!==cfgSig){cfgSig=sig;return true;}return false;
  }
+ // Styles drawn from the toolbar's bottom edge over its whole height («Столбики», modules with fullHeight:true).
+ const fullHeight=()=>{const id=styleId();return id==='columns'&&!custom.has(id)||!!custom.get(id)?.fullHeight;};
+ // Where the omnibox and the other toolbar parts are now. Design API can reorder them
+ // with CSS `order` (no resize of #toolbar), so draw() compares this a few times a second.
+ function measure(){
+  let sig=(fullHeight()?'T':'C')+bar.clientHeight;const rect=r=>'|'+Math.round(r.left)+','+Math.round(r.right)+','+Math.round(r.top)+','+Math.round(r.height);
+  sig+=rect(wrap.getBoundingClientRect());
+  for(const child of bar.children){if(child.classList.contains('audio-viz')||child===wrap||child.hidden)continue;sig+=rect(child.getBoundingClientRect());}
+  return sig;
+ }
  function place(){
-  readConfig(performance.now());
+  readConfig(performance.now());layoutSig=measure();
   const tb=bar.getBoundingClientRect(),w=wrap.getBoundingClientRect();let leftLimit=tb.left,rightLimit=tb.right;
   for(const child of bar.children){if(child.classList.contains('audio-viz')||child===wrap||child.hidden)continue;const r=child.getBoundingClientRect();if(!r.width)continue;if(r.right<=w.left+1)leftLimit=Math.max(leftLimit,r.right);else if(r.left>=w.right-1)rightLimit=Math.min(rightLimit,r.left);}
   const dpr=devicePixelRatio||1,p=cfg.placement,gap=cfg.gap;
   const size=(c,x,y,width,height,z)=>{c.hidden=width<24||height<2;if(c.hidden)return;Object.assign(c.style,{left:Math.round(x-tb.left)+'px',top:Math.round(y-tb.top)+'px',width:width+'px',height:height+'px',zIndex:z});const pw=Math.round(width*dpr),ph=Math.round(height*dpr);if(c.width!==pw||c.height!==ph){c.width=pw;c.height=ph;}};
   for(const c of all)c.hidden=true;
   if(p==='under'){const h=cfg.height||4;size(single,w.left+8,w.bottom-h-1,Math.floor(w.width-16),h,'1');}
-  else if(p==='behind'){const a=Math.max(leftLimit+6,w.left-gap-cfg.width),b=Math.min(rightLimit-6,w.right+gap+cfg.width),h=cfg.height||Math.round(w.height+8);size(single,a,w.top+(w.height-h)/2,Math.floor(b-a),h,'0');}
-  else{const h=cfg.height||Math.max(12,Math.round(w.height+4)),y=w.top+(w.height-h)/2;
+  else if(p==='behind'){const a=Math.max(leftLimit+6,w.left-gap-cfg.width),b=Math.min(rightLimit-6,w.right+gap+cfg.width),tall=fullHeight(),h=cfg.height||(tall?bar.clientHeight:Math.round(w.height+8));size(single,a,tall?tb.top+bar.clientTop+bar.clientHeight-h:w.top+(w.height-h)/2,Math.floor(b-a),h,'0');}
+  else{const tall=fullHeight(),h=cfg.height||(tall?bar.clientHeight:Math.max(12,Math.round(w.height+4))),y=tall?tb.top+bar.clientTop+bar.clientHeight-h:w.top+(w.height-h)/2;
    if(p!=='right'){const a=Math.max(leftLimit+6,w.left-gap-cfg.width);size(canvases[0],a,y,Math.floor(w.left-gap-a),h,'0');}
    if(p!=='left'){const b=Math.min(rightLimit-6,w.right+gap+cfg.width);size(canvases[1],w.right+gap,y,Math.floor(b-w.right-gap),h,'0');}}
  }
- // Value of column k (0 = next to the omnibox / centre) out of count.
- const at=(k,count)=>levels[Math.min(levels.length-1,Math.floor(k/count*levels.length))]||0;
- const fade=(g,W,side,color)=>{const grad=g.createLinearGradient(side===0?W:0,0,side===0?0:W,0);grad.addColorStop(0,color);grad.addColorStop(1,'transparent');return grad;};
+ // Settings → «Порядок частот» / «Затухание» / «Сила затухания» (audioVizOrder / audioVizFade / audioVizFadeStrength).
+ const vizOrder=()=>state.audioVizOrder||'inner',vizFade=()=>state.audioVizFade||'out',vizStrength=()=>Number.isFinite(state.audioVizFadeStrength)?state.audioVizFadeStrength/100:.7;
+ // Both halves are drawn (sides / under / behind) — ltr/rtl then span the whole width.
+ const twoSided=()=>cfg.placement!=='left'&&cfg.placement!=='right';
+ // Spectrum position 0..1 (0 = lowest band) of column k (0 = next to the omnibox / centre) out of count on side 0 (left) / 1 (right).
+ function bandPos(k,count,side){
+  const n=Math.max(1,count),o=vizOrder();
+  if(o==='outer')return (n-1-k)/n;
+  // «Басы по центру»: lowest band in the middle of each block, highs towards both of its ends.
+  if(o==='center')return Math.min((n-1)/n,Math.abs(k-(n-1)/2)/(n/2));
+  if(o!=='ltr'&&o!=='rtl')return k/n;
+  // Screen position left → right; on the left half column 0 is its rightmost column.
+  const both=twoSided(),width=both?2*n:n;
+  const x=side===0?n-1-k:(both?n+k:k);
+  return (o==='ltr'?x:width-1-x)/width;
+ }
+ // Value of column k (0 = next to the omnibox / centre) out of count, on |side| (default left).
+ const at=(k,count,side=0)=>levels[Math.max(0,Math.min(levels.length-1,Math.floor(bandPos(k,count,side)*levels.length)))]||0;
+ // Dimness 0..1 of column k (0 = brightest, next to the omnibox / centre) out of count.
+ // out «К краям» (original look) · in «К адресной строке» · mid «От середины блока» ·
+ // ends «К середине блока» · level «По громкости» · none.
+ const fadeT=(k,count,side=0)=>{const f=vizFade(),n=Math.max(1,count),t=k/n;
+  if(f==='none')return 0;if(f==='in')return 1-t;if(f==='level')return 1-Math.min(1,at(k,count,side)/.9);
+  if(f==='mid'||f==='ends'){const d=Math.min(1,Math.abs(k+.5-n/2)/(n/2));return f==='mid'?d:1-d;}
+  return t;};
+ // Alpha multiplier 0..1 with «Сила затухания» (70% = the original look of bars/dots).
+ const fadeA=(k,count,side)=>1-vizStrength()*fadeT(k,count,side);
+ const rgbaCache=new Map(),probe=document.createElement('canvas').getContext('2d');
+ function rgba(color,a){
+  let rgb=rgbaCache.get(color);
+  if(!rgb){probe.fillStyle='#000';probe.fillStyle=color;const v=String(probe.fillStyle),m=v.match(/^#([0-9a-f]{6})$/i);
+   if(m)rgb=[0,2,4].map(i=>parseInt(m[1].slice(i,i+2),16)).concat(1);else{const p=v.match(/[\d.]+/g)||[0,0,0,1];rgb=[+p[0],+p[1],+p[2],p[3]==null?1:+p[3]];}
+   if(rgbaCache.size>32)rgbaCache.clear();rgbaCache.set(color,rgb);}
+  return 'rgba('+rgb[0]+','+rgb[1]+','+rgb[2]+','+Math.max(0,Math.min(1,a*rgb[3])).toFixed(3)+')';
+ }
+ // Gradient along the half (x = W next to the omnibox on the left half) following fadeA.
+ const fade=(g,W,side,color)=>{if(vizFade()==='none'||!vizStrength())return color;const n=vizFade()==='level'?24:12,grad=g.createLinearGradient(side===0?W:0,0,side===0?0:W,0);
+  for(let i=0;i<=n;i++)grad.addColorStop(i/n,rgba(color,fadeA(i,n,side)));return grad;};
  const BUILTIN={
   bars(g,W,H,side,dpr,color){const step=Math.max(1,Math.round(cfg.step*dpr)),bw=Math.max(1,Math.min(step,Math.round(cfg.bar*dpr))),count=Math.floor(W/step),a=g.globalAlpha;
-   for(let k=0;k<count;k++){const v=at(k,count),h=Math.max(bw,Math.round(v*H*.9)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*(.6-.42*k/count);g.fillRect(x,Math.round((H-h)/2),bw,h);}},
+   for(let k=0;k<count;k++){const v=at(k,count,side),h=Math.max(bw,Math.round(v*H*.9)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*.6*fadeA(k,count,side);g.fillRect(x,Math.round((H-h)/2),bw,h);}},
+  // «Столбики»: classic spectrum columns growing up from the toolbar's bottom edge.
+  columns(g,W,H,side,dpr,color){const step=Math.max(2,Math.round((cfg.step+1)*dpr)),bw=Math.max(1,Math.min(step-1,Math.round((cfg.bar+1)*dpr))),count=Math.floor(W/step),a=g.globalAlpha,base=Math.max(1,Math.round(dpr));
+   for(let k=0;k<count;k++){const v=at(k,count,side),h=Math.max(base,Math.round(v*H*.92)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*.7*fadeA(k,count,side);g.fillRect(x,H-h,bw,h);}},
   wave(g,W,H,side,dpr,color){const count=Math.max(8,Math.floor(W/(cfg.step*dpr))),mid=H/2,pts=[];
-   for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count;pts.push([x,Math.max(dpr,at(k,count)*H*.45)]);}
+   for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count;pts.push([x,Math.max(dpr,at(k,count,side)*H*.45)]);}
    g.fillStyle=fade(g,W,side,color);g.globalAlpha*=.55;g.beginPath();g.moveTo(pts[0][0],mid);
    for(let i=0;i<pts.length-1;i++){const [x0,y0]=pts[i],[x1,y1]=pts[i+1];g.quadraticCurveTo(x0,mid-y0,(x0+x1)/2,mid-(y0+y1)/2);}
    for(let i=pts.length-1;i>0;i--){const [x0,y0]=pts[i],[x1,y1]=pts[i-1];g.quadraticCurveTo(x0,mid+y0,(x0+x1)/2,mid+(y0+y1)/2);}
    g.closePath();g.fill();},
   dots(g,W,H,side,dpr,color){const step=Math.max(2,Math.round((cfg.step+1)*dpr)),size=Math.max(1,Math.min(step,Math.round(cfg.bar*dpr))),rows=Math.max(3,Math.floor(H/step)|1),count=Math.floor(W/step),half=(rows-1)/2,a=g.globalAlpha;
-   for(let k=0;k<count;k++){const v=at(k,count),lit=Math.round(v*half),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*(.65-.45*k/count);
+   for(let k=0;k<count;k++){const v=at(k,count,side),lit=Math.round(v*half),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*.65*fadeA(k,count,side);
     for(let r=-lit;r<=lit;r++)g.fillRect(x,Math.round(H/2+r*step-size/2),size,size);}},
   line(g,W,H,side,dpr,color){const count=Math.max(8,Math.floor(W/(Math.max(1,cfg.step-1)*dpr))),mid=H/2;
    g.strokeStyle=fade(g,W,side,color);g.lineWidth=Math.max(1,cfg.bar*.7*dpr);g.lineJoin='round';g.beginPath();
-   for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count,y=mid+(k%2?1:-1)*at(k,count)*H*.42;if(k)g.lineTo(x,y);else g.moveTo(x,y);}
+   for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count,y=mid+(k%2?1:-1)*at(k,count,side)*H*.42;if(k)g.lineTo(x,y);else g.moveTo(x,y);}
    g.stroke();}
  };
- const LABELS={bars:'Полоски',wave:'Волна',dots:'Точки',line:'Линия'};
+ const LABELS={bars:'Полоски',columns:'Столбики',wave:'Волна',dots:'Точки',line:'Линия'};
  function styleId(){let id=state.audioVizStyle||'bars';if(id==='theme')id=ID.test(cfg.style)?cfg.style:'bars';return custom.has(id)||BUILTIN[id]?id:'bars';}
  function publish(){try{localStorage.setItem('rooted.audioViz.styles',JSON.stringify([...custom].filter(([id])=>!BUILTIN[id]).map(([id,s])=>({id,label:s.label}))));}catch{}}
  function paint(g,W,H,side,dpr,color,id,time){
   const s=custom.get(id);
   if(!s){(BUILTIN[id]||BUILTIN.bars)(g,W,H,side,dpr,color);return;}
-  try{s.draw(g,{width:W,height:H,dpr,side:side===0?'left':'right',levels:levels.slice(),bands:target.slice(),color,time,at,step:cfg.step,bar:cfg.bar,placement:cfg.placement});s.errors=0;}
+  try{s.draw(g,{width:W,height:H,dpr,side:side===0?'left':'right',levels:levels.slice(),bands:target.slice(),color,time,at:(k,count)=>at(k,count,side),fade:(k,count)=>fadeT(k,count,side),alpha:(k,count)=>fadeA(k,count,side),fadeStrength:Math.round(vizStrength()*100),order:vizOrder(),fadeMode:vizFade(),fullHeight:fullHeight(),step:cfg.step,bar:cfg.bar,placement:cfg.placement});s.errors=0;}
   catch(e){console.warn('RootedAudioViz style "'+id+'" failed',e);if(++s.errors>=3){custom.delete(id);publish();}}
  }
  function draw(now){
   raf=0;const stale=now-lastFrame>250;let alive=false;
-  if(now-cfgAt>300&&readConfig(now))place();
+  if(now-cfgAt>300&&(readConfig(now)|measure()!==layoutSig))place();
   for(let i=0;i<target.length;i++){const goal=stale?0:target[i]||0,cur=levels[i]||0;levels[i]=goal>cur?cur+(goal-cur)*.55:cur+(goal-cur)*.12;if(levels[i]>.01)alive=true;}
   const id=styleId(),dpr=devicePixelRatio||1;
   for(const c of all){if(c.hidden)continue;const g=c.getContext('2d'),W=c.width,H=c.height;g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);if(!levels.length)continue;
@@ -857,7 +913,7 @@ window.RootedAudioViz=(()=>{
   if(subs.size){const info={bands:target.slice(),levels:levels.slice(),time:now,live:alive,style:id};for(const fn of subs){try{fn(info);}catch(e){console.warn('RootedAudioViz subscriber failed',e);subs.delete(fn);}}}
   if(alive||!stale)raf=requestAnimationFrame(draw);else{levels=[];target=[];}
  }
- new ResizeObserver(place).observe(bar);addEventListener('resize',place,{passive:true});
+ {const ro=new ResizeObserver(()=>place());ro.observe(bar);ro.observe(wrap);}addEventListener('resize',()=>place(),{passive:true});
  publish();
  return Object.freeze({
   frame(bands){
@@ -872,13 +928,13 @@ window.RootedAudioViz=(()=>{
    id=String(id||'').toLowerCase();if(!ID.test(id)||id==='theme')throw new TypeError('audioViz style id must match /^[a-z0-9][a-z0-9_-]{0,31}$/');
    if(!spec||typeof spec.draw!=='function')throw new TypeError('audioViz style needs draw(ctx, info)');
    if(BUILTIN[id]&&!custom.has(id)&&!(opts&&opts.replace))throw new Error('audioViz style "'+id+'" is built in; pass {replace:true} to override it');
-   const entry={label:String(spec.label||LABELS[id]||id).slice(0,48),draw:spec.draw,errors:0};custom.set(id,entry);publish();
+   const entry={label:String(spec.label||LABELS[id]||id).slice(0,48),draw:spec.draw,fullHeight:spec.fullHeight===true,errors:0};custom.set(id,entry);publish();
    return()=>{if(custom.get(id)===entry){custom.delete(id);publish();}};
   },
   unregisterStyle(id){const ok=custom.delete(String(id||'').toLowerCase());if(ok)publish();return ok;},
   styles(){return[...Object.keys(BUILTIN).filter(id=>!custom.has(id)).map(id=>({id,label:LABELS[id],builtin:true})),...[...custom].map(([id,s])=>({id,label:s.label,builtin:false,replaces:!!BUILTIN[id]}))];},
   subscribe(fn){if(typeof fn!=='function')throw new TypeError('subscribe(fn)');subs.add(fn);return()=>subs.delete(fn);},
-  config(){return{...cfg,style:styleId(),setting:state.audioVizStyle||'bars',scope:state.audioVizScope||'browser',enabled:enabled()};},
+  config(){return{...cfg,style:styleId(),setting:state.audioVizStyle||'bars',scope:state.audioVizScope||'browser',order:vizOrder(),fade:vizFade(),fadeStrength:Math.round(vizStrength()*100),fullHeight:fullHeight(),enabled:enabled()};},
   refresh(){place();}
  });
 })();

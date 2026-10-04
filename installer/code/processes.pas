@@ -1,6 +1,7 @@
 { Closing ROOTED before files are replaced or removed (INSTALLER-PLAN §3, §8.9).
   Only processes whose executable lies inside the install folder are touched:
-  rooted.exe, rooted_module_host.exe and the bundled node.exe (MCP servers).
+  rooted.exe, rooted_module_host.exe, rooted_codec_host.exe and the bundled
+  node.exe (MCP servers).
   First a graceful WM_CLOSE to our windows, then — after a wait — forced
   termination of exactly those PIDs. }
 
@@ -20,7 +21,8 @@ begin
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Service := Locator.ConnectServer('.', 'root\CIMV2');
     Items := Service.ExecQuery('SELECT ProcessId, ExecutablePath FROM Win32_Process WHERE ' +
-      'Name = ''rooted.exe'' OR Name = ''rooted_module_host.exe'' OR Name = ''node.exe''');
+      'Name = ''rooted.exe'' OR Name = ''rooted_module_host.exe'' OR ' +
+      'Name = ''rooted_codec_host.exe'' OR Name = ''node.exe''');
     N := 0;
     for I := 0 to Items.Count - 1 do
     begin
@@ -54,7 +56,7 @@ begin
   DeleteFile(OutFile);
   Cmd := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
     '$r=[IO.Path]::GetFullPath(''' + Root + ''').TrimEnd(''\'')+''\''; ' +
-    'Get-Process rooted,rooted_module_host,node -ErrorAction SilentlyContinue | ' +
+    'Get-Process rooted,rooted_module_host,rooted_codec_host,node -ErrorAction SilentlyContinue | ' +
     'Where-Object { $_.Path -and $_.Path.StartsWith($r, [StringComparison]::OrdinalIgnoreCase) } | ' +
     'ForEach-Object { $_.Id } | Set-Content -Encoding ascii ''' + OutFile + '''"';
   if Exec('powershell.exe', Cmd, '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
@@ -167,3 +169,4 @@ begin
   Result := WaitGone(Root, 10);
   if not Result then Journal('processes still running after termination');
 end;
+

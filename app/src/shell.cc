@@ -45,6 +45,9 @@ void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "include/cef_parser.h"
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
+#if defined(ROOTED_HAS_CODEC_HOST)
+#include "codec_bridge.h"
+#endif
 
 int64_t RootedShell::next_id_ = 1;
 int RootedShell::g_pendingImports = 0;
@@ -57,8 +60,9 @@ namespace {
 
 // BUGS-r8955 §1: a window region can only cut hard pixels, so NO popup
 // (downloads, shields, overlay/confirm, session) gets a SetWindowRgn clip any
-// more. The HWNDs stay rectangular; each page paints its own anti-aliased
-// rounded card over a themed html background (see common.css "popup-surface").
+// more. The HWNDs stay rectangular. Since 8.9.9.4 they are square child
+// windows of the browser window with square cards (panels.cc,
+// RootedPopupWindowInfo); only the omnibox suggestions are DWM-rounded.
 
 // BUGS-r8954: вариант (а) из BUGS-r8953 §3 ОТМЕНЁН владельцем — жёсткий
 // round-регион режет антиалиасинг CSS-углов («пиксельная дуга», подтверждено
@@ -75,6 +79,33 @@ void CloseBrowserDeferred(CefRefPtr<CefBrowser> browser) {
   if (browser && browser->IsValid()) {
     browser->GetHost()->CloseBrowser(true);
   }
+}
+
+// 8.9.8.0: closed tabs are no longer parked in browser_pool_ (the parked
+// browser leaked its back-history into the next new tab: «Назад» → about:blank).
+// The old pool is kept only behind ROOTED_TAB_POOL=1 for A/B diagnostics.
+bool TabPoolEnabled() {
+  static const bool enabled = [] {
+    wchar_t value[4] = {};
+    const DWORD n = ::GetEnvironmentVariableW(L"ROOTED_TAB_POOL", value, 4);
+    return n == 1 && value[0] == L'1';
+  }();
+  return enabled;
+}
+
+// Tab teardown without the pool: never destroy a browser that is still
+// initialising (CEF 144 observers_ CHECK) or still has DevTools attached.
+// Re-checks every 100 ms; after ~2 s it closes anyway.
+void CloseTabBrowserWhenSafe(CefRefPtr<CefBrowser> browser,
+                             uint64_t not_before, int tries) {
+  if (!browser || !browser->IsValid()) return;
+  const bool young = ::GetTickCount64() < not_before;
+  if (tries < 20 && (young || browser->GetHost()->HasDevTools())) {
+    CefPostDelayedTask(TID_UI, base::BindOnce(&CloseTabBrowserWhenSafe, browser,
+                                              not_before, tries + 1), 100);
+    return;
+  }
+  browser->GetHost()->CloseBrowser(true);
 }
 
 std::string EscapeJson(const std::string& s) {
@@ -215,6 +246,9 @@ void ContentClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   shell_->CancelBrowserImports(browser->GetIdentifier());
   RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
   AiTabClosing(browser->GetIdentifier());
+#if defined(ROOTED_HAS_CODEC_HOST)
+  RootedCodecBrowserGone(browser->GetIdentifier());
+#endif
   shell_->OnTabClosed(browser);
 }
 
@@ -451,6 +485,9 @@ void ContentClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
   CEF_REQUIRE_UI_THREAD();
   RootedExternalProtocolInvalidate(shell_->NativeWindow());
   RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
+#if defined(ROOTED_HAS_CODEC_HOST)
+  RootedCodecBrowserGone(browser->GetIdentifier());
+#endif
   shell_->ContentRendererTerminated(browser);
 }
 
@@ -502,6 +539,9 @@ bool ContentClient::OnProcessMessageReceived(
     CefRefPtr<CefFrame> frame,
     CefProcessId source_process,
     CefRefPtr<CefProcessMessage> message) {
+#if defined(ROOTED_HAS_CODEC_HOST)
+  if (RootedCodecBrowserMessage(browser, frame, source_process, message)) return true;
+#endif
   if (RootedPasswordManagerBrowserMessage(browser, frame, source_process, message,
       shell_->NativeWindow(), PasswordActiveResolver(shell_->NativeWindow()))) return true;
   return shell_->HandleUiMessage(browser, frame, source_process, message);
@@ -864,7 +904,7 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
   } else if (cmd == "newTab") {
     shell_->NewTab(dict->GetString("url"));
   } else if (cmd == "closeTab") {
-    shell_->CloseTab(dict->GetInt("id"));
+    shell_->CloseTab(dict->GetInt("id"), true);
   } else if (cmd == "activateTab") {
     shell_->ActivateTab(dict->GetInt("id"), !dict->HasKey("focus") || dict->GetBool("focus"));
   } else if (cmd == "tabContextTarget") {
@@ -1445,12 +1485,16 @@ void RootedShell::PositionSessionWindow(){
   // The native child owns the slide: Chromium cannot move its own window, and
   // an opaque child parked at the final rect kept painting a dark card after
   // the web layer had faded, which is what looked like "no animation".
-  // r8 hotfix 7: the bar is an owned DWM-rounded popup (no square backdrop
-  // behind the CSS card, like the downloads/shields popups). A top-level
-  // window cannot slide under the toolbar, so it stays at its rect and the
-  // page animates in/out (body.banner-in).
-  POINT p{r.x,r.y};::ClientToScreen(main_window_,&p);
-  ::SetWindowPos(hwnd,nullptr,p.x,p.y,r.width,r.height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+  // 8.9.9.4: a square child of the browser window again (r8 hotfix 7 made it
+  // an owned DWM-rounded popup, which showed up before the browser on start /
+  // restore). It stays at its rect and the page animates in/out (body.banner-in).
+  // Уход (Восстановить / Не нужно / Esc): окно сворачивается к своему верхнему
+  // краю, а полоса в странице прижата к низу окна (common.css banner-out) —
+  // она уезжает вверх под край и гаснет. Открытие не меняется.
+  int height=r.height;
+  if(session_motion_to_<=0&&session_motion_progress_<1.0)
+    height=(std::max)(1,static_cast<int>(std::lround(r.height*(std::max)(0.0,session_motion_progress_))));
+  ::SetWindowPos(hwnd,nullptr,r.x,r.y,r.width,height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
 }
 void RootedShell::BeginSessionMotion(bool show){
   if(!session_browser_||!session_ready_)return;
@@ -1749,7 +1793,7 @@ void RootedShell::ShowCloseConfirm() {
     // Reuse the hidden overlay: refresh the counter and bring it back.
     HWND oh = overlay_browser_->GetHost()->GetWindowHandle();
     RootedPopupPlace(main_window_, oh, CenteredRect(460, 240));
-    ::ShowWindow(oh, SW_SHOW);  // owned top-level: activation → keyboard focus
+    ::ShowWindow(oh, SW_SHOWNOACTIVATE);  // child window: keyboard focus via SetFocus below
     overlay_visible_ = true;RootedRequestDevToolsLayout(this);Layout();
     PushEventTo(overlay_browser_, payload);
     overlay_browser_->GetHost()->SetFocus(true);
@@ -1758,7 +1802,7 @@ void RootedShell::ShowCloseConfirm() {
   if(overlay_creating_)return;overlay_creating_=true;
   const CefRect rect = CenteredRect(460, 240);
   CefWindowInfo window_info;
-  RootedPopupWindowInfo(window_info, main_window_, rect, true);  // round 8: DWM-rounded owned window
+  RootedPopupWindowInfo(window_info, main_window_, rect, true);  // 8.9.9.4: square child window
   CefBrowserSettings settings;
   settings.background_color = RootedThemeSurfaceArgb("confirm");
   const std::string url =
@@ -1780,7 +1824,6 @@ void RootedShell::AttachOverlay(CefRefPtr<CefBrowser> browser) {
   RootedPopupRound(browser->GetHost()->GetWindowHandle());
   overlay_visible_ = true;RootedRequestDevToolsLayout(this);
   Layout();
-  ::SetActiveWindow(browser->GetHost()->GetWindowHandle());
   browser->GetHost()->SetFocus(true);
 }
 
@@ -1833,8 +1876,7 @@ CefRect RootedShell::MenuRect() const {
 void RootedShell::BeginMenuMotion(bool show){
   if(!menu_browser_||!menu_ready_)return;
   menu_motion_duration_=240;
-  auto value=CefParseJSON(RootedDesignJson(),JSON_PARSER_RFC);
-  auto design=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;
+  auto design=RootedDesignDocument();
   auto scopes=design?design->GetDictionary("scopes"):nullptr;
   auto menu=scopes?scopes->GetDictionary("menu"):nullptr;
   auto motion=menu?menu->GetDictionary("panelMotion"):nullptr;
@@ -2176,13 +2218,21 @@ int64_t RootedShell::NewTab(std::string url, bool activate) {
   return created?new_id:0;
 }
 
-void RootedShell::CloseTab(int64_t id) {
+void RootedShell::CloseTab(int64_t id, bool user_initiated) {
   if (closing_) {
     return;
   }
   TabIt it = Find(id);
   if (it == tabs_.end()) {
     return;
+  }
+  // Settings «Закрытие последней вкладки»: confirm (default) / close / keep.
+  // Only user actions (×, Ctrl+W, tab menu) close the window; automation,
+  // window.close() and bulk closes keep the old «replace with new tab» path.
+  if (user_initiated && tabs_.size() == 1) {
+    const std::string mode = RootedLastTabCloseMode(RootedStorage::Setting("lastTabClose"));
+    if (mode == "close") { CloseAll(); return; }
+    if (mode == "confirm") { ShowCloseConfirm(); return; }
   }
   RootedExternalProtocolInvalidate(main_window_);
   if (it->browser) {
@@ -2199,6 +2249,7 @@ void RootedShell::CloseTab(int64_t id) {
   const bool is_last = false;
   CefRefPtr<CefBrowser> browser = it->browser;
   CefRefPtr<ContentClient> client = it->client;
+  const uint64_t created_at = it->created_at;
 
   // A script-opened tab returns to its opener, even after tab reordering.
   // If that tab was closed, use the adjacent surviving tab instead.
@@ -2210,7 +2261,7 @@ void RootedShell::CloseTab(int64_t id) {
       if (next == tabs_.end()) next = std::prev(it);
     }
   }
-  if(browser)AiTabClosing(browser->GetIdentifier());
+  if(browser){AiTabClosing(browser->GetIdentifier());RootedCloseDevToolsForBrowser(browser->GetIdentifier());}
   auto closed=CefDictionaryValue::Create();closed->SetString("type","aiTabClosed");closed->SetInt("tabId",static_cast<int>(id));
   auto cv=CefValue::Create();cv->SetDictionary(closed);BroadcastAI(CefWriteJSON(cv,JSON_WRITER_DEFAULT));
   tabs_.erase(it);
@@ -2232,15 +2283,18 @@ void RootedShell::CloseTab(int64_t id) {
   if (browser) {
     ::ShowWindow(browser->GetHost()->GetWindowHandle(), SW_HIDE);
     browser->GetHost()->SetAudioMuted(false);
-    // CEF 144 crashes destroying browsers mid-session; park for reuse.
-    if (!incognito_ && browser_pool_.size() < 1 && client && !browser->IsPopup()) {
+    // Legacy pool (ROOTED_TAB_POOL=1 only): park one browser for reuse.
+    if (TabPoolEnabled() && !incognito_ && browser_pool_.size() < 1 && client && !browser->IsPopup()) {
       browser->StopLoad();
       browser->GetMainFrame()->LoadURL("about:blank");
       browser_pool_.push_back(browser);
       pool_clients_.push_back(client);
     } else {
-      CefPostDelayedTask(TID_UI, base::BindOnce(&CloseBrowserDeferred, browser),
-                         300);
+      // At least 300 ms from now (as before) and 800 ms from creation.
+      const uint64_t now = ::GetTickCount64();
+      const uint64_t not_before = created_at + 800 > now ? created_at + 800 : now;
+      CefPostDelayedTask(TID_UI, base::BindOnce(&CloseTabBrowserWhenSafe, browser,
+                                                not_before, 0), 300);
     }
   }
 }
@@ -2653,7 +2707,13 @@ void RootedShell::SendTabsState() {
   json += RootedAudioVizStyleId(viz_style) ? viz_style : "bars";
   json += "\",\"audioVizScope\":\"";
   json += tab_mode ? "tab" : "browser";
-  json += "\"}";
+  json += "\",\"audioVizOrder\":\"";
+  json += RootedAudioVizOrderId(RootedStorage::Setting("audioVizOrder"));
+  json += "\",\"audioVizFade\":\"";
+  json += RootedAudioVizFadeId(RootedStorage::Setting("audioVizFade"));
+  json += "\",\"audioVizFadeStrength\":";
+  json += RootedAudioVizFadeStrength(RootedStorage::Setting("audioVizFadeStrength"));
+  json += "}";
   PushEvent(json);
   // Tab mode: only the active, audible tab runs its page analyser. Calling
   // __rootedVizTap(1) again is a no-op, and it re-arms after a reload.

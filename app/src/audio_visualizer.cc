@@ -125,36 +125,73 @@ void Fft(std::vector<float>& re, std::vector<float>& im) {
   }
 }
 
-// Log-spaced bands 40 Hz…16 kHz, 0..1 (−60…−6 dBFS). Empty when silent.
-std::string BandsJson(const std::vector<float>& ring, size_t head) {
-  std::vector<float> re(kFftSize), im(kFftSize, 0.0f);
-  for (size_t i = 0; i < kFftSize; ++i) {
-    const double window = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * static_cast<double>(i) / static_cast<double>(kFftSize - 1));
-    re[i] = ring[(head + i) % kFftSize] * static_cast<float>(window);
+// Log-spaced bands 40 Hz…16 kHz → 0..1. Each band is its summed power (not
+// the loudest bin: broadband / quiet material used to fall under the fixed
+// −60 dBFS floor and the visualizer did not react). An automatic gain follows
+// the loudest band — instant attack, ~6 dB/s release, clamped to −42…+6 dB —
+// so quiet tabs and low page volume still move the bars (the loudest band
+// sits at ~0.9), while digital
+// silence stays silent (the gate is absolute, below the AGC).
+class BandAnalyzer {
+ public:
+  static constexpr double kRange = 54.0;      // dB shown: ref − 48 … ref + 6
+  static constexpr double kRefMin = -42.0;    // most gain the AGC may add
+  static constexpr double kRefMax = 6.0;
+  static constexpr double kRelease = 0.2;     // dB per frame (~6 dB/s at 30 frames/s)
+  static constexpr double kGate = -90.0;      // loudest band below → silence
+
+  // Empty when silent.
+  std::string Json(const std::vector<float>& ring, size_t head) {
+    double db[kBands];
+    const double loudest = Analyze(ring, head, db);
+    if (loudest < kGate) {
+      ref_ = (std::max)(kRefMin, ref_ - kRelease);
+      return std::string();
+    }
+    ref_ = loudest > ref_ ? loudest : ref_ - kRelease;
+    ref_ = (std::min)(kRefMax, (std::max)(kRefMin, ref_));
+    std::string json = "{\"type\":\"audioViz\",\"bands\":[";
+    bool audible = false;
+    for (int band = 0; band < kBands; ++band) {
+      const double value = (std::min)(1.0, (std::max)(0.0, (db[band] - (ref_ + 6.0 - kRange)) / kRange));
+      if (value > 0.02) audible = true;
+      char buffer[16];
+      std::snprintf(buffer, sizeof(buffer), "%s%.2f", band ? "," : "", value);
+      json += buffer;
+    }
+    json += "]}";
+    return audible ? json : std::string();
   }
-  Fft(re, im);
-  const double bin_hz = static_cast<double>(kSampleRate) / static_cast<double>(kFftSize);
-  std::string json = "{\"type\":\"audioViz\",\"bands\":[";
-  bool audible = false;
-  for (int band = 0; band < kBands; ++band) {
-    const double lo = 40.0 * std::pow(400.0, static_cast<double>(band) / kBands);
-    const double hi = 40.0 * std::pow(400.0, static_cast<double>(band + 1) / kBands);
-    size_t from = (std::max)(static_cast<size_t>(1), static_cast<size_t>(lo / bin_hz));
-    size_t to = (std::max)(from + 1, static_cast<size_t>(hi / bin_hz));
-    to = (std::min)(to, kFftSize / 2);
-    float peak = 0.0f;
-    for (size_t k = from; k < to; ++k)
-      peak = (std::max)(peak, std::sqrt(re[k] * re[k] + im[k] * im[k]) * (4.0f / static_cast<float>(kFftSize)));
-    const double db = 20.0 * std::log10(static_cast<double>(peak) + 1e-6);
-    const double value = (std::min)(1.0, (std::max)(0.0, (db + 60.0) / 54.0));
-    if (value > 0.02) audible = true;
-    char buffer[16];
-    std::snprintf(buffer, sizeof(buffer), "%s%.2f", band ? "," : "", value);
-    json += buffer;
+
+  // Band power in dBFS (a full-scale sine ≈ +1.8 dB); returns the loudest band.
+  static double Analyze(const std::vector<float>& ring, size_t head, double* db) {
+    std::vector<float> re(kFftSize), im(kFftSize, 0.0f);
+    for (size_t i = 0; i < kFftSize; ++i) {
+      const double window = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * static_cast<double>(i) / static_cast<double>(kFftSize - 1));
+      re[i] = ring[(head + i) % kFftSize] * static_cast<float>(window);
+    }
+    Fft(re, im);
+    const double bin_hz = static_cast<double>(kSampleRate) / static_cast<double>(kFftSize);
+    const double norm = 4.0 / static_cast<double>(kFftSize);
+    double loudest = -200.0;
+    for (int band = 0; band < kBands; ++band) {
+      const double lo = 40.0 * std::pow(400.0, static_cast<double>(band) / kBands);
+      const double hi = 40.0 * std::pow(400.0, static_cast<double>(band + 1) / kBands);
+      size_t from = (std::max)(static_cast<size_t>(1), static_cast<size_t>(lo / bin_hz));
+      size_t to = (std::max)(from + 1, static_cast<size_t>(hi / bin_hz));
+      to = (std::min)(to, kFftSize / 2);
+      double power = 0.0;
+      for (size_t k = from; k < to; ++k)
+        power += (static_cast<double>(re[k]) * re[k] + static_cast<double>(im[k]) * im[k]) * norm * norm;
+      db[band] = 10.0 * std::log10(power + 1e-14);
+      loudest = (std::max)(loudest, db[band]);
+    }
+    return loudest;
   }
-  json += "]}";
-  return audible ? json : std::string();
-}
+
+ private:
+  double ref_ = kRefMin;  // first sound attacks instantly
+};
 
 void DeliverFrame(const std::string& json) { RootedShell::BroadcastAudioViz(json); }
 
@@ -180,6 +217,7 @@ void CaptureWith(IAudioClient* client, const std::atomic<bool>& stop) {
     size_t head = 0;
     ULONGLONG last_sent = 0;
     bool was_audible = false;
+    BandAnalyzer analyzer;
     while (!stop.load()) {
       WaitForSingleObject(ready, 50);
       UINT32 packet = 0;
@@ -199,7 +237,7 @@ void CaptureWith(IAudioClient* client, const std::atomic<bool>& stop) {
       const ULONGLONG now = GetTickCount64();
       if (now - last_sent < 33) continue;
       last_sent = now;
-      std::string json = BandsJson(ring, head);
+      std::string json = analyzer.Json(ring, head);
       const bool audible = !json.empty();
       if (!audible && !was_audible) continue;
       was_audible = audible;

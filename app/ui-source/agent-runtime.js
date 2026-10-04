@@ -1,8 +1,8 @@
 /* v6: testable context checkpoints, explicit run limits and permission-independent memory. */
 (function(root){
 'use strict';
-const defaults=Object.freeze({autoSummary:true,threshold:80,memory:true,maxRounds:120,width:410,interaction:"background",subagents:false,subagentSteps:20});
-function options(v={}){const clamp=(x,a,b,d)=>Number.isFinite(Number(x))?Math.min(b,Math.max(a,Math.round(Number(x)))):d;return {autoSummary:v.autoSummary!==false,threshold:clamp(v.threshold,50,95,80),memory:v.memory!==false,maxRounds:clamp(v.maxRounds,10,500,120),width:clamp(v.width,320,1000,410),interaction:v.interaction==="visible"?"visible":"background",subagents:v.subagents===true,subagentSteps:clamp(v.subagentSteps,1,20,20)};}
+const defaults=Object.freeze({autoSummary:true,threshold:80,memory:true,maxRounds:200,width:410,interaction:"background",subagents:false,subagentSteps:150,otpAuto:false});
+function options(v={}){const clamp=(x,a,b,d)=>Number.isFinite(Number(x))?Math.min(b,Math.max(a,Math.round(Number(x)))):d;return {autoSummary:v.autoSummary!==false,threshold:clamp(v.threshold,50,95,80),memory:v.memory!==false,maxRounds:clamp(v.maxRounds,10,500,200),width:clamp(v.width,320,1000,410),interaction:v.interaction==="visible"?"visible":"background",subagents:v.subagents===true,subagentSteps:clamp(v.subagentSteps,1,500,150),otpAuto:v.otpAuto===true};}
 function loadOptions(){try{return options(JSON.parse(localStorage.getItem('rooted.ai.agent.v6')||'{}'));}catch{return options();}}
 function saveOptions(v){const x=options(v);try{localStorage.setItem('rooted.ai.agent.v6',JSON.stringify(x));}catch{}return x;}
 const usable=m=>m.role!=='event'&&m.role!=='error'&&!m.failedAttempt;
