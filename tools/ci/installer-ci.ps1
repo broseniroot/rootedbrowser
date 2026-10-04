@@ -77,6 +77,7 @@ switch ($Step) {
       if ($LASTEXITCODE -ne 0) {
         if ($env:ROOTED_CODEC_TESTS_STRICT -eq "1") { throw "codec tests failed" }
         Write-Warning "CODEC TESTS FAILED (non-fatal until the owner's first check, MEDIA-CODECS-PLAN §9 step 5)"
+        $global:LASTEXITCODE = 0  # non-fatal: the step must not fail on the leftover exit code
       }
     } else { Write-Warning "rooted_codec_host.exe was not built (no vcpkg): H.264/AAC compatibility is off in this build" }
   }

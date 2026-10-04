@@ -60,7 +60,8 @@ function Packets($file, $stream) {
 $cases = @(
   @{ name = "baseline-720p30-aaclc";  v = "-profile:v baseline -bf 0"; size = "1280x720";  rate = 30; a = "-c:a aac -ac 2";  mov = "frag_keyframe+empty_moov+default_base_moof" },
   @{ name = "main-720p60-aaclc";      v = "-profile:v main -bf 2";     size = "1280x720";  rate = 60; a = "-c:a aac -ac 2";  mov = "frag_keyframe+empty_moov+default_base_moof" },
-  @{ name = "high-1080p30-heaac";     v = "-profile:v high -bf 3";     size = "1920x1080"; rate = 30; a = "-c:a aac -profile:a aac_he -ac 2"; mov = "frag_keyframe+empty_moov+default_base_moof" },
+  # HE-AAC needs libfdk_aac (not in GPL ffmpeg builds): AAC-LC 48 kHz mono instead.
+  @{ name = "high-1080p30-aac48k-mono"; v = "-profile:v high -bf 3";   size = "1920x1080"; rate = 30; a = "-c:a aac -ar 48000 -ac 1"; mov = "frag_keyframe+empty_moov+default_base_moof" },
   @{ name = "high-1080p60-cmaf";      v = "-profile:v high -bf 0";     size = "1920x1080"; rate = 60; a = "-c:a aac -ac 2";  mov = "frag_every_frame+empty_moov+default_base_moof" },
   @{ name = "high-720p30-progressive"; v = "-profile:v high -bf 2";    size = "1280x720";  rate = 30; a = "-c:a aac -ac 2";  mov = "" }
 )
@@ -74,7 +75,9 @@ foreach ($c in $cases) {
   if ($c.mov) { $ffargs += @("-movflags", $c.mov) }
   & $Ffmpeg @ffargs $src
   if ($LASTEXITCODE -ne 0) { Fail "$($c.name): ffmpeg could not make the clip"; continue }
-  $res = & $hostExe --file $src $out --chunk 65536 | ConvertFrom-Json
+  $env:ROOTED_CODEC_DEBUG = "1"
+  $res = & $hostExe --file $src $out --chunk 65536 2> "$out.log" | ConvertFrom-Json
+  Remove-Item Env:ROOTED_CODEC_DEBUG
   if (-not $res.ok) { Fail "$($c.name): host error $($res.error)"; continue }
   $vin = Packets $src "v"; $vout = Packets "$out.video.webm" "v"
   # ffmpeg's frag_every_frame muxer sometimes writes two samples with the same
@@ -89,7 +92,14 @@ foreach ($c in $cases) {
   $kin = $kinList -join " "; $kout = $koutList -join " "
   $missing = @($kinList | Where-Object { $koutList -notcontains $_ })
   $extra = @($koutList | Where-Object { $kinList -notcontains $_ -and $holes -notcontains $_ })
-  if ($missing.Count -or $extra.Count) { Fail "$($c.name): keyframes $kout, input IDR $kin" } else { Ok "$($c.name): keyframes at IDR ($kout)" }
+  # Every input IDR must stay a keyframe (seeking, quality switches). Extra
+  # keyframes are valid VP9 and only cost bitrate: reported, not failed.
+  if ($missing.Count) { Fail "$($c.name): keyframes $kout, input IDR $kin" }
+  elseif ($extra.Count) { Write-Host "note $($c.name): extra keyframes at $($extra -join ' ') (input IDR $kin)" }
+  else { Ok "$($c.name): keyframes at IDR ($kout)" }
+  if (Test-Path "$out.log") {
+    Get-Content "$out.log" | Select-Object -First 12 | ForEach-Object { Write-Host "     host: $_" }
+  }
   $sorted = $vout | ForEach-Object t
   $mono = $true; for ($i = 1; $i -lt $sorted.Count; $i++) { if ($sorted[$i] -le $sorted[$i - 1]) { $mono = $false } }
   if (-not $mono) { Fail "$($c.name): video pts not monotonic" }

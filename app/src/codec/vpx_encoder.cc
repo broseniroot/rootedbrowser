@@ -3,6 +3,8 @@
 // low-latency chunks that do not start with an IDR stay cheap and seeking /
 // quality switches still land on a keyframe. Portable C++17.
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <thread>
 
@@ -146,6 +148,7 @@ class VpxEncoder : public VideoEncoder {
     if (force_keyframe || force_next_keyframe_) flags |= VPX_EFLAG_FORCE_KF;
     force_next_keyframe_ = false;
     pending_.push_back(Pending{frame.pts, duration});
+    forced_.push_back((flags & VPX_EFLAG_FORCE_KF) != 0);
     if (vpx_codec_encode(&ctx_, &img, pts, (unsigned long)duration, flags,
                          VPX_DL_REALTIME) != VPX_CODEC_OK) {
       *error = std::string("vpx-encode: ") + vpx_codec_error(&ctx_);
@@ -164,6 +167,7 @@ class VpxEncoder : public VideoEncoder {
     }
     Collect(out);
     pending_.clear();
+    forced_.clear();
     force_next_keyframe_ = true;
     return true;
   }
@@ -201,6 +205,11 @@ class VpxEncoder : public VideoEncoder {
         f.duration = int64_t(pkt->data.frame.duration);
       }
       f.keyframe = (pkt->data.frame.flags & VPX_FRAME_IS_KEY) != 0;
+      if (f.keyframe && !forced_.empty() && !forced_.front() && Debug()) {
+        std::fprintf(stderr, "vpx: keyframe not requested at %.3f s\n",
+                     double(f.pts) / kTicksPerSecond);
+      }
+      if (!forced_.empty()) forced_.erase(forced_.begin());
       const uint8_t* data = static_cast<const uint8_t*>(pkt->data.frame.buf);
       f.data.assign(data, data + pkt->data.frame.sz);
       out->push_back(std::move(f));
@@ -211,6 +220,7 @@ class VpxEncoder : public VideoEncoder {
     if (open_) vpx_codec_destroy(&ctx_);
     open_ = false;
     pending_.clear();
+    forced_.clear();
     has_last_pts_ = false;
   }
 
@@ -222,6 +232,11 @@ class VpxEncoder : public VideoEncoder {
   double fps_ = 30;
   std::vector<uint8_t> i420_;
   std::vector<Pending> pending_;
+  std::vector<bool> forced_;  // per pending frame: keyframe requested
+  static bool Debug() {
+    static const bool on = std::getenv("ROOTED_CODEC_DEBUG") != nullptr;
+    return on;
+  }
   bool force_next_keyframe_ = true;
   int64_t last_pts_ = 0;
   bool has_last_pts_ = false;

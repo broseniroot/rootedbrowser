@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <utility>
 
 #include "codec/nal.h"
@@ -277,6 +279,12 @@ bool Session::EncodeVideo(Track& t, std::vector<VideoFrame>& frames,
     int64_t nominal = int64_t(kTicksPerSecond / t.fps);
     if (t.last_out_pts != INT64_MIN && f.pts - t.last_out_pts > nominal * 3 / 2 + 1) {
       key = true;
+      static const bool debug = std::getenv("ROOTED_CODEC_DEBUG") != nullptr;
+      if (debug) {
+        std::fprintf(stderr, "session: hole %.4f s -> %.4f s (frame %.4f s), keyframe\n",
+                     double(t.last_out_pts) / kTicksPerSecond,
+                     double(f.pts) / kTicksPerSecond, double(nominal) / kTicksPerSecond);
+      }
     }
     if (f.width != t.enc_width || f.height != t.enc_height) {
       // First frame or resolution change (quality switch): new encoder, new
