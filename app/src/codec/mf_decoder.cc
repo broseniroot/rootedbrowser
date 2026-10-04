@@ -20,8 +20,8 @@
 #include <windows.h>
 
 #include <codecapi.h>
-#include <d3d10.h>  // ID3D10Multithread
 #include <d3d11.h>
+#include <d3d11_4.h>  // ID3D11Multithread (d3d10.h clashes with d3d10_1.h via MF headers)
 #include <dxgi.h>
 #include <mfapi.h>
 #include <mferror.h>
@@ -157,10 +157,10 @@ void CreateSharedGpu() {
     }
     g_gpu_name = Utf8(desc.Description);
   }
-  ComPtr<ID3D10Multithread> mt;
+  ComPtr<ID3D11Multithread> mt;
   if (FAILED(device->QueryInterface(IID_PPV_ARGS(mt.put())))) {
     device->Release();
-    g_gpu_error = "no ID3D10Multithread";
+    g_gpu_error = "no ID3D11Multithread";
     return;
   }
   mt->SetMultithreadProtected(TRUE);  // decoder MFTs and copies on several threads
@@ -649,7 +649,7 @@ class MfVideoDecoder : public VideoDecoder {
   MftCore core_;
   ComPtr<ID3D11Device> device_;
   ComPtr<ID3D11DeviceContext> context_;
-  ComPtr<ID3D10Multithread> multithread_;
+  ComPtr<ID3D11Multithread> multithread_;
   ComPtr<IMFDXGIDeviceManager> manager_;
   ComPtr<ID3D11Texture2D> staging_;
   UINT staging_w_ = 0, staging_h_ = 0;
