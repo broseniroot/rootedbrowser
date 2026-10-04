@@ -1,0 +1,507 @@
+# ЧЕРНОВИК, НЕ КОМПИЛИРУЕТСЯ И НЕ ПОДКЛЮЧЁН К СБОРКЕ.
+# Начало реализации плана из docs/DOWNLOADS-STALL-ANALYSIS.md (глобальный реестр загрузок,
+# парковка браузера-источника, interrupted не окончательно, retry/restart, watchdog, CancelAll).
+# База: feature/viz-order-tab-close @ ea9304b. Сделаны только shell.h и panels.cc.
+# Не сделано: shell.cc (ContentClient::GetDownloadHandler/DoClose/OnBeforeClose, CloseAll, CloseTabBrowserWhenSafe,
+# CloseWindow/ShowCloseConfirm, downloadRemove/downloadsClear, Init), storage.h/.cc (url в записи, DownloadUrl,
+# RemoveDownload force, ClearDownloads keep), downloads.js (причина, «Повторить», «нет ответа»), pages.js (confirm), тесты.
+# Известные недочёты черновика: Cancel()/Pause() в CEF могут синхронно вызвать OnDownloadUpdated —
+# в Control(cancel)/CancelAll/Discard ссылки на Entry нужно брать до вызова и перечитывать после.
+
+--- a/app/src/shell.h
++++ b/app/src/shell.h
+@@ -349,9 +349,15 @@
+ // ---------------------------------------------------------------------------
+ // DownloadClient: saves files to %USERPROFILE%\Downloads\RootedBrowser
+ // (Telegram-style app subfolder) and notifies the chrome UI.
++// 8.9.9.5 (docs/DOWNLOADS-STALL-ANALYSIS.md): ONE process-wide registry
++// instead of one client per window. Every window sees the same live list and
++// controls; an interrupted download is not final (it keeps its callback,
++// interrupt reason and a «Повторить» action); the source browser of a running
++// download is parked hidden instead of closed (closing it cancels the
++// download in CEF and stops OnDownloadUpdated).
+ class DownloadClient : public CefClient, public CefDownloadHandler {
+  public:
+-  explicit DownloadClient(RootedShell* shell) : shell_(shell) {}
++  static CefRefPtr<DownloadClient> Get();
+ 
+   CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
+ 
+@@ -363,22 +369,65 @@
+                          CefRefPtr<CefDownloadItem> download_item,
+                          CefRefPtr<CefDownloadItemCallback> callback) override;
+ 
+- public:
+-  std::map<int,CefRefPtr<CefDownloadItemCallback>> controls;
+-  std::map<uint32_t,int> ids;
+-  std::map<int,std::string> states;
+-  std::map<int,std::string> live;
+-  std::map<int,std::wstring> paths;
++  struct Entry {
++    uint32_t item = 0;  // CEF item id; 0 while a restart is pending
++    CefRefPtr<CefDownloadItemCallback> control;
++    CefRefPtr<CefBrowser> source;  // browser that owns the CEF item
++    std::string state = "start";   // start/progress/paused/interrupted
++    std::string name, path8, url, reason;
++    std::wstring path;
++    int reason_code = 0, percent = -1;
++    long long received = 0, total = 0;
++    double speed = 0, remaining = 0;
++    uint64_t moved_at = 0;  // GetTickCount64() of the last byte progress
++    bool stalled = false;
++  };
++  // storage id -> download that is still alive in this process.
++  std::map<int, Entry> entries;
++  // CEF item id -> storage id.
++  std::map<uint32_t, int> ids;
++  // original URL -> storage id waiting for CefBrowserHost::StartDownload.
++  std::map<std::string, int> restarts;
++
+   // «Сохранить как…» просит системный диалог ровно для одной загрузки.
+-  void PromptNext(){prompt_next_=true;}
++  void PromptNext() { prompt_next_ = true; }
++  // cancel / pause / resume / retry.
++  bool Control(int id, const std::string& action);
++  bool IsLive(int id) const { return entries.count(id) > 0; }
++  // start/progress/paused: must be cancelled before the row can be removed.
++  bool Running(int id) const;
++  int ActiveCount() const;
++  bool SourceBusy(int browser_id) const;
++  std::vector<int> LiveIds() const;
++  std::string SnapshotJson(int id, const Entry& e) const;
++  // Drops an interrupted entry (cancels the CEF item, frees the source).
++  void Discard(int id);
++  // Last window closes: cancel everything and store the final status.
++  void CancelAll();
++  void BrowserClosed(int browser_id);
++  void Watchdog();
++  void Publish(int id);
++  void Forget(int id);
++  bool Restart(int id);
++
+  private:
+-  RootedShell* shell_;
+-  bool prompt_next_=false;
++  DownloadClient() = default;
++  void ReleaseSource(CefRefPtr<CefBrowser> browser);
++  void ArmWatchdog();
++  bool prompt_next_ = false;
++  bool watchdog_armed_ = false;
+ 
+   IMPLEMENT_REFCOUNTING(DownloadClient);
+   DISALLOW_COPY_AND_ASSIGN(DownloadClient);
+ };
+ 
++// Keeps the source browser of a live download alive: hides it and moves its
++// HWND under a hidden process-wide keeper window. Returns false when the
++// browser has no live download (caller closes it as usual). |close_pending|:
++// called from DoClose, release destroys the HWND instead of CloseBrowser.
++bool RootedParkDownloadSource(CefRefPtr<CefBrowser> browser,
++                              bool close_pending = false);
++
+ // ---------------------------------------------------------------------------
+ // RootedShell owns one browser WINDOW: the chrome UI browser, its tabs, and
+ // the event flow between them. All public methods run on the browser UI
+@@ -542,7 +591,11 @@
+   // Opens a fresh Rooted window with |url| via the WM_COPYDATA handoff.
+   void NewWindowWithUrl(const std::string& url);
+   // Transient download toast/event to the chrome UI page.
+-  void PushDownloadEvent(const std::string& json);
++  static void PushDownloadEvent(const std::string& json);
++  // Browser used for CefBrowserHost::StartDownload (download retry).
++  static CefRefPtr<CefBrowser> DownloadHostBrowser();
++  // Closing the last window would cancel running downloads.
++  bool ExitCancelsDownloads() const;
+   // Opens a finished download file by storage id.
+   void OpenDownload(int id);
+   void OnFavicon(int64_t id, std::string icon_url);
+@@ -599,7 +652,7 @@
+   void OnMenuClosed(CefRefPtr<CefBrowser> browser);
+   void AttachSession(CefRefPtr<CefBrowser> browser);
+   void OnSessionClosed(CefRefPtr<CefBrowser> browser);
+-  void AttachBrowser(int64_t id, CefRefPtr<CefBrowser> browser);  void OnTabClosed(CefRefPtr<CefBrowser> browser);
++  void AttachBrowser(int64_t id, CefRefPtr<CefBrowser> browser);  void OnTabClosed(CefRefPtr<CefBrowser> browser, bool note_closed = true);
+   void OnTitle(int64_t id, std::string title);
+   // Main-frame navigation hop (fires once per redirect hop): stores the
+   // nav snapshot. Chromium semantics: record at load end, skip redirect hops.
+--- a/app/src/panels.cc
++++ b/app/src/panels.cc
+@@ -366,54 +366,349 @@
+   AiDispatch(this,d,cb);return true;
+ }
+ extern std::wstring DownloadsDir();
+-bool DownloadClient::OnBeforeDownload(CefRefPtr<CefBrowser>,CefRefPtr<CefDownloadItem> item,const CefString& name,CefRefPtr<CefBeforeDownloadCallback> cb){
++// ---------------------------------------------------------------------------
++// 8.9.9.5 downloads (docs/DOWNLOADS-STALL-ANALYSIS.md, causes A–D).
++namespace {
++constexpr uint64_t kDownloadStallMs = 30000;  // no bytes for 30 s → «нет ответа»
++constexpr uint64_t kRestartStartMs = 30000;   // StartDownload never reached OnBeforeDownload
++struct ParkedDownloadSource { CefRefPtr<CefBrowser> browser; bool close_pending = false; };
++std::map<int, ParkedDownloadSource>& ParkedSources() { static std::map<int, ParkedDownloadSource> parked; return parked; }
++// Hidden top-level owner for parked source browsers. Its class is not
++// "RootedMainWindow", so the single-instance handoff never finds it.
++HWND DownloadKeeperWindow() {
++  static HWND keeper = nullptr;
++  if (keeper && ::IsWindow(keeper)) return keeper;
++  keeper = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"RootedDownloadKeeper", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
++  return keeper;
++}
++// cef_download_interrupt_reason_t values (stable Chromium numbering).
++std::string DownloadInterruptText(int r) {
++  switch (r) {
++    case 2: return "нет доступа к файлу";
++    case 3: return "нет места на диске";
++    case 5: return "слишком длинное имя файла";
++    case 6: return "файл слишком большой для диска";
++    case 7: case 11: case 12: return "файл заблокирован системой безопасности";
++    case 20: return "ошибка сети";
++    case 21: return "истекло время ожидания сети";
++    case 22: return "нет подключения к сети";
++    case 23: return "сервер недоступен";
++    case 24: return "сеть отклонила запрос";
++    case 30: return "ошибка сервера";
++    case 31: return "сервер не поддерживает докачку";
++    case 33: return "сервер прислал не тот файл";
++    case 34: return "нужна авторизация";
++    case 35: return "проблема с сертификатом сервера";
++    case 36: return "доступ запрещён — ссылка могла устареть";
++    case 37: return "сервер не найден";
++    case 38: return "размер файла не совпал";
++    case 39: return "недопустимое перенаправление";
++    case 40: return "отменено";
++    case 41: return "браузер был закрыт";
++    case 50: return "сбой браузера";
++    case 0: return "";
++    default: return "ошибка файла";
++  }
++}
++// Interrupts that a Resume() of the same request cannot fix: the server
++// rejects the old (often signed, expiring) URL or the partial data. A retry
++// starts the original URL again (GitHub artifacts get a fresh signed link).
++bool DownloadNeedsRestart(int r) {
++  return r == 13 || r == 14 || r == 31 || r == 33 || r == 34 || r == 36 || r == 38 || r == 39;
++}
++void DownloadWatchdogTick() { DownloadClient::Get()->Watchdog(); }
++// Resume() did not bring an interrupted item back: start the URL again.
++void DownloadRetryCheck(int id, uint32_t item) {
++  auto dl = DownloadClient::Get();
++  auto it = dl->entries.find(id);
++  if (it != dl->entries.end() && it->second.item == item && it->second.state == "interrupted") dl->Restart(id);
++}
++// Cancel() normally answers with a cancelled update. A source whose updates
++// no longer arrive must not leave a running row behind.
++void DownloadCancelCheck(int id, uint32_t item) {
++  auto dl = DownloadClient::Get();
++  auto it = dl->entries.find(id);
++  if (it == dl->entries.end() || it->second.item != item) return;
++  const auto& e = it->second;
++  RootedStorage::UpsertDownload(id, e.name, e.path8, "cancelled", e.received, e.total);
++  auto d = CefDictionaryValue::Create(); d->SetString("type", "download"); d->SetString("state", "cancelled"); d->SetInt("id", id);
++  d->SetString("name", e.name); d->SetString("path", e.path8); d->SetDouble("received", static_cast<double>(e.received)); d->SetDouble("total", static_cast<double>(e.total));
++  dl->Forget(id);
++  RootedShell::PushDownloadEvent(Json(d));
++}
++void DownloadResumeLater(CefRefPtr<CefDownloadItemCallback> cb) { if (cb) cb->Resume(); }
++}  // namespace
++
++CefRefPtr<DownloadClient> DownloadClient::Get() {
++  static CefRefPtr<DownloadClient> client = new DownloadClient();
++  return client;
++}
++
++bool RootedParkDownloadSource(CefRefPtr<CefBrowser> browser, bool close_pending) {
++  CEF_REQUIRE_UI_THREAD();
++  if (!browser || !browser->IsValid()) return false;
++  const int bid = browser->GetIdentifier();
++  auto& parked = ParkedSources();
++  if (auto it = parked.find(bid); it != parked.end()) { it->second.close_pending = it->second.close_pending || close_pending; return true; }
++  if (!DownloadClient::Get()->SourceBusy(bid)) return false;
++  const HWND child = browser->GetHost()->GetWindowHandle();
++  const HWND keeper = DownloadKeeperWindow();
++  if (!child || !::IsWindow(child) || !keeper) return false;
++  ::ShowWindow(child, SW_HIDE);
++  ::SetParent(child, keeper);
++  browser->GetHost()->SetAudioMuted(true);
++  parked[bid] = {browser, close_pending};
++  LOG(INFO) << "rooted downloads: source browser " << bid << " parked until its download ends";
++  return true;
++}
++
++void DownloadClient::ReleaseSource(CefRefPtr<CefBrowser> browser) {
++  if (!browser) return;
++  const int bid = browser->GetIdentifier();
++  if (SourceBusy(bid)) return;
++  auto& parked = ParkedSources();
++  auto it = parked.find(bid);
++  if (it == parked.end()) return;
++  const ParkedDownloadSource p = it->second;
++  parked.erase(it);
++  LOG(INFO) << "rooted downloads: releasing parked source browser " << bid;
++  CefPostTask(TID_UI, base::BindOnce([](CefRefPtr<CefBrowser> b, bool pending) {
++    if (!b || !b->IsValid()) return;
++    const HWND h = b->GetHost()->GetWindowHandle();
++    if (pending) { if (h && ::IsWindow(h)) ::DestroyWindow(h); }
++    else b->GetHost()->CloseBrowser(true);
++  }, p.browser, p.close_pending));
++}
++
++bool DownloadClient::Running(int id) const {
++  auto it = entries.find(id);
++  return it != entries.end() && it->second.state != "interrupted";
++}
++int DownloadClient::ActiveCount() const {
++  int n = 0;
++  for (const auto& [id, e] : entries) if (e.state != "interrupted") ++n;
++  return n;
++}
++bool DownloadClient::SourceBusy(int browser_id) const {
++  for (const auto& [id, e] : entries) if (e.source && e.source->GetIdentifier() == browser_id) return true;
++  return false;
++}
++std::vector<int> DownloadClient::LiveIds() const {
++  std::vector<int> out;
++  for (const auto& [id, e] : entries) out.push_back(id);
++  return out;
++}
++
++std::string DownloadClient::SnapshotJson(int id, const Entry& e) const {
++  auto d = CefDictionaryValue::Create(); d->SetString("type", "download"); d->SetString("state", e.state); d->SetInt("id", id);
++  d->SetInt("percent", e.percent); d->SetDouble("received", static_cast<double>(e.received)); d->SetDouble("total", static_cast<double>(e.total));
++  d->SetDouble("speed", e.stalled ? 0.0 : e.speed); d->SetDouble("remaining", e.stalled ? 0.0 : e.remaining);
++  d->SetString("name", e.name); d->SetString("path", e.path8);
++  d->SetString("reason", e.reason); d->SetBool("stalled", e.stalled);
++  d->SetBool("retry", e.state == "interrupted" || e.stalled);
++  return Json(d);
++}
++
++void DownloadClient::Publish(int id) {
++  auto it = entries.find(id);
++  if (it != entries.end()) RootedShell::PushDownloadEvent(SnapshotJson(id, it->second));
++}
++
++void DownloadClient::Forget(int id) {
++  auto it = entries.find(id);
++  if (it == entries.end()) return;
++  CefRefPtr<CefBrowser> source = it->second.source;
++  if (it->second.item) ids.erase(it->second.item);
++  for (auto r = restarts.begin(); r != restarts.end();) r = r->second == id ? restarts.erase(r) : std::next(r);
++  entries.erase(it);
++  ReleaseSource(source);
++}
++
++void DownloadClient::ArmWatchdog() {
++  if (watchdog_armed_ || entries.empty()) return;
++  watchdog_armed_ = true;
++  CefPostDelayedTask(TID_UI, base::BindOnce(&DownloadWatchdogTick), 5000);
++}
++
++void DownloadClient::Watchdog() {
++  CEF_REQUIRE_UI_THREAD();
++  watchdog_armed_ = false;
++  const uint64_t now = ::GetTickCount64();
++  std::vector<int> changed;
++  for (auto& [id, e] : entries) {
++    if (e.state == "progress" && !e.stalled && now - e.moved_at > kDownloadStallMs) { e.stalled = true; changed.push_back(id); }
++    else if (e.state == "start" && !e.item && now - e.moved_at > kRestartStartMs) {
++      e.state = "interrupted"; e.reason = "сервер не ответил на повтор"; e.reason_code = 0; e.control = nullptr;
++      for (auto r = restarts.begin(); r != restarts.end();) r = r->second == id ? restarts.erase(r) : std::next(r);
++      RootedStorage::UpsertDownload(id, e.name, e.path8, "interrupted", e.received, e.total, e.url);
++      changed.push_back(id);
++    }
++  }
++  for (int id : changed) Publish(id);
++  ArmWatchdog();
++}
++
++bool DownloadClient::OnBeforeDownload(CefRefPtr<CefBrowser> browser,CefRefPtr<CefDownloadItem> item,const CefString& name,CefRefPtr<CefBeforeDownloadCallback> cb){
+   CEF_REQUIRE_UI_THREAD();std::wstring safe=std::filesystem::path(name.ToWString()).filename().wstring();for(auto&c:safe)if(c==L':'||c==L'/'||c==L'\\'||c<L' ')c=L'_';if(safe.empty()||safe==L"."||safe==L"..")safe=L"download";
++  // A retry started through StartDownload(original URL) continues the old row.
++  std::string url=item->GetOriginalUrl().ToString();if(url.empty())url=item->GetURL().ToString();
++  int id=0;auto restart=restarts.find(url);if(restart==restarts.end())restart=restarts.find(item->GetURL().ToString());
++  if(restart!=restarts.end()){id=restart->second;restarts.erase(restart);if(!entries.count(id))id=0;}
+   std::wstring folder=RootedStorage::Setting("downloadFolder").empty()?DownloadsDir():CefString(RootedStorage::Setting("downloadFolder")).ToWString();std::error_code ec;std::filesystem::create_directories(folder,ec);std::filesystem::path path=std::filesystem::path(folder)/safe;std::string collision=RootedStorage::Setting("downloadCollision");if(collision.empty())collision="rename";
++  if(id&&!entries[id].path.empty()&&!std::filesystem::exists(entries[id].path)){path=entries[id].path;collision="retry";}
+   if(collision=="rename"&&std::filesystem::exists(path)){auto stem=path.stem().wstring(),ext=path.extension().wstring();for(int n=1;n<10000;++n){auto candidate=path.parent_path()/(stem+L" ("+std::to_wstring(n)+L")"+ext);if(!std::filesystem::exists(candidate)){path=candidate;break;}}}
+   else if(collision=="overwrite"&&std::filesystem::exists(path))std::filesystem::remove(path,ec);
+-  bool ask=prompt_next_||RootedStorage::Setting("downloadAsk")=="1"||collision=="ask";prompt_next_=false;int id=RootedStorage::NextDownloadId();ids[item->GetId()]=id;paths[id]=path.wstring();RootedStorage::UpsertDownload(id,CefString(path.filename().wstring()).ToString(),CefString(path.wstring()).ToString(),"progress",0,item->GetTotalBytes());
+-  auto d=CefDictionaryValue::Create();d->SetString("type","download");d->SetString("state","start");d->SetInt("id",id);d->SetString("name",CefString(path.filename().wstring()));d->SetString("path",CefString(path.wstring()));d->SetDouble("total",static_cast<double>(item->GetTotalBytes()));d->SetDouble("received",0);d->SetInt("percent",-1);live[id]=Json(d);states[id]="start";shell_->PushDownloadEvent(Json(d));cb->Continue(path.wstring(),ask);return true;
++  bool ask=!id&&(prompt_next_||RootedStorage::Setting("downloadAsk")=="1"||collision=="ask");if(!id)prompt_next_=false;
++  if(!id)id=RootedStorage::NextDownloadId();
++  Entry& e=entries[id];CefRefPtr<CefBrowser> previous=e.source;
++  e.item=item->GetId();e.control=nullptr;e.source=browser;e.state="start";e.reason.clear();e.reason_code=0;e.stalled=false;
++  e.url=url;e.path=path.wstring();e.path8=CefString(path.wstring()).ToString();e.name=CefString(path.filename().wstring()).ToString();
++  e.received=0;e.total=item->GetTotalBytes();e.percent=-1;e.speed=0;e.remaining=0;e.moved_at=::GetTickCount64();
++  ids[item->GetId()]=id;
++  if(previous&&(!browser||!previous->IsSame(browser)))ReleaseSource(previous);
++  RootedStorage::UpsertDownload(id,e.name,e.path8,"progress",0,e.total,url);
++  Publish(id);ArmWatchdog();cb->Continue(path.wstring(),ask);return true;
+ }
+-void DownloadClient::OnDownloadUpdated(CefRefPtr<CefBrowser>,CefRefPtr<CefDownloadItem> item,CefRefPtr<CefDownloadItemCallback> cb){
++void DownloadClient::OnDownloadUpdated(CefRefPtr<CefBrowser> browser,CefRefPtr<CefDownloadItem> item,CefRefPtr<CefDownloadItemCallback> cb){
+   CEF_REQUIRE_UI_THREAD();if(!item->IsValid())return;
+   auto known=ids.find(item->GetId());if(known==ids.end())return;const int id=known->second;
++  auto found=entries.find(id);if(found==entries.end()){ids.erase(known);return;}
++  Entry& e=found->second;
++  if(browser&&!e.source)e.source=browser;
++  // Interrupted is NOT final: Chromium auto-resumes network errors and the
++  // user can resume/retry, so ids, the callback and the row stay alive.
+   const std::string state=item->IsComplete()?"completed":item->IsCanceled()?"cancelled":item->IsInProgress()?(item->IsPaused()?"paused":"progress"):"interrupted";
+   const long long received=item->GetReceivedBytes(),total=item->GetTotalBytes();
+   // CEF computes the current transfer rate. Differencing notification times
+   // produces spikes and wrongly includes bytes transferred before a pause.
+   const double speed=state=="progress"?(std::max)(0.0,static_cast<double>(item->GetCurrentSpeed())):0.0;
+   const double remaining=speed>0&&total>received?(total-received)/speed:0;
+-  std::wstring full=item->GetFullPath().ToWString();if(full.empty()&&paths.count(id))full=paths[id];
++  std::wstring full=item->GetFullPath().ToWString();if(full.empty())full=e.path;
+   const std::string full8=CefString(full);std::string file=item->GetSuggestedFileName();
+   if(!full.empty())file=CefString(std::filesystem::path(full).filename().wstring());
+-  if(!item->IsInProgress()||states[id]!=state)RootedStorage::UpsertDownload(id,file,full8,state,received,total);
+-  states[id]=state;if(item->IsInProgress())controls[id]=cb;else controls.erase(id);
+-  auto d=CefDictionaryValue::Create();d->SetString("type","download");d->SetString("state",state);d->SetInt("id",id);
+-  d->SetInt("percent",item->GetPercentComplete());d->SetDouble("received",static_cast<double>(received));d->SetDouble("total",static_cast<double>(total));
+-  d->SetDouble("speed",speed);d->SetDouble("remaining",remaining);d->SetString("name",file);d->SetString("path",full8);
++  const uint64_t now=::GetTickCount64();
++  if(received!=e.received||(state=="progress"&&e.state!="progress")){e.moved_at=now;e.stalled=false;}
++  if(state!="progress")e.stalled=false;
++  if(state=="interrupted"){e.reason_code=static_cast<int>(item->GetInterruptReason());e.reason=DownloadInterruptText(e.reason_code);}
++  else{e.reason_code=0;e.reason.clear();}
++  const bool changed=state!=e.state;
++  e.state=state;e.received=received;e.total=total;e.speed=speed;e.remaining=remaining;e.percent=item->GetPercentComplete();
++  if(!full.empty()){e.path=full;e.path8=full8;}if(!file.empty())e.name=file;
++  if(cb)e.control=cb;
++  if(changed||state=="completed"||state=="cancelled")RootedStorage::UpsertDownload(id,e.name,e.path8,state,received,total,e.url);
+   // Publish the snapshot before dispatch: a listener may immediately request it.
+-  if(item->IsInProgress())live[id]=Json(d);
+-  else{live.erase(id);controls.erase(id);paths.erase(id);states.erase(id);ids.erase(item->GetId());}
+-  shell_->PushDownloadEvent(Json(d));
++  const std::string snapshot=SnapshotJson(id,e);
++  if(state=="completed"||state=="cancelled")Forget(id);
++  RootedShell::PushDownloadEvent(snapshot);
+ }
+-bool RootedShell::DownloadControl(int id,const std::string& action){
+-  CEF_REQUIRE_UI_THREAD();if(action!="cancel"&&action!="pause"&&action!="resume")return false;
+-  for(const auto& [hwnd,shell]:g_shells){
+-    if(!shell||shell->closing_||!shell->download_client_)continue;
+-    auto it=shell->download_client_->controls.find(id);if(it==shell->download_client_->controls.end()||!it->second)continue;
+-    if(action=="cancel")it->second->Cancel();else if(action=="pause")it->second->Pause();else it->second->Resume();return true;
++
++bool DownloadClient::Restart(int id){
++  CEF_REQUIRE_UI_THREAD();
++  auto it=entries.find(id);if(it==entries.end())return false;Entry& e=it->second;
++  if(e.url.empty())return false;
++  CefRefPtr<CefBrowser> host=e.source&&e.source->IsValid()?e.source:RootedShell::DownloadHostBrowser();
++  if(!host)return false;
++  // Drop the dead item first; its cancelled update is no longer mapped.
++  if(e.item){ids.erase(e.item);if(e.control)e.control->Cancel();}
++  e.item=0;e.control=nullptr;e.state="start";e.reason.clear();e.reason_code=0;e.stalled=false;
++  e.received=0;e.percent=-1;e.speed=0;e.remaining=0;e.moved_at=::GetTickCount64();
++  restarts[e.url]=id;
++  LOG(INFO)<<"rooted downloads: restarting id="<<id<<" from its original URL";
++  Publish(id);ArmWatchdog();
++  host->GetHost()->StartDownload(e.url);
++  return true;
++}
++
++bool DownloadClient::Control(int id,const std::string& action){
++  CEF_REQUIRE_UI_THREAD();
++  auto it=entries.find(id);
++  if(it==entries.end()){
++    // A row from an earlier session (or a lost item): start the stored URL again.
++    if(action!="retry")return false;
++    const std::string url=RootedStorage::DownloadUrl(id);if(url.empty())return false;
++    Entry& e=entries[id];e.url=url;e.path=RootedStorage::DownloadPathW(id);e.path8=CefString(e.path).ToString();
++    e.name=CefString(std::filesystem::path(e.path).filename().wstring()).ToString();
++    if(!Restart(id)){entries.erase(id);return false;}
++    return true;
++  }
++  Entry& e=it->second;
++  if(action=="retry"){
++    if(e.state=="progress"&&e.stalled&&e.control){
++      // Re-issue the request (Range) after a silent connection.
++      auto cb=e.control;cb->Pause();CefPostDelayedTask(TID_UI,base::BindOnce(&DownloadResumeLater,cb),400);
++      e.stalled=false;e.moved_at=::GetTickCount64();Publish(id);return true;
++    }
++    if(e.state=="paused"&&e.control){e.control->Resume();return true;}
++    if(e.state!="interrupted")return false;
++    if(!e.control||!e.item||DownloadNeedsRestart(e.reason_code))return Restart(id);
++    e.control->Resume();
++    CefPostDelayedTask(TID_UI,base::BindOnce(&DownloadRetryCheck,id,e.item),8000);
++    return true;
++  }
++  if(action=="cancel"){
++    if(e.control)e.control->Cancel();
++    if(e.state=="interrupted"||!e.control||!e.item)DownloadCancelCheck(id,e.item);
++    else CefPostDelayedTask(TID_UI,base::BindOnce(&DownloadCancelCheck,id,e.item),3000);
++    return true;
++  }
++  if(!e.control)return false;
++  if(action=="pause"){if(e.state!="progress"&&e.state!="start")return false;e.control->Pause();return true;}
++  if(action=="resume"){
++    if(e.state=="interrupted")return Control(id,"retry");
++    e.control->Resume();return true;
+   }
+   return false;
+ }
++
++void DownloadClient::Discard(int id){
++  auto it=entries.find(id);if(it==entries.end())return;
++  if(it->second.control)it->second.control->Cancel();
++  Forget(id);
++}
++
++void DownloadClient::CancelAll(){
++  CEF_REQUIRE_UI_THREAD();
++  if(entries.empty())return;
++  LOG(INFO)<<"rooted downloads: exit cancels "<<entries.size()<<" download(s)";
++  for(auto& [id,e]:entries){
++    if(e.control)e.control->Cancel();
++    RootedStorage::UpsertDownload(id,e.name,e.path8,e.state=="interrupted"?"interrupted":"cancelled",e.received,e.total,e.url);
++  }
++  std::vector<CefRefPtr<CefBrowser>> sources;for(const auto& [id,e]:entries)if(e.source)sources.push_back(e.source);
++  entries.clear();ids.clear();restarts.clear();
++  for(auto& b:sources)ReleaseSource(b);
++  RootedShell::PushDownloadEvent("{\"type\":\"download\"}");
++}
++
++void DownloadClient::BrowserClosed(int browser_id){
++  ParkedSources().erase(browser_id);
++  for(auto& [id,e]:entries)if(e.source&&e.source->GetIdentifier()==browser_id)e.source=nullptr;
++}
++
++bool RootedShell::DownloadControl(int id,const std::string& action){
++  CEF_REQUIRE_UI_THREAD();if(action!="cancel"&&action!="pause"&&action!="resume"&&action!="retry")return false;
++  return DownloadClient::Get()->Control(id,action);
++}
+ std::string RootedShell::AllDownloadsJson(){
+   CEF_REQUIRE_UI_THREAD();auto value=CefParseJSON(RootedStorage::DownloadsJson(),JSON_PARSER_RFC);
+   auto d=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():CefDictionaryValue::Create();
+-  auto list=CefListValue::Create();int i=0;
++  auto list=CefListValue::Create();int i=0;auto dl=DownloadClient::Get();
++  for(const auto& [id,e]:dl->entries){auto x=CefParseJSON(dl->SnapshotJson(id,e),JSON_PARSER_RFC);if(x&&x->GetType()==VTYPE_DICTIONARY)list->SetDictionary(i++,x->GetDictionary());}
++  d->SetList("live",list);d->SetInt("active",dl->ActiveCount());return Json(d);
++}
++CefRefPtr<CefBrowser> RootedShell::DownloadHostBrowser(){
++  RootedShell* fallback=nullptr;
+   for(const auto& [hwnd,shell]:g_shells){
+-    if(!shell||shell->closing_||!shell->download_client_)continue;
+-    for(const auto& [id,json]:shell->download_client_->live){auto x=CefParseJSON(json,JSON_PARSER_RFC);if(x&&x->GetType()==VTYPE_DICTIONARY)list->SetDictionary(i++,x->GetDictionary());}
++    if(!shell||shell->closing_)continue;
++    if(!shell->incognito_&&shell->ActiveBrowser())return shell->ActiveBrowser();
++    if(!fallback)fallback=shell;
+   }
+-  d->SetList("live",list);d->SetInt("active",i);return Json(d);
++  return fallback?fallback->ActiveBrowser():nullptr;
++}
++bool RootedShell::ExitCancelsDownloads() const{
++  if(DownloadClient::Get()->ActiveCount()<=0)return false;
++  for(const auto& [hwnd,shell]:g_shells)if(shell&&shell!=this&&!shell->closing_)return false;
++  return true;
+ }
+ 
+ void RootedShell::NotifyAIConfig(){for(const auto& pair:g_shells)if(pair.second&&!pair.second->closing_)pair.second->AiEvent("{\"type\":\"aiConfigChanged\"}");}
+@@ -468,4 +763,4 @@
+ void RootedShell::ReadAI(){if(!AIVisibleToUser())return;ai_unread_=0;RootedRemoveNotification(main_window_);SendAIUnread();}
+ void RootedShell::ReplyReady(const std::string& title,const std::string& summary){if(closing_)return;const bool hidden=!AIVisibleToUser();if(hidden){ai_unread_=(std::min)(999u,ai_unread_+1);SendAIUnread();}RootedNotifyReply(this,main_window_,hidden,title,false,summary);}
+ void RootedShell::OpenAIResult(){if(closing_)return;ShowWindow(main_window_,IsIconic(main_window_)?SW_RESTORE:SW_SHOW);SetForegroundWindow(main_window_);if(!ai_visible_)ToggleAI();ReadAI();}
+-void RootedShell::PromptNextDownload(){if(download_client_)download_client_->PromptNext();}
++void RootedShell::PromptNextDownload(){DownloadClient::Get()->PromptNext();}
