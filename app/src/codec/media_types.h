@@ -68,6 +68,8 @@ class VideoDecoder {
   virtual void Flush() = 0;
   // End of stream: returns the frames still held for reordering.
   virtual bool Drain(std::vector<VideoFrame>* out, std::string* error) = 0;
+  // True while frames come from the GPU decoder (D3D11 / DXVA).
+  virtual bool hardware() const { return false; }
 };
 
 class AudioDecoder {

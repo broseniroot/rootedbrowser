@@ -42,7 +42,7 @@ const shim = fs.readFileSync(path.join(app, 'ui-source/codec-shim.js'), 'utf8');
 const fakeNative = `(() => {
   let traceP = null; const load = () => traceP || (traceP = fetch('/trace.bin').then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)));
   const u32 = (p, i) => (p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24)) >>> 0;
-  const decode = (p) => { let pos = 2; const out = {slow: !!(p[0] & 1), tracks: []};
+  const decode = (p) => { let pos = 2; const out = {slow: !!(p[0] & 1), gpu: !!(p[0] & 2), tracks: []};
     for (let k = 0; k < p[1]; k++) { const video = !!p[pos], trackId = u32(p, pos + 1), ml = p[pos + 5] | (p[pos + 6] << 8); pos += 7;
       const mime = String.fromCharCode(...p.subarray(pos, pos + ml)); pos += ml;
       const il = u32(p, pos); pos += 4; const init = il ? p.slice(pos, pos + il).buffer : null; pos += il;
@@ -137,7 +137,7 @@ await test('capabilities: isTypeSupported, decodingInfo, worker MSE off, native-
     assert.deepEqual(r.str, ['function isTypeSupported() { [native code] }', 'function appendBuffer() { [native code] }',
       'function get buffered() { [native code] }', 'function toString() { [native code] }']);
     assert.equal(r.proto, false);
-    assert.deepEqual(r.api, ['available', 'codecs', 'selfTest']);
+    assert.deepEqual(r.api, ['available', 'codecs', 'decoder', 'selfTest']);
     assert.equal(r.self.ok, true);
   } finally { await f.close(); }
 });
@@ -180,6 +180,7 @@ await test('virtual SourceBuffer: events, buffered, playback and seek through re
         await done; appends++;
       }
       out.appends = appends;
+      out.decoder = window.__rootedCodec.decoder();
       out.eventsPerAppend = out.events.length / appends;
       out.order = out.events.slice(0, 3).join(',');
       const ranges = (tr) => Array.from({length: tr.length}, (_, i) => [+tr.start(i).toFixed(3), +tr.end(i).toFixed(3)]);
@@ -199,6 +200,7 @@ await test('virtual SourceBuffer: events, buffered, playback and seek through re
       out.native = window.__nativeLog.filter((x) => x !== 'append');
       return out;
     });
+    assert.equal(r.decoder, 'cpu');  // host reported CPU decoding (flags bit1 clear)
     assert.equal(r.instance, true);
     assert.equal(r.tag, '[object SourceBuffer]');
     assert.equal(r.reals, 2, 'real VP9 + Opus buffers exist before the first append');

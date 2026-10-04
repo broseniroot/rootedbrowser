@@ -4,13 +4,19 @@
 // (real Session, libvpx, libopus; synthetic decoders draw a test pattern
 // instead of the picture). Reports whether IVS accepts H.264 through the shim
 // and whether <video> time advances.
-//   PLAYWRIGHT_MODULE=... CHROMIUM_PATH=... node codec_twitch_live.mjs [url]
+//   ROOTED_TWITCH_LIVE=1 PLAYWRIGHT_MODULE=... CHROMIUM_PATH=... node codec_twitch_live.mjs [url]
+//   optional: SCENARIO=pause|pause-tab|pause-nav PAUSE_S=90, TRACE=1 (page MSE calls)
+//   Without ROOTED_TWITCH_LIVE=1 it only prints SKIP (run_revision_checks runs every *.mjs).
 import {execFileSync, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+if (process.env.ROOTED_TWITCH_LIVE !== '1') {
+  console.log('SKIP codec_twitch_live: manual network check, set ROOTED_TWITCH_LIVE=1');
+  process.exit(0);
+}
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const url = process.argv[2] || 'https://www.twitch.tv/';
@@ -48,7 +54,7 @@ const init = `{
   const u32 = (p, i) => (p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24)) >>> 0;
   const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); };
   const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-  const decode = (p) => { let pos = 2; const out = {slow: !!(p[0] & 1), tracks: []};
+  const decode = (p) => { let pos = 2; const out = {slow: !!(p[0] & 1), gpu: !!(p[0] & 2), tracks: []};
     for (let k = 0; k < p[1]; k++) { const video = !!p[pos], trackId = u32(p, pos + 1), ml = p[pos + 5] | (p[pos + 6] << 8); pos += 7;
       const mime = String.fromCharCode(...p.subarray(pos, pos + ml)); pos += ml;
       const il = u32(p, pos); pos += 4; const init = il ? p.slice(pos, pos + il).buffer : null; pos += il;

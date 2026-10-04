@@ -123,6 +123,7 @@ bool PlatformStartup(std::string*) { return true; }
 void PlatformThreadInit() {}
 void PlatformThreadExit() {}
 void PlatformShutdown() {}
+void PlatformSetGpuDecode(bool) {}
 DecoderFactory PlatformDecoderFactory() {
   DecoderFactory f;
   f.video = &MakeVideo;

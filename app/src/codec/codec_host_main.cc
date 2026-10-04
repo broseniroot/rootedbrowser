@@ -10,6 +10,7 @@
 //   rooted_codec_host --selftest
 //       transcodes the embedded 1 s H.264/AAC clip (selftest.cc), prints JSON.
 //   rooted_codec_host --pipe NAME
+//   (any mode) --no-gpu: no D3D11 / DXVA video decoding
 //       browser mode (codec_host_ipc.cc): serves sessions over a named pipe.
 //
 // The host never loads libcef.dll and has no window.
@@ -208,6 +209,17 @@ int RunSelfTest() {
 }  // namespace rooted_codec
 
 int main(int argc, char** argv) {
+  // --no-gpu anywhere: CPU video decoding only (Settings «Аппаратное
+  // декодирование» off). Removed before the mode parsers see argv.
+  int kept = 0;
+  for (int i = 0; i < argc; ++i) {
+    if (i > 0 && std::string(argv[i]) == "--no-gpu") {
+      rooted_codec::PlatformSetGpuDecode(false);
+      continue;
+    }
+    argv[kept++] = argv[i];
+  }
+  argc = kept;
   if (argc < 2) return rooted_codec::Usage();
   std::string mode = argv[1];
   if (mode == "--probe") return rooted_codec::RunProbe();

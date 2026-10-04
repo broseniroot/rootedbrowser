@@ -180,6 +180,7 @@ class Server {
 WireOutput ToWire(const AppendResult& r) {
   WireOutput o;
   o.slow = r.slow;
+  o.gpu = r.gpu;
   for (const TrackOutput& t : r.tracks) {
     WireTrack w;
     w.video = t.video;

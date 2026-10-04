@@ -193,6 +193,7 @@ CefRefPtr<CefV8Value> OutputValue(const uint8_t* data, size_t size, std::string*
   }
   auto result = CefV8Value::CreateObject(nullptr, nullptr);
   result->SetValue("slow", CefV8Value::CreateBool(output.slow), V8_PROPERTY_ATTRIBUTE_NONE);
+  result->SetValue("gpu", CefV8Value::CreateBool(output.gpu), V8_PROPERTY_ATTRIBUTE_NONE);
   auto tracks = CefV8Value::CreateArray(int(output.tracks.size()));
   for (size_t i = 0; i < output.tracks.size(); ++i) {
     const auto& t = output.tracks[i];

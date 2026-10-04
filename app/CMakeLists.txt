@@ -212,7 +212,7 @@ if(ROOTED_CODECS)
       MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     target_link_libraries(rooted_codec_host PRIVATE
       unofficial::libvpx::libvpx Opus::opus
-      mfplat mfuuid mf wmcodecdspuuid ole32 advapi32)
+      mfplat mfuuid mf wmcodecdspuuid ole32 advapi32 d3d11 dxgi)
     set_target_properties(rooted_codec_host PROPERTIES
       RUNTIME_OUTPUT_DIRECTORY "${CEF_TARGET_OUT_DIR}")
     add_dependencies(rooted rooted_codec_host)

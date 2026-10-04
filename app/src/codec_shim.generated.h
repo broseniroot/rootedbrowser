@@ -239,9 +239,12 @@ R"ROOTEDPAGE(> 0) + (bytes[pos + 1] << 16) + (bytes[pos + 2] << 8) + bytes[pos +
       if (st.sid !== null) { try { native.close(st.sid); } catch (_) { /* context gone */ } }
       st.sid = null;
     }
+    // Last video decoder reported by the host: 'gpu' (D3D11 / DXVA) or 'cpu'.
+    let lastDecoder = '';
     async function feed(st, out) {
       if (!out) return;
       if (out.slow) onSlow();
+      if (typeof out.gpu === 'boolean' && (out.tracks || []).some((t) => t.video)) lastDecoder = out.gpu ? 'gpu' : 'cpu';
       for (const t of out.tracks || []) {
         const sb = t.video ? st.video : st.audio;
         const bytes = concat(t.init, t.media);
@@ -257,12 +260,12 @@ R"ROOTEDPAGE(> 0) + (bytes[pos + 1] << 16) + (bytes[pos + 2] << 8) + bytes[pos +
       await native.reset(sid);
       for (const sb of reals(st)) apply(sbSet('timestampOffset'), sb, [st.offset]);
     }
-    function failAppend(st, error) {
+    function failAppe)ROOTEDPAGE"
+R"ROOTEDPAGE(nd(st, error) {
       const message = String(error && error.message || error);
       st.updating = false;
       if (/host-crashed|no such session/.test(message)) { dropSession(st); st.reopened = true; }
-      fire(st, 'error');)ROOTEDPAGE"
-R"ROOTEDPAGE(
+      fire(st, 'error');
       fire(st, 'updateend');
       // Like a real parse/decode error: the media element gets MEDIA_ERR_DECODE.
       if (!TRANSIENT.test(message) && readyState(st.ms) === 'open') { try { apply(msEndOfStream, st.ms, ['decode']); } catch (_) { /* already ended */ } }
@@ -303,12 +306,12 @@ R"ROOTEDPAGE(
       if (st.updating) throw domError('InvalidStateError', "This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation.");
     }
     const SAB = globalThis.SharedArrayBuffer;
-    function copyBytes(data) {
+    function copyBytes(data) {)ROOTEDPAGE"
+R"ROOTEDPAGE(
       if (data instanceof AB) return new U8(apply(abSlice, data, [0]));
       if (isView(data) || (SAB && data instanceof SAB)) {
         // Views may sit on a SharedArrayBuffer (WASM players): copy explicitly.
-        const v)ROOTEDPAGE"
-R"ROOTEDPAGE(iew = isView(data) ? new U8(data.buffer, data.byteOffset, data.byteLength) : new U8(data);
+        const view = isView(data) ? new U8(data.buffer, data.byteOffset, data.byteLength) : new U8(data);
         const out = new U8(view.byteLength);
         out.set(view);
         return out;
@@ -346,13 +349,13 @@ R"ROOTEDPAGE(iew = isView(data) ? new U8(data.buffer, data.byteOffset, data.byte
     replaceMethod(MS.prototype, 'addSourceBuffer', (original) => function (type) {
       const p = arguments.length ? plan(type) : null;
       if (!p || !(this instanceof MS)) return apply(original, this, arguments);
-      if (readyState(this) !== 'open') return apply(original, this, arguments); // native InvalidStateError
+      if (readyState(this) !== 'open') return ap)ROOTEDPAGE"
+R"ROOTEDPAGE(ply(original, this, arguments); // native InvalidStateError
       return createVirtual(this, p);
     });
     replaceMethod(MS.prototype, 'removeSourceBuffer', (original) => function (sb) {
       const st = states.get(sb);
-     )ROOTEDPAGE"
-R"ROOTEDPAGE( if (!st || st.ms !== this) return apply(original, this, arguments);
+      if (!st || st.ms !== this) return apply(original, this, arguments);
       if (st.removed) throw domError('NotFoundError', 'The SourceBuffer provided is not contained in this MediaSource.');
       st.epoch++;
       for (const real of reals(st)) { try { apply(original, this, [real]); } catch (_) { /* already gone */ } }
@@ -379,14 +382,14 @@ R"ROOTEDPAGE( if (!st || st.ms !== this) return apply(original, this, arguments)
     replaceMethod(SBP, 'abort', virtualOr((st) => {
       if (st.removed) throw domError('InvalidStateError', 'This SourceBuffer has been removed from the parent media source.');
       if (readyState(st.ms) !== 'open') throw domError('InvalidStateError', 'The parent media source\'s readyState is not \'open\'.');
-      if (st.removing) throw domError('InvalidStateError', 'Aborting asynchronous remove() operation is disallowed.');
+      if (st.removing) throw domError('InvalidStateError', 'Aborting asynchronous remove() operation is disallowed)ROOTEDPAGE"
+R"ROOTEDPAGE(.');
       st.epoch++;
       st.needReset = true;
       for (const sb of reals(st)) { try { apply(sbAbort, sb, []); } catch (_) { /* not open */ } }
       if (st.updating) {
         st.updating = false;
-        Promise.resolve()ROOTEDPAGE"
-R"ROOTEDPAGE().then(() => { fire(st, 'abort'); fire(st, 'updateend'); });
+        Promise.resolve().then(() => { fire(st, 'abort'); fire(st, 'updateend'); });
       }
     }));
     replaceMethod(SBP, 'remove', virtualOr((st, args) => {
@@ -417,13 +420,13 @@ R"ROOTEDPAGE().then(() => { fire(st, 'abort'); fire(st, 'updateend'); });
     }), virtualOr((st, args) => {
       checkUsable(st);
       const value = Number(args[0]);
-      if (!Number.isFinite(value)) throw new TypeError("Failed to set the 'timestampOffset' property on 'SourceBuffer': The provided double value is non-finite.");
+      if (!Number.isFinite(value)) throw new TypeError("Failed to set the 'timestampOffset' pro)ROOTEDPAGE"
+R"ROOTEDPAGE(perty on 'SourceBuffer': The provided double value is non-finite.");
       if (value === st.offset && !st.offsetDirty) return;
       st.offset = value;
       st.offsetDirty = true;
     }));
-    for (const name of ['mode', 'appe)ROOTEDPAGE"
-R"ROOTEDPAGE(ndWindowStart', 'appendWindowEnd']) {
+    for (const name of ['mode', 'appendWindowStart', 'appendWindowEnd']) {
       replaceAccessor(SBP, name, virtualOr((st) => apply(sbGet(name), (st.video || st.audio), [])), virtualOr((st, args) => {
         checkUsable(st);
         for (const sb of reals(st)) apply(sbSet(name), sb, [args[0]]); // native validation
@@ -450,11 +453,11 @@ R"ROOTEDPAGE(ndWindowStart', 'appendWindowEnd']) {
     // serialized into the worker's blob, nothing from this closure is visible.
     function workerPrelude(capsList, limitPixels) {
       try {
-        var caps = {}; capsList.forEach(function (c) { caps[c] = true; });
+        var caps = {}; capsList.forEach(function (c))ROOTEDPAGE"
+R"ROOTEDPAGE( { caps[c] = true; });
         var apply = Reflect.apply, define = Object.defineProperty, describe = Object.getOwnPropertyDescriptor;
         var fnToString = Function.prototype.toString, masks = new WeakMap();
-        var toSt)ROOTEDPAGE"
-R"ROOTEDPAGE(ring = { toString: function () { var m = masks.get(this); return m !== undefined ? m : apply(fnToString, this, arguments); } }.toString;
+        var toString = { toString: function () { var m = masks.get(this); return m !== undefined ? m : apply(fnToString, this, arguments); } }.toString;
         masks.set(toString, 'function toString() { [native code] }');
         define(Function.prototype, 'toString', { value: toString, writable: true, configurable: true, enumerable: false });
         var named = function (name, length, fn) {
@@ -479,10 +482,10 @@ R"ROOTEDPAGE(ring = { toString: function () { var m = masks.get(this); return m 
           var m = /^\s*([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)\s*(?:;([\s\S]*))?$/i.exec(String(type));
           if (!m) return null;
           var container = m[1].toLowerCase(), c = /(?:^|;)\s*codecs\s*=\s*(?:"([^"]*)"|([^;\s]*))/i.exec(m[2] || '');
-          var codecs = c ? (c[1] !== undefined ? c[1] : c[2] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean) : [];
+          var codecs = c ? (c[1] !== undefined ? c)ROOTEDPAGE"
+R"ROOTEDPAGE([1] : c[2] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean) : [];
           if ((container !== 'video/mp4' && container !== 'audio/mp4') || !codecs.length) return null;
-          var video = false, audio)ROOTEDPAGE"
-R"ROOTEDPAGE( = false;
+          var video = false, audio = false;
           for (var i = 0; i < codecs.length; i++) {
             var k = kind(codecs[i]);
             if (!k || (k === 'video' && (video || container === 'audio/mp4')) || (k === 'audio' && audio)) return null;
@@ -510,11 +513,11 @@ R"ROOTEDPAGE( = false;
             try {
               if (config && typeof config === 'object' && config.type === 'media-source' && !config.keySystemConfiguration) {
                 var v = config.video, a = config.audio;
-                var pv = v && v.contentType ? plan(v.contentType) : null, pa = a && a.contentType ? plan(a.contentType) : null;
+                var pv = v && v.contentType ? plan(v.contentType) : null, pa = a && a.contentType ? plan)ROOTEDPAGE"
+R"ROOTEDPAGE((a.contentType) : null;
                 if (pv || pa) {
                   var supported = (!v || !!pv || nativeSupports(v.contentType)) && (!a || !!pa || nativeSupports(a.contentType));
-                  var smooth = supported )ROOTEDPAGE"
-R"ROOTEDPAGE(&& (!pv || (Number(v.width) || 1920) * (Number(v.height) || 1080) * (Number(v.framerate) || 30) <= limitPixels * 1.02);
+                  var smooth = supported && (!pv || (Number(v.width) || 1920) * (Number(v.height) || 1080) * (Number(v.framerate) || 30) <= limitPixels * 1.02);
                   return Promise.resolve({ supported: supported, smooth: smooth, powerEfficient: false, keySystemAccess: null, configuration: config });
                 }
               }
@@ -541,11 +544,11 @@ R"ROOTEDPAGE(&& (!pv || (Number(v.width) || 1920) * (Number(v.height) || 1080) *
             const abs = new NativeURL(String(args[0]), location.href).href;
             const prelude = '(' + preludeSource + ')(' + stringify([...caps]) + ',' + LADDER[limit] + ');\n';
             const body = prelude + (module ? 'await import(' + stringify(abs) + ');\n' : 'importScripts(' + stringify(abs) + ');\n');
-            blobUrl = apply(createObjectURL, NativeURL, [new NativeBlob([body], { type: 'text/javascript' })]);
+            blobUrl = apply(createObjectURL, NativeURL, [new NativeBlob()ROOTEDPAGE"
+R"ROOTEDPAGE([body], { type: 'text/javascript' })]);
             const worker = construct(NativeWorker, [blobUrl].concat(args.slice(1)), new.target);
             const url = blobUrl;
-            later(() => { try { apply(revokeObjectURL, Na)ROOTEDPAGE"
-R"ROOTEDPAGE(tiveURL, [url]); } catch (_) {} }, 60000);
+            later(() => { try { apply(revokeObjectURL, NativeURL, [url]); } catch (_) {} }, 60000);
             return worker;
           } catch (_) {
             if (blobUrl) try { apply(revokeObjectURL, NativeURL, [blobUrl]); } catch (_) {}
@@ -567,9 +570,12 @@ R"ROOTEDPAGE(tiveURL, [url]); } catch (_) {} }, 60000);
     const api = {};
     define(api, 'available', { value: named('available', 0, function () { return true; }), enumerable: true });
     define(api, 'codecs', { value: Object.freeze([...caps]), enumerable: true });
+    // 'gpu' / 'cpu' for the last transcoded video on this page, '' before.
+    define(api, 'decoder', { value: named('decoder', 0, function () { return lastDecoder; }), enumerable: true });
     define(api, 'selfTest', { value: named('selfTest', 0, function () { return native.selfTest().then((json) => JSON.parse(json)); }), enumerable: true });
     Object.freeze(api);
-    define(globalThis, '__rootedCodec', { value: api, enumerable: false, configurable: false, writable: false });
+    define(globalThis, '__rootedCodec', { value: api, enumer)ROOTEDPAGE"
+R"ROOTEDPAGE(able: false, configurable: false, writable: false });
     return 'rooted-codec:installed';
   } catch (_) {
     return 'rooted-codec:failed';

@@ -56,7 +56,8 @@ std::string RunSelfTestJson(DecoderFactory factory) {
   char buf[160];
   std::snprintf(buf, sizeof(buf), "{\"ok\":%s,\"videoBytes\":%zu,\"audioBytes\":%zu,\"ms\":%lld,",
                 ok ? "true" : "false", video, audio, ms);
-  return std::string(buf) + "\"error\":\"" + JsonEscape(error) + "\"}";
+  return std::string(buf) + "\"decoder\":\"" + (session.UsesGpu() ? "gpu" : "cpu") +
+         "\",\"error\":\"" + JsonEscape(error) + "\"}";
 }
 
 }  // namespace rooted_codec

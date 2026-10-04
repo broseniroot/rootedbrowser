@@ -47,6 +47,7 @@ struct TrackOutput {
 struct AppendResult {
   std::vector<TrackOutput> tracks;  // only tracks with output
   bool slow = false;     // transcoding is slower than real time
+  bool gpu = false;      // video decoded on the GPU (D3D11 / DXVA)
   std::string error;     // set when Append / EndOfStream returned false
 };
 
@@ -79,6 +80,8 @@ class Session {
   bool has_init() const { return demuxer_.has_init(); }
   std::vector<SessionTrackSummary> Tracks() const;
   bool failed() const { return !error_.empty(); }
+  // True when the video track is decoded on the GPU right now.
+  bool UsesGpu() const;
   const std::string& error() const { return error_; }
 
  private:

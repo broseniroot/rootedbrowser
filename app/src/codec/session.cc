@@ -170,6 +170,7 @@ bool Session::Append(const uint8_t* data, size_t size, AppendResult* out) {
     }
   }
   if (!ProcessSamples(samples, out)) return false;
+  out->gpu = UsesGpu();
   double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                               start).count();
   UpdateSlow(media, wall, out);
@@ -456,6 +457,13 @@ bool Session::EndOfStream(AppendResult* out) {
     if (!Emit(t, enc, out)) return false;
   }
   return true;
+}
+
+bool Session::UsesGpu() const {
+  for (const auto& t : tracks_) {
+    if (t->video && t->vdec && t->vdec->hardware()) return true;
+  }
+  return false;
 }
 
 void Session::Discontinuity(Track& t, int64_t dts) {

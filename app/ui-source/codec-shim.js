@@ -231,9 +231,12 @@
       if (st.sid !== null) { try { native.close(st.sid); } catch (_) { /* context gone */ } }
       st.sid = null;
     }
+    // Last video decoder reported by the host: 'gpu' (D3D11 / DXVA) or 'cpu'.
+    let lastDecoder = '';
     async function feed(st, out) {
       if (!out) return;
       if (out.slow) onSlow();
+      if (typeof out.gpu === 'boolean' && (out.tracks || []).some((t) => t.video)) lastDecoder = out.gpu ? 'gpu' : 'cpu';
       for (const t of out.tracks || []) {
         const sb = t.video ? st.video : st.audio;
         const bytes = concat(t.init, t.media);
@@ -550,6 +553,8 @@
     const api = {};
     define(api, 'available', { value: named('available', 0, function () { return true; }), enumerable: true });
     define(api, 'codecs', { value: Object.freeze([...caps]), enumerable: true });
+    // 'gpu' / 'cpu' for the last transcoded video on this page, '' before.
+    define(api, 'decoder', { value: named('decoder', 0, function () { return lastDecoder; }), enumerable: true });
     define(api, 'selfTest', { value: named('selfTest', 0, function () { return native.selfTest().then((json) => JSON.parse(json)); }), enumerable: true });
     Object.freeze(api);
     define(globalThis, '__rootedCodec', { value: api, enumerable: false, configurable: false, writable: false });

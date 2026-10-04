@@ -123,7 +123,24 @@ bool HostExeExists() {
   return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 
+// Value of a flat "key":"value" pair in the host's probe JSON (escapes kept
+// minimal: the host writes \" and \\ only).
+std::string JsonString(const std::string& json, const char* key) {
+  const std::string needle = std::string("\"") + key + "\":\"";
+  size_t pos = json.find(needle);
+  if (pos == std::string::npos) return std::string();
+  std::string out;
+  for (pos += needle.size(); pos < json.size() && json[pos] != '"'; ++pos) {
+    if (json[pos] == '\\' && pos + 1 < json.size()) ++pos;
+    out += json[pos];
+  }
+  return out.size() > 200 ? out.substr(0, 200) : out;
+}
+
 bool FeatureEnabled() { return RootedStorage::Setting("codecCompat") != "0"; }
+// Settings «Аппаратное декодирование» (codecGpu, default on): read at every
+// host start, so it applies once the host restarts (idle stop / ROOTED restart).
+bool GpuDecodeEnabled() { return RootedStorage::Setting("codecGpu") != "0"; }
 std::string SitesSetting() {
   const std::string value = RootedStorage::Setting("codecSites");
   return value.empty() ? std::string(kRootedCodecDefaultSites) : value;
@@ -503,6 +520,9 @@ class Bridge {
         caps += (caps.empty() ? "" : ",") + std::string(codec);
     }
     if (caps.empty()) caps = "none";  // e.g. Windows N without Media Feature Pack
+    const std::string gpu = JsonString(json, "gpu"), note = JsonString(json, "gpuNote");
+    Log(gpu.empty() ? "video decoding: CPU (" + (note.empty() ? std::string("GPU unavailable") : note) + ")"
+                    : "video decoding: GPU (" + gpu + "), CPU fallback on errors");
     if (caps != RootedStorage::Setting("codecCaps")) {
       RootedStorage::SetSetting("codecCaps", caps);
       Log("decoders: " + caps + " (applies to pages opened after restart)");
@@ -557,7 +577,9 @@ class Bridge {
       return false;
     }
     HANDLE process = nullptr, job = nullptr;
-    const std::wstring command = QuoteArg(HostExe()) + L" --pipe " + Widen(name);
+    const bool gpu = GpuDecodeEnabled();
+    const std::wstring command =
+        QuoteArg(HostExe()) + L" --pipe " + Widen(name) + (gpu ? L"" : L" --no-gpu");
     if (!LaunchRestricted(command, &process, &job, error)) {
       CloseHandle(pipe);
       return false;
@@ -587,7 +609,7 @@ class Bridge {
     conn_ = c;
     job_ = job;
     stopping_ = false;
-    Log("host started");
+    Log(gpu ? "host started" : "host started (GPU decoding off in settings)");
     return true;
   }
 

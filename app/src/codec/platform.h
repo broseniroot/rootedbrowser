@@ -18,6 +18,9 @@ void PlatformThreadExit();
 void PlatformShutdown();
 
 DecoderFactory PlatformDecoderFactory();
+// GPU (D3D11 / DXVA) video decoding; on by default, off with --no-gpu
+// (Settings «Аппаратное декодирование»). Call before the first decoder.
+void PlatformSetGpuDecode(bool enabled);
 // {"h264":true,"aac":true,"hevc":false,"ac3":false,"eac3":false}
 std::string PlatformProbeJson();
 

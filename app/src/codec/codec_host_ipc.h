@@ -8,7 +8,7 @@
 // END_OF_STREAM, CLOSE, PROBE, SELF_TEST. Every request gets exactly one reply with the
 // same session / request_id: OK or ERROR (payload: UTF-8 message).
 // OK for APPEND / END_OF_STREAM carries the session output:
-//   [u8 flags: bit0 slow][u8 tracks] then per track
+//   [u8 flags: bit0 slow, bit1 gpu][u8 tracks] then per track
 //   [u8 video][u32 track_id][u16 mime_len][mime][u32 init_len][init]
 //   [u32 media_len][media]
 // OK for PROBE carries the probe JSON. Portable header (no Windows types).
@@ -80,12 +80,13 @@ struct WireTrack {
 
 struct WireOutput {
   bool slow = false;
+  bool gpu = false;
   std::vector<WireTrack> tracks;
 };
 
 inline std::vector<uint8_t> EncodeOutput(const WireOutput& o) {
   std::vector<uint8_t> out;
-  out.push_back(o.slow ? 1 : 0);
+  out.push_back(uint8_t((o.slow ? 1 : 0) | (o.gpu ? 2 : 0)));
   out.push_back(uint8_t(o.tracks.size()));
   for (const WireTrack& t : o.tracks) {
     out.push_back(t.video ? 1 : 0);
@@ -105,6 +106,7 @@ inline bool DecodeOutput(const uint8_t* p, size_t n, WireOutput* o) {
   auto need = [&](size_t k) { return k <= n - pos; };
   if (!need(2)) return false;
   o->slow = (p[0] & 1) != 0;
+  o->gpu = (p[0] & 2) != 0;
   size_t count = p[1];
   pos = 2;
   o->tracks.clear();
