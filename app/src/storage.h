@@ -13,12 +13,25 @@
 // module-registered id matching /^[a-z0-9][a-z0-9_-]{0,31}$/.
 // Visualizer frequency order / fade mode and last-tab-close behaviour
 // (Settings «Порядок частот», «Затухание», «Закрытие последней вкладки»).
+// Orders: inner/outer/ltr/rtl/center (bass in the middle of each block);
+// fades: out/in/none/mid/ends/level (by loudness).
 // Unknown values fall back to the defaults.
 inline std::string RootedAudioVizOrderId(const std::string& v) {
-  return (v == "outer" || v == "ltr" || v == "rtl") ? v : std::string("inner");
+  return (v == "outer" || v == "ltr" || v == "rtl" || v == "center") ? v : std::string("inner");
 }
 inline std::string RootedAudioVizFadeId(const std::string& v) {
-  return (v == "in" || v == "none") ? v : std::string("out");
+  return (v == "in" || v == "none" || v == "mid" || v == "ends" || v == "level") ? v : std::string("out");
+}
+// «Сила затухания», 0…100 % (default 70 = the original look). Returns the
+// canonical decimal string; anything else falls back to "70".
+inline std::string RootedAudioVizFadeStrength(const std::string& v) {
+  if (v.empty() || v.size() > 3) return "70";
+  int n = 0;
+  for (char c : v) {
+    if (c < '0' || c > '9') return "70";
+    n = n * 10 + (c - '0');
+  }
+  return n <= 100 ? std::to_string(n) : std::string("70");
 }
 inline std::string RootedLastTabCloseMode(const std::string& v) {
   return (v == "close" || v == "keep") ? v : std::string("confirm");
