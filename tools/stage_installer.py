@@ -6,7 +6,7 @@
 
 Layout produced (what installer/rooted.iss packs as-is):
 
-    rooted.exe, rooted_module_host.exe, CEF files, locales\\, ui\\, mcp\\
+    rooted.exe, rooted_module_host.exe, rooted_codec_host.exe (if built), CEF files, locales\\, ui\\, mcp\\
     runtime\\node\\            pinned Node.js LTS (tools/installer-runtime.json)
     transfer-extension\\       unpacked from app/transfer-extension
     licenses\\                 CEF/Chromium + Node licenses
@@ -44,7 +44,10 @@ REQUIRED = [
     "v8_context_snapshot.bin", "locales/en-US.pak", "locales/ru.pak",
 ]
 # Copied when present (differs between CEF builds).
-OPTIONAL_GLOBS = ["*.dll", "*.bin", "*.pak", "*.dat", "vk_swiftshader_icd.json", "locales/*.pak"]
+OPTIONAL_GLOBS = ["*.dll", "*.bin", "*.pak", "*.dat", "vk_swiftshader_icd.json", "locales/*.pak",
+                  # H.264/AAC compatibility host (built only with vcpkg, MEDIA-CODECS-PLAN §9)
+                  "rooted_codec_host.exe"]
+CODEC_NOTICES = REPO / "tools" / "codec" / "THIRD-PARTY-NOTICES.txt"
 NEVER = re.compile(r"(\.pdb|\.ilk|\.lib|\.exp|\.log|\.obj|\.iobj|\.ipdb)$", re.I)
 REQUIRED_DIRS = ["ui", "mcp"]
 REQUIRED_UI = ["ui/settings.html", "ui/import.html"]
@@ -154,6 +157,8 @@ def stage_extras(out: Path, cef_root: Path | None) -> None:
     node_license = out / "runtime" / "node" / "LICENSE"
     if node_license.is_file():
         shutil.copy2(node_license, lic / "node-LICENSE.txt")
+    if (out / "rooted_codec_host.exe").is_file() and CODEC_NOTICES.is_file():
+        shutil.copy2(CODEC_NOTICES, lic / "codec-THIRD-PARTY-NOTICES.txt")
     if cef_root:
         for name in ("LICENSE.txt", "CREDITS.html"):
             if (cef_root / name).is_file():
@@ -326,3 +331,4 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

@@ -1,0 +1,9 @@
+{
+  "name": "rooted",
+  "version-string": "0",
+  "description": "Native dependencies of rooted_codec_host (docs/MEDIA-CODECS-PLAN.md \u00a79 step 1)",
+  "dependencies": [
+    "libvpx",
+    "opus"
+  ]
+}
