@@ -6,7 +6,8 @@
 // Job Object; the host connects once. One reader thread parses requests and
 // hands them to one worker thread per session, so the video and audio of a
 // session are processed strictly in order while different tabs run in
-// parallel. Replies are written under a lock. When the pipe breaks (browser
+// parallel. Replies are written under a lock; the handle is overlapped
+// (pipe_io_win.h) so a pending read never blocks a reply. When the pipe breaks (browser
 // gone or killed us) the process exits.
 #include "codec/codec_host_ipc.h"
 
@@ -34,7 +35,9 @@ int RunPipeServer(const char*) {
 #include <thread>
 #include <vector>
 
+#include "codec/pipe_io_win.h"
 #include "codec/platform.h"
+#include "codec/selftest.h"
 #include "codec/session.h"
 
 namespace rooted_codec {
@@ -109,6 +112,7 @@ class Server {
   }
 
   int Loop() {
+    PlatformThreadInit();  // SELF_TEST / PROBE run on this thread
     for (;;) {
       uint8_t head[kMsgHeaderSize];
       if (!ReadAll(head, kMsgHeaderSize)) break;
@@ -120,6 +124,7 @@ class Server {
       Dispatch(std::move(r));
     }
     sessions_.clear();  // joins the workers
+    PlatformThreadExit();
     return 0;
   }
 
@@ -128,6 +133,12 @@ class Server {
     MsgType type = MsgType(r.header.type);
     if (type == MsgType::kProbe) {
       std::string json = PlatformProbeJson();
+      Reply(r.header, MsgType::kOk, std::vector<uint8_t>(json.begin(), json.end()));
+      return;
+    }
+    if (type == MsgType::kSelfTest) {
+      // ~50 ms for the 1 s clip; the browser rate-limits it (codec_bridge.cc).
+      std::string json = RunSelfTestJson(PlatformDecoderFactory());
       Reply(r.header, MsgType::kOk, std::vector<uint8_t>(json.begin(), json.end()));
       return;
     }
@@ -157,26 +168,8 @@ class Server {
     if (!it->second->Post(std::move(r))) ReplyError(h, "limit: queue");
   }
 
-  bool ReadAll(uint8_t* p, size_t n) {
-    while (n) {
-      DWORD got = 0;
-      DWORD want = DWORD(std::min<size_t>(n, 1u << 20));
-      if (!ReadFile(pipe_, p, want, &got, nullptr) || got == 0) return false;
-      p += got;
-      n -= got;
-    }
-    return true;
-  }
-  bool WriteAll(const uint8_t* p, size_t n) {
-    while (n) {
-      DWORD put = 0;
-      DWORD want = DWORD(std::min<size_t>(n, 1u << 20));
-      if (!WriteFile(pipe_, p, want, &put, nullptr) || put == 0) return false;
-      p += put;
-      n -= put;
-    }
-    return true;
-  }
+  bool ReadAll(uint8_t* p, size_t n) { return PipeReadAll(pipe_, p, n); }
+  bool WriteAll(const uint8_t* p, size_t n) { return PipeWriteAll(pipe_, p, n); }
 
   HANDLE pipe_;
   std::mutex write_mu_;
@@ -248,7 +241,7 @@ int RunPipeServer(const char* pipe_name) {
   if (name.rfind("\\\\.\\pipe\\rooted-codec-", 0) != 0) return 2;
   std::wstring wide(name.begin(), name.end());
   HANDLE pipe = CreateFileW(wide.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                            OPEN_EXISTING, 0, nullptr);
+                            OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
   if (pipe == INVALID_HANDLE_VALUE) return 3;
   std::string error;
   if (!PlatformStartup(&error)) {

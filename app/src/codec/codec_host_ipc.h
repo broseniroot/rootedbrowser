@@ -5,7 +5,7 @@
 //   [u32 type][u32 session][u32 request_id][u32 length][payload]
 //
 // Requests: OPEN (payload: u8 flags, bit0 = VP8), APPEND (bytes), RESET,
-// END_OF_STREAM, CLOSE, PROBE. Every request gets exactly one reply with the
+// END_OF_STREAM, CLOSE, PROBE, SELF_TEST. Every request gets exactly one reply with the
 // same session / request_id: OK or ERROR (payload: UTF-8 message).
 // OK for APPEND / END_OF_STREAM carries the session output:
 //   [u8 flags: bit0 slow][u8 tracks] then per track
@@ -29,6 +29,7 @@ enum class MsgType : uint32_t {
   kEndOfStream = 4,
   kClose = 5,
   kProbe = 6,
+  kSelfTest = 7,  // reply OK: selftest.cc JSON
   kOk = 0x81,
   kError = 0x82,
 };

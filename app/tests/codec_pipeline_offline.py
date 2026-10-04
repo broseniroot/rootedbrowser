@@ -28,7 +28,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CODEC = ROOT / 'src/codec'
 SOURCES = [CODEC / n for n in (
     'fmp4.cc', 'nal.cc', 'webm_muxer.cc', 'vpx_encoder.cc', 'opus_encoder.cc',
-    'resampler.cc', 'session.cc', 'mp4_file.cc', 'codec_host_main.cc',
+    'resampler.cc', 'session.cc', 'selftest.cc', 'mp4_file.cc', 'codec_host_main.cc',
     'codec_host_ipc.cc')] + [ROOT / 'tests/codec_fake_decoders.cc']
 BASE_FLAGS = ['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-O1', '-g',
               '-I' + str(ROOT / 'src')]
@@ -129,13 +129,25 @@ def check(exe, name, src, folder, chunk, env=None):
         decode_clean(part)
         out_video += packets(part, 'v:0')
     src_video = sorted(packets(src, 'v:0'))
-    assert len(out_video) == len(src_video), (name, len(out_video), len(src_video))
+    # ffmpeg's frag_every_frame muxer sometimes writes two samples with the
+    # same tfdt (it varies from run to run); one frame per timestamp survives.
+    src_times = sorted({round(t, 3) for t, _ in src_video})
+    assert len(out_video) == len(src_times), (name, len(out_video), len(src_times))
     times = [t for t, _ in out_video]
     assert all(b > a for a, b in zip(times, times[1:])), name
     src_keys = [round(t, 3) for t, k in src_video if k]
     out_keys = [round(t, 3) for t, k in out_video if k]
+    # A hole in the source timeline (see above) forces a keyframe right after
+    # it, by design: MSE would otherwise skip to the next keyframe.
+    # The host's threshold is 1.5 frames of its fps estimate, so holes of
+    # 1.5-1.9 frames may or may not get one.
+    step = sorted(b - a for a, b in zip(src_times, src_times[1:]))[len(src_times) // 2]
+    gaps = list(zip(src_times, src_times[1:]))
+    required = set(src_keys) | {b for a, b in gaps if b - a > 1.9 * step}
+    optional = {b for a, b in gaps if 1.4 * step < b - a <= 1.9 * step}
     if env is None:
-        assert out_keys == src_keys, (name, out_keys, src_keys)
+        assert required <= set(out_keys) <= required | optional, \
+            (name, out_keys, sorted(required), sorted(optional))
     out_audio = packets(audio, 'a:0')
     gaps = [b[0] - a[0] for a, b in zip(out_audio, out_audio[1:])]
     assert gaps and max(abs(g - 0.02) for g in gaps) < 0.0015, (name, max(gaps), min(gaps))

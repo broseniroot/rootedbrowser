@@ -45,6 +45,9 @@ void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "include/cef_parser.h"
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
+#if defined(ROOTED_HAS_CODEC_HOST)
+#include "codec_bridge.h"
+#endif
 
 int64_t RootedShell::next_id_ = 1;
 int RootedShell::g_pendingImports = 0;
@@ -242,6 +245,9 @@ void ContentClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   shell_->CancelBrowserImports(browser->GetIdentifier());
   RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
   AiTabClosing(browser->GetIdentifier());
+#if defined(ROOTED_HAS_CODEC_HOST)
+  RootedCodecBrowserGone(browser->GetIdentifier());
+#endif
   shell_->OnTabClosed(browser);
 }
 
@@ -478,6 +484,9 @@ void ContentClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
   CEF_REQUIRE_UI_THREAD();
   RootedExternalProtocolInvalidate(shell_->NativeWindow());
   RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
+#if defined(ROOTED_HAS_CODEC_HOST)
+  RootedCodecBrowserGone(browser->GetIdentifier());
+#endif
   shell_->ContentRendererTerminated(browser);
 }
 
@@ -529,6 +538,9 @@ bool ContentClient::OnProcessMessageReceived(
     CefRefPtr<CefFrame> frame,
     CefProcessId source_process,
     CefRefPtr<CefProcessMessage> message) {
+#if defined(ROOTED_HAS_CODEC_HOST)
+  if (RootedCodecBrowserMessage(browser, frame, source_process, message)) return true;
+#endif
   if (RootedPasswordManagerBrowserMessage(browser, frame, source_process, message,
       shell_->NativeWindow(), PasswordActiveResolver(shell_->NativeWindow()))) return true;
   return shell_->HandleUiMessage(browser, frame, source_process, message);

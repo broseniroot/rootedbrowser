@@ -192,8 +192,12 @@ if(ROOTED_CODECS)
       src/codec/opus_encoder.cc
       src/codec/opus_encoder.h
       src/codec/platform.h
+      src/codec/pipe_io_win.h
       src/codec/resampler.cc
       src/codec/resampler.h
+      src/codec/selftest.cc
+      src/codec/selftest.h
+      src/codec/selftest_clip.inc
       src/codec/session.cc
       src/codec/session.h
       src/codec/vpx_encoder.cc
@@ -213,6 +217,15 @@ if(ROOTED_CODECS)
       RUNTIME_OUTPUT_DIRECTORY "${CEF_TARGET_OUT_DIR}")
     add_dependencies(rooted rooted_codec_host)
     target_compile_definitions("rooted" PRIVATE ROOTED_HAS_CODEC_HOST=1)
+    # Browser side (process launch, pipe, limits) and renderer side (MSE shim).
+    target_sources(rooted PRIVATE
+      src/codec_bridge.cc
+      src/codec_bridge.h
+      src/codec_messages.h
+      src/codec_renderer.cc
+      src/codec_renderer.h
+      src/codec_shim.generated.h)
+    target_link_libraries(rooted PRIVATE advapi32)
     message(STATUS "ROOTED: rooted_codec_host enabled (libvpx + opus found)")
   else()
     message(WARNING "ROOTED: libvpx/opus not found (configure with the vcpkg toolchain, "

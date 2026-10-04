@@ -7,6 +7,8 @@
 //       out.audio.webm (one track each, like the real SourceBuffers).
 //       Fragmented input is fed in --chunk byte pieces (default 65536);
 //       progressive MP4 goes through the stbl reader (mp4_file.cc).
+//   rooted_codec_host --selftest
+//       transcodes the embedded 1 s H.264/AAC clip (selftest.cc), prints JSON.
 //   rooted_codec_host --pipe NAME
 //       browser mode (codec_host_ipc.cc): serves sessions over a named pipe.
 //
@@ -24,6 +26,7 @@
 #include "codec/codec_host_ipc.h"
 #include "codec/mp4_file.h"
 #include "codec/platform.h"
+#include "codec/selftest.h"
 #include "codec/session.h"
 
 namespace rooted_codec {
@@ -33,7 +36,8 @@ int Usage() {
   std::fprintf(stderr,
                "usage: rooted_codec_host --probe\n"
                "       rooted_codec_host --file in.mp4 out [--chunk N] [--vp8] "
-               "[--bitrate KBPS]\n"
+               "[--bitrate KBPS] [--trace FILE]\n"
+               "       rooted_codec_host --selftest\n"
                "       rooted_codec_host --pipe NAME\n");
   return 2;
 }
@@ -64,6 +68,7 @@ int RunFile(int argc, char** argv) {
   if (argc < 4) return Usage();
   std::string in_path = argv[2], out_base = argv[3];
   size_t chunk = 65536;
+  std::string trace_path;
   SessionOptions options;
   for (int i = 4; i < argc; ++i) {
     std::string a = argv[i];
@@ -74,6 +79,8 @@ int RunFile(int argc, char** argv) {
       options.video_codec = VideoCodecChoice::kVp8;
     } else if (a == "--bitrate" && i + 1 < argc) {
       options.video_bitrate_kbps = std::atoi(argv[++i]);
+    } else if (a == "--trace" && i + 1 < argc) {
+      trace_path = argv[++i];
     } else {
       return Usage();
     }
@@ -93,6 +100,25 @@ int RunFile(int argc, char** argv) {
   {
     Session session(PlatformDecoderFactory(), options);
     Outputs out;
+    // --trace FILE (tests): per append [u32 offset][u32 length][u32 n]
+    // [n bytes EncodeOutput()], end of stream as length 0. Lets the shim
+    // tests replay real host output (app/tests/codec_shim_browser.mjs).
+    std::ofstream trace;
+    if (!trace_path.empty()) trace.open(trace_path, std::ios::binary);
+    auto record = [&](size_t offset, size_t length, const AppendResult& res) {
+      if (!trace.is_open()) return;
+      WireOutput wire;
+      wire.slow = res.slow;
+      for (const TrackOutput& t : res.tracks)
+        wire.tracks.push_back({t.video, t.track_id, t.mime, t.init, t.media});
+      std::vector<uint8_t> rec;
+      PutU32(&rec, uint32_t(offset));
+      PutU32(&rec, uint32_t(length));
+      std::vector<uint8_t> body = EncodeOutput(wire);
+      PutU32(&rec, uint32_t(body.size()));
+      rec.insert(rec.end(), body.begin(), body.end());
+      trace.write(reinterpret_cast<const char*>(rec.data()), std::streamsize(rec.size()));
+    };
     out.video.open(out_base + ".video.webm", std::ios::binary);
     out.audio.open(out_base + ".audio.webm", std::ios::binary);
     auto start = std::chrono::steady_clock::now();
@@ -129,12 +155,14 @@ int RunFile(int argc, char** argv) {
         r = AppendResult();
         ok = session.Append(file.data() + pos, n, &r);
         out.Write(r);
+        record(pos, n, r);
       }
     }
     if (ok) {
       r = AppendResult();
       ok = session.EndOfStream(&r);
       out.Write(r);
+      record(file.size(), 0, r);
     }
     double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     if (!ok) {
@@ -165,6 +193,17 @@ int RunProbe() {
   return 0;
 }
 
+int RunSelfTest() {
+  std::string error;
+  const bool platform = PlatformStartup(&error);
+  PlatformThreadInit();
+  const std::string json = RunSelfTestJson(PlatformDecoderFactory());
+  std::printf("%s\n", json.c_str());
+  PlatformThreadExit();
+  if (platform) PlatformShutdown();
+  return json.rfind("{\"ok\":true", 0) == 0 ? 0 : 1;
+}
+
 }  // namespace
 }  // namespace rooted_codec
 
@@ -173,6 +212,7 @@ int main(int argc, char** argv) {
   std::string mode = argv[1];
   if (mode == "--probe") return rooted_codec::RunProbe();
   if (mode == "--file") return rooted_codec::RunFile(argc, argv);
+  if (mode == "--selftest") return rooted_codec::RunSelfTest();
   if (mode == "--pipe" && argc >= 3) return rooted_codec::RunPipeServer(argv[2]);
   return rooted_codec::Usage();
 }

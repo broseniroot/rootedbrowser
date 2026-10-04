@@ -77,10 +77,19 @@ foreach ($c in $cases) {
   $res = & $hostExe --file $src $out --chunk 65536 | ConvertFrom-Json
   if (-not $res.ok) { Fail "$($c.name): host error $($res.error)"; continue }
   $vin = Packets $src "v"; $vout = Packets "$out.video.webm" "v"
-  if ([math]::Abs($vout.Count - $vin.Count) -gt 1) { Fail "$($c.name): $($vout.Count) video frames, input $($vin.Count)" } else { Ok "$($c.name): $($vout.Count) video frames" }
-  $kin = ($vin | Where-Object key | ForEach-Object { [math]::Round($_.t, 2) }) -join " "
-  $kout = ($vout | Where-Object key | ForEach-Object { [math]::Round($_.t, 2) }) -join " "
-  if ($kin -ne $kout) { Fail "$($c.name): keyframes $kout, input IDR $kin" } else { Ok "$($c.name): keyframes at IDR ($kout)" }
+  # ffmpeg's frag_every_frame muxer sometimes writes two samples with the same
+  # time; the host keeps one frame per timestamp and puts a keyframe after the
+  # resulting hole (MSE would skip to the next keyframe otherwise).
+  $tin = @($vin | ForEach-Object { [math]::Round($_.t, 3) } | Sort-Object -Unique)
+  if ([math]::Abs($vout.Count - $tin.Count) -gt 1) { Fail "$($c.name): $($vout.Count) video frames, input $($tin.Count)" } else { Ok "$($c.name): $($vout.Count) video frames" }
+  $step = 1.0 / $c.rate
+  $holes = @(); for ($i = 1; $i -lt $tin.Count; $i++) { if ($tin[$i] - $tin[$i - 1] -gt 1.4 * $step) { $holes += [math]::Round($tin[$i], 2) } }
+  $kinList = @($vin | Where-Object key | ForEach-Object { [math]::Round($_.t, 2) })
+  $koutList = @($vout | Where-Object key | ForEach-Object { [math]::Round($_.t, 2) })
+  $kin = $kinList -join " "; $kout = $koutList -join " "
+  $missing = @($kinList | Where-Object { $koutList -notcontains $_ })
+  $extra = @($koutList | Where-Object { $kinList -notcontains $_ -and $holes -notcontains $_ })
+  if ($missing.Count -or $extra.Count) { Fail "$($c.name): keyframes $kout, input IDR $kin" } else { Ok "$($c.name): keyframes at IDR ($kout)" }
   $sorted = $vout | ForEach-Object t
   $mono = $true; for ($i = 1; $i -lt $sorted.Count; $i++) { if ($sorted[$i] -le $sorted[$i - 1]) { $mono = $false } }
   if (-not $mono) { Fail "$($c.name): video pts not monotonic" }

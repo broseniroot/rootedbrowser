@@ -8,4 +8,7 @@ void RootedApp::OnContextInitialized() {
   CEF_REQUIRE_UI_THREAD();
   CefRegisterSchemeHandlerFactory("rooted", "",
                                   new UiSchemeFactory(ExeDirW() + L"\\ui"));
+#if defined(ROOTED_HAS_CODEC_HOST)
+  RootedCodecInitialize();  // delayed probe of rooted_codec_host
+#endif
 }
