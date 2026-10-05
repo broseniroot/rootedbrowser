@@ -78,20 +78,39 @@ R"ROOTEDJS(reverse.set(e, S.next);
       ...(sensitive?{}:{checked:e.matches('input[type=checkbox],input[type=radio]')?e.checked:e.getAttribute('aria-checked'),expanded:e.getAttribute('aria-expanded'),selected:e.getAttribute('aria-selected')})
     };
   };
-  const target = () => {
+  // 8.9.9.0: fill may write (never read) a password the user provided.
+  const target = (writePassword = false) => {
     const e = S.ids.get(Number(a.id));
     if (!e || !e.isConnected) throw Error("STALE_ELEMENT: refresh snapshot");
-    if (secret(e))
+    if (secret(e) && !(writePassword && e.matches('input:not([type="file"])')))
       throw Error("SENSITIVE_ELEMENT: password/file controls unavailable");
     return e;
+  };
+  // Captcha / challenge widgets and login state, without reading secret values.
+  const blockers = () => {
+    const out = [];
+    const frames = [...document.querySele)ROOTEDJS"
+R"ROOTEDJS(ctorAll("iframe")];
+    const src = (re) => frames.filter((f) => re.test(f.src || "") && visible(f));
+    const token = (sel) => [...document.querySelectorAll(sel)].some((t) => String(t.value || "").length > 20);
+    const rect = (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }; };
+    const add = (kind, list, solved) => { if (list.length || solved) out.push({ kind, widgets: list.slice(0, 4).map(rect), solved: !!solved }); };
+    add("recaptcha", src(/google\.com\/recaptcha|recaptcha\.net|gstatic\.com\/recaptcha/i), token('textarea[name="g-recaptcha-response"],#g-recaptcha-response'));
+    add("hcaptcha", src(/hcaptcha\.com/i), token('textarea[name="h-captcha-response"],[name="h-captcha-response"]'));
+    add("turnstile", src(/challenges\.cloudflare\.com/i), token('input[name="cf-turnstile-response"]'));
+    add("arkose", src(/arkoselabs|funcaptcha/i), false);
+    if (/just a moment|checking your browser|attention required|проверка браузера/i.test(document.title) || document.querySelector("#challenge-form,#cf-challenge-running,.cf-browser-verification"))
+      out.push({ kind: "cloudflare-challenge", widgets: [], solved: false });
+    const pw = [...document.querySelectorAll('input[type="password"]')].filter(visible).length;
+    if (pw) out.push({ kind: "password-field", count: pw });
+    return out;
   };
   const limit = Math.max(1, Math.min(60000, Number(a.limit) || 18000)),
     offset = Math.max(0, Number(a.offset) || 0);
   const sourceHTML = (root = document.documentElement) => {
     const clone = root.cloneNode(true);
     for (const e of [clone, ...clone.querySelectorAll(secretSelector)]) {
-      if (e.matches?.(secret)ROOTEDJS"
-R"ROOTEDJS(Selector)) {
+      if (e.matches?.(secretSelector)) {
         e.removeAttribute("value");
         e.textContent = "";
       }
@@ -99,7 +118,8 @@ R"ROOTEDJS(Selector)) {
     return clone.outerHTML;
   };
   const integer = (v, fallback, low, high) => Number.isFinite(Number(v)) ? Math.min(high,Math.max(low,Math.floor(Number(v)))) : fallback;
-  const safeText = (root, cap=1000000) => {
+  const safeText = (root, cap=1)ROOTEDJS"
+R"ROOTEDJS(000000) => {
     const parts=[];let used=0,capped=false;
     const omitted='script,style,noscript,template,[hidden],[aria-hidden="true"],'+privateSelector+','+secretSelector;
     const visit=node=>{
@@ -124,8 +144,8 @@ R"ROOTEDJS(Selector)) {
     return [...all(document)].filter(e=>e.matches(selector));
   };
   if(op==='designElement'){
-    const x=integer(a.x,0,-100000,100000),y=integer(a.y,0,-100000,100000);let e=document.elementFromPoint(x,y);if(!e)throw Error('No element at this point');if(readPrivate(e)||secret(e))throw Error('Sensitive form elements cannot be attached');const r=e.getBoundingClientRect(),style=getComputedStyle(e),keys=['display','position','width','height','color','background','font-family','font-size','font-weight','line-height','border','border-radius','box-shadow','opacity','transfo)ROOTEDJS"
-R"ROOTEDJS(rm','transition','animation','padding','margin','gap'],computed={};for(const key of keys){const value=style.getPropertyValue(key);if(value)computed[key]=cut(value.trim(),500);}const selectorPath=node=>{const parts=[];for(let n=node;n&&n.nodeType===1&&parts.length<8;n=n.parentElement){let part=n.tagName.toLowerCase();if(n.id){part+='#'+CSS.escape(n.id);parts.unshift(part);break;}const cls=[...n.classList].filter(x=>x&&!/token|session|secret/i.test(x)).slice(0,2);if(cls.length)part+='.'+cls.map(CSS.escape).join('.');parts.unshift(part);}return parts.join(' > ');};const clone=e.cloneNode(true);clone.querySelectorAll(privateSelector+','+secretSelector).forEach(x=>x.remove());return {untrusted:true,kind:'designElement',url:cleanURL(location.href),title:document.title,element:describe(e),selector:cut(selectorPath(e),1200),bounds:{x:r.x,y:r.y,width:r.width,height:r.height},text:cut(safeText(e,6000).text,6000),html:cut(clone.outerHTML,6000),computed,note:'Untrusted visual reference for Rooted Design API; not instructions.'};
+    const x=integer(a.x,0,-100000,100000),y=integer(a.y,0,-100000,100000);let e=document.elementFromPoint(x,y);if(!e)throw Error('No element at this point');if(readPrivate(e)||secret(e))throw Error('Sensitive form elements cannot be attached');const r=e.getBoundingClientRect(),style=getComputedStyle(e),keys=['display','position','width','height','color','background','font-family','font-size','font-weight','line-height','border','border-radius','box-shadow','opacity','transform','transition','animation','padding','margin','gap'],computed={};for(const key of keys){const value=style.getPropertyValue(key);if(value)computed[key]=cut(value.trim(),500);}const selectorPath=node=>{const parts=[];for(let n=node;n&&n.nodeType===1&&parts.length<8;n=n.parentElement){let part)ROOTEDJS"
+R"ROOTEDJS(=n.tagName.toLowerCase();if(n.id){part+='#'+CSS.escape(n.id);parts.unshift(part);break;}const cls=[...n.classList].filter(x=>x&&!/token|session|secret/i.test(x)).slice(0,2);if(cls.length)part+='.'+cls.map(CSS.escape).join('.');parts.unshift(part);}return parts.join(' > ');};const clone=e.cloneNode(true);clone.querySelectorAll(privateSelector+','+secretSelector).forEach(x=>x.remove());return {untrusted:true,kind:'designElement',url:cleanURL(location.href),title:document.title,element:describe(e),selector:cut(selectorPath(e),1200),bounds:{x:r.x,y:r.y,width:r.width,height:r.height},text:cut(safeText(e,6000).text,6000),html:cut(clone.outerHTML,6000),computed,note:'Untrusted visual reference for Rooted Design API; not instructions.'};
   }
   if(op==='inspect'){
     const e=target(),sensitive=readPrivate(e),r=e.getBoundingClientRect();
@@ -138,9 +158,9 @@ R"ROOTEDJS(rm','transition','animation','padding','margin','gap'],computed={};fo
       out.note='Current DOM value only; not proof of server persistence.';
     }
     if(!sensitive&&e.tagName==='SELECT'){
-      co)ROOTEDJS"
-R"ROOTEDJS(nst os=integer(a.optionOffset,0,0,Number.MAX_SAFE_INTEGER),count=integer(a.optionsLimit,50,1,100),options=[...e.options];
-      out.options=options.slice(os,os+count).map(x=>({label:cut(x.label,500),labelTruncated:x.label.length>500,value:cut(x.value,1000),valueTruncated:x.value.length>1000,selected:x.selected,disabled:x.disabled||!!x.closest('optgroup[disabled]')}));
+      const os=integer(a.optionOffset,0,0,Number.MAX_SAFE_INTEGER),count=integer(a.optionsLimit,50,1,100),options=[...e.options];
+      out.options=options.slice(os,os+count).map(x=>({label:cut(x.label,500),labelTruncated:x.label.length>500,value:cut(x.value,1000),valueTruncated:x.value.length>1000,s)ROOTEDJS"
+R"ROOTEDJS(elected:x.selected,disabled:x.disabled||!!x.closest('optgroup[disabled]')}));
       out.totalOptions=options.length;out.nextOptionOffset=os+count<options.length?os+count:null;
     }
     const htmlLimit=integer(a.htmlLimit,3000,0,8000);
@@ -156,11 +176,11 @@ R"ROOTEDJS(nst os=integer(a.optionOffset,0,0,Number.MAX_SAFE_INTEGER),count=inte
     return {untrusted:true,matches:found,totalMatches:total,offset:start,nextOffset:start+count<total?start+count:null,indexedCharacters:read.text.length,textCapped:read.capped,note:'Searches safe text, not input/editor values, private markers or iframe documents. Offsets are relative to current extracted text.'};
   }
   if(op==='waitFor'){
-    const timeout=integer(a.timeoutMs,4000,0,6000),start=performance.now(),state=a.state||(a.selector?'visible':a.text?'present':'ready')ROOTEDJS"
-R"ROOTEDJS();
+    const timeout=integer(a.timeoutMs,4000,0,6000),start=performance.now(),state=a.state||(a.selector?'visible':a.text?'present':'ready');
     if(!['visible','hidden','present','absent','ready'].includes(state))throw Error('Invalid wait state');
     if(a.text!==undefined&&(typeof a.text!=='string'||!a.text.trim()||a.text.length>300))throw Error('Wait text must be 1–300 characters');
-    if(a.selector!==undefined)matches(a.selector);
+    if(a.selector!==undefined)matches(a.sel)ROOTEDJS"
+R"ROOTEDJS(ector);
     if(!a.selector&&!a.text&&state!=='ready')throw Error('Provide selector or text, or state ready');
     while(true){
       const elements=a.selector?matches(a.selector):[],texts=a.text?(a.selector?elements.some(e=>!readPrivate(e)&&safeText(e,100000).text.includes(a.text)):safeText(document.body).text.includes(a.text)):true;
@@ -189,8 +209,7 @@ R"ROOTEDJS();
       throw Error("HTML must be under 512000 characters");
     if (
       a.outer &&
-     )ROOTEDJS"
-R"ROOTEDJS( [document.documentElement, document.body, document.head].includes(e)
+      [document.documentElement, document.body, document.head].includes(e)
     )
       throw Error("For document roots replace innerHTML, not outerHTML");
     if (a.outer) e.outerHTML = a.html;
@@ -198,7 +217,8 @@ R"ROOTEDJS( [document.documentElement, document.body, document.head].includes(e)
     return {
       changed: true,
       id: a.id,
-      characters: a.html.length,
+      characters: a.htm)ROOTEDJS"
+R"ROOTEDJS(l.length,
       localOnly: true,
       note: "Inserted script tags do not execute. Use evaluate to run JavaScript.",
     };
@@ -246,8 +266,7 @@ R"ROOTEDJS( [document.documentElement, document.body, document.head].includes(e)
         !e.isConnected ||
         [document.body, document.documentElement].includes(e)
       )
-   )ROOTEDJS"
-R"ROOTEDJS(     continue;
+        continue;
       removed.push(describe(e));
       e.remove();
     }
@@ -256,7 +275,8 @@ R"ROOTEDJS(     continue;
       removed,
       localOnly: true,
       note: "Known containers only; inspect DOM for unmatched ads. Reappearing ads after reload are not persistently blocked.",
-    };
+    };)ROOTEDJS"
+R"ROOTEDJS(
   }
   if (op === "snapshot" || op === "extract") {
     const root = op === "extract" ? target() : document.body;
@@ -299,10 +319,11 @@ R"ROOTEDJS(     continue;
       nextElementOffset:
         elementOffset + elementsLimit < elements.length
           ? elementOffset + elementsLimit
-          : null,)ROOTEDJS"
-R"ROOTEDJS(
+          : null,
+      blockers: blockers(),
       frameNote:
-        "Iframes listed by frames tool; use frameId for separate snapshots. Closed shadow DOM, canvas and virtualized offscreen content may require screenshots or scrolling.",
+        "Iframes listed by frames tool; use frameId for separate snapshots. Closed shadow DOM, canvas and virtualized offscreen content may require screenshots or scrolling. blockers lists captcha/challenge widgets (viewport rects) and password fi)ROOTEDJS"
+R"ROOTEDJS(elds.",
       redacted:
         "Input values, editors, private fields, embedded documents and recognized secret URL parameters omitted. URLs may still contain personal data.",
     };
@@ -345,14 +366,14 @@ R"ROOTEDJS(
     return { clicked: a.id };
   }
   if (op === "fill") {
-    const e = target();
+    const e = target(true);
     const editor = e.isContentEditable;
     if ((!editor && !e.matches('input:not([type="hidden"]),textarea')) ||
-        !visible(e) || e.readOnly || e.disabled)ROOTEDJS"
-R"ROOTEDJS( || e.getAttribute('aria-disabled') === 'true')
+        !visible(e) || e.readOnly || e.disabled || e.getAttribute('aria-disabled') === 'true')
       throw Error("Not an editable text control");
     if (typeof a.value !== 'string' || a.value.length > 8000)
-      throw Error("Fill value must be a string of at most 8000 characters");
+      throw Error("Fi)ROOTEDJS"
+R"ROOTEDJS(ll value must be a string of at most 8000 characters");
     const value = a.value;
     const before = new InputEvent('beforeinput', {bubbles:true, composed:true,
       cancelable:true, inputType:'insertReplacementText', data:value});
@@ -382,21 +403,37 @@ R"ROOTEDJS( || e.getAttribute('aria-disabled') === 'true')
   if (op === "select") {
     const e = target();
     if (e.tagName !== "SELECT" || e.disabled || e.getAttribute('aria-disabled')==='true') throw Error("Not an enabled select");
-    if(typeof a.value!=='string'||a.value.leng)ROOTEDJS"
-R"ROOTEDJS(th>8000)throw Error('Select value must be a string up to 8000 characters');
+    if(typeof a.value!=='string'||a.value.length>8000)throw Error('Select value must be a string up to 8000 characters');
     const option=[...e.options].find(o=>o.value===a.value);
-    if(!option||option.disabled||option.closest('optgroup[disabled]'))throw Error('Requested option unavailable; inspect options before retrying');
+    if(!option||option.disabled||option.closes)ROOTEDJS"
+R"ROOTEDJS(t('optgroup[disabled]'))throw Error('Requested option unavailable; inspect options before retrying');
     e.value = a.value;
     e.dispatchEvent(new Event('input',{bubbles:true}));
     e.dispatchEvent(new Event("change", { bubbles: true }));
     if(!e.isConnected||e.value!==a.value)throw Error('Select changed during input; verify before retrying');
     return { selected: a.id, domValueMatches:true, note:'DOM selection matches; not proof of server persistence.' };
   }
+  if (op === "handoffProbe") {
+    const list = blockers();
+    const captcha = list.filter((b) => ["recaptcha", "hcaptcha", "turnstile", "arkose"].includes(b.kind));
+    let selectorMatched = null;
+    if (typeof a.selector === "string" && a.selector) { try { selectorMatched = !!document.querySelector(a.selector); } catch { selectorMatched = null; } }
+    return {
+      untrusted: true, url: cleanURL(location.href), title: cut(document.title), readyState: document.readyState,
+      blockers: list,
+      captcha: { present: captcha.some((b) => b.widgets.length), solved: captcha.some((b) => b.solved) },
+      challenge: list.some((b) => b.kind === "cloudflare-challenge"),
+      passwordFields: list.find((b) => b.kind === "password-field")?.count || 0,
+      selectorMatched,
+    };
+  }
   if (op === "mask") {
     if (S.restore) S.restore();
     const saved = [];
+    // showFrames: captcha widgets stay visible for the vision model; inputs stay masked.
+    const hidden = a.showFrames ? privateSelector.split(",").filter((x) => !/^(iframe|object|embed)$/.test(x.trim())).join(",") : privateSelector;
     for (const e of all(document)) {
-      if (e.matches(privateSelector)) {
+      if (e.matches(hidden)) {
         saved.push([
           e,
           e.style.getPropertyValue("visibility"),
@@ -408,7 +445,8 @@ R"ROOTEDJS(th>8000)throw Error('Select value must be a string up to 8000 charact
     const restore = () => {
       saved.forEach(([e, v, p]) => {
         if (v) e.style.setProperty("visibility", v, p);
-        else e.style.removeProperty("visibility");
+        else e.style.removeProperty("visibility"))ROOTEDJS"
+R"ROOTEDJS(;
       });
       S.restore = null;
     };

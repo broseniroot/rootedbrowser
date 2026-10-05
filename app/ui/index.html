@@ -784,8 +784,10 @@
   let nativeAiSerial = -1, nativeAiDone = false;
   function motion(show, state = null) {
     // r8955: the restore bar is moved by the native window; the page only
-    // staggers its contents in (CSS on body.banner-in).
-    if (document.body?.classList.contains("session-banner")) { document.body.classList.toggle("banner-in", !!show); return Promise.resolve(); }
+    // staggers its contents in (CSS on body.banner-in). On close the window
+    // shrinks to its top edge and body.banner-out pins the bar to the bottom,
+    // so it slides up under the edge and fades.
+    if (document.body?.classList.contains("session-banner")) { document.body.classList.toggle("banner-in", !!show); document.body.classList.toggle("banner-out", !show); return Promise.resolve(); }
     const target = document.querySelector(".popup-body") || document.body;
     if (!target) return Promise.resolve();
     if (motionScope() === "ai" && typeof window.cefQuery === "function") {
@@ -1363,6 +1365,14 @@
 // drag (Chromium paints a white drag image the size of the element).
 addEventListener("dragstart",e=>{if(document.body?.classList.contains("chrome")||location.pathname.endsWith("omnibox-popup.html"))return;const t=e.target instanceof Element?e.target:null;if(t&&!t.closest('[draggable="true"]')&&(t.closest("a,button,[role=tab],[role=menuitem],.nav-link")||t.tagName==="IMG"))e.preventDefault();},true);
 
+// Focus ring only after keyboard navigation. Dialogs focus their safe button
+// programmatically (e.g. «Отмена» in «Закрыть браузер?»); Chromium treats a
+// script focus without prior pointer input as :focus-visible, so the ring
+// showed up although the user never touched the keyboard.
+(()=>{const root=document.documentElement,keys=new Set(["Tab","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," ","Enter"]);
+addEventListener("keydown",e=>{if(keys.has(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey)root.dataset.keyboardFocus="1";},true);
+addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})();
+
 /* Ephemeral module presentation. Never mutates the user theme or localStorage. */
 (function(root) {
   "use strict";
@@ -1505,6 +1515,10 @@ addEventListener("dragstart",e=>{if(document.body?.classList.contains("chrome")|
     "chrome.omnibox.suggestion.icon": "body.omnibox-popup .suggestion-icon",
     "chrome.omnibox.ai": "body.omnibox-popup .suggestion-row[data-kind=ai]",
     "chrome.omnibox.footer": "body.omnibox-popup #suggestion-footer",
+    "chrome.audioViz": "body.chrome .audio-viz",
+    "chrome.audioViz.left": "body.chrome .audio-viz-left",
+    "chrome.audioViz.right": "body.chrome .audio-viz-right",
+    "chrome.audioViz.single": "body.chrome .audio-viz-single",
     "chrome.security": "body.chrome #security-icon",
     "chrome.bookmark": "body.chrome #star",
     "chrome.shields": "body.chrome #shieldsbtn",

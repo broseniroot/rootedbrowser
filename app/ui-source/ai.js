@@ -125,6 +125,61 @@
   $("skillsOpen").onclick=()=>{$("skillsMenu").hidden=!$("skillsMenu").hidden;if(!$("skillsMenu").hidden&&!skills.length)loadSkills();};
   $("clearSkill").onclick=()=>selectSkill(null);
   document.addEventListener("pointerdown",e=>{if(!$("skillsMenu").hidden&&!e.target.closest("#skillsMenu,#skillsOpen"))$("skillsMenu").hidden=true;});
+  // Big tool results go once to AIChats/<id>/blobs (encrypted like the chat),
+  // screenshots and attached photos to AIChats/<id>/media as plain files.
+  // The chat file keeps references only, so its size is not limited.
+  // Marks are applied after a successful save, so a reference never points
+  // at a file that was not written.
+  const BLOB_MIN = 16000, dataSize = new WeakMap();
+  function storageKey() { const a = new Uint8Array(16); crypto.getRandomValues(a); return Array.from(a, (x) => x.toString(16).padStart(2, "0")).join(""); }
+  const MEDIA_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/bmp": "bmp", "image/avif": "avif", "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/aac": "aac", "audio/flac": "flac" };
+  function mediaName(kind, mime) {
+    const ext = MEDIA_EXT[String(mime || "").toLowerCase()];
+    if (!ext) return "";
+    const d = new Date(), p = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + "-" + kind + "-" + storageKey().slice(0, 8) + "." + ext;
+  }
+  function externalize(target, document) {
+    const blobs = [], media = [], marks = [];
+    document.messages = document.messages.map((record, index) => {
+      const m = target.messages[index];
+      if (!m || record.role !== m.role) return record;
+      let out = record;
+      if (m.role === "tool" && m.mime) {
+        if (!m.mediaFile && typeof m.image === "string" && m.image) {
+          const name = mediaName("shot", m.mime);
+          if (name) { media.push({ name, base64: m.image }); marks.push(() => { m.mediaFile = name; }); out = { ...out, mediaFile: name }; }
+        }
+        const file = out.mediaFile || m.mediaFile;
+        if (file) out = { ...out, data: { ...(out.data || {}), note: "Снимок сохранён: media/" + file } };
+      } else if (m.role === "tool" && !m.pending && m.data && typeof m.data === "object") {
+        if (m.blob) out = { ...out, data: { __rootedBlob: m.blob } };
+        else {
+          let size = dataSize.get(m.data), text = null;
+          if (size === undefined) { try { text = JSON.stringify(m.data); } catch { text = ""; } size = text ? text.length : 0; dataSize.set(m.data, size); }
+          if (size >= BLOB_MIN) {
+            if (text === null) try { text = JSON.stringify(m.data); } catch { text = ""; }
+            if (text) { const key = storageKey(); blobs.push({ key, text }); marks.push(() => { m.blob = key; }); out = { ...out, blob: key, data: { __rootedBlob: key } }; }
+          }
+        }
+        if (m.data.truncated && !m.fullBlob) {
+          const full = toolStore().get(target.id + "/" + (m.data.callId || m.callId));
+          if (typeof full === "string") { const key = storageKey(); blobs.push({ key, text: full }); marks.push(() => { m.fullBlob = key; }); out = { ...out, fullBlob: key }; }
+        }
+      }
+      if (Array.isArray(m.images) && m.images.some((x) => x && typeof x.dataUrl === "string" && !x.mediaFile)) {
+        out = { ...out, images: m.images.map((x) => {
+          if (!x || typeof x.dataUrl !== "string" || x.mediaFile) return x;
+          const match = /^data:([^;,]+);base64,(.+)$/.exec(x.dataUrl), name = match && mediaName("photo", match[1]);
+          if (!name) return x;
+          media.push({ name, base64: match[2] }); marks.push(() => { x.mediaFile = name; });
+          return { ...x, mediaFile: name };
+        }) };
+      }
+      return out;
+    });
+    return { blobs, media, commit() { for (const mark of marks) mark(); } };
+  }
   function persist(now = false, target = chat) {
     if (
       !target.revision &&
@@ -143,12 +198,16 @@
           target.updatedAt = new Date().toISOString();
           const document = S.persistable(target);
           delete document.revision;
+          const files = externalize(target, document);
           const r = await rpc({
             cmd: "aiChatPut",
             id: target.id,
             revision: target.revision,
             document,
+            ...(files.blobs.length ? { blobs: files.blobs } : {}),
+            ...(files.media.length ? { media: files.media } : {}),
           });
+          files.commit();
           target.revision = r.revision;delete target.persistenceError;
           try {
             localStorage.setItem("rooted.ai.lastChat", target.id);
@@ -953,7 +1012,7 @@
   async function mcpRuntime() {
     const set = await mcpTools();
     if (!fileRoots) try { fileRoots = await rpc({ cmd: "mcpFiles", op: "roots" }); } catch (_) {}
-    return { extraTools: [...MCP_LOCAL, ...FILE_TOOLS, ...BG_TOOLS, ...set.tools], mcpNote: MCP_NOTE + MCP_NOTE_EXTRA + (fileRoots ? " Рабочая папка: " + fileRoots.workspace + "." : "") + (set.errors.length ? " Не подключились: " + set.errors.map((e) => e.server + " (" + String(e.error).slice(0, 160) + ")").join("; ") + "." : "") };
+    return { extraTools: [...MCP_LOCAL, ...FILE_TOOLS, ...CODE_TOOLS, ...BG_TOOLS, ...set.tools], mcpNote: MCP_NOTE + MCP_NOTE_EXTRA + (fileRoots ? " Рабочая папка: " + fileRoots.workspace + "." : "") + (set.errors.length ? " Не подключились: " + set.errors.map((e) => e.server + " (" + String(e.error).slice(0, 160) + ")").join("; ") + "." : "") };
   }
   async function mcpServersTool() {
     const d = await rpc({ cmd: "mcpList" });
@@ -1242,6 +1301,25 @@
     { name: "fileWrite", description: "Записать текстовый файл в рабочую папку MCP (например, чтобы отправить его через Telegram/почту).", parameters: { type: "object", properties: { path: { type: "string", description: "Имя или путь внутри рабочей папки" }, text: { type: "string" } }, required: ["path", "text"], additionalProperties: false } },
     { name: "fileArchive", description: "Архивы через встроенный tar Windows: op=list — содержимое zip/rar/7z/tar.gz (и ipa/apk/docx как zip); extract — распаковать в рабочую папку (dest необязателен); create — упаковать files в path (.zip/.7z/.tar.gz по расширению, внутри рабочей папки).", parameters: { type: "object", properties: { op: { type: "string", enum: ["list", "extract", "create"] }, path: { type: "string" }, dest: { type: "string" }, files: { type: "array", items: { type: "string" } } }, required: ["op", "path"], additionalProperties: false } },
   ];
+  // ---------------------------------------------------------------- chat code folder (save / list / read only)
+  // AIChats/<id>/code. Nothing here is ever run or unpacked: native refuses
+  // double-click-executable formats and marks files as downloaded.
+  const CODE_TOOLS = [
+    { name: "codeSave", description: "Сохранить файл в папку code этого чата (AIChats/<id>/code): исходники, скрипты .py/.js, архивы zip/rar/7z, дампы и т.п. — для исследования. Только сохранение: ROOTED эти файлы не запускает и не распаковывает. Текст — text, двоичное (архив) — base64. Форматы, которые Windows запускает двойным кликом (.exe, .bat, .cmd, .vbs, .ps1, .msi, .lnk, .hta, .scr и т.п.), не сохраняются. Существующий файл не перезаписывается без overwrite:true (имя получит суффикс).", parameters: { type: "object", properties: { name: { type: "string", description: "Имя или относительный путь внутри code, например bundle/app.js" }, text: { type: "string" }, base64: { type: "string" }, overwrite: { type: "boolean" } }, required: ["name"], additionalProperties: false } },
+    { name: "codeList", readOnly: true, description: "Список файлов в папке code этого чата (имя, размер) и путь к папке.", parameters: { type: "object", properties: {}, additionalProperties: false } },
+    { name: "codeRead", readOnly: true, description: "Прочитать файл из папки code этого чата: текст кусками (offset, maxBytes ≤ 2 МБ, продолжение по nextOffset); для архивов zip/rar/7z/tar.gz — только список содержимого, без распаковки.", parameters: { type: "object", properties: { name: { type: "string" }, offset: { type: "number" }, maxBytes: { type: "number" }, list: { type: "boolean", description: "Показать список содержимого архива" } }, required: ["name"], additionalProperties: false } },
+  ];
+  async function codeTool(call, run) {
+    const a = call.args || {}, id = run.chat?.id;
+    if (!id) throw Error("Диалог ещё не создан");
+    if (call.name === "codeList") return rpc({ cmd: "aiChatCode", op: "list", id });
+    if (call.name === "codeRead") return { ...(await rpc({ cmd: "aiChatCode", op: "read", id, name: String(a.name || ""), offset: Number(a.offset) || 0, maxBytes: Number(a.maxBytes) || 200000, list: !!a.list })), untrusted: true };
+    if (a.text == null && a.base64 == null) throw Error("Нужен text или base64");
+    const request = { cmd: "aiChatCode", op: "save", id, name: String(a.name || ""), overwrite: !!a.overwrite };
+    if (a.base64 != null) request.base64 = String(a.base64).replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
+    else request.text = String(a.text);
+    return rpc(request);
+  }
   let fileRoots = null;
   async function fileTool(call) {
     const a = call.args || {};
@@ -1486,7 +1564,7 @@
     box.replaceChildren(...items);
   }
   function bgIn(at) { const s = Math.round((at - Date.now()) / 1000); return s <= 1 ? "сейчас" : s < 60 ? "через " + s + " с" : s < 3600 ? "через " + Math.round(s / 60) + " мин" : "в " + bgTime(at); }
-  const LOCAL_EXTRA = new Map([...FILE_TOOLS.map((t) => [t.name, fileTool]), ...BG_TOOLS.map((t) => [t.name, bgTool])]);
+  const LOCAL_EXTRA = new Map([...FILE_TOOLS.map((t) => [t.name, fileTool]), ...CODE_TOOLS.map((t) => [t.name, codeTool]), ...BG_TOOLS.map((t) => [t.name, bgTool])]);
   async function tool(call, run) {
     if (run.stopped || run.abort?.signal.aborted) throw Error("Остановлено");
     // A provider may return a call which was NOT advertised in this request.
@@ -2072,11 +2150,17 @@
     for (const k of [...store.keys()]) { if (total <= 64e6 || k === key) break; total -= store.get(k).length; store.delete(k); }
     const cut = RESULT_CAP - 2000;
     return { truncated: true, callId: call.id, totalCharacters: text.length, preview: text.slice(0, cut), untrusted: true,
-      note: "Результат длиннее " + RESULT_CAP + " символов и обрезан для контекста. Продолжение: toolResultRead {callId:\"" + call.id + "\", offset:" + cut + "} (доступно до перезапуска браузера). Для сети удобнее netRecordStart → netRead/netGrep." };
+      note: "Результат длиннее " + RESULT_CAP + " символов и обрезан для контекста. Продолжение: toolResultRead {callId:\"" + call.id + "\", offset:" + cut + "} (полный текст сохраняется вместе с диалогом). Для сети удобнее netRecordStart → netRead/netGrep." };
   }
-  function toolResultRead(call, run) {
-    const id = String(call.args?.callId || ""), text = toolStore().get(run.chat.id + "/" + id);
-    if (text == null) throw Error("Полный результат не найден: callId неверен или браузер перезапускался. Повтори исходный инструмент с offset/limit.");
+  async function toolResultRead(call, run) {
+    const id = String(call.args?.callId || ""), storeKey = run.chat.id + "/" + id;
+    let text = toolStore().get(storeKey);
+    if (text == null) {
+      // Saved with the chat (AIChats/<id>/blobs) — survives a browser restart.
+      const m = run.chat.messages.find((x) => x.role === "tool" && x.fullBlob && (x.callId === id || x.data?.callId === id));
+      if (m) try { text = (await rpc({ cmd: "aiChatBlobGet", id: run.chat.id, key: m.fullBlob })).text; if (typeof text === "string") toolStore().set(storeKey, text); else text = null; } catch (_) { text = null; }
+    }
+    if (text == null) throw Error("Полный результат не найден: callId неверен или результат не успел сохраниться. Повтори исходный инструмент с offset/limit.");
     const offset = Math.max(0, Math.floor(Number(call.args?.offset) || 0)), limit = Math.max(1, Math.min(100000, Math.floor(Number(call.args?.limit) || 50000)));
     return { callId: id, offset, text: text.slice(offset, offset + limit), totalCharacters: text.length, nextOffset: offset + limit < text.length ? offset + limit : null, untrusted: true };
   }
@@ -2714,6 +2798,7 @@
     syncActive();
     renderMessages();renderQueue();renderWaiting();renderPlan();busy();models();note("Диалог восстановлен; очередь продолжится только по нажатию.");
   }
+  $("chatDataOpen").onclick=async()=>{try{await persist(true);await rpc({cmd:"aiChatsOpenFolder"});}catch(e){note("Папка данных чатов: "+e.message);}};
   $("historyOpen").onclick=async()=>{
     if(attachmentWork){note("Сначала завершите добавление вложения");return;}
     await persist(true);$("chatDrawer").hidden=false;$("chatSearch").focus();listHistory();
