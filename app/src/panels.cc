@@ -110,7 +110,8 @@ void FetchRootedFavicon(RootedShell* s,int64_t id,CefRefPtr<CefBrowser> b,const 
 }
 namespace {
 std::pair<std::string,int> AIMotionConfig() {
-  auto root=RootedDesignDocument();
+  auto value=CefParseJSON(RootedDesignJson(),JSON_PARSER_RFC);
+  auto root=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;
   auto scopes=root?root->GetDictionary("scopes"):nullptr;
   auto ai=scopes?scopes->GetDictionary("ai"):nullptr;
   auto panel=ai?ai->GetDictionary("panelMotion"):nullptr;

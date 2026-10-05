@@ -19,9 +19,6 @@
 
 #include "include/cef_parser.h"
 #include "shields.h"
-#if defined(ROOTED_HAS_CODEC_HOST)
-#include "codec_bridge.h"
-#endif
 
 namespace {
 
@@ -123,13 +120,10 @@ void LoadIfEmpty() {
   if (st.loaded) {
     return;
   }
-  // Not before SetDataDir(): a read during CefInitialize (OnContextInitialized,
-  // child process launch) must not mark the store as loaded while empty,
-  // otherwise the next save overwrites history/bookmarks/settings on disk.
+  st.loaded = true;
   if (st.dir.empty()) {
     return;
   }
-  st.loaded = true;
   // History.
   {
     std::ifstream f(st.dir + L"\\history.json", std::ios::binary);
@@ -222,7 +216,7 @@ void LoadIfEmpty() {
 
 void SaveHistory() {
   const G& st = g();
-  if (st.dir.empty() || !st.loaded) return;
+  if (st.dir.empty()) return;
   std::string json = "{\"visits\":[";
   bool first = true;
   for (const auto& [url, visit] : st.history) {
@@ -242,7 +236,7 @@ void SaveHistory() {
 
 void SaveBookmarks() {
   const G& st = g();
-  if (st.dir.empty() || !st.loaded) return;
+  if (st.dir.empty()) return;
   std::string json = "{\"bookmarks\":[";
   bool first = true;
   for (const auto& [url, title, fav] : st.bookmarks) {
@@ -259,7 +253,7 @@ void SaveBookmarks() {
 }
 
 void SaveSettings() {
-  const G& st=g();if(st.dir.empty()||!st.loaded)return;
+  const G& st=g();if(st.dir.empty())return;
   auto d=CefDictionaryValue::Create();for(const auto& pair:st.settings)d->SetString(pair.first,pair.second);
   auto v=CefValue::Create();v->SetDictionary(d);std::string json=CefWriteJSON(v,JSON_WRITER_DEFAULT);
   auto path=st.dir+L"\\settings.json";std::ofstream f(path+L".tmp",std::ios::binary|std::ios::trunc);if(!f)return;f<<json;f.flush();bool ok=static_cast<bool>(f);f.close();if(ok)MoveFileExW((path+L".tmp").c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
@@ -878,7 +872,7 @@ std::string RootedStorage::NewtabJson(size_t top_limit) {
 
 void SaveDownloads() {
   const G& st = g();
-  if (st.dir.empty() || !st.loaded) return;
+  if (st.dir.empty()) return;
   std::string json = "{\"downloads\":[";
   bool first = true;
   for (const auto& rec : st.downloads) {
@@ -958,30 +952,17 @@ std::wstring RootedStorage::DownloadPathW(int id) {
 }
 
 std::string RootedStorage::SettingsJson() {
- LoadIfEmpty();auto d=CefDictionaryValue::Create();d->SetString("search",Setting("search").empty()?"ddg":Setting("search"));d->SetString("showBar",Setting("showBar").empty()?"1":Setting("showBar"));d->SetString("audioVisualizer",Setting("audioVisualizer")=="0"?"0":"1");{const std::string st=Setting("audioVizStyle");d->SetString("audioVizStyle",RootedAudioVizStyleId(st)?st:"bars");}d->SetString("audioVizScope",Setting("audioVizScope")=="tab"?"tab":"browser");d->SetString("audioVizOrder",RootedAudioVizOrderId(Setting("audioVizOrder")));d->SetString("audioVizFade",RootedAudioVizFadeId(Setting("audioVizFade")));d->SetString("audioVizFadeStrength",RootedAudioVizFadeStrength(Setting("audioVizFadeStrength")));d->SetString("lastTabClose",RootedLastTabCloseMode(Setting("lastTabClose")));d->SetString("displayName",Setting("displayName"));d->SetString("theme",Setting("theme"));d->SetString("accent",Setting("accent"));d->SetString("motion",Setting("motion").empty()?"macos":Setting("motion"));d->SetString("downloadCollision",Setting("downloadCollision").empty()?"rename":Setting("downloadCollision"));d->SetString("downloadAsk",Setting("downloadAsk").empty()?"0":Setting("downloadAsk"));d->SetString("downloadFolder",Setting("downloadFolder"));d->SetString("logoMode",Setting("logoMode").empty()?"theme":Setting("logoMode"));d->SetString("logoForeground",Setting("logoForeground").empty()?"#b6e9c7":Setting("logoForeground"));d->SetString("logoBackground",Setting("logoBackground").empty()?"#131916":Setting("logoBackground"));d->SetString("logoUseTheme",Setting("logoUseTheme").empty()?"1":Setting("logoUseTheme"));d->SetString("logoSeasonal",Setting("logoSeasonal").empty()?"0":Setting("logoSeasonal"));d->SetString("gpuMode",Setting("gpuMode").empty()?"auto":Setting("gpuMode"));d->SetString("errorPages",Setting("errorPages").empty()?"custom":Setting("errorPages"));d->SetString("codecCompat",Setting("codecCompat")=="0"?"0":"1");d->SetString("codecGpu",Setting("codecGpu")=="0"?"0":"1");
-#if defined(ROOTED_HAS_CODEC_HOST)
-  d->SetBool("codecAvailable",true);d->SetString("codecSites",Setting("codecSites").empty()?kRootedCodecDefaultSites:Setting("codecSites"));{const std::string caps=Setting("codecCaps");d->SetString("codecCaps",caps.empty()?"":caps);}
-#else
-  d->SetBool("codecAvailable",false);d->SetString("codecSites","");d->SetString("codecCaps","");
-#endif
-  auto v=CefValue::Create();v->SetDictionary(d);return CefWriteJSON(v,JSON_WRITER_DEFAULT);
+ LoadIfEmpty();auto d=CefDictionaryValue::Create();d->SetString("search",Setting("search").empty()?"ddg":Setting("search"));d->SetString("showBar",Setting("showBar").empty()?"1":Setting("showBar"));d->SetString("audioVisualizer",Setting("audioVisualizer")=="0"?"0":"1");{const std::string st=Setting("audioVizStyle");d->SetString("audioVizStyle",RootedAudioVizStyleId(st)?st:"bars");}d->SetString("audioVizScope",Setting("audioVizScope")=="tab"?"tab":"browser");d->SetString("audioVizOrder",RootedAudioVizOrderId(Setting("audioVizOrder")));d->SetString("audioVizFade",RootedAudioVizFadeId(Setting("audioVizFade")));d->SetString("audioVizFadeStrength",RootedAudioVizFadeStrength(Setting("audioVizFadeStrength")));d->SetString("lastTabClose",RootedLastTabCloseMode(Setting("lastTabClose")));d->SetString("displayName",Setting("displayName"));d->SetString("theme",Setting("theme"));d->SetString("accent",Setting("accent"));d->SetString("motion",Setting("motion").empty()?"macos":Setting("motion"));d->SetString("downloadCollision",Setting("downloadCollision").empty()?"rename":Setting("downloadCollision"));d->SetString("downloadAsk",Setting("downloadAsk").empty()?"0":Setting("downloadAsk"));d->SetString("downloadFolder",Setting("downloadFolder"));d->SetString("logoMode",Setting("logoMode").empty()?"theme":Setting("logoMode"));d->SetString("logoForeground",Setting("logoForeground").empty()?"#b6e9c7":Setting("logoForeground"));d->SetString("logoBackground",Setting("logoBackground").empty()?"#131916":Setting("logoBackground"));d->SetString("logoUseTheme",Setting("logoUseTheme").empty()?"1":Setting("logoUseTheme"));d->SetString("logoSeasonal",Setting("logoSeasonal").empty()?"0":Setting("logoSeasonal"));d->SetString("gpuMode",Setting("gpuMode").empty()?"auto":Setting("gpuMode"));d->SetString("errorPages",Setting("errorPages").empty()?"custom":Setting("errorPages"));auto v=CefValue::Create();v->SetDictionary(d);return CefWriteJSON(v,JSON_WRITER_DEFAULT);
 }
 
 void RootedStorage::SetSetting(const std::string& key, const std::string& value) {
   LoadIfEmpty();
-  static const std::set<std::string> allowed={"jumplistRemoved","search","showBar","audioVisualizer","audioVizStyle","audioVizScope","audioVizOrder","audioVizFade","audioVizFadeStrength","lastTabClose","displayName","motion","hotkeys","downloadCollision","downloadAsk","downloadFolder","logoMode","logoForeground","logoBackground","logoUseTheme","logoSeasonal","gpuMode","errorPages","codecCompat","codecGpu","codecSites","codecCaps"};
+  static const std::set<std::string> allowed={"jumplistRemoved","search","showBar","audioVisualizer","audioVizStyle","audioVizScope","audioVizOrder","audioVizFade","audioVizFadeStrength","lastTabClose","displayName","motion","hotkeys","downloadCollision","downloadAsk","downloadFolder","logoMode","logoForeground","logoBackground","logoUseTheme","logoSeasonal","gpuMode","errorPages"};
   if(!allowed.count(key))return;
   if(value.size()>256*1024)return;
   if(key=="displayName"&&value.size()>320)return;
   if(key=="motion"&&value!="macos"&&value!="fade"&&value!="slide"&&value!="none")return;
   if(key=="errorPages"&&value!="custom"&&value!="chromium")return;
-  if((key=="codecCompat"||key=="codecGpu")&&value!="0"&&value!="1")return;
-#if defined(ROOTED_HAS_CODEC_HOST)
-  if(key=="codecSites"&&!RootedCodecValidSites(value))return;
-  if(key=="codecCaps"&&!RootedCodecValidCaps(value))return;
-#else
-  if(key=="codecSites"||key=="codecCaps")return;  // no rooted_codec_host in this build
-#endif
   if(key=="audioVizStyle"&&!RootedAudioVizStyleId(value))return;
   if(key=="audioVizScope"&&value!="browser"&&value!="tab")return;
   if(key=="audioVizOrder"&&RootedAudioVizOrderId(value)!=value)return;

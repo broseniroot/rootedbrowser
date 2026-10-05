@@ -45,9 +45,6 @@ void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "include/cef_parser.h"
 #include "include/cef_task.h"
 #include "include/wrapper/cef_closure_task.h"
-#if defined(ROOTED_HAS_CODEC_HOST)
-#include "codec_bridge.h"
-#endif
 
 int64_t RootedShell::next_id_ = 1;
 int RootedShell::g_pendingImports = 0;
@@ -247,9 +244,6 @@ void ContentClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
   AiTabClosing(browser->GetIdentifier());
   RootedShell::DownloadSourceClosed(browser);
-#if defined(ROOTED_HAS_CODEC_HOST)
-  RootedCodecBrowserGone(browser->GetIdentifier());
-#endif
   shell_->OnTabClosed(browser);
 }
 
@@ -486,9 +480,6 @@ void ContentClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
   CEF_REQUIRE_UI_THREAD();
   RootedExternalProtocolInvalidate(shell_->NativeWindow());
   RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
-#if defined(ROOTED_HAS_CODEC_HOST)
-  RootedCodecBrowserGone(browser->GetIdentifier());
-#endif
   shell_->ContentRendererTerminated(browser);
 }
 
@@ -540,9 +531,6 @@ bool ContentClient::OnProcessMessageReceived(
     CefRefPtr<CefFrame> frame,
     CefProcessId source_process,
     CefRefPtr<CefProcessMessage> message) {
-#if defined(ROOTED_HAS_CODEC_HOST)
-  if (RootedCodecBrowserMessage(browser, frame, source_process, message)) return true;
-#endif
   if (RootedPasswordManagerBrowserMessage(browser, frame, source_process, message,
       shell_->NativeWindow(), PasswordActiveResolver(shell_->NativeWindow()))) return true;
   return shell_->HandleUiMessage(browser, frame, source_process, message);
@@ -1489,13 +1477,7 @@ void RootedShell::PositionSessionWindow(){
   // 8.9.9.4: a square child of the browser window again (r8 hotfix 7 made it
   // an owned DWM-rounded popup, which showed up before the browser on start /
   // restore). It stays at its rect and the page animates in/out (body.banner-in).
-  // Уход (Восстановить / Не нужно / Esc): окно сворачивается к своему верхнему
-  // краю, а полоса в странице прижата к низу окна (common.css banner-out) —
-  // она уезжает вверх под край и гаснет. Открытие не меняется.
-  int height=r.height;
-  if(session_motion_to_<=0&&session_motion_progress_<1.0)
-    height=(std::max)(1,static_cast<int>(std::lround(r.height*(std::max)(0.0,session_motion_progress_))));
-  ::SetWindowPos(hwnd,nullptr,r.x,r.y,r.width,height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+  ::SetWindowPos(hwnd,nullptr,r.x,r.y,r.width,r.height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
 }
 void RootedShell::BeginSessionMotion(bool show){
   if(!session_browser_||!session_ready_)return;
@@ -1881,7 +1863,8 @@ CefRect RootedShell::MenuRect() const {
 void RootedShell::BeginMenuMotion(bool show){
   if(!menu_browser_||!menu_ready_)return;
   menu_motion_duration_=240;
-  auto design=RootedDesignDocument();
+  auto value=CefParseJSON(RootedDesignJson(),JSON_PARSER_RFC);
+  auto design=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;
   auto scopes=design?design->GetDictionary("scopes"):nullptr;
   auto menu=scopes?scopes->GetDictionary("menu"):nullptr;
   auto motion=menu?menu->GetDictionary("panelMotion"):nullptr;
