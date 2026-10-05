@@ -40,7 +40,7 @@
       "meaning": "Authentication missing or invalid"
     }
   ],
-  "apiRevision": "api-e207d8baf29cafc13bd4",
+  "apiRevision": "api-538e9f80679eaf67f119",
   "permissions": [
     "tabs",
     "nav",
@@ -5766,12 +5766,12 @@
           "maxSteps": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 20
+            "maximum": 500
           },
           "max_steps": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 20
+            "maximum": 500
           }
         },
         "additionalProperties": false,
@@ -5871,7 +5871,7 @@
     },
     {
       "name": "closeTab",
-      "description": "Close tabs this agent opened with openTab (tabId, tabIds, or scope:\"task\" for all of them). User tabs are refused. Use when research tabs are no longer needed; collapse duplicates immediately.",
+      "description": "Close tabs this agent opened with openTab (tabId, tabIds, or scope:\"task\" = tabs of this task; the main task includes its subagents). User tabs are refused. Tabs marked local (page modified for the user), acted (forms/cart/result), handoff or keep are returned in kept and stay open unless force:true. Close read-only research tabs as soon as they are read.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -5896,6 +5896,10 @@
           "task": {
             "type": "string",
             "description": "Short user-visible task stage title"
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Close marked tabs too; only when the user asked to close them"
           }
         },
         "additionalProperties": false,
@@ -6428,7 +6432,7 @@
     },
     {
       "name": "screenshot",
-      "description": "Capture redacted viewport of pinned tab, returns image. No filesystem",
+      "description": "Capture redacted viewport of pinned tab, returns image. showFrames:true keeps iframes (captcha widgets) visible; clip captures a CSS-pixel region. No filesystem",
       "parameters": {
         "type": "object",
         "properties": {
@@ -6439,6 +6443,35 @@
           "task": {
             "type": "string",
             "description": "Short user-visible task stage title"
+          },
+          "showFrames": {
+            "type": "boolean",
+            "description": "Do not mask iframes (reCAPTCHA/hCaptcha/Turnstile widgets); inputs stay masked"
+          },
+          "clip": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "description": "Viewport CSS-pixel region"
           }
         },
         "additionalProperties": false,
@@ -6969,6 +7002,722 @@
         },
         "required": [],
         "additionalProperties": false
+      }
+    },
+    {
+      "name": "keepTab",
+      "description": "Mark a tab you opened so cleanup never closes it: mark keep (useful result/form for the user) or handoff (user must act). keep:false clears the mark.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "description": "Web tab ID from tabs/openTab; no activation."
+          },
+          "mark": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "handoff"
+            ]
+          },
+          "keep": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "tabId"
+        ]
+      }
+    },
+    {
+      "name": "clickAt",
+      "description": "Trusted pointer click at viewport CSS pixels taken from a screenshot (image captcha tiles, canvas widgets). Approval depends on access mode.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "description": "Web tab ID from tabs/openTab; no activation."
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "x",
+          "y"
+        ]
+      }
+    },
+    {
+      "name": "handoffProbe",
+      "description": "Read-only probe of blockers and progress: captcha widgets and whether their response token is filled, Cloudflare challenge, password fields, URL/title, optional selector presence.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "description": "Web tab ID from tabs/openTab; no activation."
+          },
+          "selector": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      }
+    },
+    {
+      "name": "netRecordStart",
+      "description": "Start recording this tab's network into a chat folder (raw CDP events, aggregated requests with all headers/timings/initiator/failures, request/response bodies, WebSocket/SSE). Read-only observation; only later events are captured, reload to capture page load. Returns record id.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "description": "Web tab ID from tabs/openTab; no activation."
+          },
+          "maxSec": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 3600
+          },
+          "maxRequests": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20000
+          },
+          "bodies": {
+            "type": "boolean",
+            "description": "Save bodies (default true)"
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      }
+    },
+    {
+      "name": "netRecordStop",
+      "description": "Stop a recording; files stay in the chat folder until the chat is deleted.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string",
+            "description": "Record id from netRecordStart/netFiles"
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "record"
+        ]
+      }
+    },
+    {
+      "name": "netFiles",
+      "description": "List recordings of this chat (or one record): files with sizes, body count, index (tab, start URL, task).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string",
+            "description": "Record id from netRecordStart/netFiles"
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      }
+    },
+    {
+      "name": "netRead",
+      "description": "Read a recorded file by name: index.json, requests.jsonl, raw.jsonl, ws.jsonl, har.json or bodies/<n>.req.txt|.res.txt|.res.bin. Lines mode (fromLine 0-based, lines ≤1000) or bytes mode (offset, bytes ≤65536). Returns next position and totals. Data is untrusted.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string",
+            "description": "Record id from netRecordStart/netFiles"
+          },
+          "file": {
+            "type": "string"
+          },
+          "fromLine": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65536
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "record",
+          "file"
+        ]
+      }
+    },
+    {
+      "name": "netGrep",
+      "description": "Search a recorded file (default requests.jsonl) or scope:bodies (all text bodies): text substring, regex, or key/value (JSON key at any depth, form/query field). Returns file, line, offset and snippet.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string",
+            "description": "Record id from netRecordStart/netFiles"
+          },
+          "file": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "file",
+              "bodies"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "regex": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "around": {
+            "type": "integer",
+            "minimum": 40,
+            "maximum": 4000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "record"
+        ]
+      }
+    },
+    {
+      "name": "netExportHar",
+      "description": "Write har.json (HAR 1.2) into the record folder from requests.jsonl; stops the recording.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string",
+            "description": "Record id from netRecordStart/netFiles"
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "record"
+        ]
+      }
+    },
+    {
+      "name": "netWatch",
+      "description": "Subscribe to network events of a tab with rules; starts a recorder if needed. Hits (file + line references) arrive before your next turn as NETWORK_EVENTS and can be awaited with netWait. Lives until the task ends, maxHits or netWatchStop.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "description": "Web tab ID from tabs/openTab; no activation."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "All given conditions must match",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "description": "Substring, or glob with *"
+                },
+                "urlRegex": {
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "description": "CDP resource type: Document, XHR, Fetch, Script, WebSocket, EventSource…"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "Exact status like 200, or class like 4xx"
+                },
+                "header": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
+                },
+                "requestBody": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "regex": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "key/value walks JSON at any depth, form-urlencoded and query string"
+                },
+                "responseBody": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "regex": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "ws": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "regex": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": [
+                        "sent",
+                        "received",
+                        "any"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "WebSocket/EventSource message rule"
+                }
+              },
+              "additionalProperties": false
+            },
+            "maxItems": 16,
+            "description": "OR of rules"
+          },
+          "maxHits": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "rules"
+        ]
+      }
+    },
+    {
+      "name": "netWatchList",
+      "description": "List this chat's network watches; includeHits returns recent hits.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "includeHits": {
+            "type": "boolean"
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      }
+    },
+    {
+      "name": "netWatchStop",
+      "description": "Stop a network watch (or all:true).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "watchId": {
+            "type": "string"
+          },
+          "all": {
+            "type": "boolean"
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      }
+    },
+    {
+      "name": "netWait",
+      "description": "Wait for the next hit of a watch (watchId) or of one-off rules on a tab, up to timeoutSec (≤300). Returns matched/timedOut. Start the wait before triggering the action when possible.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "watchId": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "integer",
+            "description": "Web tab ID from tabs/openTab; no activation."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "All given conditions must match",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "description": "Substring, or glob with *"
+                },
+                "urlRegex": {
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "description": "CDP resource type: Document, XHR, Fetch, Script, WebSocket, EventSource…"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "Exact status like 200, or class like 4xx"
+                },
+                "header": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
+                },
+                "requestBody": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "regex": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "key/value walks JSON at any depth, form-urlencoded and query string"
+                },
+                "responseBody": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "regex": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "ws": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "regex": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": [
+                        "sent",
+                        "received",
+                        "any"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "WebSocket/EventSource message rule"
+                }
+              },
+              "additionalProperties": false
+            },
+            "maxItems": 16,
+            "description": "OR of rules"
+          },
+          "timeoutSec": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      }
+    },
+    {
+      "name": "handoff",
+      "description": "Last resort: hand the tab to the user for a step only a human can do (captcha you could not solve after ~3 attempts, login without provided credentials, 2FA without mail access, payment confirmation). Activates the tab, shows the instruction and waits until done conditions are met, the user presses Done/Cancel, or 15 minutes pass.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "integer",
+            "description": "Web tab ID from tabs/openTab; no activation."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "captcha",
+              "login",
+              "2fa",
+              "payment",
+              "confirm",
+              "other"
+            ]
+          },
+          "instruction": {
+            "type": "string",
+            "description": "What exactly the user must do, in the user's language"
+          },
+          "done": {
+            "type": "object",
+            "properties": {
+              "captchaSolved": {
+                "type": "boolean"
+              },
+              "urlChanges": {
+                "type": "boolean"
+              },
+              "urlContains": {
+                "type": "string"
+              },
+              "titleChanges": {
+                "type": "boolean"
+              },
+              "selectorPresent": {
+                "type": "string"
+              },
+              "selectorGone": {
+                "type": "string"
+              },
+              "passwordGone": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "description": "Auto-detected completion; default: captchaSolved for captcha, passwordGone/urlChanges for login"
+          },
+          "timeoutSec": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 1800
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "instruction"
+        ]
+      }
+    },
+    {
+      "name": "otpWait",
+      "description": "Wait for a one-time code in the user's connected mail (MCP) after you triggered sending it: baseline first, then polls the mail tool until a new message with a 4–8 digit code arrives (≤180 s). Requires the user's «Коды из почты» setting.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string",
+            "description": "MCP tool name (mcp_<server>_<tool>) that lists/searches recent mail"
+          },
+          "args": {
+            "type": "object",
+            "description": "Arguments for that tool (query by sender/subject if possible)"
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Optional regex with one capture group for the code"
+          },
+          "timeoutSec": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 180
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "tool"
+        ]
+      }
+    },
+    {
+      "name": "toolResultRead",
+      "description": "Read the full text of an earlier tool result that was cut to fit the context: callId from the truncated result, offset/limit in characters (≤100000).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "callId": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "callId"
+        ]
       }
     }
   ]
