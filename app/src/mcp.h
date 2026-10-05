@@ -14,3 +14,9 @@ bool RootedMcpQuery(const std::string& cmd, CefRefPtr<CefDictionaryValue> d,
                     bool from_ai, bool from_settings);
 // Kills every MCP child process and wakes waiting requests (before AiShutdown).
 void RootedMcpShutdown();
+// Lists an archive with the system tar.exe (no extraction). |error| may be
+// set with a true return when tar reports a non-zero exit code.
+bool RootedArchiveListing(const std::wstring& archive, std::string* listing,
+                          std::string* error);
+// Replaces invalid UTF-8 / control bytes so a JSON reply stays valid.
+std::string RootedCleanUtf8(const std::string& text);
