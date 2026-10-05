@@ -12,6 +12,11 @@
       history: "История",
       bookmarks: "Закладки",
       downloads: "Загрузки",
+      hotkeys: "Горячие клавиши",
+      import: "Импорт данных",
+      passwords: "Пароли",
+      shields: "Блокировщик",
+      providers: "Провайдеры ИИ",
     };
   const notionUrl = "https:" + "//www.notion.so/";
   const firstBookmarks = [
@@ -37,6 +42,7 @@
       at: now - 90000,
     },
   ];
+  const PREVIEW_HOTKEYS = [["new_tab","Новая вкладка","Ctrl+T"],["close_tab","Закрыть вкладку","Ctrl+W"],["reopen_closed_tab","Вернуть закрытую вкладку","Ctrl+Shift+T"],["new_window","Новое окно","Ctrl+N"],["new_private_window","Новое приватное окно","Ctrl+Shift+N"],["cycle_tabs","Следующая вкладка","Ctrl+Tab"],["focus_omnibox","Фокус на адресной строке","Ctrl+L"],["bookmark_page","Добавить страницу в закладки","Ctrl+D"],["open_history","Открыть историю","Ctrl+H"],["open_downloads","Открыть загрузки","Ctrl+J"],["toggle_ai","Показать или скрыть ИИ","Ctrl+Shift+A"],["focus_search","Поиск на странице","Ctrl+F"],["zoom_in","Увеличить масштаб","Ctrl+Plus"],["zoom_out","Уменьшить масштаб","Ctrl+Minus"],["print_page","Печать страницы","Ctrl+P"]];
   const downloads = [
     {
       id: 1,
@@ -79,6 +85,7 @@
     clearTimeout(noteTimer);
     noteTimer = setTimeout(() => ($("previewNote").hidden = true), 4400);
   }
+  let previewHash = "";
   function prelude(section) {
     return (
       "<script>window.__ROOTED_AI_TEST__=o=>parent.RootedPreview.aiRequest(o);window.__ROOTED_PREVIEW_RPC__=o=>parent.RootedPreview.request(o,window);window.__ROOTED_PREVIEW_TAB__=" +
@@ -87,6 +94,8 @@
       JSON.stringify(tabs.length) +
       ";window.__ROOTED_PREVIEW_HOSTS__=" +
       JSON.stringify(tabs.map((t) => { try { return new URL(t.url).hostname.replace(/^www\./, ""); } catch (_) { return ""; } }).filter(Boolean).slice(0, 4).join(",")) +
+      ";window.__ROOTED_PREVIEW_HASH__=" +
+      JSON.stringify(previewHash) +
       ";window.__ROOTED_PREVIEW_LOGO__=" +
       JSON.stringify(ROOTED_LOGO) +
       ";<\/script>"
@@ -120,7 +129,7 @@
     try {
       const u = new URL(url);
       if (u.protocol !== "rooted:") return "external";
-      if (["history", "bookmarks", "downloads", "settings", "design", "automation", "modules"].includes(u.hostname)) return u.hostname;
+      if (["history", "bookmarks", "downloads", "settings", "design", "automation", "modules", "hotkeys", "import", "passwords", "shields", "providers"].includes(u.hostname)) return u.hostname;
       const f = u.pathname.split("/").pop();
       if (f === "data.html")
         return u.searchParams.get("tab") === "bookmarks" ? "bookmarks" : "history";
@@ -146,6 +155,10 @@
       modules: "modules.html",
       providers: "providers.html",
       downloads: "downloads.html",
+      hotkeys: "hotkeys.html",
+      import: "import.html",
+      passwords: "password-manager.html",
+      shields: "shields.html",
     }[section];
     if (file) {
       $("contentFrame").srcdoc = doc(file, section);
@@ -164,7 +177,9 @@
     const t = tabs.find((x) => x.id === active);
     if (!t) return;
     const section = routeFor(url);
-    t.url = url;
+    // Ctrl K palette hand-off (#rooted-palette / #rooted-find): srcdoc has no hash of its own.
+    previewHash = String(url).includes("#") ? String(url).split("#").slice(1).join("#") : "";
+    t.url = String(url).split("#")[0];
     let host;
     try {
       host = new URL(url).hostname;
@@ -217,7 +232,7 @@
       window.ROOTED_PREVIEW_ROUTE ||
       new URL(location.href).searchParams.get("page") ||
       "newtab";
-    if (!ROOTED_PAGES[({ automation: "automation.html", modules: "modules.html", settings: "settings.html", design: "design.html", history: "data.html", bookmarks: "data.html", downloads: "downloads.html", newtab: "newtab.html" })[route]])
+    if (!ROOTED_PAGES[({ automation: "automation.html", modules: "modules.html", settings: "settings.html", design: "design.html", history: "data.html", bookmarks: "data.html", downloads: "downloads.html", newtab: "newtab.html", hotkeys: "hotkeys.html", import: "import.html", passwords: "password-manager.html", shields: "shields.html", providers: "providers.html" })[route]])
       route = "newtab";
     if (route !== "newtab") {
       tabs[0].url = "rooted://" + route;
@@ -303,6 +318,8 @@
             (x.u + " " + x.t).toLowerCase().includes(String(o.q || "").toLowerCase()),
           ),
         };
+      case "hotkeysList":
+        return { bindings: PREVIEW_HOTKEYS.map(([action, label, keys]) => ({ id: action, action, label, keys, enabled: true, custom: false })) };
       case "downloadsList":
         return { d: downloads };
       case "defaultBrowserState":
