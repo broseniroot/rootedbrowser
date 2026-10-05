@@ -49,3 +49,5 @@ app/preview.html
 # build.py собирает их из app/docs, app/examples, app/transfer-extension при каждой сборке
 # (CMake и CI запускают build.py), поэтому всегда свежие и в гите не хранятся.
 app/ui/*.zip
+# 8.9.9.7: шрифт Inter — build.py раскодирует из app/ui-source/assets/media/inter-rooted.woff2.b64
+app/ui/*.woff2
