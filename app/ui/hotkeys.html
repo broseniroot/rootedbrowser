@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Горячие клавиши — Rooted</title><style>:root {
+<html lang="ru" data-ui="v2"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Горячие клавиши — Rooted</title><link rel="preload" href="rooted://app/inter-rooted.woff2" as="font" type="font/woff2" crossorigin><style>:root {
   color-scheme: dark;
   --bg: #131916;
   --surface: #1d2521;
@@ -1930,6 +1930,187 @@ html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-conten
 html:has(>body.session-banner){background:var(--surface)}
 body[data-page=session].session-banner{background:var(--surface)}
 body.session-banner .session-bar{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 8%,var(--surface)),var(--surface) 46%);border:0;border-radius:0;box-shadow:inset 0 1px color-mix(in srgb,var(--text) 5%,transparent)}
+
+/* ROOTED UI v2 — служебные страницы (docs/SYSTEM-PAGES-REDESIGN-PLAN.md).
+   Только токены темы (Design API): своих жёстких цветов здесь нет, производные
+   получаются color-mix из --bg/--surface/--raised/--line/--control-line/--text/--accent.
+   Весь слой включается флагом html[data-ui="v2"] (build.py document()). */
+/* Inter 4.1 (rsms.me/inter, SIL OFL 1.1 — assets/Inter-LICENSE.txt), вариативный 100–900,
+   подмножество латиница + кириллица (~84 КБ). Хранится base64-текстом в assets/media,
+   build.py раскладывает его в ui/inter-rooted.woff2. */
+@font-face{font-family:"Inter ROOTED";font-style:normal;font-weight:100 900;font-display:block;src:url("rooted://app/inter-rooted.woff2") format("woff2")}
+html[data-ui="v2"]{
+  --font:"Inter ROOTED","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
+  --v2-sidebar:272px;
+  --v2-border:color-mix(in srgb,var(--control-line) 75%,var(--line));
+  --v2-hover:color-mix(in srgb,var(--raised) 62%,transparent);
+  --v2-active:var(--raised);
+  --v2-ring:0 0 0 4px color-mix(in srgb,var(--accent) 24%,transparent);
+  --v2-shadow-xs:0 1px 2px rgb(0 0 0/.08);
+  --v2-shadow-lg:0 12px 16px -4px rgb(0 0 0/.14),0 4px 6px -2px rgb(0 0 0/.06);
+  --v2-ease:cubic-bezier(.2,.8,.2,1);
+  --v2-ease-out:cubic-bezier(.4,0,1,1);
+  --v2-fast:120ms;--v2-mid:180ms;--v2-slow:240ms;
+}
+html[data-ui="v2"] body{font:14px/20px var(--font);font-feature-settings:"cv11","ss03";letter-spacing:0;background:var(--bg)}
+html[data-ui="v2"] :focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 70%,transparent);outline-offset:2px}
+html[data-ui="v2"] .icon{stroke-width:1.7}
+
+/* ---------- Боковая панель ---------- */
+html[data-ui="v2"] .sidebar{width:var(--v2-sidebar);padding:20px 16px 16px;background:var(--bg);border-right:1px solid var(--line)}
+html[data-ui="v2"] .sidebar .brand{gap:10px;min-height:32px;padding:0 8px}
+html[data-ui="v2"] .sidebar .brand-word{font-size:16px;font-weight:600;letter-spacing:-.01em}
+html[data-ui="v2"] .brand-mark{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;background:var(--text);color:var(--bg);font:700 14px/1 var(--font)}
+html[data-ui="v2"] .brand-version{margin-left:auto;padding:2px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:12px;line-height:18px;font-weight:500;font-variant-numeric:tabular-nums}
+html[data-ui="v2"] .nav-caption,html[data-ui="v2"] .sidebar-note{display:none}
+html[data-ui="v2"] .nav-list{margin-top:24px;gap:2px}
+html[data-ui="v2"] .nav-link{min-height:40px;padding:8px 12px;gap:12px;border-radius:6px;font-size:14px;line-height:20px;font-weight:600;color:var(--text-soft);transition:background-color var(--v2-fast) var(--v2-ease),color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .nav-link .icon{width:20px;height:20px;color:var(--subtle);transition:color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .nav-link:hover{background:var(--v2-hover);color:var(--text)}
+html[data-ui="v2"] .nav-link:hover .icon,html[data-ui="v2"] .nav-link[aria-current="page"] .icon{color:var(--text)}
+html[data-ui="v2"] .nav-link[aria-current="page"]{color:var(--text)}
+html[data-ui="v2"] .nav-link[aria-current="page"] .nav-glow{background:var(--v2-active);opacity:1}
+html[data-ui="v2"] .nav-link[aria-current="page"] .nav-glow:before{display:none}
+html[data-ui="v2"] .nav-chevron{margin-left:auto;display:grid;place-items:center;width:16px;height:16px;color:var(--subtle);transform:rotate(90deg);transition:transform var(--v2-mid) var(--v2-ease)}
+html[data-ui="v2"] .nav-chevron .icon{width:16px;height:16px}
+html[data-ui="v2"] .nav-link[aria-current="page"] .nav-chevron{transform:rotate(-90deg)}
+/* Подпункты «Настройки» — одна панель вместо второго меню (решение владельца §11.4). */
+html[data-ui="v2"] .nav-sub{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--v2-mid) var(--v2-ease)}
+html[data-ui="v2"] .nav-sub>div{min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:2px;padding:2px 0 6px}
+html[data-ui="v2"] .nav-sub[data-collapsed="true"]{grid-template-rows:0fr}
+html[data-ui="v2"] .sidebar .settings-subnav{position:static;padding:0;border:0;border-radius:0;background:transparent;gap:0}
+html[data-ui="v2"] .nav-sub-link{display:flex;align-items:center;min-height:36px;padding:8px 12px 8px 44px;border-radius:6px;font-size:14px;line-height:20px;font-weight:500;color:var(--muted);transition:background-color var(--v2-fast) var(--v2-ease),color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .nav-sub-link .icon{display:none}
+html[data-ui="v2"] .nav-sub-link:hover{background:var(--v2-hover);color:var(--text)}
+html[data-ui="v2"] .nav-sub-link[aria-current="true"]{background:var(--v2-hover);color:var(--text)}
+html[data-ui="v2"] .nav-sub-link.is-dim{opacity:.4}
+html[data-ui="v2"] .sidebar-bottom{padding-top:20px;border-top:1px solid var(--line);margin-top:16px}
+html[data-ui="v2"] .sidebar-bottom .button{width:100%;justify-content:flex-start;background:transparent;border-color:var(--v2-border);color:var(--text-soft);box-shadow:none}
+html[data-ui="v2"] .sidebar-bottom .button:hover{background:var(--v2-hover);color:var(--text)}
+
+/* ---------- Страница и шапка ---------- */
+html[data-ui="v2"] .page-main{margin-left:var(--v2-sidebar);padding:32px 32px 64px}
+html[data-ui="v2"] .page-inner{max-width:1024px}
+html[data-ui="v2"] .page-header{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:end;margin:0 0 24px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+html[data-ui="v2"] .page-header>*{grid-column:1}
+html[data-ui="v2"] .page-crumbs{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 20px;font-size:14px;line-height:20px;font-weight:500;color:var(--muted)}
+html[data-ui="v2"] .page-crumbs a:hover{color:var(--text)}
+html[data-ui="v2"] .page-crumbs .crumb-sep,html[data-ui="v2"] .page-crumbs .crumb-sep .icon{width:16px;height:16px;color:var(--subtle)}
+html[data-ui="v2"] .page-crumbs [aria-current]{color:var(--text-soft);font-weight:600}
+html[data-ui="v2"] .page-header h1{margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em}
+html[data-ui="v2"] .page-header p{margin:4px 0 0;font-size:14px;line-height:20px;color:var(--muted)}
+html[data-ui="v2"] .page-header .header-actions{grid-column:2;grid-row:2/span 2;align-self:end;display:flex;align-items:center;gap:12px}
+html[data-ui="v2"] .page-header .header-actions .search-field{width:320px;max-width:40vw}
+html[data-ui="v2"] .section-title,html[data-ui="v2"] .settings-content .section-title{margin:40px 0 0;padding-bottom:16px;font-size:16px;line-height:24px;font-weight:600;color:var(--text);border-bottom:1px solid var(--line)}
+html[data-ui="v2"] .section-title+.panel>.setting-row:first-child,html[data-ui="v2"] .section-title+.panel>:first-child>.setting-row:first-child{border-top:0}
+html[data-ui="v2"] .panel{background:transparent;border:0;border-radius:0;overflow:visible}
+
+/* ---------- Строка настройки: подпись слева, контрол справа ---------- */
+html[data-ui="v2"] .setting-row{display:grid;grid-template-columns:minmax(200px,280px) minmax(0,1fr);align-items:center;justify-content:normal;gap:12px 32px;min-height:0;padding:20px 0;border-top:1px solid var(--line)}
+html[data-ui="v2"] .setting-row>:last-child{justify-self:start;max-width:100%;margin-left:0}
+html[data-ui="v2"] .settings-content .setting-row:hover{background:transparent}
+html[data-ui="v2"] .setting-row .range-field{flex:none;width:min(100%,360px)}
+html[data-ui="v2"] .setting-row .select,html[data-ui="v2"] .setting-row .rooted-select,html[data-ui="v2"] .setting-row input.select{width:min(100%,360px)}
+html[data-ui="v2"] .setting-label strong{font-size:14px;line-height:20px;font-weight:600;color:var(--text-soft)}
+html[data-ui="v2"] .setting-label p{margin:2px 0 0;font-size:14px;line-height:20px;color:var(--muted)}
+html[data-ui="v2"] .setting-row.is-flash{animation:v2-flash 1.2s var(--v2-ease)}
+@keyframes v2-flash{0%,100%{background:transparent}30%{background:var(--accent-soft)}}
+
+/* ---------- Кнопки ---------- */
+html[data-ui="v2"] .button,html[data-ui="v2"] .quiet-button{min-height:40px;padding:9px 14px;gap:8px;border-radius:8px;font-size:14px;line-height:20px;font-weight:600;transition:background-color var(--v2-fast) var(--v2-ease),border-color var(--v2-fast) var(--v2-ease),color var(--v2-fast) var(--v2-ease),box-shadow var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .button{background:var(--bg);border:1px solid var(--v2-border);color:var(--text-soft);box-shadow:var(--v2-shadow-xs)}
+html[data-ui="v2"] .button:hover{background:var(--v2-hover);color:var(--text)}
+html[data-ui="v2"] .button:focus-visible,html[data-ui="v2"] .quiet-button:focus-visible{outline:0;box-shadow:var(--v2-shadow-xs),var(--v2-ring)}
+html[data-ui="v2"] .button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+html[data-ui="v2"] .button.primary:hover{background:color-mix(in srgb,var(--accent) 86%,var(--text));border-color:color-mix(in srgb,var(--accent) 86%,var(--text))}
+html[data-ui="v2"] .button.danger{background:var(--danger-fill);border-color:var(--danger-fill);color:#fff}
+html[data-ui="v2"] .quiet-button{background:transparent;border:1px solid transparent;color:var(--muted)}
+html[data-ui="v2"] .quiet-button:hover{background:var(--v2-hover);color:var(--text)}
+html[data-ui="v2"] .icon-button{width:40px;height:40px;border-radius:8px;color:var(--subtle);transition:background-color var(--v2-fast) var(--v2-ease),color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .icon-button:hover{background:var(--v2-hover);color:var(--text)}
+
+/* ---------- Поля ввода, select, поиск ---------- */
+html[data-ui="v2"] .select,html[data-ui="v2"] .p6-field,html[data-ui="v2"] .date-field input{min-height:40px;height:auto;padding:9px 14px;border:1px solid var(--v2-border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px;line-height:20px;box-shadow:var(--v2-shadow-xs);transition:border-color var(--v2-fast) var(--v2-ease),box-shadow var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] input.select,html[data-ui="v2"] input.p6-field{height:40px}
+html[data-ui="v2"] .select::placeholder,html[data-ui="v2"] .p6-field::placeholder{color:var(--subtle)}
+html[data-ui="v2"] .select:focus,html[data-ui="v2"] .p6-field:focus,html[data-ui="v2"] .date-field input:focus{outline:0;border-color:color-mix(in srgb,var(--accent) 70%,var(--control-line));box-shadow:var(--v2-shadow-xs),var(--v2-ring)}
+html[data-ui="v2"] .rooted-select-trigger{min-height:40px;padding:9px 14px;border:1px solid var(--v2-border);border-radius:8px;background:var(--bg);font-size:14px;line-height:20px;box-shadow:var(--v2-shadow-xs)}
+html[data-ui="v2"] .rooted-select-trigger:hover:not(:disabled){border-color:var(--control-line);background:var(--bg)}
+html[data-ui="v2"] .rooted-select[data-open="true"]>.rooted-select-trigger{border-color:color-mix(in srgb,var(--accent) 70%,var(--control-line));background:var(--bg);box-shadow:var(--v2-shadow-xs),var(--v2-ring)}
+html[data-ui="v2"] .rooted-select-caret{border-color:var(--subtle)}
+html[data-ui="v2"] .rooted-select[data-open="true"] .rooted-select-caret{border-color:var(--text)}
+html[data-ui="v2"] .rooted-select-pop{padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:var(--v2-shadow-lg);backdrop-filter:none}
+html[data-ui="v2"] .rooted-select-option{min-height:40px;padding:10px;border-radius:6px;font-weight:500}
+html[data-ui="v2"] .rooted-select-option:hover:not([disabled]),html[data-ui="v2"] .rooted-select-option:focus-visible{background:var(--v2-hover)}
+html[data-ui="v2"] .rooted-select-group{font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--subtle)}
+html[data-ui="v2"] .search-field{min-height:40px;padding:0 12px;gap:8px;border:1px solid var(--v2-border);border-radius:8px;background:var(--bg);color:var(--subtle);box-shadow:var(--v2-shadow-xs);transition:border-color var(--v2-fast) var(--v2-ease),box-shadow var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .search-field:focus-within{outline:0;border-color:color-mix(in srgb,var(--accent) 70%,var(--control-line));box-shadow:var(--v2-shadow-xs),var(--v2-ring)}
+html[data-ui="v2"] .search-field input{height:38px;padding:0;font-size:14px;line-height:20px}
+html[data-ui="v2"] .search-field input::placeholder{color:var(--subtle)}
+html[data-ui="v2"] .search-field .icon{width:18px;height:18px}
+html[data-ui="v2"] .search-row{margin:0 0 24px}
+
+/* ---------- Переключатель ---------- */
+html[data-ui="v2"] .switch{width:36px;min-width:36px;height:36px}
+html[data-ui="v2"] .switch-track{width:36px;height:20px;padding:2px;border:0;border-radius:999px;background:var(--raised);transition:background-color 150ms var(--v2-ease)}
+html[data-ui="v2"] .switch-track:after{width:16px;height:16px;background:var(--text);box-shadow:0 1px 3px rgb(0 0 0/.16),0 1px 2px rgb(0 0 0/.08);transition:transform 150ms var(--v2-ease),background-color 150ms var(--v2-ease)}
+html[data-ui="v2"] .switch[aria-checked="true"] .switch-track{background:var(--accent)}
+html[data-ui="v2"] .switch[aria-checked="true"] .switch-track:after{transform:translateX(16px);background:var(--accent-ink)}
+html[data-ui="v2"] .switch:focus-visible{outline:0}
+html[data-ui="v2"] .switch:focus-visible .switch-track{box-shadow:var(--v2-ring)}
+
+/* ---------- Акценты, чипы, опасные действия ---------- */
+html[data-ui="v2"] .accent-option{width:40px;height:40px;border-color:var(--v2-border)}
+html[data-ui="v2"] .accent-option[aria-pressed="true"]{outline:0;border-color:var(--text);box-shadow:var(--v2-ring)}
+html[data-ui="v2"] .danger-row{min-height:56px;padding:16px 0;border-top:1px solid var(--line);font-weight:600}
+html[data-ui="v2"] .danger-row:hover{background:transparent;color:color-mix(in srgb,var(--danger) 80%,var(--text))}
+html[data-ui="v2"] .p6-chip,html[data-ui="v2"] .shields-chip{border-radius:999px;font-size:12px;line-height:18px;font-weight:500}
+
+/* ---------- Настройки: одна колонка, категории в боковой панели ---------- */
+html[data-ui="v2"] .settings-layout{display:block}
+html[data-ui="v2"] .settings-group-head{display:none}
+html[data-ui="v2"] .settings-group-head+.section-title,html[data-ui="v2"] .settings-group-head+* .section-title:first-child{margin-top:8px}
+html[data-ui="v2"] .settings-tabs{display:none}
+html[data-ui="v2"] .settings-empty{margin:24px 0;color:var(--muted)}
+
+/* ---------- Ширина окна (§8) ---------- */
+@media (max-width:1279px){html[data-ui="v2"]{--v2-sidebar:248px}}
+@media (max-width:999px) and (min-width:701px){
+  html[data-ui="v2"]{--v2-sidebar:72px}
+  html[data-ui="v2"] .sidebar{padding:20px 12px 16px}
+  html[data-ui="v2"] .sidebar .brand{justify-content:center;padding:0}
+  html[data-ui="v2"] .sidebar .brand-word,html[data-ui="v2"] .brand-version,html[data-ui="v2"] .nav-label,html[data-ui="v2"] .nav-chevron,html[data-ui="v2"] .nav-sub{display:none}
+  html[data-ui="v2"] .nav-link{justify-content:center;padding:10px}
+  html[data-ui="v2"] .sidebar-bottom .button{justify-content:center;padding:9px;font-size:0;gap:0}
+  html[data-ui="v2"] .page-main{padding:28px 24px 48px}
+  html[data-ui="v2"] .settings-tabs{display:flex}
+}
+@media (max-width:700px){
+  html[data-ui="v2"]{--v2-sidebar:0px}
+  html[data-ui="v2"] .sidebar{width:auto;padding:8px 12px;border-right:0;border-bottom:1px solid var(--line)}
+  html[data-ui="v2"] .brand-version,html[data-ui="v2"] .nav-chevron,html[data-ui="v2"] .nav-sub{display:none}
+  html[data-ui="v2"] .nav-list{margin-top:0}
+  html[data-ui="v2"] .sidebar .nav-link{min-height:34px;padding:0 12px;border-radius:999px;font-size:13px}
+  html[data-ui="v2"] .page-main{margin-left:0;padding:20px 16px 40px}
+  html[data-ui="v2"] .page-header{grid-template-columns:minmax(0,1fr)}
+  html[data-ui="v2"] .page-header .header-actions{grid-column:1;grid-row:auto;margin-top:16px}
+  html[data-ui="v2"] .page-header .header-actions .search-field{width:100%;max-width:none}
+  html[data-ui="v2"] .setting-row{grid-template-columns:minmax(0,1fr);gap:12px;padding:16px 0}
+  html[data-ui="v2"] .setting-row.switch-row{grid-template-columns:minmax(0,1fr) auto}
+  html[data-ui="v2"] .setting-row .select,html[data-ui="v2"] .setting-row .rooted-select,html[data-ui="v2"] .setting-row input.select{width:100%}
+  html[data-ui="v2"] .settings-tabs{display:flex}
+}
+/* Горизонтальные вкладки категорий настроек — только когда боковая панель узкая. */
+html[data-ui="v2"] .settings-tabs{gap:4px;margin:-4px 0 8px;overflow-x:auto;scrollbar-width:none}
+html[data-ui="v2"] .settings-tabs a{flex:none;padding:8px 12px;border-radius:6px;font-size:14px;line-height:20px;font-weight:600;color:var(--muted);white-space:nowrap}
+html[data-ui="v2"] .settings-tabs a:hover{color:var(--text);background:var(--v2-hover)}
+html[data-ui="v2"] .settings-tabs a[aria-current="true"]{color:var(--text);background:var(--v2-active)}
+
+/* ---------- Движение (§7): только opacity/transform, отключается вместе с режимами ---------- */
+@media (prefers-reduced-motion:reduce){html[data-ui="v2"] *{transition-duration:0s!important;animation-duration:0s!important}}
+html[data-ui="v2"][data-motion="none"] *{transition-duration:0s!important;animation-duration:0s!important}
+html[data-ui="v2"] .panel>[role="status"]:empty,html[data-ui="v2"] .panel>.status:empty{display:none}
+html[data-ui="v2"] .p6-note{margin:16px 0 4px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted);font-size:14px;line-height:20px}
 </style><script>(() => {
   "use strict";
   const preview = typeof window.__ROOTED_PREVIEW_RPC__ === "function";
@@ -4314,7 +4495,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   // Begin in <head>, before the first body paint, rather than after DOMContentLoaded.
   if (!booted) load();
 })();
-</script></head><body class="" data-page="hotkeys"><aside class="sidebar"><div class="brand"><span class="brand-word">Rooted</span></div><p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера"><a class="nav-link" href="rooted://settings" data-go="settings"><span class="nav-glow" aria-hidden="true"></span><span data-icon="settings" aria-hidden="true"></span><span class="nav-label">Настройки</span></a><a class="nav-link" href="rooted://import" data-go="import"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Импорт данных</span></a><a class="nav-link" href="rooted://passwords" data-go="passwords"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Пароли</span></a><a class="nav-link" href="rooted://hotkeys" data-go="hotkeys" aria-current="page"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Горячие клавиши</span></a><a class="nav-link" href="rooted://design" data-go="design"><span class="nav-glow" aria-hidden="true"></span><span data-icon="palette" aria-hidden="true"></span><span class="nav-label">Дизайн</span></a><a class="nav-link" href="rooted://automation" data-go="automation"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Automation API</span></a><a class="nav-link" href="rooted://modules" data-go="modules"><span class="nav-glow" aria-hidden="true"></span><span data-icon="modules" aria-hidden="true"></span><span class="nav-label">Модули</span></a><a class="nav-link" href="rooted://history" data-go="history"><span class="nav-glow" aria-hidden="true"></span><span data-icon="history" aria-hidden="true"></span><span class="nav-label">История</span></a><a class="nav-link" href="rooted://bookmarks" data-go="bookmarks"><span class="nav-glow" aria-hidden="true"></span><span data-icon="bookmark" aria-hidden="true"></span><span class="nav-label">Закладки</span></a><a class="nav-link" href="rooted://downloads" data-go="downloads"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Загрузки</span></a><a class="nav-link" href="rooted://shields" data-go="shields"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Блокировщик</span></a></nav><div class="sidebar-bottom"><a class="button" href="rooted://app/newtab.html" data-go="newtab"><span data-icon="plus" aria-hidden="true"></span>Новая вкладка</a><p class="sidebar-note">Всё на своём месте.</p></div><script>(()=>{try{const n=document.currentScript.parentNode.querySelector(".nav-list"),v=sessionStorage.getItem("rooted.sidebar.scroll");if(!n||v===null)return;n.scrollTop=Math.max(0,+v||0);const a=n.querySelector('[aria-current="page"]');if(a){const r=a.getBoundingClientRect(),b=n.getBoundingClientRect();if(r.top<b.top)n.scrollTop-=b.top-r.top;else if(r.bottom>b.bottom)n.scrollTop+=r.bottom-b.bottom;}}catch(_){}})()</script></aside><main class="page-main"><div class="page-inner"><header class="page-header"><h1 id="pageTitle">Горячие клавиши</h1><p id="pageSubtitle">Полная таблица действий браузера с мгновенным применением.</p></header><section class="hotkey-add"><div><strong>Добавить своё сочетание</strong><small>Одно действие может иметь несколько комбинаций.</small></div><select id="hotkeyAddAction" aria-label="Действие"></select><button class="hotkey-capture" id="hotkeyAddCapture" type="button">Нажать комбинацию</button></section><div class="p7-toolbar"><label class="search-field hotkey-search"><span data-icon="search" aria-hidden="true"></span><span class="sr-only">Поиск действия</span><input id="hotkeySearch" type="search" placeholder="Найти действие"></label><button class="button" id="hotkeyResetAll">Сбросить всё</button></div><div id="hotkeyConflict" class="status" hidden></div><div id="hotkeyTable" class="hotkey-table" aria-live="polite"></div></div></main><script>(() => {
+</script></head><body class="" data-page="hotkeys"><aside class="sidebar"><div class="brand"><span class="brand-mark" aria-hidden="true">R</span><span class="brand-word">Rooted</span><span class="brand-version" title="Версия ROOTED">8.9.9.7</span></div><p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера"><a class="nav-link" href="rooted://settings" data-go="settings" title="Настройки"><span class="nav-glow" aria-hidden="true"></span><span data-icon="settings" aria-hidden="true"></span><span class="nav-label">Настройки</span><span class="nav-chevron" aria-hidden="true"><span data-icon="chevron" aria-hidden="true"></span></span></a><div class="nav-sub" data-collapsed="true" aria-hidden="true"><div><a class="nav-sub-link settings-subnav-link" href="rooted://settings#s-main"><span data-icon="search" aria-hidden="true"></span><span>Основное</span></a><a class="nav-sub-link settings-subnav-link" href="rooted://settings#s-appearance"><span data-icon="palette" aria-hidden="true"></span><span>Внешний вид</span></a><a class="nav-sub-link settings-subnav-link" href="rooted://settings#s-ai"><span data-icon="automation" aria-hidden="true"></span><span>ИИ и модули</span></a><a class="nav-sub-link settings-subnav-link" href="rooted://settings#s-mcp"><span data-icon="modules" aria-hidden="true"></span><span>MCP-серверы</span></a><a class="nav-sub-link settings-subnav-link" href="rooted://settings#s-browser"><span data-icon="downloads" aria-hidden="true"></span><span>Загрузки и данные</span></a><a class="nav-sub-link settings-subnav-link" href="rooted://settings#s-danger"><span data-icon="trash" aria-hidden="true"></span><span>Сброс</span></a></div></div><a class="nav-link" href="rooted://import" data-go="import" title="Импорт данных"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Импорт данных</span></a><a class="nav-link" href="rooted://passwords" data-go="passwords" title="Пароли"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Пароли</span></a><a class="nav-link" href="rooted://hotkeys" data-go="hotkeys" title="Горячие клавиши" aria-current="page"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Горячие клавиши</span></a><a class="nav-link" href="rooted://design" data-go="design" title="Дизайн"><span class="nav-glow" aria-hidden="true"></span><span data-icon="palette" aria-hidden="true"></span><span class="nav-label">Дизайн</span></a><a class="nav-link" href="rooted://automation" data-go="automation" title="Automation API"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Automation API</span></a><a class="nav-link" href="rooted://modules" data-go="modules" title="Модули"><span class="nav-glow" aria-hidden="true"></span><span data-icon="modules" aria-hidden="true"></span><span class="nav-label">Модули</span></a><a class="nav-link" href="rooted://history" data-go="history" title="История"><span class="nav-glow" aria-hidden="true"></span><span data-icon="history" aria-hidden="true"></span><span class="nav-label">История</span></a><a class="nav-link" href="rooted://bookmarks" data-go="bookmarks" title="Закладки"><span class="nav-glow" aria-hidden="true"></span><span data-icon="bookmark" aria-hidden="true"></span><span class="nav-label">Закладки</span></a><a class="nav-link" href="rooted://downloads" data-go="downloads" title="Загрузки"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Загрузки</span></a><a class="nav-link" href="rooted://shields" data-go="shields" title="Блокировщик"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Блокировщик</span></a></nav><div class="sidebar-bottom"><a class="button" href="rooted://app/newtab.html" data-go="newtab"><span data-icon="plus" aria-hidden="true"></span>Новая вкладка</a><p class="sidebar-note">Всё на своём месте.</p></div><script>(()=>{try{const n=document.currentScript.parentNode.querySelector(".nav-list"),v=sessionStorage.getItem("rooted.sidebar.scroll");if(!n||v===null)return;n.scrollTop=Math.max(0,+v||0);const a=n.querySelector('[aria-current="page"]');if(a){const r=a.getBoundingClientRect(),b=n.getBoundingClientRect();if(r.top<b.top)n.scrollTop-=b.top-r.top;else if(r.bottom>b.bottom)n.scrollTop+=r.bottom-b.bottom;}}catch(_){}})()</script></aside><main class="page-main"><div class="page-inner"><header class="page-header"><h1 id="pageTitle">Горячие клавиши</h1><p id="pageSubtitle">Полная таблица действий браузера с мгновенным применением.</p></header><section class="hotkey-add"><div><strong>Добавить своё сочетание</strong><small>Одно действие может иметь несколько комбинаций.</small></div><select id="hotkeyAddAction" aria-label="Действие"></select><button class="hotkey-capture" id="hotkeyAddCapture" type="button">Нажать комбинацию</button></section><div class="p7-toolbar"><label class="search-field hotkey-search"><span data-icon="search" aria-hidden="true"></span><span class="sr-only">Поиск действия</span><input id="hotkeySearch" type="search" placeholder="Найти действие"></label><button class="button" id="hotkeyResetAll">Сбросить всё</button></div><div id="hotkeyConflict" class="status" hidden></div><div id="hotkeyTable" class="hotkey-table" aria-live="polite"></div></div></main><script>(() => {
   "use strict";
   const R = window.RootedUI,
     $ = (id) => document.getElementById(id),
@@ -4722,12 +4903,16 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
     try {
       const subnav = document.querySelector(".settings-subnav");
       if (subnav) {
-        const links = [...subnav.querySelectorAll("[data-snav]")];
-        const groups = links
-          .map((a) => document.getElementById(a.dataset.snav))
+        // UI v2: categories are sub-items of the sidebar (.settings-subnav) plus a
+        // horizontal copy (.settings-tabs) for narrow windows; both drive one state.
+        const links = [...document.querySelectorAll(".settings-subnav [data-snav], .settings-tabs [data-snav]")];
+        const groups = [...new Set(links.map((a) => a.dataset.snav))]
+          .map((id) => document.getElementById(id))
           .filter(Boolean);
         const mark = (id) => {
           links.forEach(a=>a.setAttribute("aria-current",String(a.dataset.snav===id)));
+          const crumb = $("settingsCrumb"), named = links.find((a) => a.dataset.snav === id);
+          if (crumb && named) crumb.textContent = named.textContent.trim();
           // Category navigation is a single pane; search temporarily shows matches across all panes.
           if(!$("settingsSearch")?.value.trim())groups.forEach(g=>g.hidden=g.id!==id);
         };
@@ -4840,8 +5025,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
                 const any = shown > 0;
                 g.hidden = !any;
                 if (any) visibleGroups++;
-                const link = links.find((a) => a.dataset.snav === g.id);
-                if (link) link.classList.toggle("is-dim", !any);
+                links.filter((a) => a.dataset.snav === g.id).forEach((link) => link.classList.toggle("is-dim", !any));
               }
               if (empty) empty.hidden = visibleGroups > 0;
               if (!q) {
