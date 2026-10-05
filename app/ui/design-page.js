@@ -384,9 +384,53 @@
   }
   const COMPUTED_PROPERTIES=["display","position","inset","z-index","box-sizing","width","min-width","max-width","height","min-height","max-height","margin","padding","gap","order","overflow","opacity","visibility","color","background","border","border-radius","box-shadow","backdrop-filter","filter","transform","transform-origin","transition","animation","font","font-size","font-weight","line-height","letter-spacing","text-align"];
   function inspectorPage(){const prefix=selectedElement.split(".")[0];if(prefix==="chrome")return"index.html";if(prefix==="error")return"error.html";if(prefix==="ai")return"ai.html";if(prefix==="newtab")return"newtab.html";if(prefix==="popup")return"menu.html";const byScope={settings:"settings.html",design:"design.html",newtab:"newtab.html",ai:"ai.html",error:"error.html",errorOffline:"error.html",errorDns:"error.html",errorTimeout:"error.html",errorTls:"error.html",errorConnection:"error.html",errorBlocked:"error.html",errorHttp:"error.html",errorOther:"error.html",popup:"menu.html"};return byScope[selectedScope]||"settings.html";}
+  // Many element IDs (tabs, favicons, suggestion rows…) only exist once the
+  // native side has pushed state, so a freshly loaded preview page has none of
+  // them. Build a throw-away element chain that matches the selector (reusing
+  // the deepest ancestor that already exists), read its computed style and
+  // remove it again. Pseudo-classes/elements are ignored for the sample.
+  function inspectorSample(doc,selector){
+    const first=String(selector||"").split(",")[0].replace(/::?[\w-]+(\((?:[^()]|\([^()]*\))*\))?/g,"").trim();if(!first)return null;
+    const tokens=first.replace(/\s*([>+~])\s*/g," $1 ").split(/\s+/).filter(Boolean),parts=[];let combinator=" ";
+    for(const token of tokens){if(token===">"||token==="+"||token==="~"){combinator=token;continue;}parts.push({sel:token,combinator});combinator=" ";}
+    if(!parts.length)return null;
+    const parse=(sel)=>{const out={tag:"",id:"",classes:[],attrs:[]};const tag=sel.match(/^[a-zA-Z][\w-]*|^\*/);if(tag&&tag[0]!=="*")out.tag=tag[0].toLowerCase();
+      for(const m of sel.matchAll(/#([\w-]+)/g))out.id=m[1];for(const m of sel.matchAll(/\.([\w-]+)/g))out.classes.push(m[1]);
+      for(const m of sel.matchAll(/\[\s*([\w-]+)\s*(?:[~|^$*]?=\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]*)))?\s*\]/g))out.attrs.push([m[1],m[2]??m[3]??m[4]??""]);return out;};
+    const reverts=[],created=[];
+    const decorate=(el,spec)=>{for(const c of spec.classes)if(!el.classList.contains(c)){el.classList.add(c);reverts.push(()=>el.classList.remove(c));}
+      for(const [k,v] of spec.attrs)if(!el.hasAttribute(k)){el.setAttribute(k,v);reverts.push(()=>el.removeAttribute(k));}
+      if(spec.id&&!el.id){el.id=spec.id;reverts.push(()=>el.removeAttribute("id"));}};
+    const prefix=(n)=>parts.slice(0,n+1).map((p,i)=>(i?(p.combinator===" "?" ":` ${p.combinator} `):"")+p.sel).join("");
+    let anchor=null,start=0;
+    for(let i=parts.length-1;i>=0;i--){try{anchor=doc.querySelector(prefix(i));}catch(_){anchor=null;}if(anchor){start=i+1;break;}}
+    const cleanup=()=>{for(const el of created.reverse())el.remove();for(const undo of reverts.reverse())undo();};
+    try{
+      if(!anchor){
+        // Nothing of the chain exists yet. Reuse the last compound whose #id is
+        // on the page; the compounds before it (and, without an id, all but the
+        // target) are approximated by decorating <html>/<body> (`body.chrome`,
+        // `.chrome`, `html[data-…]`), which is where these pages put state.
+        if(!doc.body)return null;
+        let idIndex=-1;for(let i=parts.length-1;i>=0;i--){const spec=parse(parts[i].sel);if(spec.id&&doc.getElementById(spec.id)){idIndex=i;break;}}
+        const outer=(i)=>{const spec=parse(parts[i].sel);decorate(spec.tag==="html"?doc.documentElement:doc.body,spec);};
+        if(idIndex>=0){anchor=doc.getElementById(parse(parts[idIndex].sel).id);for(let i=0;i<idIndex;i++)outer(i);decorate(anchor,parse(parts[idIndex].sel));start=idIndex+1;}
+        else{anchor=doc.body;start=parts.length-1;for(let i=0;i<start;i++)outer(i);const last=parse(parts[start].sel);if(last.tag==="html"||last.tag==="body"){const el=last.tag==="html"?doc.documentElement:doc.body;decorate(el,last);return {node:el,cleanup};}}
+      }
+      let current=anchor;
+      for(let i=start;i<parts.length;i++){
+        const spec=parse(parts[i].sel),el=doc.createElement(spec.tag&&!/^(html|body|head)$/.test(spec.tag)?spec.tag:"div");
+        if(spec.id&&!doc.getElementById(spec.id))el.id=spec.id;for(const c of spec.classes)el.classList.add(c);for(const [k,v] of spec.attrs)el.setAttribute(k,v);
+        if((parts[i].combinator==="+"||parts[i].combinator==="~")&&current.parentNode&&current!==doc.body)current.after(el);else current.append(el);
+        if(i===start||!created.length||!created[0].contains(el))created.push(el);
+        current=el;
+      }
+      return {node:current,cleanup};
+    }catch(_){cleanup();return null;}
+  }
   let inspectorSerial=0;
   function refreshCurrentElementCss(){if($("elementCurrentCss").closest('.design-card')?.hidden)return;const output=$("elementCurrentCss"),frame=$("elementInspectorFrame"),serial=++inspectorSerial,selector=elements[selectedElement];output.value="Загружаем фактический CSS…";const file=inspectorPage(),url=location.protocol==="rooted:"?`${location.protocol}//${location.host}/${file}`:file;
-    const read=()=>setTimeout(()=>{if(serial!==inspectorSerial)return;try{const doc=frame.contentDocument,win=frame.contentWindow;win.RootedDesign?.preview?.(draft);const node=doc?.querySelector(selector);if(!node){output.value=`${selector} {\n  /* Элемент отсутствует на странице ${file} */\n}`;return;}const style=win.getComputedStyle(node),lines=COMPUTED_PROPERTIES.map(name=>[name,style.getPropertyValue(name).trim()]).filter(([,v])=>v&&v!=="none"&&v!=="normal"&&v!=="auto").map(([k,v])=>`  ${k}: ${v};`);output.value=`${selector} {\n${lines.join("\n")||"  /* Нет нестандартных computed-значений */"}\n}`;}catch(e){output.value=`${selector} {\n  /* Не удалось прочитать стили страницы ${file}: ${e.message} */\n}`;}},140);
+    const read=()=>setTimeout(()=>{if(serial!==inspectorSerial)return;try{const doc=frame.contentDocument,win=frame.contentWindow;win.RootedDesign?.preview?.(draft);let node=null;try{node=doc?.querySelector(selector)}catch(_){}let sample=null;if(!node&&doc){sample=inspectorSample(doc,selector);node=sample?.node||null;}if(!node){output.value=`${selector} {\n  /* Элемент отсутствует на странице ${file} */\n}`;return;}try{const style=win.getComputedStyle(node),lines=COMPUTED_PROPERTIES.map(name=>[name,style.getPropertyValue(name).trim()]).filter(([,v])=>v&&v!=="none"&&v!=="normal"&&v!=="auto").map(([k,v])=>`  ${k}: ${v};`);const note=sample?`  /* Элемент создаётся динамически (вкладки, подсказки, списки), поэтому стиль рассчитан на временном образце внутри ${file} */\n`:"";output.value=`${selector} {\n${note}${lines.join("\n")||"  /* Нет нестандартных computed-значений */"}\n}`;}finally{sample?.cleanup();}}catch(e){output.value=`${selector} {\n  /* Не удалось прочитать стили страницы ${file}: ${e.message} */\n}`;}},140);
     if(frame.getAttribute("src")===url&&frame.contentDocument?.readyState==="complete")read();else{frame.onload=read;frame.src=url;}}
   function loadElement() {
     const item = scopeDoc(selectedScope, false).elements?.[selectedElement] || {};
