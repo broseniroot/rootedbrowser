@@ -406,12 +406,16 @@
     try {
       const subnav = document.querySelector(".settings-subnav");
       if (subnav) {
-        const links = [...subnav.querySelectorAll("[data-snav]")];
-        const groups = links
-          .map((a) => document.getElementById(a.dataset.snav))
+        // UI v2: categories are sub-items of the sidebar (.settings-subnav) plus a
+        // horizontal copy (.settings-tabs) for narrow windows; both drive one state.
+        const links = [...document.querySelectorAll(".settings-subnav [data-snav], .settings-tabs [data-snav]")];
+        const groups = [...new Set(links.map((a) => a.dataset.snav))]
+          .map((id) => document.getElementById(id))
           .filter(Boolean);
         const mark = (id) => {
           links.forEach(a=>a.setAttribute("aria-current",String(a.dataset.snav===id)));
+          const crumb = $("settingsCrumb"), named = links.find((a) => a.dataset.snav === id);
+          if (crumb && named) crumb.textContent = named.textContent.trim();
           // Category navigation is a single pane; search temporarily shows matches across all panes.
           if(!$("settingsSearch")?.value.trim())groups.forEach(g=>g.hidden=g.id!==id);
         };
@@ -524,8 +528,7 @@
                 const any = shown > 0;
                 g.hidden = !any;
                 if (any) visibleGroups++;
-                const link = links.find((a) => a.dataset.snav === g.id);
-                if (link) link.classList.toggle("is-dim", !any);
+                links.filter((a) => a.dataset.snav === g.id).forEach((link) => link.classList.toggle("is-dim", !any));
               }
               if (empty) empty.hidden = visibleGroups > 0;
               if (!q) {

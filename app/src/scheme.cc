@@ -187,6 +187,7 @@ std::string MimeFor(const std::string& path) {
   if (ends(".webp")) return "image/webp";
   if (ends(".webm")) return "video/webm";
   if (ends(".mp4")) return "video/mp4";
+  if (ends(".woff2")) return "font/woff2";
   if (ends(".ico")) return "image/x-icon";
   if (ends(".json")) return "application/json";
   if (ends(".md")) return "text/markdown";
@@ -285,7 +286,7 @@ CefRefPtr<CefResourceHandler> UiSchemeFactory::Create(
     else if(host=="passwords")path="/password-manager.html";
     else path="/"+host+".html";
   }
-  static const std::set<std::string> files={"/omnibox-core.js","/omnibox-worker.js","/omnibox.js","/omnibox-popup.html","/omnibox-popup.js","/omnibox.css","/downloads.js","/rooted-transfer-extension.zip","/password-manager.html","/password-manager.css","/password-manager.js","/password-fill.js","/index.html","/app.css","/app.js","/newtab.html","/data.html","/history.html","/bookmarks.html","/settings.html","/downloads.html","/menu.html","/session.html","/confirm.html","/error.html","/logo-round.png","/logo-strip.png","/common.js","/ai.html","/ai.css","/ai.js","/api-contract.generated.js","/rooted-api.catalog.json","/ai-core.js","/ai-runtime.js","/agent-runtime.js","/downloads-popup.html","/providers.html","/providers.js","/providers.css","/ai-state.js","/greeting.js","/markdown-it.min.js","/model-catalog.js","/model-picker.js","/chat-view.js","/markdown-worker.js","/drilldown.js","/lightbox.js","/shields.html","/shields-popup.html","/design.html","/design-page.js","/automation.html","/modules.html","/import.html","/hotkeys.html","/automation-openapi.json","/rooted-automation-api.md","/rooted-module-api.md","/rooted-module-manifest.schema.json","/phase6-docs.zip","/rooted-design-api.md","/rooted-design-docs.zip","/rooted-design-theme.schema.json","/bg-topo.svg","/bg-dunes.svg","/bg-bloom.svg","/bg-nebula.webm","/bg-ember.webm","/bg-aurora.webm"};
+  static const std::set<std::string> files={"/omnibox-core.js","/omnibox-worker.js","/omnibox.js","/omnibox-popup.html","/omnibox-popup.js","/omnibox.css","/downloads.js","/rooted-transfer-extension.zip","/password-manager.html","/password-manager.css","/password-manager.js","/password-fill.js","/index.html","/app.css","/app.js","/newtab.html","/data.html","/history.html","/bookmarks.html","/settings.html","/downloads.html","/menu.html","/session.html","/confirm.html","/error.html","/logo-round.png","/logo-strip.png","/common.js","/ai.html","/ai.css","/ai.js","/api-contract.generated.js","/rooted-api.catalog.json","/ai-core.js","/ai-runtime.js","/agent-runtime.js","/downloads-popup.html","/providers.html","/providers.js","/providers.css","/ai-state.js","/greeting.js","/markdown-it.min.js","/model-catalog.js","/model-picker.js","/chat-view.js","/markdown-worker.js","/drilldown.js","/lightbox.js","/shields.html","/shields-popup.html","/design.html","/design-page.js","/automation.html","/modules.html","/import.html","/hotkeys.html","/automation-openapi.json","/rooted-automation-api.md","/rooted-module-api.md","/rooted-module-manifest.schema.json","/phase6-docs.zip","/rooted-design-api.md","/rooted-design-docs.zip","/rooted-design-theme.schema.json","/bg-topo.svg","/bg-dunes.svg","/bg-bloom.svg","/bg-nebula.webm","/bg-ember.webm","/bg-aurora.webm","/inter-rooted.woff2"};
   if(!files.count(path))return nullptr;
 
   const std::wstring file = root_ + Utf8ToWide(path);
@@ -310,9 +311,15 @@ CefRefPtr<CefResourceHandler> UiSchemeFactory::Create(
   // No-Cache for internal pages: otherwise Chromium serves stale chrome HTML
   // across rebuilds (UI "does not change" after a fresh build).
   CefResponse::HeaderMap headers;
-  headers.insert(std::make_pair("Cache-Control", "no-store, no-cache, must-revalidate"));
-  headers.insert(std::make_pair("Pragma", "no-cache"));
-  headers.insert(std::make_pair("Expires", "0"));
+  // UI v2 font: requested cross-origin from rooted://settings etc. (the scheme is
+  // CORS-enabled, so fonts need ACAO) and cached so pages do not re-swap glyphs.
+  const bool font = mime == "font/woff2";
+  if (font) headers.insert({"Access-Control-Allow-Origin", "*"});
+  headers.insert(std::make_pair("Cache-Control", font ? "max-age=86400" : "no-store, no-cache, must-revalidate"));
+  if (!font) {
+    headers.insert(std::make_pair("Pragma", "no-cache"));
+    headers.insert(std::make_pair("Expires", "0"));
+  }
   headers.insert({"X-Content-Type-Options","nosniff"});
   const std::string connect=path=="/automation.html"?"ws://127.0.0.1:*":"'none'";
   headers.insert({"Content-Security-Policy","default-src 'self' rooted:; script-src 'self' rooted://app 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' rooted: data: https:; img-src 'self' rooted: data: blob: https: http:; media-src 'self' rooted: data: blob: https: http:; worker-src 'self' rooted://app; connect-src "+connect+"; object-src 'none'; base-uri 'none'; frame-src 'self' rooted://app; frame-ancestors rooted://app rooted://history rooted://bookmarks rooted://settings rooted://downloads rooted://shields rooted://design rooted://automation rooted://modules rooted://import rooted://hotkeys rooted://passwords"});
