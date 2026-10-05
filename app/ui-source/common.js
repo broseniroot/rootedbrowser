@@ -597,7 +597,7 @@
     const nav = document.querySelector(".sidebar .nav-list");
     if (nav) {
       const page = document.body.dataset.page;
-      const section = page === "data"
+      const section = page === "providers" ? "settings" : page === "data"
         ? window.__ROOTED_PREVIEW_TAB__ || new URLSearchParams(location.search).get("tab") || (location.hostname === "bookmarks" ? "bookmarks" : "history")
         : page;
       sectionActive(section);
@@ -944,9 +944,100 @@
     );
   }
 
+  // UI v2 (§14): короткий выбор из 2–4 вариантов — сегменты, тема — карточки
+  // с мини-превью. Нативный select по-прежнему источник истины (тот же класс
+  // rooted-select-native, те же value/selectedIndex/change), меняется только вид.
+  function choiceKind(select) {
+    if (document.documentElement.dataset.ui !== "v2") return "";
+    if (select.dataset.uiChoice) return select.dataset.uiChoice;
+    if (!select.closest(".setting-row, .notification-field") || select.closest("dialog, .rp-palette")) return "";
+    const options = [...select.options];
+    if (options.length < 2 || options.length > 4 || select.querySelector("optgroup")) return "";
+    const lengths = options.map((o) => textOf(o).length);
+    if (lengths.some((n) => n > 30) || lengths.reduce((a, b) => a + b, 0) > 44) return "";
+    return "segment";
+  }
+  function choice(select, kind) {
+    const cards = kind === "cards";
+    const wrap = span(cards ? "rooted-choice" : "rooted-segment");
+    wrap.setAttribute("role", "radiogroup");
+    const owner = select.id ? document.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(select.id) : select.id) + '"]') : null;
+    const named = select.getAttribute("aria-label") || (owner ? (owner.querySelector("strong") || owner).textContent.replace(/\s+/g, " ").trim() : "");
+    if (named) wrap.setAttribute("aria-label", named);
+    select.replaceWith(wrap);
+    wrap.append(select);
+    select.classList.add("rooted-select-native");
+    select.setAttribute("aria-hidden", "true");
+    select.tabIndex = -1;
+    const buttons = () => [...wrap.querySelectorAll(":scope > button")];
+    function render() {
+      buttons().forEach((b) => b.remove());
+      for (const option of select.options) {
+        if (cards && option.disabled && option.index !== select.selectedIndex) continue;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("role", "radio");
+        b.dataset.index = String(option.index);
+        b.dataset.value = option.value;
+        b.disabled = option.disabled;
+        if (cards) {
+          const art = span("rooted-choice-art");
+          art.dataset.art = option.value;
+          art.innerHTML = '<i></i><i></i><i></i><i></i>';
+          b.append(art, span("rooted-choice-label", textOf(option)));
+        } else b.textContent = textOf(option);
+        b.addEventListener("click", () => pick(option.index, false));
+        wrap.append(b);
+      }
+      sync();
+    }
+    function sync() {
+      for (const b of buttons()) {
+        const on = Number(b.dataset.index) === select.selectedIndex;
+        b.setAttribute("aria-checked", String(on));
+        b.tabIndex = on ? 0 : -1;
+        b.disabled = !!select.disabled || !!select.options[Number(b.dataset.index)]?.disabled;
+      }
+      if (!buttons().some((b) => b.tabIndex === 0)) { const first = buttons().find((b) => !b.disabled); if (first) first.tabIndex = 0; }
+      wrap.dataset.disabled = String(!!select.disabled);
+    }
+    function pick(index, focus) {
+      const option = select.options[index];
+      if (!option || option.disabled || select.disabled) return;
+      if (select.selectedIndex !== index) {
+        indexHook.set.call(select, index);
+        sync();
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (focus) wrap.querySelector('button[data-index="' + index + '"]')?.focus();
+    }
+    wrap.addEventListener("keydown", (event) => {
+      const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+      if (!(event.key in keys) && event.key !== "Home" && event.key !== "End") return;
+      const live = buttons().filter((b) => !b.disabled);
+      if (!live.length) return;
+      event.preventDefault();
+      const at = live.findIndex((b) => b === document.activeElement);
+      const next = event.key === "Home" ? live[0] : event.key === "End" ? live[live.length - 1] : live[(Math.max(0, at) + keys[event.key] + live.length) % live.length];
+      pick(Number(next.dataset.index), true);
+    });
+    select.addEventListener("focus", () => wrap.querySelector('button[tabindex="0"]')?.focus({ preventScroll: true }));
+    select.addEventListener("change", sync);
+    new MutationObserver(render).observe(select, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["disabled", "label", "selected"] });
+    Object.defineProperty(select, "value", { configurable: true, get() { return valueHook.get.call(this); }, set(next) { valueHook.set.call(this, next); sync(); } });
+    Object.defineProperty(select, "selectedIndex", { configurable: true, get() { return indexHook.get.call(this); }, set(next) { indexHook.set.call(this, next); sync(); } });
+    const instance = { select, wrap, trigger: null, pop: null, open() {}, close() {}, refresh: render };
+    registry.set(select, instance);
+    render();
+    return instance;
+  }
+
   function upgrade(select) {
     if (registry.has(select)) return registry.get(select);
     if (!eligible(select)) return null;
+    const kind = choiceKind(select);
+    if (kind) return choice(select, kind);
 
     // Ширину снимаем до замены: если нативный список тянулся на всю строку,
     // кнопка-триггер должна вести себя так же.
