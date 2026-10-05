@@ -349,9 +349,13 @@ class MenuClient : public CefClient, public CefLifeSpanHandler {
 // ---------------------------------------------------------------------------
 // DownloadClient: saves files to %USERPROFILE%\Downloads\RootedBrowser
 // (Telegram-style app subfolder) and notifies the chrome UI.
+// One registry per process (DOWNLOADS-STALL-ANALYSIS, causes A/B/D): a
+// download outlives its tab and window; CEF only reports it through the
+// client of the browser that started it, so that browser is kept alive
+// (hidden, detached from any window) until the download is finished.
 class DownloadClient : public CefClient, public CefDownloadHandler {
  public:
-  explicit DownloadClient(RootedShell* shell) : shell_(shell) {}
+  static DownloadClient* Get();
 
   CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
 
@@ -369,10 +373,38 @@ class DownloadClient : public CefClient, public CefDownloadHandler {
   std::map<int,std::string> states;
   std::map<int,std::string> live;
   std::map<int,std::wstring> paths;
+  std::map<int,int> sources;  // download id -> source browser id
   // «Сохранить как…» просит системный диалог ровно для одной загрузки.
   void PromptNext(){prompt_next_=true;}
+  // start/progress/paused only; an interrupted item waits for «Повторить».
+  bool IsActive(int id) const;
+  int ActiveCount() const;
+  // The browser still delivers updates for a download worth waiting for.
+  bool BrowserBusy(int browser_id) const;
+  // Takes a closed tab's browser off its window; false = close it normally.
+  bool Keep(CefRefPtr<CefBrowser> browser);
+  void BrowserGone(int browser_id);
+  bool Control(int id, const std::string& action);
+  // «Убрать» for a row that is not active: cancels a waiting item.
+  bool Forget(int id);
+  // «Повторить» for an item that cannot Resume(): a new request from the
+  // original address into the same row and file (fresh signed GitHub links).
+  bool Restart(int id);
+  void RetryStuck(int id);
+  bool CanRetry(int id, const std::string& reason) const;
+  std::string LiveJson(int* count) const;
+  // Last window closes: cancel, record final status, release kept browsers.
+  void Shutdown();
  private:
-  RootedShell* shell_;
+  DownloadClient() = default;
+  void Finish(int id, uint32_t item);
+  void ReleaseIdle();
+  std::map<int,CefRefPtr<CefBrowser>> kept_;  // browser id -> hidden browser
+  struct Origin{std::string url;CefRefPtr<CefBrowser> browser;bool incognito=false;};
+  std::map<int,Origin> origins_;  // download id -> where it came from
+  struct Again{int id=0;std::wstring path;int browser_id=0;};
+  std::map<std::string,Again> restarts_;  // original url -> row waiting for OnBeforeDownload
+  HWND keeper_=nullptr;
   bool prompt_next_=false;
 
   IMPLEMENT_REFCOUNTING(DownloadClient);
@@ -522,6 +554,9 @@ class RootedShell {
   void ShowDevTools(int inspectX=-1,int inspectY=-1);
   void PromptNextDownload();  // следующая загрузка спросит путь
   HWND NativeWindow() const {return main_window_;}
+  bool IsClosing() const {return closing_;}
+  // Last live window + running downloads: closing it cancels them.
+  bool ExitCancelsDownloads() const;
   CefRect NativeChromeRect() const {return ChromeRect();}
   void ComposeAI(const std::string& text);
   bool AskFromOmnibox(const std::string& text,const std::string& request_id);
@@ -542,7 +577,7 @@ class RootedShell {
   // Opens a fresh Rooted window with |url| via the WM_COPYDATA handoff.
   void NewWindowWithUrl(const std::string& url);
   // Transient download toast/event to the chrome UI page.
-  void PushDownloadEvent(const std::string& json);
+  static void PushDownloadEvent(const std::string& json);
   // Opens a finished download file by storage id.
   void OpenDownload(int id);
   void OnFavicon(int64_t id, std::string icon_url);
@@ -617,7 +652,7 @@ class RootedShell {
   // Дочерние панели, привязанные к тулбару: боковая панель ИИ,
   // загрузки и (V6.7) меню щитов текущего сайта.
   enum class PanelKind { Ai, Downloads, Shields };
-  CefRefPtr<CefDownloadHandler> DownloadsHandler() { return download_client_; }
+  CefRefPtr<CefDownloadHandler> DownloadsHandler() { return CefRefPtr<CefDownloadHandler>(DownloadClient::Get()); }
   static void NotifyAIConfig();
   void ToggleAI();
   void SetAIVisible(bool visible);
@@ -646,10 +681,16 @@ class RootedShell {
   std::string pending_ai_prompt_;
   bool DownloadControl(int id, const std::string& action);
   std::string AllDownloadsJson();
+  // 1 removed, 0 failed (file/row), -1 still active.
+  static int RemoveDownloadRow(int id, bool delete_file);
+  static void ClearDownloadRows(bool delete_files);
+  static void DownloadSourceClosed(CefRefPtr<CefBrowser> browser);
+  static bool KeepDownloadSource(CefRefPtr<CefBrowser> browser);
+  static int ActiveDownloads();
+  static void ShutdownDownloads();
   int NavVersion(int id) { auto s=OwnerForTab(id); return s?s->Find(id)->nav_version:-1; }
  private:
   CefRefPtr<CefBrowser> ai_browser_, downloads_browser_, shields_browser_;
-  CefRefPtr<DownloadClient> download_client_;
   bool ai_ready_=false,downloads_ready_=false,shields_ready_=false;
   int toolbar_motion_serial_=0;
   std::vector<std::string> pending_ai_events_;
@@ -760,4 +801,5 @@ class RootedShell {
   double page_zoom_level_ = 0.0;
   int last_zoom_ = -1;  // last pushed IsZoomed state, -1 = unknown
   bool closing_ = false;
+  int overlay_height_css_ = 240;  // close confirm grows for the downloads line
 };

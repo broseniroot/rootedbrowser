@@ -37,6 +37,8 @@ struct DownloadRec {
   std::string status = "completed";
   long long received = 0;
   long long total = 0;
+  std::string reason;  // interrupted only: network/server/expired/detached/...
+  std::string url;     // original http(s) address for «Повторить» from scratch
 };
 
 struct G {
@@ -167,8 +169,11 @@ void LoadIfEmpty() {
         rec.path = GetStr(d, "path");
         rec.at = ReadEpoch(d, "at");
         rec.status = GetStr(d, "status"); if(rec.status.empty()) rec.status="completed";
-        if(rec.status=="progress"||rec.status=="paused"||rec.status=="start")rec.status="interrupted";
+        rec.reason = rec.status=="interrupted" ? GetStr(d, "reason") : std::string();
+        // The process ended before the download did (crash, kill, exit deadline).
+        if(rec.status=="progress"||rec.status=="paused"||rec.status=="start"){rec.status="interrupted";rec.reason="restart";}
         rec.received = ReadEpoch(d, "received"); rec.total = ReadEpoch(d, "total");
+        rec.url = GetStr(d, "url");
         st.downloads.push_back(rec);
       }
     }
@@ -878,7 +883,9 @@ void SaveDownloads() {
             EscapeJson(rec.path) + "\",\"at\":" +
             std::to_string(rec.at) + ",\"status\":\"" + EscapeJson(rec.status) +
             "\",\"received\":" + std::to_string(rec.received) +
-            ",\"total\":" + std::to_string(rec.total) + "}";
+            ",\"total\":" + std::to_string(rec.total) +
+            (rec.reason.empty() ? std::string() : ",\"reason\":\"" + EscapeJson(rec.reason) + "\"") +
+            (rec.url.empty() ? std::string() : ",\"url\":\"" + EscapeJson(rec.url) + "\"") + "}";
   }
   json += "]}";
   std::ofstream f(st.dir + L"\\downloads.json",
@@ -891,16 +898,21 @@ void RootedStorage::AddDownload(int id, const std::string& name,
   UpsertDownload(id,name,path,"completed");
 }
 void RootedStorage::UpsertDownload(int id,const std::string& name,const std::string& path,
-                                   const std::string& status,long long received,long long total){
+                                   const std::string& status,long long received,long long total,
+                                   const std::string& reason){
   LoadIfEmpty();auto it=std::find_if(g().downloads.begin(),g().downloads.end(),[&](const DownloadRec&d){return d.id==id;});
   if(it==g().downloads.end()){g().downloads.push_back({});it=std::prev(g().downloads.end());it->id=id;it->at=static_cast<long long>(::time(nullptr));}
-  if(!name.empty())it->name=name;if(!path.empty())it->path=path;if(!status.empty())it->status=status;it->received=received;it->total=total;SaveDownloads();
+  if(!name.empty())it->name=name;if(!path.empty())it->path=path;if(!status.empty()){it->status=status;it->reason=status=="interrupted"?reason:std::string();}it->received=received;it->total=total;SaveDownloads();
 }
-bool RootedStorage::RemoveDownload(int id,bool delete_file){LoadIfEmpty();auto&v=g().downloads;auto it=std::find_if(v.begin(),v.end(),[&](const DownloadRec&d){return d.id==id;});if(it==v.end()||it->status=="progress"||it->status=="paused"||it->status=="start")return false;if(delete_file&&!it->path.empty()){std::error_code ec;std::filesystem::remove(CefString(it->path).ToWString(),ec);if(ec)return false;}v.erase(it);SaveDownloads();return true;}
-void RootedStorage::ClearDownloads(bool delete_files){
+void RootedStorage::SetDownloadUrl(int id,const std::string& url,bool restarted){
+  LoadIfEmpty();for(auto& d:g().downloads)if(d.id==id){d.url=url;if(restarted)d.at=static_cast<long long>(::time(nullptr));SaveDownloads();return;}
+}
+std::string RootedStorage::DownloadUrl(int id){LoadIfEmpty();for(const auto& d:g().downloads)if(d.id==id)return d.url;return std::string();}
+bool RootedStorage::RemoveDownload(int id,bool delete_file){LoadIfEmpty();auto&v=g().downloads;auto it=std::find_if(v.begin(),v.end(),[&](const DownloadRec&d){return d.id==id;});if(it==v.end())return false;if(delete_file&&!it->path.empty()){std::error_code ec;std::filesystem::remove(CefString(it->path).ToWString(),ec);if(ec)return false;}v.erase(it);SaveDownloads();return true;}
+void RootedStorage::ClearDownloads(bool delete_files,const std::vector<int>& keep){
   LoadIfEmpty();auto& rows=g().downloads;
   rows.erase(std::remove_if(rows.begin(),rows.end(),[&](const DownloadRec& d){
-    if(d.status=="progress"||d.status=="paused"||d.status=="start")return false;
+    if(std::find(keep.begin(),keep.end(),d.id)!=keep.end())return false;
     if(delete_files&&!d.path.empty()){std::error_code ec;std::filesystem::remove(CefString(d.path).ToWString(),ec);if(ec)return false;}
     return true;
   }),rows.end());SaveDownloads();
@@ -919,6 +931,9 @@ std::string RootedStorage::DownloadsJson() {
             std::to_string(it->at) + ",\"status\":\"" + EscapeJson(it->status) +
             "\",\"received\":" + std::to_string(it->received) +
             ",\"total\":" + std::to_string(it->total) +
+            (it->reason.empty() ? std::string() : ",\"reason\":\"" + EscapeJson(it->reason) + "\"") +
+            // A stored row can start again from its original address (plan point 6).
+            (it->status=="interrupted" && it->reason!="blocked" && !it->url.empty() ? ",\"retry\":true" : "") +
             // Round 8: the popup shows «Удалено» for files missing on disk.
             ",\"exists\":" + ((!it->path.empty() && GetFileAttributesW(CefString(it->path).ToWString().c_str()) != INVALID_FILE_ATTRIBUTES) ? "true" : "false") + "}";
   }

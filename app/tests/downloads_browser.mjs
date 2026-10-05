@@ -9,17 +9,17 @@ const output=process.env.ROOTED_TEST_OUTPUT||'/tmp/rooted-download-tests';await 
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});const results=[];
 async function test(name,run){try{await run();results.push({name,ok:true});console.log('PASS',name)}catch(e){results.push({name,ok:false,error:e.stack});console.log('FAIL',name,e.message)}}
 const start={id:1,name:'fixture.zip',path:'C:\\Downloads\\fixture.zip',state:'progress',percent:20,received:200,total:1000,speed:100,remaining:8};
-async function fixture(popup,{delayed=false,saved=[],live=[start]}={}){
+async function fixture(popup,{delayed=false,saved=[],live=[start],removeResult={removed:true}}={}){
  const context=await browser.newContext({viewport:{width:popup?460:1100,height:760}});
  await context.route('**/*',async route=>{const file=new URL(route.request().url()).pathname.slice(1)||'downloads.html';try{let body=await fs.readFile(path.join(app,'ui',file));if(file.endsWith('.html'))body=Buffer.from(body.toString().replaceAll('rooted://app/downloads.js','/downloads.js'));await route.fulfill({body,contentType:file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'})}catch{await route.fulfill({status:404,body:''})}});
- await context.addInitScript(({delayed,saved,live})=>{
+ await context.addInitScript(({delayed,saved,live,removeResult})=>{
   window.calls=[];window.downloadRequests=[];window.snapshot={d:saved,live};
   window.cefQuery=q=>{const d=JSON.parse(q.request);calls.push(d);if(d.cmd==='downloadsList'&&delayed){downloadRequests.push(q);return}
-   let result=d.cmd==='downloadsList'?snapshot:d.cmd==='downloadRemove'?{removed:true}:{};
+   let result=d.cmd==='downloadsList'?snapshot:d.cmd==='downloadRemove'?removeResult:{};
    if(d.cmd==='settingsData')result={motion:'none',theme:'dark',accent:'mint'};
    queueMicrotask(()=>q.onSuccess?.(JSON.stringify(result)));
   };
- },{delayed,saved,live});
+ },{delayed,saved,live,removeResult});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('https://downloads.test/'+(popup?'downloads-popup.html':'downloads.html'));
  await page.waitForFunction(()=>calls.some(d=>d.cmd==='downloadsList'));
  const emit=async d=>{await page.evaluate(d=>dispatchEvent(new CustomEvent('rooted-native',{detail:{type:'download',...d}})),d);await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))};
@@ -54,5 +54,65 @@ for(const popup of [false,true]){
  await test(prefix+'refresh-only event never creates a phantom download',async()=>{
   const f=await fixture(popup,{live:[]});try{await f.emit({});assert.equal(await f.page.locator('[data-download-id]').count(),0);assert.deepEqual(f.errors,[])}finally{await f.close()}
  });
+ // DOWNLOADS-STALL-ANALYSIS: interrupted is not final, reasons, watchdog, removal by live registry.
+ await test(prefix+'interrupted item shows the reason and «Повторить» resumes the same job',async()=>{
+  const f=await fixture(popup,{live:[{...start,state:'interrupted',reason:'network',resumable:true,speed:0}]});try{
+   const retry=f.page.getByRole('button',{name:'Повторить'});await retry.waitFor();
+   assert.ok((await f.page.textContent('body')).includes('Прервано: проблема с сетью'));
+   await retry.click();assert.ok((await f.page.evaluate(()=>calls)).some(d=>d.cmd==='downloadControl'&&d.id===1&&d.action==='retry'));
+   await f.emit({...start,percent:40,received:400});
+   assert.equal(await f.page.getByRole('button',{name:'Повторить'}).count(),0);assert.equal(await f.page.getByRole('button',{name:'Пауза',exact:true}).count(),1);
+   assert.deepEqual(f.errors,[]);
+  }finally{await f.close()}
+ });
+ await test(prefix+'expired signed link offers no retry and can be removed',async()=>{
+  const f=await fixture(popup,{live:[{...start,state:'interrupted',reason:'expired',resumable:false}]});try{
+   const remove=f.page.getByRole('button',{name:'Убрать',exact:true});await remove.waitFor();
+   assert.ok((await f.page.textContent('body')).includes('Ссылка истекла — скачайте заново'));assert.equal(await f.page.getByRole('button',{name:'Повторить'}).count(),0);
+   await remove.click();await f.page.waitForFunction(()=>!document.querySelector('[data-download-id]'));assert.deepEqual(f.errors,[]);
+  }finally{await f.close()}
+ });
+ await test(prefix+'stored expired row with its address offers restart',async()=>{
+  const f=await fixture(popup,{live:[],saved:[{id:7,name:'artifact.zip',path:'C:\\Downloads\\artifact.zip',at:1,status:'interrupted',reason:'expired',received:10,total:100,retry:true}]});try{
+   const retry=f.page.getByRole('button',{name:'Повторить'});await retry.waitFor();
+   const body=await f.page.textContent('body');assert.ok(body.includes('Ссылка истекла'));assert.ok(!body.includes('скачайте заново'));
+   await retry.click();assert.ok((await f.page.evaluate(()=>calls)).some(d=>d.cmd==='downloadControl'&&d.id===7&&d.action==='retry'));
+   await f.emit({...start,id:7,name:'artifact.zip',state:'start',percent:-1,received:0});
+   assert.equal(await f.page.getByRole('button',{name:'Повторить'}).count(),0);assert.deepEqual(f.errors,[]);
+  }finally{await f.close()}
+ });
+ await test(prefix+'watchdog: silent transfer becomes «Нет ответа» with retry and cancel',async()=>{
+  const f=await fixture(popup,{live:[{...start,updated:Date.now()-60000}]});try{
+   await f.page.getByRole('button',{name:'Повторить'}).waitFor();
+   assert.ok((await f.page.textContent('body')).includes('Нет ответа'));assert.equal(await f.page.getByRole('button',{name:'Отменить'}).count(),1);assert.equal(await f.page.getByRole('button',{name:'Пауза',exact:true}).count(),0);
+   await f.emit({...start,received:300,updated:Date.now()});
+   assert.equal(await f.page.getByRole('button',{name:'Повторить'}).count(),0);assert.equal(await f.page.getByRole('button',{name:'Пауза',exact:true}).count(),1);
+   assert.deepEqual(f.errors,[]);
+  }finally{await f.close()}
+ });
+ await test(prefix+'stale stored row is removable; a live refusal is explained',async()=>{
+  const f=await fixture(popup,{live:[],saved:[{...start,id:2,state:'progress'}]});try{
+   await f.page.getByRole('button',{name:'Убрать',exact:true}).click();await f.page.waitForFunction(()=>!document.querySelector('[data-download-id]'));
+  }finally{await f.close()}
+  const g=await fixture(popup,{live:[],saved:[{...start,id:2,state:'interrupted',reason:'restart'}],removeResult:{removed:false,active:true}});try{
+   assert.ok((await g.page.textContent('body')).includes('Прервано: браузер был закрыт'));
+   await g.page.getByRole('button',{name:'Убрать',exact:true}).click();await g.page.waitForFunction(()=>document.body.textContent.includes('Активную загрузку нельзя убрать'));
+   assert.equal(await g.page.locator('[data-download-id]').count(),1);
+  }finally{await g.close()}
+ });
 }
+await test('Close dialog lists downloads that the last window will cancel',async()=>{
+ const context=await browser.newContext({viewport:{width:460,height:268}});
+ await context.route('**/*',async route=>{try{await route.fulfill({body:await fs.readFile(path.join(app,'ui','confirm.html')),contentType:'text/html'})}catch{await route.fulfill({status:404,body:''})}});
+ await context.addInitScript(()=>{window.cefQuery=q=>queueMicrotask(()=>q.onSuccess?.('{}'))});
+ const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ try{
+  await page.goto('https://downloads.test/confirm.html?count=1&downloads=2');
+  assert.equal(await page.locator('#downloadsNote').isVisible(),true);assert.equal(await page.textContent('#downloads'),'2');
+  await page.evaluate(()=>window.__rootedEvent(JSON.stringify({type:'confirmClose',count:3,downloads:0})));
+  assert.equal(await page.locator('#downloadsNote').isVisible(),false);assert.equal(await page.textContent('#count'),'3');
+  await page.goto('https://downloads.test/confirm.html?count=2');assert.equal(await page.locator('#downloadsNote').isVisible(),false);
+  assert.deepEqual(errors,[]);
+ }finally{await context.close()}
+});
 await browser.close();await fs.writeFile(path.join(output,'downloads-results.json'),JSON.stringify(results,null,2));console.log(`${results.filter(r=>r.ok).length}/${results.length} download UI checks passed; Windows/CEF transfer not executed.`);if(results.some(r=>!r.ok))process.exitCode=1;
