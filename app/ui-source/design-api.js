@@ -712,6 +712,15 @@
     if (applyLog.length > 40) applyLog.shift();
     if (authority && report.value.revision < nativeRevision) return clone(state);
     if (authority && ['native','native-event'].includes(options.source) && report.value.revision === nativeRevision) return clone(state);
+    // 8.9.9.8: the first native design lands after the first frame; without this
+    // every token-coloured border/background faded in from the default theme
+    // (a visible 180 ms flash on each internal page and the AI panel).
+    const boot = authority && nativeRevision < 0;
+    if (boot) {
+      const html = document.documentElement;
+      html.classList.add("rooted-design-boot");
+      requestAnimationFrame(() => requestAnimationFrame(() => html.classList.remove("rooted-design-boot")));
+    }
     if (authority) nativeRevision = report.value.revision;
     state = report.value;
     const resolved = effective(state), value = resolved.value;
