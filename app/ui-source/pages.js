@@ -310,7 +310,7 @@
           search: ["ddg", "google", "bing", "brave"].includes(s.search) ? s.search : "ddg",
           showBar: [false, 0, "0"].includes(s.showBar) ? "0" : "1",
         };
-        $("displayName").value=s.displayName||"";$("motion").value=s.motion||"macos";errorPages.value=s.errorPages||"custom";
+        $("displayName").value=s.displayName||"";if($("uiScale"))$("uiScale").value=["80","90","100","110","125","150","175","200"].includes(s.uiScale)?(s.uiScale==="100"?"auto":s.uiScale):"auto";$("motion").value=s.motion||"macos";errorPages.value=s.errorPages||"custom";
         search.value = model.search;
         // Live completions are the default; only an explicit "0" means local-only.
         suggestions.value=s.searchSuggestions==='0'?'0':'1';
@@ -322,6 +322,7 @@
         R.status($("settingsStatus"), e.message, load);
       }
     }
+    if($("uiScale"))$("uiScale").onchange=()=>R.query({cmd:"setSetting",k:"uiScale",v:$("uiScale").value}).then(()=>R.toast("Масштаб интерфейса: "+($("uiScale").value==="auto"?"как в Windows":$("uiScale").value+" %"))).catch(e=>R.toast(e.message));
     errorPages.onchange=()=>R.query({cmd:"setSetting",k:"errorPages",v:errorPages.value}).catch(e=>R.toast(e.message));
     for(const key of ['displayName','motion']) $(key).onchange=async()=>{try{await R.query({cmd:'setSetting',k:key,v:$(key).value.trim()});await R.refreshPreferences();$('personalStatus').textContent='Сохранено';}catch(e){$('personalStatus').textContent=e.message;}};
     search.onchange = async () => {
@@ -608,21 +609,8 @@
         selectNotifyTab(requestedTab === "discord" ? "discord" : "telegram");
         void panels;
       }
-      // Мимолётная отметка взаимодействия на строке (тосты/статусы как были).
-      document.querySelector(".settings-content")?.addEventListener("change", (e) => {
-        const row = e.target?.closest?.(".setting-row, .notify-toggle-row");
-        if (!row || row.querySelector(".row-tick")) return;
-        const tick = document.createElement("span");
-        tick.className = "row-tick";
-        tick.textContent = "✓";
-        tick.title = "Изменение принято";
-        row.classList.add("flash");
-        row.appendChild(tick);
-        setTimeout(() => {
-          tick.remove();
-          row.classList.remove("flash");
-        }, 1800);
-      });
+      // 8.9.9.9: отметка «✓» с полосой после изменения убрана (BUGS-8.9.9.8 C1):
+      // она сдвигала вёрстку строки; подтверждение — сам контрол и тосты.
     } catch (_) {}
   }
   if (page === "menu") {

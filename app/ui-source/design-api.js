@@ -151,6 +151,9 @@
     density: "comfortable",
     metrics: { tabHeight: 34, toolbarHeight: 30, bookmarksHeight: 26, chromeWidth: 264, tabMinWidth: 64, tabMaxWidth: 196, iconSize: 16, controlHeight: 36, sidebarWidth: 248, pageWidth: 1120 },
     layout: { tabsPosition: "top", toolbarOrder: ["navigation", "omnibox", "shields", "downloads", "ai"], tabOrder: ["favicon", "title", "audio", "close"], compactLabels: false },
+    // 8.9.9.9 E1: how see-through panels are over a photo/video/gradient
+    // background. null = inherit `opacity`; blur = backdrop-filter under panels.
+    surfaces: { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, blur: false },
     elements: {}, customCSS: "", scopes: {},
   });
 
@@ -272,6 +275,11 @@
       shadow: ["none", "soft", "strong", "custom"].includes(shape.shadow) ? shape.shadow : "soft",
     };
     value.density = DENSITIES.includes(value.density) ? value.density : "comfortable";
+    const surf = ownObject(value.surfaces), part = (v) => (v === null || v === undefined || v === "" ? null : clamp(v, 0, 100, null));
+    value.surfaces = {
+      opacity: clamp(surf.opacity, 0, 100, 100), sidebar: part(surf.sidebar), cards: part(surf.cards),
+      search: part(surf.search), chrome: part(surf.chrome), ai: part(surf.ai), blur: surf.blur === true,
+    };
     const m = ownObject(value.metrics);
     value.metrics = {
       tabHeight: clamp(m.tabHeight, 26, 64, 34), toolbarHeight: clamp(m.toolbarHeight, 28, 72, 30),
@@ -484,6 +492,35 @@
     if (!css || cssUnsafe(css)) return "";
     return String(css).replace(/@rooted\s+([a-zA-Z0-9._-]+)\s*\{/g, (_, id) => ELEMENTS[id] ? `${ELEMENTS[id]}{` : `:not(*){`);
   }
+  // 8.9.9.9 E1: panels over a background. Only active when the page really has
+  // a non-default background; 100 % and no blur keep today's look exactly.
+  const SURFACE_GROUPS = Object.freeze({
+    sidebar: [["body:not(.chrome) .sidebar", "--surface"], ["body:not(.chrome) .sidebar-card", "--bg"]],
+    cards: [
+      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised)", "--surface"],
+      ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field)", "--bg"],
+      ["body[data-page=\"menu\"] .popup-body", "--dialog"],
+    ],
+    search: [["body:not(.chrome) .search", "--surface"], ["body:not(.chrome) .search-field", "--bg"], ["body.chrome #url-wrap", "--surface"]],
+    chrome: [["body.chrome .tab", "--raised"]],
+    ai: [["body.ai-shell #composer", "--surface"], ["body.ai-shell .message.user", "--surface"]],
+  });
+  function surfacesCss(value) {
+    const s = value.surfaces || {}, base = Number.isFinite(s.opacity) ? s.opacity : 100, out = [];
+    const on = 'html[data-rooted-background]:not([data-rooted-background="default"])';
+    for (const [group, rules] of Object.entries(SURFACE_GROUPS)) {
+      const alpha = Number.isFinite(s[group]) ? s[group] : base;
+      if (alpha >= 100 && !s.blur) continue;
+      for (const [selector, token] of rules) {
+        const sel = selector.split(/,(?![^(]*\))/).map((x) => `${on} ${x.trim()}`).join(",");
+        const blur = s.blur ? `-webkit-backdrop-filter:blur(14px) saturate(1.15);backdrop-filter:blur(14px) saturate(1.15);` : "";
+        out.push(`${sel}{background-color:color-mix(in srgb,var(${token}) ${alpha}%,transparent)!important;${blur}}`);
+        // Without backdrop-filter support a see-through panel stays readable.
+        if (s.blur && alpha < 70) out.push(`@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){${sel}{background-color:color-mix(in srgb,var(${token}) 70%,transparent)!important}}`);
+      }
+    }
+    return out.join("");
+  }
   function cssFor(value) {
     const css = [], t = value.typography, m = value.metrics, s = value.shape, motion = value.motion;
     // Negative isolated layer keeps the backdrop behind surfaces without changing fixed/sticky/absolute controls.
@@ -521,6 +558,7 @@
     // (<=700px) chip-row layout, clipping it to 248px next to a wide AI panel.
     css.push(`@media (min-width:701px){.sidebar{width:var(--rooted-sidebar-width);flex-basis:var(--rooted-sidebar-width)}}@media (max-width:700px){.sidebar{width:auto;flex-basis:auto}}.page-inner{max-width:var(--rooted-page-width)}`);
     css.push(`html[data-rooted-density="compact"]{--rooted-density-space:.78}html[data-rooted-density="comfortable"]{--rooted-density-space:1}html[data-rooted-density="spacious"]{--rooted-density-space:1.22}`);
+    css.push(surfacesCss(value));
     for (const [id, item] of Object.entries(value.elements)) {
       const rules = declaration(item.style);
       const motionRules = item.motion === "none" ? "transition:none!important;animation:none!important;" : motion.enabled ? `${item.transition ? `transition:${String(item.transition).replace(/[;}]/g, "")};` : ""}${item.animation ? `animation:${String(item.animation).replace(/[;}]/g, "")};` : ""}` : "";

@@ -1302,7 +1302,12 @@ body[data-page="menu"] #rooted-design-background,body[data-page="downloadsPopup"
 #rooted-design-background{contain:strict;backface-visibility:hidden}
 
 /* Round 8.8: anchored hamburger reveal and startup restore sheet. */
-body.panel-boot-closed[data-page="menu"] .popup-body{opacity:0;transform:translate3d(calc(100% - 22px),-30px,0) scale(.07,.05);transform-origin:top right}body[data-page="menu"] .popup-body{transform-origin:top right;will-change:transform,opacity,border-radius}body.session-sheet{border-radius:16px;box-shadow:none;background:var(--dialog)}body.panel-boot-closed[data-page="session"] .popup-body{opacity:0}body[data-page="session"] .popup-body{transform-origin:top center;will-change:opacity;padding:18px 20px}body[data-page="session"] .popup-head{align-items:center}body[data-page="session"] .popup-copy h1{font-size:19px;margin-bottom:6px}body[data-page="session"] .popup-copy p{line-height:1.5}body[data-page="session"] .dialog-actions{padding-top:16px;margin-top:auto}body[data-page="session"] .dialog-actions .button{min-height:42px}
+body.panel-boot-closed[data-page="menu"] .popup-body{opacity:0;transform:translate3d(calc(100% - 22px),-30px,0) scale(.07,.05);transform-origin:top right}body[data-page="menu"] .popup-body{transform-origin:top right;will-change:transform,opacity,border-radius}
+/* 8.9.9.9 E2: the ☰ menu card was an opaque --dialog sheet over the whole
+   window, so a photo/video/gradient background never showed (other popups
+   are transparent over it). Same as them now; «Панели поверх фона» can
+   make it denser (surfaces.cards). */
+html[data-rooted-background]:not([data-rooted-background="default"]) body[data-page="menu"] .popup-body{background:color-mix(in srgb,var(--dialog) var(--rooted-menu-alpha,0%),transparent)}body.session-sheet{border-radius:16px;box-shadow:none;background:var(--dialog)}body.panel-boot-closed[data-page="session"] .popup-body{opacity:0}body[data-page="session"] .popup-body{transform-origin:top center;will-change:opacity;padding:18px 20px}body[data-page="session"] .popup-head{align-items:center}body[data-page="session"] .popup-copy h1{font-size:19px;margin-bottom:6px}body[data-page="session"] .popup-copy p{line-height:1.5}body[data-page="session"] .dialog-actions{padding-top:16px;margin-top:auto}body[data-page="session"] .dialog-actions .button{min-height:42px}
 
 
 /* Round 8.9.2.3: minimal error workspace; inherited media remains visible. */
@@ -1401,9 +1406,6 @@ body.error-page{background:var(--bg);color:var(--text)}
 .setting-more{margin:6px 0 0;font-size:13px;color:var(--muted)}
 .setting-more summary{min-height:32px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--accent);font-size:13px}
 .setting-more p{margin:6px 0 0;line-height:1.65;max-width:62ch}
-/* Мимолётная отметка взаимодействия на строке (подтверждение сохранения — тосты/статусы) */
-.setting-row.flash{box-shadow:inset 2px 0 0 var(--accent)}
-.row-tick{margin-left:auto;flex:none;font-size:12px;color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:3px 8px;background:var(--accent-soft)}
 /* Сброс visibly отделён */
 #s-danger .panel{border-color:color-mix(in srgb,var(--danger) 38%,var(--line))}
 #s-danger .section-title{color:var(--danger)}
@@ -1518,8 +1520,10 @@ kbd.search-shortcut{margin-left:auto;padding:1px 6px;border:1px solid var(--line
 html.vt-glide .nav-link[aria-current="page"] .nav-glow{view-transition-name:rooted-nav-glow}
 ::view-transition-old(root),::view-transition-new(root){animation:none}
 ::view-transition-group(rooted-sidebar){animation:none}
-::view-transition-old(rooted-sidebar){animation:rooted-vt-fade-out .2s ease both}
-::view-transition-new(rooted-sidebar){animation:rooted-vt-fade-in .2s ease both}
+/* 8.9.9.9 C2: the sidebar is the same on every section — no cross-fade of two
+   snapshots (it showed ghost labels while the «Настройки» sub-menu differed). */
+::view-transition-old(rooted-sidebar){animation:none;opacity:0}
+::view-transition-new(rooted-sidebar){animation:none}
 ::view-transition-group(rooted-nav-glow){animation-duration:.36s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
 ::view-transition-old(rooted-nav-glow){animation:none;opacity:0}
 ::view-transition-new(rooted-nav-glow){animation:none}

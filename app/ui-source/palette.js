@@ -8,7 +8,7 @@
   window.__rootedPalette = true;
   const DATA = window.ROOTED_PALETTE || { pages: [], items: [] };
   const R = () => window.RootedUI || {};
-  const ROWS = ".setting-row, .notify-toggle-row, .notification-field, .p6-settings-link, .design-row, .hotkey-row, .module-setting, .danger-row";
+  const ROWS = ".setting-row, .notify-toggle-row, .notification-field, .p6-settings-link, .design-row, .hotkey-row, .module-setting, .danger-row, .import-type-picker";
   const HEADS = "h2.section-title, h3.notify-section-heading, .design-card > h2, .design-card > header h2, .settings-module-card > header strong";
   const norm = (s) => String(s || "").toLocaleLowerCase("ru-RU").replace(/ё/g, "е").replace(/\s+/g, " ").trim();
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -93,30 +93,66 @@
     return parts;
   }
   // ---------- Прокси живых контролов ----------
+  // 8.9.9.9 B1/B2: every control of the current page is live here — switches,
+  // segments, choice lists and dropdowns (inline list under the row), sliders,
+  // fields and checkbox groups. The palette never closes to change a value.
+  const visible = (n) => !n.hidden && !n.closest("[hidden]:not(.settings-group):not([data-category]):not(.notify-panel)") && !n.classList.contains("rooted-select-native");
   function controlOf(row) {
     if (!row) return null;
     const sw = row.querySelector('[role="switch"]');
     if (sw) return { type: "switch", el: sw };
-    const box = row.querySelector('input[type="checkbox"]');
-    if (box) return { type: "check", el: box };
+    const boxes = [...row.querySelectorAll('input[type="checkbox"]')].filter(visible);
+    if (boxes.length > 1) return { type: "multi", els: boxes };
+    if (boxes.length) return { type: "check", el: boxes[0] };
     const sel = row.querySelector("select");
     if (sel && !sel.multiple) {
       // Тот же вид, что и на странице: сегменты там, где их нарисовал common.js.
-      return { type: sel.closest(".rooted-segment") ? "segment" : "select", el: sel };
+      return { type: sel.closest(".rooted-segment") ? "segment" : "choice", el: sel };
     }
+    const range = row.querySelector('input[type="range"]');
+    if (range && visible(range)) return { type: "range", el: range };
+    const field = [...row.querySelectorAll('input[type="text"], input[type="number"], input[type="url"], input[type="search"], input[type="color"], input:not([type])')].find(visible);
+    if (field && !field.readOnly) return { type: "field", el: field };
     return null;
   }
-  function proxyHtml(ctl) {
+  const boxLabel = (box) => (box.closest("label")?.textContent || box.getAttribute("aria-label") || box.title || box.value || "").replace(/\s+/g, " ").trim();
+  const optionsOf = (sel) => [...sel.options].filter((o) => !o.disabled && !o.hidden);
+  const optText = (o) => String(o.label || o.textContent || o.value).replace(/\s+/g, " ").trim();
+  function rangeText(el) {
+    const v = Number(el.value), unit = el.dataset.unit || "";
+    const out = el.closest(".setting-row, .design-row, .module-setting")?.querySelector("output, .range-value, [data-range-value]");
+    return out && out.textContent.trim() ? out.textContent.trim() : String(Number.isFinite(v) ? v : el.value) + unit;
+  }
+  let expanded = "", choiceAt = 0, multiAt = 0;
+  const keyOf = (it) => norm(it.t) + "|" + norm(it.g) + "|" + it.k;
+  function proxyHtml(ctl, entry) {
     if (!ctl) return "";
     if (ctl.type === "switch" || ctl.type === "check") {
       const on = ctl.type === "switch" ? ctl.el.getAttribute("aria-checked") === "true" : ctl.el.checked;
       return '<span class="rp-switch" data-on="' + on + '"' + (ctl.el.disabled ? ' data-disabled="true"' : "") + ' aria-hidden="true"></span>';
     }
     if (ctl.type === "segment") {
-      return '<span class="rp-seg" role="radiogroup">' + [...ctl.el.options].filter((o) => !o.disabled).map((o) => '<button type="button" tabindex="-1" role="radio" data-value="' + esc(o.value) + '" aria-checked="' + (o.value === ctl.el.value) + '">' + esc(o.textContent.trim()) + "</button>").join("") + "</span>";
+      return '<span class="rp-seg" role="radiogroup">' + optionsOf(ctl.el).map((o) => '<button type="button" tabindex="-1" role="radio" data-value="' + esc(o.value) + '" aria-checked="' + (o.value === ctl.el.value) + '">' + esc(optText(o)) + "</button>").join("") + "</span>";
+    }
+    if (ctl.type === "multi") {
+      return '<span class="rp-multi" role="group">' + ctl.els.map((b, i) => '<button type="button" tabindex="-1" data-box="' + i + '" aria-pressed="' + b.checked + '"' + (b.disabled ? " disabled" : "") + (entry && entry.hot && i === multiAt ? ' class="is-hot"' : "") + ">" + esc(boxLabel(b)) + "</button>").join("") + "</span>";
+    }
+    if (ctl.type === "range") {
+      const el = ctl.el;
+      return '<span class="rp-range"><input type="range" tabindex="-1" min="' + esc(el.min) + '" max="' + esc(el.max) + '" step="' + esc(el.step || "1") + '" value="' + esc(el.value) + '"' + (el.disabled ? " disabled" : "") + ' aria-label="Значение"><output>' + esc(rangeText(el)) + "</output></span>";
+    }
+    if (ctl.type === "field") {
+      const el = ctl.el, type = el.type === "color" ? "color" : el.type === "number" ? "number" : "text";
+      return '<input class="rp-field" type="' + type + '" value="' + esc(el.value) + '" placeholder="' + esc(el.placeholder || "") + '"' + (el.disabled ? " disabled" : "") + (type === "number" ? ' min="' + esc(el.min) + '" max="' + esc(el.max) + '" step="' + esc(el.step || "any") + '"' : "") + ' aria-label="Значение" spellcheck="false" autocomplete="off">';
     }
     const o = ctl.el.options[ctl.el.selectedIndex];
-    return '<span class="rp-value">' + esc(o ? o.textContent.trim() : "") + icon("chevron") + "</span>";
+    const open = entry && expanded === keyOf(entry.it);
+    return '<button type="button" tabindex="-1" class="rp-value" aria-expanded="' + open + '"' + (ctl.el.disabled ? " disabled" : "") + ">" + esc(o ? optText(o) : "—") + icon("chevron") + "</button>";
+  }
+  function choicesHtml(ctl) {
+    const opts = optionsOf(ctl.el);
+    choiceAt = Math.max(0, Math.min(choiceAt, opts.length - 1));
+    return '<div class="rp-choices" role="listbox">' + (opts.length >= 8 ? '<input type="search" class="rp-choice-filter" placeholder="Поиск по вариантам" autocomplete="off" spellcheck="false" aria-label="Поиск по вариантам">' : "") + opts.map((o, i) => '<button type="button" tabindex="-1" role="option" class="rp-choice' + (i === choiceAt ? " is-hot" : "") + '" data-value="' + esc(o.value) + '" aria-selected="' + (o.value === ctl.el.value) + '"><span>' + esc(optText(o)) + (o.dataset.description ? "<small>" + esc(o.dataset.description) + "</small>" : "") + '</span><i aria-hidden="true"></i></button>').join("") + "</div>";
   }
   function flip(ctl) {
     if (!ctl || ctl.el.disabled) return;
@@ -128,6 +164,12 @@
     sel.value = value;
     sel.dispatchEvent(new Event("input", { bubbles: true }));
     sel.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function setField(el, value, final) {
+    if (el.disabled) return;
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    if (final) el.dispatchEvent(new Event("change", { bubbles: true }));
   }
   // ---------- Переход к строке ----------
   function reveal(row) {
@@ -190,10 +232,31 @@
     back = root.querySelector(".rp-back");
     root.addEventListener("pointerdown", (e) => { if (e.target.closest("[data-close]")) close(); });
     back.addEventListener("click", () => { scope = null; input.value = ""; render(); input.focus(); });
-    input.addEventListener("input", () => { active = 0; render(); });
+    input.addEventListener("input", () => { active = 0; collapse(); render(); });
+    // Live proxies: sliders and fields write straight into the page control.
+    list.addEventListener("input", (e) => {
+      const n = e.target.closest(".rp-item"), entry = n && rows[+n.dataset.i];
+      if (e.target.classList.contains("rp-choice-filter")) { choiceFilter = e.target.value; applyChoiceFilter(e.target); return; }
+      if (!entry?.ctl) return;
+      if (entry.ctl.type === "range" && e.target.type === "range") { setField(entry.ctl.el, e.target.value, false); const out = n.querySelector(".rp-range output"); if (out) setTimeout(() => { out.textContent = rangeText(entry.ctl.el); }, 0); }
+      else if (entry.ctl.type === "field" && e.target.classList.contains("rp-field") && e.target.type === "color") setField(entry.ctl.el, e.target.value, false);
+    });
+    list.addEventListener("change", (e) => {
+      const n = e.target.closest(".rp-item"), entry = n && rows[+n.dataset.i];
+      if (!entry?.ctl) return;
+      if (entry.ctl.type === "range" && e.target.type === "range") setField(entry.ctl.el, e.target.value, true);
+      else if (entry.ctl.type === "field" && e.target.classList.contains("rp-field")) setField(entry.ctl.el, e.target.value, true);
+    });
+    list.addEventListener("keydown", (e) => {
+      if (e.target.classList.contains("rp-choice-filter")) { if (!choiceKeys(e) && e.key === "Escape") e.preventDefault(); return; }
+      if (e.target.classList.contains("rp-field")) {
+        if (e.key === "Enter") { e.preventDefault(); e.target.dispatchEvent(new Event("change", { bubbles: true })); input.focus({ preventScroll: true }); refreshSoon(); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); input.focus({ preventScroll: true }); refreshSoon(); }
+      }
+    });
     input.addEventListener("keydown", onKey);
     list.addEventListener("click", onClick);
-    list.addEventListener("pointermove", (e) => { const n = e.target.closest(".rp-item"); if (n) setActive(+n.dataset.i, false); });
+    list.addEventListener("pointermove", (e) => { const n = e.target.closest(".rp-item"); if (n && +n.dataset.i !== active) setActive(+n.dataset.i, false, true); });
   }
   function open(withScope, query) {
     if (!root) build();
@@ -237,8 +300,10 @@
       const ctl = here ? controlOf(it.row) : null;
       const sw = ctl && (ctl.type === "switch" || ctl.type === "check");
       const sub = withCrumb ? crumbOf(it).join(" › ") : it.d;
-      const tail = ctl && !sw ? proxyHtml(ctl) : here ? "" : '<span class="rp-go">' + (withCrumb ? "" : esc(pageByKey[it.k]?.t || "")) + icon("chevron") + "</span>";
-      add({ kind: "item", it, ctl }, (sw ? proxyHtml(ctl) : "") + '<span class="rp-text"><span class="rp-title">' + esc(it.t) + "</span>" + (sub ? '<span class="rp-sub">' + esc(sub) + "</span>" : "") + "</span>" + tail, sw ? "has-switch" : "");
+      const entry = { kind: "item", it, ctl, hot: rows.length === active };
+      const open = ctl && ctl.type === "choice" && expanded === keyOf(it);
+      const tail = ctl && !sw ? proxyHtml(ctl, entry) : here ? "" : '<span class="rp-go">' + (withCrumb ? "" : esc(pageByKey[it.k]?.t || "")) + icon("chevron") + "</span>";
+      add(entry, (sw ? proxyHtml(ctl, entry) : "") + '<span class="rp-text"><span class="rp-title">' + esc(it.t) + "</span>" + (sub ? '<span class="rp-sub">' + esc(sub) + "</span>" : "") + "</span>" + tail + (open ? choicesHtml(ctl) : ""), (sw ? "has-switch" : "") + (ctl && !sw ? " has-" + ctl.type : "") + (open ? " is-expanded" : ""));
     };
     if (scope) {
       const p = pageByKey[scope.k], sub = scope.c && p ? (p.sub || []).find((s) => s.id === scope.c) : null;
@@ -280,9 +345,70 @@
     }
     list.innerHTML = html;
     setActive(Math.min(active, rows.length - 1), true);
+    const filter = list.querySelector(".rp-choice-filter");
+    if (filter) { filter.value = choiceFilter; applyChoiceFilter(filter); if (choiceFocus) filter.focus({ preventScroll: true }); }
+    list.querySelector(".rp-choices")?.querySelector(".rp-choice.is-hot")?.scrollIntoView({ block: "nearest" });
   }
-  function setActive(i, scroll) {
-    active = Math.max(0, i);
+  let choiceFilter = "", choiceFocus = false;
+  function applyChoiceFilter(filter) {
+    const want = norm(filter.value);
+    let first = -1, i = 0;
+    for (const b of filter.parentNode.querySelectorAll(".rp-choice")) {
+      const hit = !want || norm(b.textContent).includes(want);
+      b.hidden = !hit;
+      if (hit && first < 0) first = i;
+      i++;
+    }
+    const hot = filter.parentNode.querySelectorAll(".rp-choice")[choiceAt];
+    if ((!hot || hot.hidden) && first >= 0) moveChoice(first - choiceAt, filter.parentNode);
+  }
+  function moveChoice(delta, box) {
+    const all = [...(box || list.querySelector(".rp-choices"))?.querySelectorAll(".rp-choice") || []];
+    if (!all.length) return;
+    let at = choiceAt;
+    for (let step = 0; step < all.length; step++) {
+      at = (at + (delta > 0 ? 1 : -1) * (step === 0 ? Math.abs(delta) || 1 : 1) + all.length * 4) % all.length;
+      if (!all[at].hidden) break;
+    }
+    if (delta === 0) return;
+    choiceAt = at;
+    all.forEach((b, i) => b.classList.toggle("is-hot", i === choiceAt));
+    all[choiceAt].scrollIntoView({ block: "nearest" });
+  }
+  function collapse() { expanded = ""; choiceFilter = ""; choiceFocus = false; }
+  function expand(entry) {
+    expanded = keyOf(entry.it);
+    choiceFilter = ""; choiceFocus = false;
+    choiceAt = Math.max(0, optionsOf(entry.ctl.el).findIndex((o) => o.value === entry.ctl.el.value));
+    choiceFocus = optionsOf(entry.ctl.el).length >= 8;
+    render();
+  }
+  function pickChoice(entry) {
+    const opts = optionsOf(entry.ctl.el), box = list.querySelector(".rp-choices");
+    const btn = box?.querySelectorAll(".rp-choice")[choiceAt];
+    const value = btn ? btn.dataset.value : opts[choiceAt]?.value;
+    if (value != null) choose(entry.ctl, value);
+    collapse();
+    input.focus({ preventScroll: true });
+    refreshSoon();
+  }
+  function choiceKeys(e) {
+    const entry = rows[active];
+    if (!expanded || !entry?.ctl || entry.ctl.type !== "choice" || expanded !== keyOf(entry.it)) return false;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); moveChoice(e.key === "ArrowDown" ? 1 : -1); return true; }
+    if (e.key === "Home" || e.key === "End") { e.preventDefault(); const all = [...list.querySelectorAll(".rp-choice")]; const vis = all.map((b, i) => [b, i]).filter(([b]) => !b.hidden); const t = e.key === "Home" ? vis[0] : vis[vis.length - 1]; if (t) moveChoice(t[1] - choiceAt); return true; }
+    if (e.key === "Enter") { e.preventDefault(); pickChoice(entry); return true; }
+    if (e.key === "Escape" || e.key === "ArrowLeft") { if (e.key === "ArrowLeft" && e.target.value) return false; e.preventDefault(); e.stopPropagation(); collapse(); render(); input.focus({ preventScroll: true }); return true; }
+    if (e.key === "Tab") { e.preventDefault(); return true; }
+    return false;
+  }
+  function setActive(i, scroll, pointer) {
+    const next = Math.max(0, i);
+    if (next !== active) {
+      multiAt = 0;
+      if (expanded && !pointer) { collapse(); active = next; render(); return; }
+    }
+    active = next;
     list.querySelectorAll(".rp-item").forEach((n) => n.classList.toggle("is-active", +n.dataset.i === active));
     const cur = list.querySelector('.rp-item[data-i="' + active + '"]');
     if (cur) {
@@ -302,6 +428,12 @@
     if (entry.kind === "item") {
       const it = entry.it, ctl = entry.ctl;
       if (ctl && (ctl.type === "switch" || ctl.type === "check") && how !== "go") { flip(ctl); refreshSoon(); return; }
+      if (ctl && how !== "go") {
+        if (ctl.type === "choice") { if (ctl.el.disabled) return; if (expanded === keyOf(it)) pickChoice(entry); else expand(entry); return; }
+        if (ctl.type === "multi") { const b = ctl.els[multiAt]; if (b && !b.disabled) { b.click(); refreshSoon(); } return; }
+        if (ctl.type === "field") { const f = list.querySelector('.rp-item[data-i="' + active + '"] .rp-field'); if (f) { f.focus(); f.select?.(); } return; }
+        if (ctl.type === "range" || ctl.type === "segment") return;
+      }
       if (it.k === currentKey()) { const row = it.row || findRow(it.t, it.g); close(); if (row) reveal(row); return; }
       close();
       goTo(it.k, "#rooted-find=" + encodeURIComponent(it.t) + (it.g ? "&g=" + encodeURIComponent(it.g) : ""));
@@ -313,10 +445,37 @@
     const entry = rows[+n.dataset.i];
     const seg = e.target.closest(".rp-seg button");
     if (seg && entry?.ctl) { choose(entry.ctl, seg.dataset.value); refreshSoon(); return; }
-    if (e.target.closest(".rp-text, .rp-go, .rp-value") && entry?.kind === "item") { activate(entry, "go"); return; }
+    if (e.target.closest(".rp-range, .rp-field, .rp-choice-filter")) return;
+    const opt = e.target.closest(".rp-choice");
+    if (opt && entry?.ctl) { choose(entry.ctl, opt.dataset.value); collapse(); input.focus({ preventScroll: true }); refreshSoon(); return; }
+    if (e.target.closest(".rp-value") && entry?.ctl) { setActive(+n.dataset.i, false); if (expanded === keyOf(entry.it)) { collapse(); render(); } else expand(entry); input.focus({ preventScroll: true }); return; }
+    const chip = e.target.closest(".rp-multi button");
+    if (chip && entry?.ctl) { multiAt = +chip.dataset.box; const b = entry.ctl.els[multiAt]; if (b && !b.disabled) b.click(); refreshSoon(); return; }
+    if (e.target.closest(".rp-text, .rp-go") && entry?.kind === "item") { activate(entry, "go"); return; }
     activate(entry, "click");
   }
   function onKey(e) {
+    if (choiceKeys(e)) return;
+    const cur = rows[active]?.ctl;
+    if (cur && !input.value && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const dir = e.key === "ArrowRight" ? 1 : -1;
+      if (cur.type === "choice" && !cur.el.disabled) {
+        e.preventDefault();
+        const opts = optionsOf(cur.el), at = opts.findIndex((o) => o.value === cur.el.value);
+        const next = opts[(at + dir + opts.length) % opts.length];
+        if (next) { choose(cur, next.value); refreshSoon(); }
+        return;
+      }
+      if (cur.type === "range" && !cur.el.disabled) {
+        e.preventDefault();
+        try { dir > 0 ? cur.el.stepUp() : cur.el.stepDown(); } catch (_) {}
+        setField(cur.el, cur.el.value, true);
+        refreshSoon();
+        return;
+      }
+      if (cur.type === "multi") { e.preventDefault(); multiAt = (multiAt + dir + cur.els.length) % cur.els.length; render(); return; }
+    }
+    if (cur && cur.type === "multi" && e.key === " " && !input.value) { e.preventDefault(); activate(rows[active], "enter"); return; }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!rows.length) return;

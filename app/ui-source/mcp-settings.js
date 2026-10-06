@@ -17,11 +17,29 @@
     try { state = await call("mcpList"); render(); }
     catch (e) { say(e.message, true); }
   }
+  // 8.9.9.9 (BUGS-8.9.9.8 C3): список перерисовывается целиком после каждого
+  // переключателя — раньше высота схлопывалась и страницу бросало к верху
+  // раздела, а фокус терялся. Теперь новые узлы строятся отдельно и ставятся
+  // одной операцией, прокрутка всех предков и фокус (data-focus-key) сохраняются.
+  function scrollers(node) {
+    const out = [];
+    for (let n = node && node.parentElement; n; n = n.parentElement) if (n.scrollTop) out.push([n, n.scrollTop]);
+    const doc = document.scrollingElement;
+    if (doc) out.push([doc, doc.scrollTop]);
+    return out;
+  }
   function render() {
+    const saved = scrollers(root);
+    const focusKey = document.activeElement?.closest?.("[data-focus-key]")?.dataset.focusKey || "";
+    renderLists();
+    for (const [n, top] of saved) if (n.scrollTop !== top) n.scrollTop = top;
+    if (focusKey) [...root.querySelectorAll("[data-focus-key]")].find((n) => n.dataset.focusKey === focusKey)?.focus({ preventScroll: true });
+  }
+  function renderLists() {
     $("#mcpNode").hidden = state.node !== false;
     const list = $("#mcpList");
-    list.replaceChildren();
-    if (!state.servers?.length) list.append(el("p", "mcp-empty", "Серверы не подключены. Добавьте готовый пресет или свой сервер — либо попросите ИИ, он сам предложит подключение."));
+    const items = document.createDocumentFragment();
+    if (!state.servers?.length) items.append(el("p", "mcp-empty", "Серверы не подключены. Добавьте готовый пресет или свой сервер — либо попросите ИИ, он сам предложит подключение."));
     for (const s of state.servers || []) {
       const row = el("div", "mcp-row");
       const info = el("div", "mcp-row-info");
@@ -30,7 +48,7 @@
       const chip = el("span", "p6-chip " + cls, label);
       info.append(title, chip, el("small", "", (s.transport === "http" ? s.url : [s.command, ...(s.args || [])].join(" ")) + " · подтверждение: " + ({ all: "всех действий", none: "не спрашивать", writes: "изменяющих действий" }[s.confirm] || "изменяющих действий")));
       const actions = el("div", "mcp-row-actions");
-      const toggle = el("button", "switch", ""); toggle.type = "button"; toggle.setAttribute("role", "switch"); toggle.setAttribute("aria-checked", String(!!s.enabled)); toggle.setAttribute("aria-label", "Включить " + (s.name || s.id)); toggle.append(el("span", "switch-track"));
+      const toggle = el("button", "switch", ""); toggle.type = "button"; toggle.setAttribute("role", "switch"); toggle.setAttribute("aria-checked", String(!!s.enabled)); toggle.setAttribute("aria-label", "Включить " + (s.name || s.id)); toggle.dataset.focusKey = "enable:" + s.id; toggle.append(el("span", "switch-track"));
       toggle.onclick = async () => { try { state = await call("mcpEnable", { id: s.id, enabled: !s.enabled }); render(); } catch (e) { say(e.message, true); } };
       const test = el("button", "quiet-button", "Проверить"); test.type = "button";
       test.onclick = async () => { say("Проверяю " + (s.name || s.id) + "… первый запуск может скачивать пакет."); try { const r = await call("mcpTest", { id: s.id }, 130000); say(r.ok ? (s.name || s.id) + ": " + (r.tools || []).length + " инструментов — " + (r.tools || []).slice(0, 12).map((t) => t.name).join(", ") : "Ошибка: " + r.error, !r.ok); refresh(); } catch (e) { say(e.message, true); } };
@@ -39,17 +57,19 @@
       del.onclick = async () => { if (!(await RootedUI.confirm({ title: "Удалить MCP-сервер?", text: "«" + (s.name || s.id) + "» и его сохранённые ключи будут удалены.", accept: "Удалить" }))) return; try { state = await call("mcpRemove", { id: s.id }); render(); say("Удалено."); } catch (e) { say(e.message, true); } };
       actions.append(test, edit, del, toggle);
       row.append(info, actions, accountsBlock(s));
-      list.append(row);
+      items.append(row);
     }
+    list.replaceChildren(items);
     const presets = $("#mcpPresets");
-    presets.replaceChildren();
+    const presetItems = document.createDocumentFragment();
     for (const p of state.presets || []) {
       const used = (state.servers || []).some((s) => s.preset === p.id);
       const b = el("button", "mcp-preset", ""); b.type = "button";
       b.append(el("strong", "", p.name), el("small", "", used ? "Уже добавлен — изменить" : p.description || ""));
       b.onclick = () => openForm((state.servers || []).find((s) => s.preset === p.id) || { preset: p.id });
-      presets.append(b);
+      presetItems.append(b);
     }
+    presets.replaceChildren(presetItems);
   }
 
   // ---- multi-account: any server may hold several accounts; one is active
@@ -67,7 +87,7 @@
     for (const a of accountsOf(s)) {
       const chip = el("div", "mcp-account" + (a.id === active ? " active" : ""));
       const pick = el("button", "mcp-account-pick", ""); pick.type = "button";
-      pick.setAttribute("aria-pressed", String(a.id === active));
+      pick.setAttribute("aria-pressed", String(a.id === active)); pick.dataset.focusKey = "pick:" + s.id + ":" + a.id;
       pick.title = a.id === active ? "Сейчас используется ИИ" : "Сделать активным для ИИ";
       const who = a.values && Object.values(a.values).find((v) => v && String(v).length < 80);
       pick.append(el("span", "mcp-account-dot"), el("span", "mcp-account-label", a.label), ...(who ? [el("small", "", who)] : []));
@@ -92,7 +112,7 @@
     chips.append(add);
     const opt = el("label", "mcp-account-option");
     const sw = el("button", "switch", ""); sw.type = "button"; sw.setAttribute("role", "switch"); sw.setAttribute("aria-checked", String(!!s.aiSwitch)); sw.append(el("span", "switch-track"));
-    sw.setAttribute("aria-label", "ИИ может переключать аккаунты " + (s.name || s.id));
+    sw.setAttribute("aria-label", "ИИ может переключать аккаунты " + (s.name || s.id)); sw.dataset.focusKey = "aiswitch:" + s.id;
     sw.onclick = async () => { try { state = await call("mcpServerOptions", { id: s.id, aiSwitch: !s.aiSwitch }); render(); } catch (e) { say(e.message, true); } };
     opt.append(el("span", "", "ИИ может сам переключать аккаунты этого сервера, если это нужно для задачи"), sw);
     box.append(head, chips, opt);

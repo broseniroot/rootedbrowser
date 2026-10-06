@@ -668,9 +668,40 @@
       } else if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
       else restore(0);
     }
+    // 8.9.9.9 C2: «Настройки» sub-menu is a real accordion (chevron button or a
+    // second click on «Настройки» while on the settings page). The page starts
+    // in the previous page's visible state (build.py NAV_SUB_INIT) and animates
+    // to the wanted one after the first frame, so View Transition snapshots of
+    // the sidebar match and nothing flashes.
+    const navSub = document.getElementById("navSettingsSub");
+    const navToggle = document.querySelector(".sidebar .nav-toggle");
+    const setNavSub = (open, remember) => {
+      if (!navSub) return;
+      navSub.dataset.collapsed = String(!open);
+      navSub.inert = !open;
+      navToggle?.setAttribute("aria-expanded", String(open));
+      try { sessionStorage.setItem("rooted.nav.settingsShown", open ? "1" : "0"); } catch (_) {}
+      if (remember) try { localStorage.setItem("rooted.nav.settingsOpen", open ? "1" : "0"); } catch (_) {}
+    };
+    const navSubOpen = () => navSub?.dataset.collapsed === "false";
+    if (navSub) {
+      const want = navSub.dataset.want === undefined ? navSubOpen() : navSub.dataset.want === "true";
+      if (want !== navSubOpen()) requestAnimationFrame(() => requestAnimationFrame(() => setNavSub(want, false)));
+      else setNavSub(want, false);
+      navToggle?.addEventListener("click", (e) => { e.preventDefault(); setNavSub(!navSubOpen(), true); });
+      addEventListener("pagehide", () => { try { sessionStorage.setItem("rooted.nav.settingsShown", navSubOpen() ? "1" : "0"); } catch (_) {} });
+    }
     document.querySelectorAll("[data-go]").forEach((a) =>
       a.addEventListener("click", (e) => {
         e.preventDefault();
+        if (navSub && a.dataset.go === "settings" && a.closest(".nav-list")) {
+          if (document.body.dataset.page === "settings") { setNavSub(!navSubOpen(), true); return; }
+          // Opening settings from another page: unfold here first (animated),
+          // the settings page then arrives already unfolded.
+          let pref = null;
+          try { pref = localStorage.getItem("rooted.nav.settingsOpen"); } catch (_) {}
+          if (pref !== "0" && !navSubOpen()) setNavSub(true, false);
+        }
         // r8955: immediate feedback; the page stays on screen (render-blocked
         // next document) until the new section has its first full frame.
         if (a.getAttribute("aria-current") !== "page" && document.querySelector(".page-main")) {
@@ -950,16 +981,22 @@
   function choiceKind(select) {
     if (document.documentElement.dataset.ui !== "v2") return "";
     if (select.dataset.uiChoice) return select.dataset.uiChoice;
-    if (!select.closest(".setting-row, .notification-field") || select.closest("dialog, .rp-palette")) return "";
+    // 8.9.9.9 A1/A2: the same choice system on every service page (settings,
+    // Design rows, module settings), not only in settings rows.
+    if (!select.closest(".setting-row, .notification-field, .design-row, .module-setting, .settings-module-card, .mcp-form-field, .providers-shell .field, .motion-fields") || select.closest("dialog, .rp-palette")) return "";
     const options = [...select.options];
-    if (options.length < 2 || options.length > 4 || select.querySelector("optgroup")) return "";
+    if (options.length < 2 || options.length > 6 || select.querySelector("optgroup")) return "";
     const lengths = options.map((o) => textOf(o).length);
-    if (lengths.some((n) => n > 30) || lengths.reduce((a, b) => a + b, 0) > 44) return "";
+    if (options.length > 4 || lengths.some((n) => n > 30) || lengths.reduce((a, b) => a + b, 0) > 44) {
+      // 8.9.9.9 A1: 2–6 long labels → vertical choice list (not the old dropdown).
+      // 7+ or optgroups stay a dropdown (new popover with search).
+      return options.length <= 6 ? "list" : "";
+    }
     return "segment";
   }
   function choice(select, kind) {
-    const cards = kind === "cards";
-    const wrap = span(cards ? "rooted-choice" : "rooted-segment");
+    const cards = kind === "cards", rows = kind === "list";
+    const wrap = span(cards ? "rooted-choice" : rows ? "rooted-list" : "rooted-segment");
     wrap.setAttribute("role", "radiogroup");
     const owner = select.id ? document.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(select.id) : select.id) + '"]') : null;
     const named = select.getAttribute("aria-label") || (owner ? (owner.querySelector("strong") || owner).textContent.replace(/\s+/g, " ").trim() : "");
@@ -985,6 +1022,12 @@
           art.dataset.art = option.value;
           art.innerHTML = '<i></i><i></i><i></i><i></i>';
           b.append(art, span("rooted-choice-label", textOf(option)));
+        } else if (rows) {
+          const note = option.dataset.description || option.title || "";
+          const copy = span("rooted-list-copy");
+          copy.append(span("rooted-list-text", textOf(option)));
+          if (note) copy.append(span("rooted-list-note", note));
+          b.append(span("rooted-list-radio"), copy);
         } else b.textContent = textOf(option);
         b.addEventListener("click", () => pick(option.index, false));
         wrap.append(b);
@@ -1071,7 +1114,41 @@
     const list = document.createElement("div");
     list.className = "rooted-select-list";
     list.setAttribute("role", "listbox");
-    pop.append(list);
+    // 8.9.9.9 A1/A3: big lists get a search field in the popover.
+    const finder = document.createElement("input");
+    finder.type = "search";
+    finder.className = "rooted-select-search";
+    finder.placeholder = "Поиск";
+    finder.autocomplete = "off";
+    finder.spellcheck = false;
+    finder.setAttribute("aria-label", "Поиск по списку");
+    finder.hidden = true;
+    const nothing = span("rooted-select-empty", "Ничего не найдено");
+    nothing.hidden = true;
+    pop.append(finder, list, nothing);
+    const searchable = () => select.dataset.search !== "off" && (select.options.length >= 8 || select.dataset.search === "on");
+    function filter() {
+      const want = finder.value.toLocaleLowerCase("ru-RU").replace(/ё/g, "е").trim();
+      let shown = 0, header = null, headerHas = false;
+      for (const node of list.children) {
+        if (node.classList.contains("rooted-select-group")) {
+          if (header) header.hidden = !headerHas;
+          header = node; headerHas = false; continue;
+        }
+        const hit = !want || node.textContent.toLocaleLowerCase("ru-RU").replace(/ё/g, "е").includes(want);
+        node.hidden = !hit;
+        if (hit) { shown++; headerHas = true; }
+      }
+      if (header) header.hidden = !headerHas;
+      nothing.hidden = shown > 0;
+    }
+    finder.addEventListener("input", filter);
+    finder.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown") { event.preventDefault(); items()[0]?.focus({ preventScroll: true }); }
+      else if (event.key === "Enter") { event.preventDefault(); const first = items()[0]; if (first) choose(Number(first.dataset.index)); }
+      else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); }
+      else if (event.key === "Tab") close(false);
+    });
 
     const named =
       select.getAttribute("aria-label") ||
@@ -1111,7 +1188,7 @@
       return Number.isFinite(value) && value > 0 ? Math.min(420, value) : 160;
     }
     function items() {
-      return [...list.querySelectorAll(".rooted-select-option:not([disabled])")];
+      return [...list.querySelectorAll(".rooted-select-option:not([disabled]):not([hidden])")];
     }
     function render() {
       list.replaceChildren();
@@ -1133,7 +1210,10 @@
           option.disabled ||
           (owner instanceof HTMLOptGroupElement && owner.disabled);
         if (option.title) item.title = option.title;
-        item.append(span("rooted-select-check"), span("rooted-select-text", textOf(option)));
+        const note = option.dataset.description || "";
+        const text = span("rooted-select-text", textOf(option));
+        if (note) text.append(span("rooted-select-note", note));
+        item.append(text, span("rooted-select-check"));
         item.addEventListener("click", (event) => {
           event.preventDefault();
           choose(Number(item.dataset.index));
@@ -1220,6 +1300,9 @@
       if (current) current.close(false);
       render();
       sync();
+      finder.hidden = !searchable();
+      finder.value = "";
+      nothing.hidden = true;
       (select.closest("dialog[open]") || document.body).append(pop);
       pop.hidden = false;
       pop.classList.remove("closing");
@@ -1239,6 +1322,7 @@
         active.focus({ preventScroll: true });
         active.scrollIntoView({ block: "nearest" });
       }
+      if (!finder.hidden) finder.focus({ preventScroll: true });
       addEventListener("scroll", onScroll, true);
       addEventListener("resize", onResize);
       document.addEventListener("pointerdown", onOutside, true);
@@ -1320,6 +1404,7 @@
         (all[at + 1] || all[0])?.focus({ preventScroll: true });
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
+        if (at <= 0 && !finder.hidden) { finder.focus({ preventScroll: true }); return; }
         (all[at - 1] || all[all.length - 1])?.focus({ preventScroll: true });
       } else if (event.key === "Home") {
         event.preventDefault();
@@ -1451,6 +1536,151 @@
   if (document.readyState === "loading")
     addEventListener("DOMContentLoaded", start);
   else start();
+})();
+// 8.9.9.9 A2: date field in the new style instead of the native mm/dd/yyyy box.
+// The native <input type="date"> stays the source of truth (value, input/change).
+(() => {
+  if (typeof document === "undefined" || typeof HTMLInputElement === "undefined" || window.RootedDate) return;
+  const proto = HTMLInputElement.prototype;
+  const hook = Object.getOwnPropertyDescriptor(proto, "value");
+  if (!hook?.set) return;
+  const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+  const MONTHS_OF = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+  const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+  const pad = (n) => String(n).padStart(2, "0");
+  const iso = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const parse = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || "")); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const done = new WeakSet();
+  let current = null;
+  function upgrade(input) {
+    if (done.has(input) || !(input instanceof HTMLInputElement) || input.type !== "date" || input.dataset.rootedDate === "off") return;
+    done.add(input);
+    const wrap = document.createElement("span");
+    wrap.className = "rooted-date";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "rooted-date-trigger";
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.setAttribute("aria-expanded", "false");
+    const owner = input.closest("label");
+    const name = input.getAttribute("aria-label") || owner?.querySelector("span")?.textContent.trim() || "Дата";
+    trigger.setAttribute("aria-label", name);
+    if (input.title) trigger.title = input.title;
+    const text = document.createElement("span");
+    text.className = "rooted-date-text";
+    trigger.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+    trigger.append(text);
+    input.replaceWith(wrap);
+    wrap.append(input, trigger);
+    input.classList.add("rooted-select-native");
+    input.tabIndex = -1;
+    input.setAttribute("aria-hidden", "true");
+    const pop = document.createElement("div");
+    pop.className = "rooted-date-pop";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", name);
+    pop.hidden = true;
+    let view = null;
+    function sync() {
+      const d = parse(hook.get.call(input));
+      text.textContent = d ? d.getDate() + " " + MONTHS_OF[d.getMonth()] + " " + d.getFullYear() : "Любой день";
+      wrap.dataset.empty = String(!d);
+    }
+    function set(value) {
+      if (hook.get.call(input) === value) return;
+      hook.set.call(input, value);
+      sync();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    function draw(focusIso) {
+      const sel = hook.get.call(input), today = iso(new Date());
+      const first = new Date(view.getFullYear(), view.getMonth(), 1);
+      const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
+      let grid = "";
+      for (let i = 0; i < 42; i++) {
+        const d = new Date(start); d.setDate(start.getDate() + i);
+        const v = iso(d);
+        grid += '<button type="button" class="rooted-date-day' + (d.getMonth() !== view.getMonth() ? " is-out" : "") + (v === today ? " is-today" : "") + '" data-date="' + v + '" aria-pressed="' + (v === sel) + '" tabindex="-1" aria-label="' + d.getDate() + " " + MONTHS_OF[d.getMonth()] + " " + d.getFullYear() + '">' + d.getDate() + "</button>";
+      }
+      pop.innerHTML = '<div class="rooted-date-head"><button type="button" class="rooted-date-nav" data-step="-1" aria-label="Предыдущий месяц">‹</button><strong>' + MONTHS[view.getMonth()].replace(/^./, (c) => c.toUpperCase()) + " " + view.getFullYear() + '</strong><button type="button" class="rooted-date-nav" data-step="1" aria-label="Следующий месяц">›</button></div><div class="rooted-date-week">' + DAYS.map((x) => "<span>" + x + "</span>").join("") + '</div><div class="rooted-date-grid" role="grid">' + grid + '</div><div class="rooted-date-foot"><button type="button" class="quiet-button" data-act="today">Сегодня</button><button type="button" class="quiet-button" data-act="clear">Любой день</button></div>';
+      const target = pop.querySelector('[data-date="' + (focusIso || sel || today) + '"]') || pop.querySelector(".rooted-date-day:not(.is-out)");
+      if (target) { target.tabIndex = 0; target.focus({ preventScroll: true }); }
+    }
+    function place() {
+      const box = trigger.getBoundingClientRect();
+      pop.style.left = "0px"; pop.style.top = "0px";
+      const origin = pop.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth;
+      const up = innerHeight - box.bottom < h + 12 && box.top > h + 12;
+      const top = up ? box.top - h - 6 : box.bottom + 6;
+      const left = Math.min(Math.max(8, box.left), Math.max(8, innerWidth - w - 8));
+      pop.style.left = left - origin.left + "px";
+      pop.style.top = top - origin.top + "px";
+    }
+    const outside = (e) => { if (!pop.contains(e.target) && !wrap.contains(e.target)) close(false); };
+    const onScroll = (e) => { if (!pop.contains(e.target)) close(false); };
+    function open() {
+      if (input.disabled) return;
+      if (current && current !== close) current(false);
+      current = close;
+      view = parse(hook.get.call(input)) || new Date();
+      view = new Date(view.getFullYear(), view.getMonth(), 1);
+      document.body.append(pop);
+      pop.hidden = false;
+      draw();
+      place();
+      requestAnimationFrame(() => pop.classList.add("open"));
+      trigger.setAttribute("aria-expanded", "true");
+      wrap.dataset.open = "true";
+      document.addEventListener("pointerdown", outside, true);
+      addEventListener("scroll", onScroll, true);
+      addEventListener("resize", () => close(false), { once: true });
+    }
+    function close(focus) {
+      if (pop.hidden) return;
+      if (current === close) current = null;
+      pop.classList.remove("open");
+      pop.hidden = true;
+      pop.remove();
+      trigger.setAttribute("aria-expanded", "false");
+      wrap.dataset.open = "false";
+      document.removeEventListener("pointerdown", outside, true);
+      removeEventListener("scroll", onScroll, true);
+      if (focus) trigger.focus({ preventScroll: true });
+    }
+    trigger.addEventListener("click", () => (pop.hidden ? open() : close(true)));
+    trigger.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); open(); } });
+    pop.addEventListener("click", (e) => {
+      const nav = e.target.closest("[data-step]");
+      if (nav) { view = new Date(view.getFullYear(), view.getMonth() + Number(nav.dataset.step), 1); draw(); place(); return; }
+      const day = e.target.closest("[data-date]");
+      if (day) { set(day.dataset.date); close(true); return; }
+      const act = e.target.closest("[data-act]")?.dataset.act;
+      if (act === "today") { set(iso(new Date())); close(true); }
+      else if (act === "clear") { set(""); close(true); }
+    });
+    pop.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); return; }
+      const day = e.target.closest?.("[data-date]");
+      if (!day) return;
+      const moves = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+      if (e.key in moves) {
+        e.preventDefault();
+        const d = parse(day.dataset.date); d.setDate(d.getDate() + moves[e.key]);
+        if (d.getMonth() !== view.getMonth()) view = new Date(d.getFullYear(), d.getMonth(), 1);
+        draw(iso(d)); place();
+      } else if (e.key === "PageUp" || e.key === "PageDown") {
+        e.preventDefault();
+        view = new Date(view.getFullYear(), view.getMonth() + (e.key === "PageDown" ? 1 : -1), 1); draw(); place();
+      }
+    });
+    Object.defineProperty(input, "value", { configurable: true, get() { return hook.get.call(this); }, set(v) { hook.set.call(this, v); sync(); } });
+    sync();
+  }
+  const all = (root) => root.querySelectorAll && root.querySelectorAll('.page-main input[type="date"]').forEach(upgrade);
+  window.RootedDate = { upgrade };
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", () => all(document));
+  else all(document);
 })();
 // Round 8: pressing a link/button on internal pages must not start a native
 // drag (Chromium paints a white drag image the size of the element).
