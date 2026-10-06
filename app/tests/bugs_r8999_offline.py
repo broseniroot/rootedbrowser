@@ -62,6 +62,25 @@ class Bugs8999(unittest.TestCase):
         self.assertIn("window.RootedDate", common)
         self.assertIn("rp-choices", read("ui-source/palette.js"))
 
+    def test_sidebar_logo_is_text_only(self):
+        for page in ("ui/settings.html", "ui/data.html", "ui/modules.html"):
+            html = read(page)
+            self.assertIn('<span class="brand-word">Rooted</span>', html)
+            self.assertNotIn('class="brand-mark"', html)
+        self.assertNotIn('.brand-mark{display:grid', read("ui-source/ui-v2.css"))
+
+    def test_chat_save_survives_short_file_locks(self):
+        store, private = read("src/chat_store.cc"), read("src/private_store.h")
+        self.assertIn("ReplaceWithRetry", private)
+        self.assertIn("UniqueTemp", private)
+        self.assertIn("ERROR_SHARING_VIOLATION", private)
+        self.assertIn("RootedPrivate::ReplaceWithRetry(tmp,path,&error)", store)
+        self.assertNotIn('tmp+=L".tmp";', store)
+        self.assertNotIn("нет места или нет доступа", store)
+        self.assertIn('"Не удалось записать диалог на диск (AIChats): "+WriteFailure()', store)
+        ai = read("ui-source/ai.js")
+        self.assertIn("setTimeout(r,1500));await persist(true,target);", ai)
+
 
 if __name__ == "__main__":
     unittest.main()

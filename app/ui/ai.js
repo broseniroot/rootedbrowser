@@ -2021,7 +2021,10 @@
     if(previous&&previous!==next)event(selected?"model_selected":"model_changed",(selected?"Model selected · следующий запрос: ":"Model changed · ")+previous+" → "+next,target);
     target[key]=next;
   }
-  async function durable(target){await persist(true,target);if(target.persistenceError)throw Error("Не удалось сохранить состояние диалога: "+target.persistenceError);}
+  // A save can fail for a moment (antivirus or cloud sync holding the file).
+  // Native already retries the rename; here one more full attempt after a
+  // pause before the task is paused. Conflicts (-9) are not transient.
+  async function durable(target){await persist(true,target);if(target.persistenceError&&!/изменён или удалён/.test(target.persistenceError)){await new Promise(r=>setTimeout(r,1500));await persist(true,target);}if(target.persistenceError)throw Error("Не удалось сохранить состояние диалога: "+target.persistenceError);}
   async function checkpoint(run,data,summary){
     if(!agentOptions.memory)return;
     try{await rpc({cmd:"aiCheckpoint",chatId:run.chat?.id,event:{...data,at:new Date().toISOString()},...(summary!==undefined?{summary}:{})});}
