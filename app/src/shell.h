@@ -38,6 +38,28 @@ class RootedShell;
 // Windows display scaling clips the strip.
 inline constexpr int kToolbarH = 90;
 
+// 8.9.9.9: служебные окна (интерфейс, панели ИИ/загрузок/щитов, меню, оверлеи,
+// подсказки омнибокса) никогда не создают нативных окон-попапов. Ссылка
+// target=_blank / window.open из них: http(s) и rooted:// — вкладка ROOTED,
+// внешний протокол — обычный диалог, остальное блокируется. Всегда true.
+bool RootedRouteUiPopup(RootedShell* shell, CefRefPtr<CefBrowser> browser,
+                        CefRefPtr<CefFrame> frame, const std::string& url,
+                        CefLifeSpanHandler::WindowOpenDisposition disposition,
+                        bool user_gesture);
+// E3 (8.9.9.9): applies «Масштаб интерфейса» to a trusted UI browser.
+void RootedApplyUiZoom(CefRefPtr<CefBrowser> browser);
+
+#define ROOTED_UI_NO_NATIVE_POPUPS(SHELL)                                              \
+  bool OnBeforePopup(CefRefPtr<CefBrowser> popup_opener, CefRefPtr<CefFrame> popup_frame, \
+                     int, const CefString& popup_url, const CefString&,                \
+                     CefLifeSpanHandler::WindowOpenDisposition popup_disposition,       \
+                     bool popup_gesture, const CefPopupFeatures&, CefWindowInfo&,       \
+                     CefRefPtr<CefClient>&, CefBrowserSettings&,                        \
+                     CefRefPtr<CefDictionaryValue>&, bool*) override {                  \
+    return RootedRouteUiPopup(SHELL, popup_opener, popup_frame, popup_url.ToString(),   \
+                              popup_disposition, popup_gesture);                        \
+  }
+
 // ---------------------------------------------------------------------------
 // UIClient hosts the rooted://app chrome layer. Routes window.cefQuery()
 // commands (tabs/navigation) into RootedShell via the browser-side router.
@@ -54,6 +76,7 @@ class UIClient : public CefClient, public CefLifeSpanHandler, public CefLoadHand
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+  ROOTED_UI_NO_NATIVE_POPUPS(shell_)
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
@@ -256,6 +279,7 @@ class ConfirmClient : public CefClient, public CefLifeSpanHandler {
   explicit ConfirmClient(RootedShell* shell) : shell_(shell) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  ROOTED_UI_NO_NATIVE_POPUPS(shell_)
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
@@ -282,6 +306,7 @@ class ErrorOverlayClient : public CefClient, public CefLifeSpanHandler, public C
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
+  ROOTED_UI_NO_NATIVE_POPUPS(shell_)
   bool OnPreKeyEvent(CefRefPtr<CefBrowser>,const CefKeyEvent&,CefEventHandle,bool*) override;
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
@@ -302,6 +327,7 @@ class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFoc
   explicit SessionClient(RootedShell* shell) : shell_(shell) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  ROOTED_UI_NO_NATIVE_POPUPS(shell_)
   CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   bool OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) override {
     return source == FOCUS_SOURCE_NAVIGATION;
@@ -330,6 +356,7 @@ class MenuClient : public CefClient, public CefLifeSpanHandler {
   explicit MenuClient(RootedShell* shell) : shell_(shell) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  ROOTED_UI_NO_NATIVE_POPUPS(shell_)
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;

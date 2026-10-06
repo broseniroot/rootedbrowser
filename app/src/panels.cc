@@ -66,14 +66,22 @@ class PanelClient : public CefClient, public CefLifeSpanHandler, public CefKeybo
   CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override {return this;}
   bool OnPreKeyEvent(CefRefPtr<CefBrowser>,const CefKeyEvent& e,CefEventHandle,bool*) override {return s_->HandleGlobalKey(e);}
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override {return this;}
-  void OnAfterCreated(CefRefPtr<CefBrowser> b) override {s_->AttachPanel(b,kind_);}
+  // 8.9.9.9: ссылка из ответа ИИ (target=_blank) открывала голое окно Windows,
+  // которое регистрировалось как панель и не закрывалось. Попапов нет вообще.
+  ROOTED_UI_NO_NATIVE_POPUPS(s_)
+  void OnAfterCreated(CefRefPtr<CefBrowser> b) override {
+    if(b && b->IsPopup()){b->GetHost()->CloseBrowser(true);return;}
+    s_->AttachPanel(b,kind_);
+    RootedApplyUiZoom(b);
+  }
   bool DoClose(CefRefPtr<CefBrowser> b) override {
+    if(b && b->IsPopup()) return false;
     CefPostTask(TID_UI,base::BindOnce([](CefRefPtr<CefBrowser> browser){
       if(browser && browser->IsValid()){HWND child=browser->GetHost()->GetWindowHandle();
         if(child && ::IsWindow(child) && (::GetWindowLongPtrW(child,GWL_STYLE)&WS_CHILD))::DestroyWindow(child);}
     },b));return true;
   }
-  void OnBeforeClose(CefRefPtr<CefBrowser> b) override {s_->ClosePanel(b,kind_);}
+  void OnBeforeClose(CefRefPtr<CefBrowser> b) override {if(b && b->IsPopup())return;s_->ClosePanel(b,kind_);}
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame> f,CefProcessId p,CefRefPtr<CefProcessMessage> m) override {return s_->HandleUiMessage(b,f,p,m);}
  private:
   RootedShell* s_; PanelKind kind_;
@@ -181,14 +189,14 @@ void RootedShell::ToggleAI() {
   ai_creating_=true;ai_visible_=true;ai_motion_progress_=0.0;
   const CefRect area=ContentRect();
   const int top=area.y,left=area.x,right=area.x+area.width;
-  const int width=(std::min)((std::max)(1,right-left),::MulDiv(410,::GetDpiForWindow(main_window_),96));
+  const int width=(std::min)((std::max)(1,right-left),::MulDiv(410,RootedUiDpi(main_window_),96));
   CefWindowInfo wi;wi.SetAsChild(main_window_,CefRect((std::max)(left,right-width),top,width,(std::max)(1,area.height)));wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;
   CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("ai");
   if(!CefBrowserHost::CreateBrowser(wi,new PanelClient(this,PanelKind::Ai),"rooted://app/ai.html",bs,nullptr,nullptr)) {ai_creating_=false;ai_visible_=false;}
   else NoteBrowserCreated();
 }
 CefRect RootedShell::DownloadsRect() const {
-  RECT r;::GetClientRect(main_window_,&r);int dpi=::GetDpiForWindow(main_window_);auto design=RootedDesignCurrentGeometry();
+  RECT r;::GetClientRect(main_window_,&r);int dpi=RootedUiDpi(main_window_);auto design=RootedDesignCurrentGeometry();
   int w=(std::min)(static_cast<int>(r.right),::MulDiv(380,dpi,96));
   int top=design.tabs_position=="top"?::MulDiv(design.tab_height+design.toolbar_height,dpi,96):8;
   int h=(std::max)(1,(std::min)(static_cast<int>(r.bottom)-top,::MulDiv(430,dpi,96)));
@@ -215,7 +223,7 @@ void RootedShell::HideDownloads(){if(!downloads_visible_)return;downloads_visibl
 // V6.7 — меню щитов: карточка под кнопкой щита в тулбаре.
 // Ширина 360 CSS px, верх 64 = tabstrip 34 + toolbar 30.
 CefRect RootedShell::ShieldsRect() const {
-  RECT r;::GetClientRect(main_window_,&r);int dpi=::GetDpiForWindow(main_window_);auto design=RootedDesignCurrentGeometry();
+  RECT r;::GetClientRect(main_window_,&r);int dpi=RootedUiDpi(main_window_);auto design=RootedDesignCurrentGeometry();
   int w=(std::min)(static_cast<int>(r.right),::MulDiv(360,dpi,96));
   int top=design.tabs_position=="top"?::MulDiv(design.tab_height+design.toolbar_height,dpi,96):8;
   int h=(std::max)(1,(std::min)(static_cast<int>(r.bottom)-top,::MulDiv(470,dpi,96)));
