@@ -27,7 +27,6 @@ html[data-ui="v2"] .icon{stroke-width:1.7}
 /* ---------- Боковая панель: отдельная приподнятая карточка с отступом от края окна (референс §2) ---------- */
 html[data-ui="v2"] .sidebar{inset:var(--v2-gap) auto var(--v2-gap) var(--v2-gap);width:calc(var(--v2-sidebar) - var(--v2-gap));padding:16px 12px 12px;background:var(--surface);border:1px solid var(--line);border-radius:16px}
 html[data-ui="v2"] .sidebar .brand{gap:12px;min-height:40px;padding:0 8px}
-html[data-ui="v2"] .brand-mark{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:10px;background:linear-gradient(140deg,var(--accent),color-mix(in srgb,var(--accent) 45%,var(--text)) 55%,color-mix(in srgb,var(--accent) 70%,var(--bg)));color:var(--accent-ink);font:700 16px/1 var(--font);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 14%,transparent)}
 html[data-ui="v2"] .brand-text{display:flex;flex-direction:column;min-width:0}
 html[data-ui="v2"] .sidebar .brand-word{font-size:15px;line-height:20px;font-weight:600;letter-spacing:0}
 html[data-ui="v2"] .brand-version{margin:0;padding:0;border:0;color:var(--muted);font-size:13px;line-height:18px;font-weight:400;font-variant-numeric:tabular-nums}
@@ -168,7 +167,7 @@ html[data-ui="v2"] .settings-empty{margin:24px 0;color:var(--muted)}
   html[data-ui="v2"] .sidebar{padding:16px 10px 10px}
   html[data-ui="v2"] .brand-text,html[data-ui="v2"] .sidebar-item-label,html[data-ui="v2"] .sidebar-item kbd{display:none}
   html[data-ui="v2"] .sidebar-item,html[data-ui="v2"] .sidebar-card .button{justify-content:center;padding:9px;font-size:0;gap:0}
-  html[data-ui="v2"] .sidebar .brand{justify-content:center;padding:0}
+  html[data-ui="v2"] .sidebar .brand{display:none}
   html[data-ui="v2"] .sidebar .brand-word,html[data-ui="v2"] .brand-version,html[data-ui="v2"] .nav-label,html[data-ui="v2"] .nav-toggle,html[data-ui="v2"] .nav-sub{display:none}
   html[data-ui="v2"] .nav-group{display:contents}
   html[data-ui="v2"] .nav-link.has-toggle{padding-right:10px}

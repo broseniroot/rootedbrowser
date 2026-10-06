@@ -22,7 +22,7 @@ def button(id,icon,label,hidden=False):return '<button type="button" id="'+id+'"
 def brand():return '<div class="brand"><span class="brand-word">Rooted</span></div>'
 # UI v2: version badge next to the wordmark, read from the single version source.
 VERSION=re.search(r'#define ROOTED_VERSION_STRING "([^"]+)"',(WORK.parent/'src'/'version.h').read_text(encoding='utf-8')).group(1)
-def sidebar_brand():return '<div class="brand"><span class="brand-mark" aria-hidden="true">R</span><span class="brand-text"><span class="brand-word">Rooted</span><span class="brand-version" title="Версия ROOTED">'+VERSION+'</span></span></div>'
+def sidebar_brand():return '<div class="brand"><span class="brand-text"><span class="brand-word">Rooted</span><span class="brand-version" title="Версия ROOTED">'+VERSION+'</span></span></div>'
 # Settings categories live in the one sidebar as sub-items of «Настройки» (plan §11.4).
 SETTINGS_CATEGORIES=(('s-main','Основное','search'),('s-appearance','Внешний вид','palette'),('s-ai','ИИ и модули','automation'),('s-mcp','MCP-серверы','modules'),('s-browser','Загрузки и данные','downloads'),('s-danger','Сброс','trash'))
 SECTIONS=[('settings','Настройки','settings'),('import','Импорт данных','import'),('passwords','Пароли','key'),('hotkeys','Горячие клавиши','keyboard'),('design','Дизайн','palette'),('automation','Automation API','automation'),('modules','Модули','modules'),('history','История','history'),('bookmarks','Закладки','bookmark'),('downloads','Загрузки','downloads'),('shields','Блокировщик','shield')]
