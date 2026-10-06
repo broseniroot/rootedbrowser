@@ -1,0 +1,14 @@
+/* «Графит» (R6): the dark pair of «Бумага», same document layout. */
+html[data-ai-style=graphite] .ai-shell{--bg:#151617;--surface:#1f2022;--raised:#26272a;--dialog:#1f2022;--text:#ebebe8;--text-soft:#d2d2ce;--muted:#a1a19c;--line:#ffffff17;--control-line:#ffffff2b;--accent-soft:#ffffff10;--accent-chip:#26272a;--chip-bg:#1f2022;--orb-a:#e7e7e3;--orb-b:#ffffff;--orb-c:#7b7b77;--hero-size:44px;--hero-glow:.25;--hero-shine:.6;color-scheme:dark;color:var(--text);background:#151617}
+html[data-ai-style=graphite] .ai-shell .ai-head{border-bottom-color:var(--line)}
+html[data-ai-style=graphite] .ai-shell #welcome h1{font-weight:600;letter-spacing:-.03em}
+html[data-ai-style=graphite] .ai-shell .suggestions button{border-radius:12px;background:var(--surface)}
+html[data-ai-style=graphite] .ai-shell #composer{border-radius:16px;background:var(--surface);box-shadow:0 12px 30px -18px #000}
+html[data-ai-style=graphite] .ai-shell #composer:focus-within{border-color:#ffffff40}
+html[data-ai-style=graphite] .ai-shell #send{border-radius:50%;background:#ebebe8;color:#151617}
+html[data-ai-style=graphite] .ai-shell .message.user{background:var(--raised);border-color:transparent;color:var(--text)}
+html[data-ai-style=graphite] .ai-shell .message.assistant>header{color:var(--muted);font-weight:500}
+html[data-ai-style=graphite] .ai-shell .message.assistant>header:before{background:var(--text);box-shadow:none}
+html[data-ai-style=graphite] .ai-shell .message.assistant .reply{font-size:15px;line-height:1.7}
+html[data-ai-style=graphite] .ai-shell .activity-turn{border-left:2px solid var(--line);padding-left:10px}
+html[data-ai-style=graphite] .ai-shell .code-block{background:#1b1c1e}
