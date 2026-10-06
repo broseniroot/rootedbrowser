@@ -310,6 +310,7 @@
           search: ["ddg", "google", "bing", "brave"].includes(s.search) ? s.search : "ddg",
           showBar: [false, 0, "0"].includes(s.showBar) ? "0" : "1",
         };
+        aiSettingsApply(s);
         $("displayName").value=s.displayName||"";if($("uiScale"))$("uiScale").value=["80","90","100","110","125","150","175","200"].includes(s.uiScale)?(s.uiScale==="100"?"auto":s.uiScale):"auto";$("motion").value=s.motion||"macos";errorPages.value=s.errorPages||"custom";
         search.value = model.search;
         // Live completions are the default; only an explicit "0" means local-only.
@@ -322,6 +323,37 @@
         R.status($("settingsStatus"), e.message, load);
       }
     }
+    // AI-CHAT-STYLES-PLAN: «Вид ИИ-чата», smooth output, follow-ups, quick actions, voice.
+    function aiSettingsApply(s){
+      if($("aiChatStyle"))$("aiChatStyle").value=["base","glass","cosmos","paper","graphite","studio","neon","editorial"].includes(s.aiChatStyle)?s.aiChatStyle:"base";
+      for(const [id,on] of [["aiSmoothText",s.aiSmoothText!=="0"],["aiFollowups",s.aiFollowups!=="0"],["aiVoiceReview",s.aiVoiceReview==="1"]])if($(id))$(id).setAttribute("aria-checked",String(on));
+      const quick=String(s.aiQuickActions||"summary,translate,find,compare");const picked=quick==="none"?[]:quick.split(",");
+      document.querySelectorAll("#aiQuickActions [data-quick]").forEach(c=>{c.checked=picked.includes(c.dataset.quick);});
+      if($("aiVoiceModel"))$("aiVoiceModel").value=s.aiVoiceModel==="base"?"base":"small";
+      if($("aiVoiceLang"))$("aiVoiceLang").value=["ru","en"].includes(s.aiVoiceLang)?s.aiVoiceLang:"auto";
+      voiceStatus();
+    }
+    const aiSet=async(k,v,label)=>{try{await R.query({cmd:"setSetting",k,v});await R.refreshPreferences?.();if(label)R.toast(label);}catch(e){R.toast(e.message);}};
+    if($("aiChatStyle"))$("aiChatStyle").onchange=()=>{const o=$("aiChatStyle").selectedOptions[0];aiSet("aiChatStyle",$("aiChatStyle").value,"Вид ИИ-чата: "+(o?o.textContent:""));};
+    for(const id of ["aiSmoothText","aiFollowups","aiVoiceReview"]){const sw=$(id);if(!sw)continue;sw.onclick=async()=>{if(sw.disabled)return;sw.disabled=true;const next=sw.getAttribute("aria-checked")==="true"?"0":"1";try{await R.query({cmd:"setSetting",k:id,v:next});sw.setAttribute("aria-checked",String(next==="1"));await R.refreshPreferences?.();}catch(e){R.toast(e.message);}finally{sw.disabled=false;}};}
+    document.querySelectorAll("#aiQuickActions [data-quick]").forEach(c=>c.addEventListener("change",()=>{const v=[...document.querySelectorAll("#aiQuickActions [data-quick]")].filter(x=>x.checked).map(x=>x.dataset.quick);aiSet("aiQuickActions",v.length?v.join(","):"none");}));
+    if($("aiVoiceLang"))$("aiVoiceLang").onchange=()=>aiSet("aiVoiceLang",$("aiVoiceLang").value);
+    // §5.13 voice model: download on request into <профиль>\stt, progress is polled.
+    let voiceTimer=0;
+    const mb=n=>Math.round((Number(n)||0)/1048576);
+    async function voiceStatus(){
+      const status=$("aiVoiceStatus"),dl=$("aiVoiceDownload"),rm=$("aiVoiceRemove"),pick=$("aiVoiceModel");if(!status||!dl)return;
+      clearTimeout(voiceTimer);
+      let v;try{v=await R.json({cmd:"aiVoiceStatus"});}catch(e){status.textContent="Голосовой ввод доступен в настоящем ROOTED: "+e.message;dl.disabled=true;return;}
+      const model=pick.value,info=v.models?.[model]||{},d=v.download;
+      if(!v.helper){status.textContent="В этой сборке нет модуля распознавания rooted_stt.exe. Голосовой ввод недоступен.";dl.disabled=true;rm.hidden=true;return;}
+      if(d?.active){const pct=d.total?Math.floor(d.received*100/d.total):0;status.textContent="Скачиваю модель "+d.model+": "+mb(d.received)+(d.total?" из "+mb(d.total)+" МБ · "+pct+" %":" МБ");dl.textContent="Отменить";dl.disabled=false;dl.dataset.mode="cancel";rm.hidden=true;voiceTimer=setTimeout(voiceStatus,700);return;}
+      dl.dataset.mode=info.present?"ready":"download";dl.textContent=info.present?"Модель готова":"Скачать модель";dl.disabled=!!info.present;rm.hidden=!info.present;
+      status.textContent=(d?.error&&d.model===model?d.error+". ":"")+(info.present?"Модель "+model+" скачана ("+mb(info.size)+" МБ). Распознавание идёт на этом компьютере, аудио никуда не отправляется.":"Расшифровка идёт на этом компьютере, аудио никуда не отправляется. Модель скачивается один раз с huggingface.co.");
+    }
+    if($("aiVoiceModel"))$("aiVoiceModel").onchange=()=>{aiSet("aiVoiceModel",$("aiVoiceModel").value);voiceStatus();};
+    if($("aiVoiceDownload"))$("aiVoiceDownload").onclick=async()=>{const b=$("aiVoiceDownload");try{if(b.dataset.mode==="cancel")await R.json({cmd:"aiVoiceCancel"});else await R.json({cmd:"aiVoiceDownload",model:$("aiVoiceModel").value});}catch(e){R.toast(e.message);}voiceStatus();};
+    if($("aiVoiceRemove"))$("aiVoiceRemove").onclick=async()=>{if(!(await R.confirm({title:"Удалить модель распознавания?",text:"Её можно скачать снова в любой момент.",accept:"Удалить"})))return;try{await R.json({cmd:"aiVoiceRemove",model:$("aiVoiceModel").value});}catch(e){R.toast(e.message);}voiceStatus();};
     if($("uiScale"))$("uiScale").onchange=()=>R.query({cmd:"setSetting",k:"uiScale",v:$("uiScale").value}).then(()=>R.toast("Масштаб интерфейса: "+($("uiScale").value==="auto"?"как в Windows":$("uiScale").value+" %"))).catch(e=>R.toast(e.message));
     errorPages.onchange=()=>R.query({cmd:"setSetting",k:"errorPages",v:errorPages.value}).catch(e=>R.toast(e.message));
     for(const key of ['displayName','motion']) $(key).onchange=async()=>{try{await R.query({cmd:'setSetting',k:key,v:$(key).value.trim()});await R.refreshPreferences();$('personalStatus').textContent='Сохранено';}catch(e){$('personalStatus').textContent=e.message;}};
