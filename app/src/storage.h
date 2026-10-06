@@ -47,6 +47,31 @@ inline bool RootedAudioVizStyleId(const std::string& id) {
   return true;
 }
 
+// AI-CHAT-STYLES-PLAN §4: «Вид ИИ-чата». Keep in sync with AI_STYLES in
+// ui-source/build.py (app/tests/ai_styles_offline.py checks both lists).
+inline bool RootedAiChatStyleId(const std::string& id) {
+  static const char* const kStyles[] = {"base", "glass", "cosmos", "paper", "graphite", "studio", "neon", "editorial"};
+  for (const char* s : kStyles) if (id == s) return true;
+  return false;
+}
+// §5.5: quick action cards on the empty chat ("none" = no cards).
+inline bool RootedAiQuickActionsValid(const std::string& v) {
+  if (v == "none") return true;
+  if (v.empty() || v.size() > 200) return false;
+  static const char* const kIds[] = {"summary", "translate", "find", "compare", "look", "explain", "skills"};
+  size_t start = 0;
+  while (start <= v.size()) {
+    const size_t end = v.find(',', start);
+    const std::string part = v.substr(start, end == std::string::npos ? std::string::npos : end - start);
+    bool known = false;
+    for (const char* k : kIds) if (part == k) known = true;
+    if (!known) return false;
+    if (end == std::string::npos) break;
+    start = end + 1;
+  }
+  return true;
+}
+
 class RootedStorage {
  public:
   static std::wstring DataDir();
