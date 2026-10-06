@@ -757,10 +757,15 @@
 (() => {
   const R = window.RootedUI;
   const key = "rooted.preferences.v4";
-  let prefs = { displayName: "", motion: "macos" };
+  // AI-CHAT-STYLES-PLAN: «Вид ИИ-чата» and chat feature switches (storage.cc validates).
+  const AI_STYLES = ["base", "glass", "cosmos", "paper", "graphite", "studio", "neon", "editorial"];
+  const AI_QUICK = ["summary", "translate", "find", "compare", "look", "explain", "skills"];
+  let prefs = { displayName: "", motion: "macos", aiChatStyle: "base", aiSmoothText: true, aiFollowups: true, aiQuickActions: ["summary", "translate", "find", "compare"], aiVoiceReview: false, aiVoiceModel: "small", aiVoiceLang: "auto" };
   try {
     Object.assign(prefs, JSON.parse(localStorage.getItem(key) || "{}"));
   } catch {}
+  // Cached view first, so the panel does not flash «Базовый» before settings load.
+  document.documentElement.dataset.aiStyle = AI_STYLES.includes(prefs.aiChatStyle) ? prefs.aiChatStyle : "base";
   let animation;
   function apply(v) {
     prefs = {
@@ -770,8 +775,19 @@
       motion: ["macos", "fade", "slide", "none"].includes(v.motion)
         ? v.motion
         : "macos",
+      aiChatStyle: AI_STYLES.includes(v.aiChatStyle) ? v.aiChatStyle : "base",
+      aiSmoothText: !(v.aiSmoothText === "0" || v.aiSmoothText === false),
+      aiFollowups: !(v.aiFollowups === "0" || v.aiFollowups === false),
+      aiQuickActions: (() => {
+        const raw = Array.isArray(v.aiQuickActions) ? v.aiQuickActions : typeof v.aiQuickActions === "string" ? (v.aiQuickActions === "none" ? [] : v.aiQuickActions.split(",")) : ["summary", "translate", "find", "compare"];
+        return raw.filter((x, i, a) => AI_QUICK.includes(x) && a.indexOf(x) === i);
+      })(),
+      aiVoiceReview: v.aiVoiceReview === "1" || v.aiVoiceReview === true,
+      aiVoiceModel: v.aiVoiceModel === "base" ? "base" : "small",
+      aiVoiceLang: ["ru", "en"].includes(v.aiVoiceLang) ? v.aiVoiceLang : "auto",
     };
     window.RootedPreferences = prefs;
+    document.documentElement.dataset.aiStyle = prefs.aiChatStyle;
     try {
       localStorage.setItem(key, JSON.stringify(prefs));
     } catch {}
@@ -1019,7 +1035,8 @@
         b.disabled = option.disabled;
         if (cards) {
           const art = span("rooted-choice-art");
-          art.dataset.art = option.value;
+          // data-art-prefix: one card set per setting («Вид ИИ-чата» → ai-<id>).
+          art.dataset.art = (select.dataset.artPrefix || "") + option.value;
           art.innerHTML = '<i></i><i></i><i></i><i></i>';
           b.append(art, span("rooted-choice-label", textOf(option)));
         } else if (rows) {

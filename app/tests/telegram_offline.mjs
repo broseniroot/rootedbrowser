@@ -58,7 +58,9 @@ async function harness({restored, configGate, toolsEnabled = true} = {}) {
     localStorage: {getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value)},
     document: {getElementById: el, createElement: tag => new Element(tag), addEventListener() {}, querySelectorAll: () => []},
     addEventListener() {},
-    setTimeout(fn, delay) { timers.set(++timerId, {fn, delay}); return timerId; },
+    // The one-shot durable-save retry backoff (1.5 s) runs immediately: the
+    // offline harness has no real clock, and other timers stay manual.
+    setTimeout(fn, delay) { if (delay === 1500) { Promise.resolve().then(fn); return ++timerId; } timers.set(++timerId, {fn, delay}); return timerId; },
     clearTimeout(id) { timers.delete(id); },
     queueMicrotask(fn) { microtasks.push(fn); },
     rootedGreeting: () => 'Hello',
@@ -279,7 +281,8 @@ for (const live of [true, false]) {
     test(`clarification write ${failedWrite} failure preserves the question and retry state (${live ? 'live' : 'restored'})`, async () => {
       const h = await harness(), w = waitingChat(h, live); h.api.localDraft(); let writes = 0;
       const before = plain(w.chat.messages);
-      h.hooks.set('aiChatPut', () => { if (++writes === failedWrite) throw Error('Transient save failure'); });
+      // durable() retries a failed save once, so the write and its retry both fail.
+      h.hooks.set('aiChatPut', () => { ++writes; if (writes === failedWrite || writes === failedWrite + 1) throw Error('Transient save failure'); });
       await h.commands('/answer 1');
       assert.equal(w.chat.waiting, w.waiting); assert.equal(w.waiting.submitting, undefined);
       assert.deepEqual(plain(w.chat.messages), before); assert.equal(w.chat.queue.length, 0);
