@@ -1,0 +1,19 @@
+/* «Неон» (R12): black with pink-violet neon, gradient bubbles, a live drop. */
+html[data-ai-style=neon] .ai-shell{--bg:#050307;--surface:#140c1c;--raised:#1c1127;--dialog:#140c1cf7;--text:#fbeefe;--text-soft:#ecd6f3;--muted:#c3a6cf;--line:#ff5ed91f;--control-line:#ff5ed940;--accent:#ff5ed9;--accent-ink:#1a0516;--accent-soft:#ff5ed91f;--accent-chip:#2a1236;--chip-bg:#140c1c;--danger:#ff5a6e;--orb-a:#ff4fd8;--orb-b:#ffd1f6;--orb-c:#7a2cff;--hero-size:72px;--hero-fill:radial-gradient(circle at 30% 26%,#ffe0f8,#ff4fd8 38%,#7a2cff 78%,#2a0a5c);color-scheme:dark;color:var(--text);background:#050307;isolation:isolate}
+html[data-ai-style=neon] .ai-shell:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(50% 30% at 100% 0%,#7a2cff40,transparent 70%),radial-gradient(50% 30% at 0% 100%,#ff4fd830,transparent 70%)}
+html[data-ai-style=neon] .ai-shell .ai-head{border-bottom-color:var(--line)}
+html[data-ai-style=neon] .ai-shell .hero-orb i:nth-child(1){border-radius:46% 54% 52% 48%/55% 45% 55% 45%}
+html[data-ai-style=neon] .ai-shell #welcome h1{text-shadow:0 0 24px #ff4fd855}
+html[data-ai-style=neon] .ai-shell .suggestions button{border-radius:14px;background:var(--surface);border-color:var(--line)}
+html[data-ai-style=neon] .ai-shell .suggestions button:hover{border-color:#ff5ed9;box-shadow:0 0 18px -4px #ff4fd866}
+html[data-ai-style=neon] .ai-shell #composer{border-radius:20px;background:var(--surface);border-color:var(--control-line)}
+html[data-ai-style=neon] .ai-shell #composer:focus-within{border-color:#ff5ed9;box-shadow:0 0 0 1px #ff5ed955,0 0 30px -6px #ff4fd877}
+html[data-ai-style=neon] .ai-shell #send{border-radius:50%;background:linear-gradient(135deg,#ff4fd8,#7a2cff);color:#fff;box-shadow:0 0 16px -2px #ff4fd899}
+html[data-ai-style=neon] .ai-shell .message.user{background:linear-gradient(135deg,#ff4fd8,#8b35ff);border-color:transparent;color:#fff}
+html[data-ai-style=neon] .ai-shell .message.user a{color:#fff}
+html[data-ai-style=neon] .ai-shell .message.assistant>header:before{background:#ff5ed9;box-shadow:0 0 10px #ff5ed9}
+html[data-ai-style=neon] .ai-shell .voice-bar{background:linear-gradient(90deg,#1c1127,#140c1c);color:#ff5ed9}
+html[data-ai-style=neon] .ai-shell .voice-message .voice-play{background:#fff;color:#8b35ff}
+html[data-ai-style=neon] .ai-shell .message.user .voice-peaks i.played{color:#fff}
+html[data-ai-style=neon] .ai-shell .message.user .voice-duration,html[data-ai-style=neon] .ai-shell .message.user .voice-text-toggle{color:#fff}
+html[data-ai-style=neon] .ai-shell .chat-drawer{background:#0b0610}

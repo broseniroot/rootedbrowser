@@ -1,0 +1,123 @@
+"""AI-CHAT-STYLES-PLAN: static checks for chat views and chat features (no CEF, no network)."""
+import json
+import re
+import subprocess
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+read = lambda rel: (ROOT / rel).read_text(encoding="utf-8")
+STYLES = ["base", "glass", "cosmos", "paper", "graphite", "studio", "neon", "editorial"]
+
+
+class AiStyles(unittest.TestCase):
+    def test_styles_declared_everywhere(self):
+        build, storage, common = read("ui-source/build.py"), read("src/storage.h"), read("ui-source/common.js")
+        listed = re.findall(r"\('([a-z]+)','[^']+'\)", re.search(r"AI_STYLES=\[(.*?)\]", build).group(1))
+        self.assertEqual(listed, STYLES)
+        for s in STYLES:
+            self.assertIn('"' + s + '"', storage, s)
+            self.assertIn('"' + s + '"', common, s)
+        settings = read("ui/settings.html")
+        self.assertIn('id="aiChatStyle" data-ui-choice="cards" data-art-prefix="ai-"', settings)
+        for s in STYLES:
+            self.assertIn('<option value="' + s + '">', settings)
+
+    def test_every_style_has_css_and_preview_art(self):
+        ai_css, v2 = read("ui/ai.css"), read("ui-source/ui-v2.css")
+        for s in STYLES:
+            self.assertIn('[data-art="ai-' + s + '"]', v2, s)
+            if s == "base":
+                continue
+            src = read("ui-source/ai-style-" + s + ".css")
+            self.assertIn("html[data-ai-style=" + s + "] .ai-shell{", src)
+            self.assertIn(src.strip().splitlines()[1][:60], ai_css, "ai-style-" + s + ".css is built into ai.css")
+        self.assertIn(".ai-orb", ai_css)
+        self.assertEqual(ai_css.count("/*"), ai_css.count("*/"), "unbalanced CSS comments")
+
+    def test_styles_never_hide_panel_controls(self):
+        html = read("ui-source/ai.html")
+        ids = set(re.findall(r'id="([A-Za-z][\w-]*)"', html))
+        for need in ["aiOrb", "tempBadge", "personalBadge", "tempChatToggle", "personalizeToggle", "quickActions", "voiceRecord",
+                     "mentionMenu", "voiceBar", "voiceCancel", "voiceDone", "voiceWave", "dropZone", "studioNav", "studioSide",
+                     "prompt", "send", "stop", "model", "historyOpen", "newChat", "chatDataOpen", "agentOptions", "configOpen",
+                     "clarification", "taskPlan", "subagentTasks", "recovery", "contextMeter", "attachMenuToggle", "skillsOpen"]:
+            self.assertIn(need, ids, need)
+        allowed_hidden = {"ai-glyph", "hero-mark", "studio-col", "hero-orb"}
+        for s in STYLES[1:]:
+            css = read("ui-source/ai-style-" + s + ".css")
+            for sel in re.findall(r"([^{}]+)\{[^}]*display:none", css):
+                for part in sel.split(","):
+                    for i in ids:
+                        self.assertNotRegex(part, r"#" + re.escape(i) + r"\b", s + " hides #" + i)
+                    self.assertTrue(any(a in part for a in allowed_hidden) or ":before" in part or "audio" in part, s + ": " + part.strip())
+
+    def test_settings_validation(self):
+        storage = read("src/storage.cc")
+        for key in ["aiChatStyle", "aiSmoothText", "aiFollowups", "aiQuickActions", "aiVoiceReview", "aiVoiceModel", "aiVoiceLang"]:
+            self.assertIn('"' + key + '"', storage, key)
+        self.assertIn("RootedAiChatStyleId", storage)
+        self.assertIn("RootedAiQuickActionsValid", storage)
+
+    def test_voice_native_contract(self):
+        scheme, panels, voice, cmake = read("src/scheme.cc"), read("src/panels.cc"), read("src/voice_input.cc"), read("CMakeLists.txt")
+        self.assertIn("microphone=(self)", scheme)
+        self.assertIn("OnRequestMediaAccessPermission", panels)
+        self.assertIn("CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE", panels)
+        self.assertIn('"rooted://app/settings.html"', panels, "model management from Settings")
+        self.assertNotIn('cmd=="aiVoiceTranscribe")&&f->IsMain()', panels)
+        for cmd in ["aiVoiceStatus", "aiVoiceDownload", "aiVoiceCancel", "aiVoiceRemove", "aiVoiceTranscribe"]:
+            self.assertIn('"' + cmd + '"', voice)
+        self.assertIn("huggingface.co", voice)
+        self.assertIn("src/voice_input.cc", cmake)
+        stt = read("stt/CMakeLists.txt")
+        self.assertIn("v1.7.6", stt)
+        self.assertIn("rooted_stt.exe", (ROOT.parent / "tools/stage_installer.py").read_text(encoding="utf-8"))
+        self.assertIn('"audio/webm": "webm"', read("ui-source/ai.js"))
+
+    def test_temporary_and_personalization(self):
+        ai = read("ui-source/ai.js")
+        self.assertIn("if (target.temporary) return Promise.resolve();", ai)
+        self.assertIn("function memoryOn(target)", ai)
+        self.assertNotIn("memory:agentOptions.memory,mode", ai.replace(" ", ""))
+        self.assertIn("personalName(target)", ai)
+        core = read("ui-source/ai-core.js")
+        self.assertIn("```followups", core)
+        self.assertIn("```rooted-card", core)
+
+    def test_followups_helper(self):
+        src = read("ui-source/chat-view.js")
+        body = re.search(r"  function splitFollowups\(text\)\{.*?\n  \}\n", src, re.S).group(0)
+        script = body + r"""
+const f = splitFollowups("Ответ\n\n```followups\nПервый?\nВторой?\n```");
+const j = splitFollowups('X ```followups\n["a","b","c","d"]\n```');
+const n = splitFollowups("Без подсказок");
+console.log(JSON.stringify({ text: f.text, items: f.items, j: j.items, n: n.items }));
+"""
+        out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        data = json.loads(out.stdout)
+        self.assertEqual(data["text"], "Ответ")
+        self.assertEqual(data["items"], ["Первый?", "Второй?"])
+        self.assertEqual(data["j"], ["a", "b", "c"])
+        self.assertEqual(data["n"], [])
+
+    def test_compose_module(self):
+        out = subprocess.run(["node", "-e", "const C=require(%s);const q=C.quickList(['summary','skills','nope'],[{id:'x',name:'X'}]);"
+                              "const w=C.wavBytes(new Float32Array([0,0.5,-1]),16000);"
+                              "console.log(JSON.stringify({ids:q.map(x=>x.id),riff:String.fromCharCode(...w.slice(0,4)),len:w.length}))" % json.dumps(str(ROOT / "ui-source/ai-compose.js"))],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        data = json.loads(out.stdout)
+        self.assertEqual(data["ids"], ["summary", "skill:x"])
+        self.assertEqual(data["riff"], "RIFF")
+        self.assertEqual(data["len"], 44 + 6)
+
+    def test_sanitizer_keeps_only_fence_language(self):
+        chat = read("ui-source/chat-view.js")
+        self.assertIn('n.tagName === "CODE" && n.parentNode?.tagName === "PRE"', chat)
+        self.assertIn('"rich-card rich-card-"', chat)
+
+
+if __name__ == "__main__":
+    unittest.main()

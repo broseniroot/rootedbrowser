@@ -8,6 +8,10 @@
       effortButton,
       getConfig,
       onManage,
+      getAuto,
+      onAuto,
+      getTemporary,
+      onTemporary,
     }) {
       Object.assign(this, {
         model,
@@ -16,6 +20,10 @@
         effortButton,
         getConfig,
         onManage,
+        getAuto,
+        onAuto,
+        getTemporary,
+        onTemporary,
       });
       this.provider = null;
       this.popup = document.createElement("section");
@@ -27,10 +35,13 @@
       this.popup.setAttribute("role", "dialog");
       this.popup.setAttribute("aria-label", "Выбор модели");
       this.popup.innerHTML =
-        '<header class="picker-heading"><div><small>ИИ-ПОМОЩНИК</small><strong>Выберите модель</strong></div><span>Esc · закрыть</span></header><input class="model-search" type="search" placeholder="Найти модель или провайдера…" aria-label="Поиск модели"><div class="picker-columns"><nav class="picker-providers" aria-label="Провайдеры"></nav><div class="picker-models" aria-label="Модели"></div></div><button type="button" class="manage-models">Подключения и модели <span>↗</span></button>';
+        '<header class="picker-heading"><div><small>ИИ-ПОМОЩНИК</small><strong>Выберите модель</strong></div><span>Esc · закрыть</span></header><input class="model-search" type="search" placeholder="Найти модель или провайдера…" aria-label="Поиск модели"><div class="picker-columns"><nav class="picker-providers" aria-label="Провайдеры"></nav><div class="picker-models" aria-label="Модели"></div></div><button type="button" class="picker-temp" role="switch" aria-checked="false" title="Не сохранять в историю и не писать в память"><span>Временный чат</span><i class="menu-switch" aria-hidden="true"></i></button><button type="button" class="manage-models">Подключения и модели <span>↗</span></button>';
       document.body.append(this.popup);
       this.search = this.popup.querySelector("input");
       this.search.oninput = () => this.refresh();
+      this.temp = this.popup.querySelector(".picker-temp");
+      this.temp.hidden = !onTemporary;
+      this.temp.onclick = () => { onTemporary?.(this.temp.getAttribute("aria-checked") !== "true"); this.syncTemp(); };
       this.popup.querySelector(".manage-models").onclick = () => {
         this.close();
         onManage();
@@ -199,7 +210,11 @@
         }, 150);
       }
     }
+    syncTemp() {
+      this.temp?.setAttribute("aria-checked", String(!!this.getTemporary?.()));
+    }
     refresh() {
+      this.syncTemp();
       let chosen;
       try {
         chosen = JSON.parse(this.model.value);
@@ -225,11 +240,17 @@
         b.type = "button";
         b.className = "picker-provider";
         b.setAttribute("aria-pressed", String(p.id === this.provider));
+        // §5.10: a letter badge per provider, stable hue from its name.
+        const letter = document.createElement("span");
+        letter.className = "provider-letter";
+        letter.setAttribute("aria-hidden", "true");
+        letter.textContent = (String(p.name || p.id || "?").trim()[0] || "?").toUpperCase();
+        letter.style?.setProperty?.("--prov-h", String([...String(p.name || p.id)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 11)));
         const n = document.createElement("span");
         n.textContent = p.name;
         const arrow = document.createElement("span");
         arrow.textContent = "›";
-        b.append(n, arrow);
+        b.append(letter, n, arrow);
         b.dataset.provider=p.id;
         b.onclick = () => {
           this.provider = p.id;
@@ -246,6 +267,24 @@
         ? providers
         : providers.filter((p) => p.id === this.provider);
       let count = 0;
+      // §5.10 «Авто»: keep the chosen model, but switch to a vision model
+      // for messages with images when the chosen one cannot see them.
+      if (this.onAuto && !q) {
+        const auto = document.createElement("button");
+        auto.type = "button";
+        auto.className = "picker-model picker-auto";
+        const on = !!this.getAuto?.();
+        auto.setAttribute("aria-pressed", String(on));
+        const t = document.createElement("span");
+        t.className = "picker-model-name";
+        t.textContent = "Авто";
+        const hint = document.createElement("small");
+        hint.textContent = "С фото — модель с Vision" + (on ? " · ✓" : "");
+        auto.title = "Выбранная модель остаётся основной; для сообщений с изображениями ROOTED возьмёт подключённую модель с Vision";
+        auto.append(t, hint);
+        auto.onclick = () => { this.onAuto(!on); this.refresh(); };
+        list.append(auto);
+      }
       for (const p of shown)
         for (const id of p.models) {
           const m = RootedModels.meta(p, id);
