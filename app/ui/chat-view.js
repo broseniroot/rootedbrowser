@@ -43,6 +43,111 @@ function toolKindTitle(kind) {
       return null;
     }
   };
+  // ---- F2 (8.9.9.9): media in chat -------------------------------------
+  const MEDIA_DATA_RE = /^data:(image\/(?:png|jpeg|gif|webp|avif|bmp)|video\/[a-z0-9.+-]+|audio\/[a-z0-9.+-]+);base64,[A-Za-z0-9+/=]+$/i;
+  function mediaURL(v) {
+    const value = String(v || "").trim();
+    if (value.startsWith("data:")) return MEDIA_DATA_RE.test(value) && value.length <= 22400000 ? value : null;
+    try { const u = new URL(value); return u.protocol === "https:" && !u.username && !u.password ? u.href : null; } catch { return null; }
+  }
+  function mediaKindOf(src) {
+    const data = /^data:([a-z]+)\/([a-z0-9.+-]+)/i.exec(src);
+    if (data) return data[1].toLowerCase() === "image" ? (data[2].toLowerCase() === "gif" ? "gif" : "image") : data[1].toLowerCase();
+    let path = "";
+    try { path = new URL(src).pathname.toLowerCase(); } catch {}
+    if (/\.(mp4|webm|mov|m4v|ogv)$/.test(path)) return "video";
+    if (/\.(mp3|m4a|aac|wav|flac|oga|ogg|opus)$/.test(path)) return "audio";
+    if (/\.gif$/.test(path)) return "gif";
+    return "image";
+  }
+  const MEDIA_EXT = { image: "png", gif: "gif", video: "mp4", audio: "mp3" };
+  function mediaFileName(item, src) {
+    const mime = /^data:[a-z]+\/([a-z0-9.+-]+)/i.exec(src || "");
+    let ext = mime ? mime[1].toLowerCase().replace("jpeg", "jpg").replace("quicktime", "mov").replace("mpeg", "mp3").replace(/^x-/, "") : "";
+    let base = "";
+    try { const u = new URL(item.source || src); base = decodeURIComponent(u.pathname.split("/").pop() || ""); } catch {}
+    base = base.replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80);
+    if (!ext) ext = (/\.([a-z0-9]{2,5})$/i.exec(base) || [])[1] || MEDIA_EXT[item.kind] || "bin";
+    if (!base || !base.toLowerCase().endsWith("." + ext)) base = (base.replace(/\.[a-z0-9]{2,5}$/i, "") || "rooted-media") + "." + ext;
+    return base;
+  }
+  async function downloadMedia(item, src, button) {
+    let href = src;
+    try {
+      if (!href.startsWith("data:")) {
+        const R = root.RootedUI;
+        if (!R?.query) throw Error("Сохранение доступно в браузере ROOTED");
+        button.disabled = true; button.textContent = "Скачиваю…";
+        let target = href;
+        for (let hop = 0; hop < 4; hop++) {
+          const r = JSON.parse(await R.query({ cmd: "aiMediaFetch", url: target }, 30000) || "{}");
+          if (r.redirect) { target = new URL(r.redirect, target).href; if (!target.startsWith("https:")) throw Error("Перенаправление не на https"); continue; }
+          href = r.dataUrl || ""; break;
+        }
+        if (!href.startsWith("data:")) throw Error("Не удалось скачать медиа");
+      }
+      const a = document.createElement("a");
+      a.href = href; a.download = mediaFileName(item, href); a.rel = "noopener";
+      document.body.append(a); a.click(); a.remove();
+      button.textContent = "Сохранено";
+    } catch (e) {
+      button.textContent = "Не сохранено";
+      button.title = e?.message || String(e);
+    } finally {
+      button.disabled = false;
+      setTimeout(() => { button.textContent = "Сохранить"; }, 2400);
+    }
+  }
+  function mediaFigure(item, inline) {
+    const fig = document.createElement("figure");
+    const kind = ["image", "gif", "video", "audio"].includes(item.kind) ? item.kind : "image";
+    fig.className = "chat-media chat-media-" + kind + (inline ? " chat-media-inline" : "");
+    const src = item.dataUrl || item.src || "";
+    const caption = String(item.caption || "").slice(0, 300);
+    if (!src) {
+      const p = document.createElement("p");
+      p.className = "chat-media-expired";
+      p.textContent = "Медиа больше 2 МБ не хранится в истории.";
+      fig.append(p);
+    } else if (kind === "video" || kind === "audio") {
+      const player = document.createElement(kind);
+      player.controls = true; player.preload = "metadata"; player.autoplay = false;
+      if (kind === "video") player.playsInline = true;
+      player.setAttribute("controlsList", "nodownload");
+      player.src = src;
+      if (caption) player.setAttribute("aria-label", caption);
+      fig.append(player);
+    } else {
+      const img = document.createElement("img");
+      img.referrerPolicy = "no-referrer"; img.loading = "lazy"; img.decoding = "async";
+      img.alt = caption || (kind === "gif" ? "GIF" : "Изображение");
+      img.dataset.zoomable = "1"; img.tabIndex = 0; img.title = "Открыть в полном размере";
+      img.src = src;
+      img.addEventListener("error", () => { fig.classList.add("is-broken"); }, { once: true });
+      fig.append(img);
+    }
+    const bar = document.createElement("figcaption");
+    bar.className = "chat-media-bar";
+    const text = document.createElement("span");
+    text.className = "chat-media-caption";
+    text.textContent = caption || ({ image: "Изображение", gif: "GIF", video: "Видео", audio: "Аудио" })[kind];
+    bar.append(text);
+    const source = mediaURL(item.source || "");
+    if (source && source.startsWith("https:")) {
+      const open = document.createElement("a");
+      open.className = "chat-media-action"; open.href = source; open.target = "_blank"; open.rel = "noopener noreferrer";
+      open.textContent = "Открыть во вкладке";
+      bar.append(open);
+    }
+    if (src) {
+      const save = document.createElement("button");
+      save.type = "button"; save.className = "chat-media-action"; save.textContent = "Сохранить";
+      save.addEventListener("click", (e) => { e.preventDefault(); downloadMedia(item, src, save); });
+      bar.append(save);
+    }
+    fig.append(bar);
+    return fig;
+  }
   // Never insert provider-generated HTML into the live document directly.
   function clean(node) {
     const f = document.createDocumentFragment();
@@ -52,15 +157,25 @@ function toolKindTitle(kind) {
         continue;
       }
       if (n.nodeType !== 1 || discard.has(n.tagName)) continue;
-      if (n.tagName === "IMG") {
-        const url = safeURL(n.getAttribute("src"));
-        if (url) {
-          const a = document.createElement("a");
-          a.href = url;
-          a.textContent = n.getAttribute("alt") || "Изображение";
-          a.rel = "noopener noreferrer";
-          a.target = "_blank";
-          f.append(a);
+      // F2 (8.9.9.9): images and players instead of «Изображение» links.
+      // https:/data: only, no referrer, lazy; video/audio never autoplay.
+      if (n.tagName === "IMG" || n.tagName === "VIDEO" || n.tagName === "AUDIO") {
+        const raw = n.getAttribute("src") || n.querySelector?.("source[src]")?.getAttribute("src") || "";
+        const src = mediaURL(raw);
+        const label = n.getAttribute("alt") || n.getAttribute("title") || "";
+        if (src) {
+          const kind = n.tagName === "VIDEO" ? "video" : n.tagName === "AUDIO" ? "audio" : mediaKindOf(src);
+          f.append(mediaFigure({ kind, src, caption: label, source: src.startsWith("https:") ? src : "" }, true));
+        } else {
+          const url = safeURL(raw);
+          if (url) {
+            const a = document.createElement("a");
+            a.href = url;
+            a.textContent = label || (n.tagName === "IMG" ? "Изображение" : "Медиа");
+            a.rel = "noopener noreferrer";
+            a.target = "_blank";
+            f.append(a);
+          }
         }
         continue;
       }
@@ -443,6 +558,13 @@ function toolKindTitle(kind) {
         for (const m of info.assistants)
           if (m !== info.assistants.at(-1) || m.calls?.length)
             interim.add(m.uiId);
+      // F2: media attached during a turn (attachMedia runs between tool calls)
+      // is shown on that turn's final answer, not inside the folded activity.
+      const turnMedia = new Map();
+      for (const info of turnInfo.values()) {
+        const last = info.assistants.at(-1), all = info.assistants.flatMap(m => Array.isArray(m.media) ? m.media : []);
+        if (last && all.length) turnMedia.set(last.uiId, all);
+      }
       let toolSegment = null;
       let turn = "start",
         turnTitle = "Действия в браузере";
@@ -496,8 +618,9 @@ function toolKindTitle(kind) {
           continue;
         }
         toolSegment = null;
-        if (m.role === "assistant" && !m.text && !m.reasoningText && !m.incomplete) continue;
-        if (m.role === "assistant" && !m.text && !m.reasoningText && m.calls?.length) continue;
+        const shownMedia = m.role !== "assistant" ? null : turnMedia.has(m.uiId) ? turnMedia.get(m.uiId) : interim.has(m.uiId) ? null : m.media;
+        if (m.role === "assistant" && !m.text && !m.reasoningText && !m.incomplete && !shownMedia?.length) continue;
+        if (m.role === "assistant" && !m.text && !m.reasoningText && m.calls?.length && !shownMedia?.length) continue;
         let node = this.nodes.get(m.uiId);
         if (!node) {
           node = document.createElement("article");
@@ -566,6 +689,13 @@ function toolKindTitle(kind) {
         if(m.images?.length && node.images!==m.images){
           node.querySelector(".message-images")?.remove();const box=document.createElement("div");box.className="message-images";
           for(const x of m.images){if(!root.RootedAIRuntime.validImage(x))continue;const img=document.createElement("img");img.src=x.dataUrl;img.alt=x.name||"Прикреплённое изображение";img.loading="lazy";img.tabIndex=0;img.title="Открыть в полном размере";box.append(img);}node.append(box);node.images=m.images;
+        }
+        // F2: media the model attached with attachMedia (bytes, never hot links).
+        const mediaSig=shownMedia?.length?shownMedia.map(x=>(x?.kind||"")+":"+(x?.dataUrl?.length||0)+":"+(x?.source||"")).join("|"):"";
+        if(node.mediaSig!==mediaSig){
+          node.querySelector(":scope > .message-media")?.remove();
+          if(mediaSig){const box=document.createElement("div");box.className="message-media";for(const x of shownMedia)if(x)box.append(mediaFigure(x,false));node.body.after(box);}
+          node.mediaSig=mediaSig;
         }
         this.actions(node,m);
         desired.push(node);
