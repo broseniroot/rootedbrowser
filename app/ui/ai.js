@@ -1565,6 +1565,42 @@
   }
   function bgIn(at) { const s = Math.round((at - Date.now()) / 1000); return s <= 1 ? "сейчас" : s < 60 ? "через " + s + " с" : s < 3600 ? "через " + Math.round(s / 60) + " мин" : "в " + bgTime(at); }
   const LOCAL_EXTRA = new Map([...FILE_TOOLS.map((t) => [t.name, fileTool]), ...CODE_TOOLS.map((t) => [t.name, codeTool]), ...BG_TOOLS.map((t) => [t.name, bgTool])]);
+  // F2 (8.9.9.9): the model shows real media in its reply. HTTPS media is
+  // downloaded by the browser (aiMediaFetch: no cookies/referrer, 16 MB,
+  // image/video/audio only); the chat then renders bytes, never a hot link.
+  const MEDIA_DATA = /^data:((?:image|video|audio)\/[a-z0-9.+-]+);base64,[A-Za-z0-9+/=]+$/i;
+  async function attachMediaTool(call, run) {
+    const a = call.args || {};
+    let url = String(a.url || "").trim(), mime = "", dataUrl = "", bytes = 0;
+    const caption = String(a.caption || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    let source = "";
+    if (url.startsWith("data:")) {
+      const m = MEDIA_DATA.exec(url);
+      if (!m || url.length > 22400000) throw Error("attachMedia: нужен data:image|video|audio base64 до 16 МБ");
+      mime = m[1].toLowerCase(); dataUrl = url; bytes = Math.floor((url.length - url.indexOf(",") - 1) * 3 / 4);
+    } else {
+      let target = url;
+      for (let hop = 0; hop < 4; hop++) {
+        let parsed;
+        try { parsed = new URL(target); } catch { throw Error("attachMedia: некорректный URL"); }
+        if (parsed.protocol !== "https:") throw Error("attachMedia: только https-ссылки");
+        if (parsed.username || parsed.password) throw Error("attachMedia: URL с логином не поддерживается");
+        const r = await rpc({ cmd: "aiMediaFetch", url: parsed.href });
+        if (r?.redirect) { target = new URL(r.redirect, parsed.href).href; continue; }
+        if (!r?.dataUrl || !MEDIA_DATA.test(r.dataUrl)) throw Error("attachMedia: сервер вернул не медиа");
+        mime = String(r.mime || "").toLowerCase(); dataUrl = r.dataUrl; bytes = Number(r.bytes) || 0; source = parsed.href;
+        break;
+      }
+      if (!dataUrl) throw Error("attachMedia: слишком много перенаправлений");
+    }
+    const kind = mime === "image/gif" ? "gif" : mime.split("/")[0];
+    const host = run.assistant;
+    if (!host) throw Error("attachMedia: нет ответа, к которому можно приложить медиа");
+    host.media = [...(host.media || []), { kind, mime, dataUrl, caption, source, bytes }].slice(-8);
+    if (run.chat === chat) renderMessages();
+    persist(false, run.chat);
+    return { shown: true, kind, mime, bytes, caption };
+  }
   async function tool(call, run) {
     if (run.stopped || run.abort?.signal.aborted) throw Error("Остановлено");
     // A provider may return a call which was NOT advertised in this request.
@@ -1577,6 +1613,7 @@
     if (call.name === "handoff") return handoffTool(call,run);
     if (call.name === "otpWait") return otpWaitTool(call,run);
     if (call.name === "toolResultRead") return toolResultRead(call,run);
+    if (call.name === "attachMedia") return attachMediaTool(call,run);
     if (call.name === "runSubagent") return runSubagent(call,run);
     if (call.name.startsWith("memory") && !agentOptions.memory)throw Error("Память отключена пользователем");
     if (call.name === "plan") {
@@ -1800,6 +1837,7 @@
           incomplete: true,
         };
         target.messages.push(assistant);
+        run.assistant = assistant; // F2: attachMedia shows media in this reply
         run.stage = "Готовлю ответ";
         busy();
         renderMessages();
@@ -2920,4 +2958,17 @@
       note((window.__ROOTED_AI_TEST__?"Предпросмотр: ":"Не удалось запустить чат: ")+e.message);
     }
   })();
+  // 8.9.9.9 (BUGS-8.9.9.8 F1): любая ссылка в панели ИИ открывается вкладкой
+  // ROOTED, а не отдельным окном. Средняя кнопка / Ctrl+клик — фоновая вкладка.
+  function openLinkAsTab(event) {
+    if (event.defaultPrevented || (event.type === "click" && event.button !== 0) || (event.type === "auxclick" && event.button !== 1)) return;
+    const a = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+    if (!a || a.getAttribute("href") === "#" || a.hasAttribute("download")) return;
+    const url = a.href;
+    if (!/^(https?:|rooted:)/i.test(url)) { event.preventDefault(); return; }
+    event.preventDefault();
+    RootedUI.send({ cmd: "newTab", url, background: event.type === "auxclick" || event.ctrlKey || event.metaKey });
+  }
+  document.addEventListener("click", openLinkAsTab);
+  document.addEventListener("auxclick", openLinkAsTab);
 })();

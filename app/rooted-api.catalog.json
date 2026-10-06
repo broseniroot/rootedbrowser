@@ -40,7 +40,7 @@
       "meaning": "Authentication missing or invalid"
     }
   ],
-  "apiRevision": "api-a12bf1cad52656e6cdcb",
+  "apiRevision": "api-b166cd1b50550c41963b",
   "permissions": [
     "tabs",
     "nav",
@@ -6476,6 +6476,42 @@
         },
         "additionalProperties": false,
         "required": []
+      }
+    },
+    {
+      "name": "attachMedia",
+      "description": "Show an image, GIF, video or audio inside your chat reply as real media (not a link). url: public https URL (the browser downloads it without cookies/referrer; image/video/audio only, ≤16 MB) or a data:image|video|audio base64 URL. The user sees a player/preview with Open in tab and Save. Use only for media the user asked to see; never for tracking pixels.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "https:// media URL or data:<image|video|audio>/...;base64,..."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "gif",
+              "video",
+              "audio"
+            ],
+            "description": "Optional hint; the real type comes from the downloaded bytes"
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "Short caption shown under the media"
+          },
+          "task": {
+            "type": "string",
+            "description": "Short user-visible task stage title"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "url"
+        ]
       }
     },
     {

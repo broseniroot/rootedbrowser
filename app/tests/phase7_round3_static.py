@@ -13,6 +13,6 @@ checks={
 'popup uses the same ID-keyed view':has('ui-source/downloads-popup.html','src="downloads.js"') and has('ui-source/downloads.js',"dataset.page==='downloadsPopup'",'rows.filter(d=>activeStates.has(d.state))'),
 'exact design scopes':has('ui-source/design-api.js','"import", "hotkeys", "passwords", "automation", "modules", "history", "bookmarks", "menu", "downloadsPopup"','return "downloadsPopup"','return "import"','? "bookmarks" : "history"'),
 'per-surface backgrounds':has('ui-source/design.html','surfaceBackgroundScope','surfaceBackgroundMode','surfaceBackgroundFile') and has('ui-source/design-page.js','setSurfaceBackgroundMode','clearSurfaceBackground'),
-'import redesign':has('ui-source/phase6.css','import-intro','import-command','import-browser-mark','import-trust')}
+'import redesign':has('ui-source/phase6.css','import-intro','import-command','import-browser-mark') and 'import-trust' not in (root/'ui-source/build.py').read_text(errors='ignore')}
 for k,v in checks.items():print(('PASS' if v else 'FAIL')+': '+k)
 raise SystemExit(not all(checks.values()))

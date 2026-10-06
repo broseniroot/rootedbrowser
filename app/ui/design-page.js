@@ -339,7 +339,7 @@
     const root = $("presets"); root.replaceChildren();
     for (const preset of PRESETS) {
       const b = document.createElement("button"); b.type = "button"; b.className = "preset"; b.title = "Использовать как основу: " + preset.name;
-      b.style.setProperty("--preset", preset.swatch); b.innerHTML = '<span class="preset-swatch"></span><strong></strong><small class="preset-tags"></small>'; b.querySelector("strong").textContent = preset.name; b.querySelector(".preset-tags").textContent = (preset.tags || []).join(" · "); if (!preset.tags?.length) b.querySelector(".preset-tags").remove();
+      b.style.setProperty("--preset", preset.swatch); b.innerHTML = '<span class="preset-swatch"></span><strong></strong><small class="preset-tags"></small>'; b.querySelector("strong").textContent = preset.name; b.querySelector(".preset-tags").textContent = (preset.tags || []).join(" · "); if (!preset.tags?.length) b.querySelector(".preset-tags").setAttribute("aria-hidden", "true");
       b.onclick = () => change("preset", () => { const revision = D.get().revision; draft = D.normalize(merge(D.defaults(), preset.patch)); draft.revision = revision; draft.meta.name = preset.name + " Custom"; }, true);
       root.append(b);
     }
@@ -484,15 +484,48 @@
     const motion = draft.motion; $("motionEnabled").checked = motion.enabled; $("motionDuration").value = motion.defaultDuration; $("motionEasing").value = motion.defaultEasing; $("reducedMotion").value = motion.reducedMotion; $("keyframesEditor").value = JSON.stringify(motion.keyframes, null, 2);
     $("radius").value = draft.shape.radius; $("tabRadius").value = draft.shape.tabRadius; $("shadow").value = draft.shape.shadow;
     $("tabsPosition").value = draft.layout.tabsPosition; $("density").value = draft.density;
+    renderSurfaces();
     buildTokens(); buildMetrics(); orderList("toolbarOrder", "toolbarOrder"); orderList("tabOrder", "tabOrder"); buildElementList(); loadElement();
     if (resetEditors) { loadCssEditor(); refreshJson(); }
     updatePreview(); updateHistoryButtons();
   }
 
+  // 8.9.9.9 E1: «Панели поверх фона» — draft.surfaces (Design API field).
+  const SURFACE_PARTS = ["sidebar", "cards", "search", "chrome", "ai"];
+  function surfaces() { draft.surfaces ||= { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, blur: false }; return draft.surfaces; }
+  function renderSurfaces() {
+    const s = surfaces(), base = Number.isFinite(Number(s.opacity)) ? Number(s.opacity) : 100;
+    const linked = SURFACE_PARTS.every((k) => s[k] === null || s[k] === undefined);
+    $("surf-opacity").value = base; $("surf-linked").checked = linked; $("surf-blur").checked = !!s.blur;
+    for (const k of SURFACE_PARTS) {
+      const input = $("surf-" + k), value = linked || s[k] === null || s[k] === undefined ? base : Number(s[k]);
+      input.value = value; input.disabled = linked;
+      input.closest(".design-row").hidden = linked;
+      const out = document.querySelector(`[data-surface-output="${k}"]`); if (out) out.textContent = value + " %";
+    }
+    const out = document.querySelector('[data-surface-output="opacity"]'); if (out) out.textContent = base + " %";
+    const values = linked ? [base] : SURFACE_PARTS.map((k) => (s[k] === null || s[k] === undefined ? base : Number(s[k])));
+    const low = Math.min(...values), noBg = (currentBackground().type || "default") === "default";
+    $("surfacesHint").textContent = noBg ? "Сейчас фон системный — выберите цвет, градиент, фото или видео в карточке «Фон», чтобы увидеть эффект." : low < 40 && !s.blur ? "Ниже 40 % текст на светлом или пёстром фото читается хуже — включите размытие или добавьте затемнение фона." : "";
+    syncRangeFills();
+  }
+  function bindSurfaces() {
+    $("surf-opacity").addEventListener("input", () => change("surfaces.opacity", () => { surfaces().opacity = Number($("surf-opacity").value); }));
+    $("surf-opacity").addEventListener("input", renderSurfaces);
+    $("surf-linked").addEventListener("change", () => change("surfaces.linked", () => {
+      const s = surfaces();
+      for (const k of SURFACE_PARTS) s[k] = $("surf-linked").checked ? null : Number(s.opacity);
+    }, true));
+    $("surf-blur").addEventListener("change", () => change("surfaces.blur", () => { surfaces().blur = $("surf-blur").checked; }, true));
+    for (const k of SURFACE_PARTS) {
+      $("surf-" + k).addEventListener("input", () => { change("surfaces." + k, () => { surfaces()[k] = Number($("surf-" + k).value); }); renderSurfaces(); });
+    }
+  }
   function bind(id, key, setter, event = "change") {
     $(id).addEventListener(event, () => change(key, () => setter($(id))));
   }
   function bindControls() {
+    bindSurfaces();
     bind("metaName", "meta.name", (e) => draft.meta.name = e.value.trim());
     bind("metaAuthor", "meta.author", (e) => draft.meta.author = e.value.trim());
     bind("baseTheme", "appearance.theme", (e) => draft.appearance.theme = e.value);

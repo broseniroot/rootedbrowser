@@ -1303,7 +1303,12 @@ body[data-page="menu"] #rooted-design-background,body[data-page="downloadsPopup"
 #rooted-design-background{contain:strict;backface-visibility:hidden}
 
 /* Round 8.8: anchored hamburger reveal and startup restore sheet. */
-body.panel-boot-closed[data-page="menu"] .popup-body{opacity:0;transform:translate3d(calc(100% - 22px),-30px,0) scale(.07,.05);transform-origin:top right}body[data-page="menu"] .popup-body{transform-origin:top right;will-change:transform,opacity,border-radius}body.session-sheet{border-radius:16px;box-shadow:none;background:var(--dialog)}body.panel-boot-closed[data-page="session"] .popup-body{opacity:0}body[data-page="session"] .popup-body{transform-origin:top center;will-change:opacity;padding:18px 20px}body[data-page="session"] .popup-head{align-items:center}body[data-page="session"] .popup-copy h1{font-size:19px;margin-bottom:6px}body[data-page="session"] .popup-copy p{line-height:1.5}body[data-page="session"] .dialog-actions{padding-top:16px;margin-top:auto}body[data-page="session"] .dialog-actions .button{min-height:42px}
+body.panel-boot-closed[data-page="menu"] .popup-body{opacity:0;transform:translate3d(calc(100% - 22px),-30px,0) scale(.07,.05);transform-origin:top right}body[data-page="menu"] .popup-body{transform-origin:top right;will-change:transform,opacity,border-radius}
+/* 8.9.9.9 E2: the ☰ menu card was an opaque --dialog sheet over the whole
+   window, so a photo/video/gradient background never showed (other popups
+   are transparent over it). Same as them now; «Панели поверх фона» can
+   make it denser (surfaces.cards). */
+html[data-rooted-background]:not([data-rooted-background="default"]) body[data-page="menu"] .popup-body{background:color-mix(in srgb,var(--dialog) var(--rooted-menu-alpha,0%),transparent)}body.session-sheet{border-radius:16px;box-shadow:none;background:var(--dialog)}body.panel-boot-closed[data-page="session"] .popup-body{opacity:0}body[data-page="session"] .popup-body{transform-origin:top center;will-change:opacity;padding:18px 20px}body[data-page="session"] .popup-head{align-items:center}body[data-page="session"] .popup-copy h1{font-size:19px;margin-bottom:6px}body[data-page="session"] .popup-copy p{line-height:1.5}body[data-page="session"] .dialog-actions{padding-top:16px;margin-top:auto}body[data-page="session"] .dialog-actions .button{min-height:42px}
 
 
 /* Round 8.9.2.3: minimal error workspace; inherited media remains visible. */
@@ -1402,9 +1407,6 @@ body.error-page{background:var(--bg);color:var(--text)}
 .setting-more{margin:6px 0 0;font-size:13px;color:var(--muted)}
 .setting-more summary{min-height:32px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--accent);font-size:13px}
 .setting-more p{margin:6px 0 0;line-height:1.65;max-width:62ch}
-/* Мимолётная отметка взаимодействия на строке (подтверждение сохранения — тосты/статусы) */
-.setting-row.flash{box-shadow:inset 2px 0 0 var(--accent)}
-.row-tick{margin-left:auto;flex:none;font-size:12px;color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:3px 8px;background:var(--accent-soft)}
 /* Сброс visibly отделён */
 #s-danger .panel{border-color:color-mix(in srgb,var(--danger) 38%,var(--line))}
 #s-danger .section-title{color:var(--danger)}
@@ -1519,8 +1521,10 @@ kbd.search-shortcut{margin-left:auto;padding:1px 6px;border:1px solid var(--line
 html.vt-glide .nav-link[aria-current="page"] .nav-glow{view-transition-name:rooted-nav-glow}
 ::view-transition-old(root),::view-transition-new(root){animation:none}
 ::view-transition-group(rooted-sidebar){animation:none}
-::view-transition-old(rooted-sidebar){animation:rooted-vt-fade-out .2s ease both}
-::view-transition-new(rooted-sidebar){animation:rooted-vt-fade-in .2s ease both}
+/* 8.9.9.9 C2: the sidebar is the same on every section — no cross-fade of two
+   snapshots (it showed ghost labels while the «Настройки» sub-menu differed). */
+::view-transition-old(rooted-sidebar){animation:none;opacity:0}
+::view-transition-new(rooted-sidebar){animation:none}
 ::view-transition-group(rooted-nav-glow){animation-duration:.36s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
 ::view-transition-old(rooted-nav-glow){animation:none;opacity:0}
 ::view-transition-new(rooted-nav-glow){animation:none}
@@ -1825,7 +1829,7 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
 
 .hotkey-row{grid-template-columns:minmax(180px,1fr) 170px 82px 82px}.hotkey-row.is-disabled{opacity:.58}.hotkey-row.is-disabled .hotkey-capture{text-decoration:line-through}.hotkey-row .danger{color:#e99}
 
-.import-intro{display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:24px;align-items:center;padding:28px 30px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,color-mix(in srgb,var(--surface) 94%,transparent),color-mix(in srgb,var(--accent) 6%,var(--bg)));overflow:hidden}.import-intro h2{max-width:680px;margin:5px 0 9px;font-size:28px;line-height:1.15}.import-intro p{max-width:690px;margin:0;color:var(--muted);line-height:1.6}.import-trust{display:flex;flex-wrap:wrap;gap:7px;margin-top:18px}.import-trust span{padding:6px 9px;border:1px solid color-mix(in srgb,var(--accent) 25%,var(--line));border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:11px}.import-glyph{position:relative;display:grid;place-items:center;height:130px;border:1px solid var(--line);border-radius:22px;background:var(--bg)}.import-glyph span,.import-glyph b{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;border:1px solid var(--control-line);font-size:22px}.import-glyph span{position:absolute;right:22px;color:var(--accent)}.import-glyph b{position:absolute;left:22px;color:var(--muted)}.import-glyph i{font-style:normal;color:var(--accent);font-size:24px}.import-command{display:flex;align-items:center;gap:20px;margin:16px 0;padding:13px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.import-command>div:first-child{display:flex;flex-direction:column;margin-right:auto}.import-command span{margin-top:3px;color:var(--muted);font-size:12px}.import-command .p7-toolbar{margin:0}.import-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.import-card{min-width:0;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden}.import-card header{display:flex;align-items:center;padding:15px 16px;border-bottom:1px solid var(--line)}.import-profile-head{display:flex;align-items:center;gap:10px;min-width:0;margin-right:auto}.import-profile-head>input{width:16px;height:16px;accent-color:var(--accent)}.import-browser-mark{display:grid;place-items:center;width:38px;height:38px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:11px;background:var(--accent-soft);color:var(--accent);font-weight:800}.import-profile-head strong,.import-profile-head small{display:block}.import-profile-head small{margin-top:3px;color:var(--muted);font-size:11px}.import-types{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 14px}.import-types label{display:grid;grid-template-columns:16px 28px minmax(0,1fr);gap:8px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text)}.import-types input{accent-color:var(--accent)}.import-type-icon{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--raised);color:var(--accent)}.import-types strong,.import-types small{display:block}.import-types strong{font-size:12px}.import-types small{margin-top:2px;color:var(--muted);font-size:11px}.import-card footer{display:flex;gap:12px;padding:10px 15px;border-top:1px solid var(--line);color:var(--muted);font-size:10px}.import-card footer span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.import-card footer em{margin-left:auto;white-space:nowrap;font-style:normal}.import-warning{margin:0 0 14px}.import-progress,.import-result{margin-top:14px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.import-progress-head{display:flex;justify-content:space-between;margin-bottom:12px}.import-progress-head span{color:var(--muted);font-size:11px}.import-progress progress{width:100%;height:5px;margin-bottom:8px;accent-color:var(--accent)}.import-result strong{display:block;margin-bottom:6px}.surface-background-row .design-control{grid-template-columns:1fr 1fr}.surface-background-row .file-button{justify-self:start}@media(max-width:900px){.import-grid{grid-template-columns:1fr}.import-intro{grid-template-columns:1fr}.import-glyph{display:none}}@media(max-width:620px){.import-command{align-items:stretch;flex-direction:column}.import-command .p7-toolbar{width:100%}.import-types{grid-template-columns:1fr}.import-card footer em{display:none}.surface-background-row .design-control{grid-template-columns:1fr}}
+.import-intro{display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:24px;align-items:center;padding:28px 30px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,color-mix(in srgb,var(--surface) 94%,transparent),color-mix(in srgb,var(--accent) 6%,var(--bg)));overflow:hidden}.import-intro h2{max-width:680px;margin:5px 0 9px;font-size:28px;line-height:1.15}.import-intro p{max-width:690px;margin:0;color:var(--muted);line-height:1.6}.import-glyph{position:relative;display:grid;place-items:center;height:130px;border:1px solid var(--line);border-radius:22px;background:var(--bg)}.import-glyph span,.import-glyph b{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;border:1px solid var(--control-line);font-size:22px}.import-glyph span{position:absolute;right:22px;color:var(--accent)}.import-glyph b{position:absolute;left:22px;color:var(--muted)}.import-glyph i{font-style:normal;color:var(--accent);font-size:24px}.import-command{display:flex;align-items:center;gap:20px;margin:16px 0;padding:13px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.import-command>div:first-child{display:flex;flex-direction:column;margin-right:auto}.import-command span{margin-top:3px;color:var(--muted);font-size:12px}.import-command .p7-toolbar{margin:0}.import-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.import-card{min-width:0;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden}.import-card header{display:flex;align-items:center;padding:15px 16px;border-bottom:1px solid var(--line)}.import-profile-head{display:flex;align-items:center;gap:10px;min-width:0;margin-right:auto}.import-profile-head>input{width:16px;height:16px;accent-color:var(--accent)}.import-browser-mark{display:grid;place-items:center;width:38px;height:38px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:11px;background:var(--accent-soft);color:var(--accent);font-weight:800}.import-profile-head strong,.import-profile-head small{display:block}.import-profile-head small{margin-top:3px;color:var(--muted);font-size:11px}.import-types{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 14px}.import-types label{display:grid;grid-template-columns:16px 28px minmax(0,1fr);gap:8px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text)}.import-types input{accent-color:var(--accent)}.import-type-icon{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--raised);color:var(--accent)}.import-types strong,.import-types small{display:block}.import-types strong{font-size:12px}.import-types small{margin-top:2px;color:var(--muted);font-size:11px}.import-card footer{display:flex;gap:12px;padding:10px 15px;border-top:1px solid var(--line);color:var(--muted);font-size:10px}.import-card footer span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.import-card footer em{margin-left:auto;white-space:nowrap;font-style:normal}.import-warning{margin:0 0 14px}.import-progress,.import-result{margin-top:14px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.import-progress-head{display:flex;justify-content:space-between;margin-bottom:12px}.import-progress-head span{color:var(--muted);font-size:11px}.import-progress progress{width:100%;height:5px;margin-bottom:8px;accent-color:var(--accent)}.import-result strong{display:block;margin-bottom:6px}.surface-background-row .design-control{grid-template-columns:1fr 1fr}.surface-background-row .file-button{justify-self:start}@media(max-width:900px){.import-grid{grid-template-columns:1fr}.import-intro{grid-template-columns:1fr}.import-glyph{display:none}}@media(max-width:620px){.import-command{align-items:stretch;flex-direction:column}.import-command .p7-toolbar{width:100%}.import-types{grid-template-columns:1fr}.import-card footer em{display:none}.surface-background-row .design-control{grid-template-columns:1fr}}
 
 .hotkey-add{display:grid;grid-template-columns:minmax(220px,1fr) minmax(220px,320px) 190px;gap:12px;align-items:center;padding:15px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.hotkey-add strong,.hotkey-add small{display:block}.hotkey-add small{margin-top:4px;color:var(--muted);font-size:11px}.hotkey-add select{min-height:38px;border:1px solid var(--control-line);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px}.hotkey-row{grid-template-columns:minmax(180px,1fr) 170px 82px 82px}@media(max-width:760px){.hotkey-add{grid-template-columns:1fr}.hotkey-row{grid-template-columns:1fr 1fr}.hotkey-row>div{grid-column:1/-1}}
 
@@ -1977,14 +1981,26 @@ html[data-ui="v2"] .nav-link:hover .icon,html[data-ui="v2"] .nav-link[aria-curre
 html[data-ui="v2"] .nav-link[aria-current="page"]{color:var(--text);font-weight:600}
 html[data-ui="v2"] .nav-link[aria-current="page"] .nav-glow{background:var(--v2-active);opacity:1}
 html[data-ui="v2"] .nav-link[aria-current="page"] .nav-glow:before{display:none}
-html[data-ui="v2"] .nav-chevron{margin-left:auto;display:grid;place-items:center;width:16px;height:16px;color:var(--subtle);transform:rotate(90deg);transition:transform var(--v2-mid) var(--v2-ease)}
+html[data-ui="v2"] .nav-group{position:relative;display:flex;flex-direction:column}
+html[data-ui="v2"] .nav-link.has-toggle{padding-right:48px}
+html[data-ui="v2"] .nav-toggle{position:absolute;top:4px;right:4px;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--subtle);cursor:pointer;transition:background-color var(--v2-fast) var(--v2-ease),color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .nav-toggle:hover{background:var(--v2-hover);color:var(--text)}
+html[data-ui="v2"] .nav-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+html[data-ui="v2"] .nav-chevron{display:grid;place-items:center;width:16px;height:16px;transform:rotate(0deg);transition:transform var(--v2-mid) var(--v2-ease)}
+html[data-ui="v2"] .nav-toggle[aria-expanded="true"] .nav-chevron{transform:rotate(90deg)}
 html[data-ui="v2"] .nav-chevron .icon{width:16px;height:16px}
-html[data-ui="v2"] .nav-link[aria-current="page"] .nav-chevron{transform:rotate(-90deg)}
 /* Подпункты «Настройки» — одна панель вместо второго меню (решение владельца §11.4). */
 html[data-ui="v2"] .nav-sub{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--v2-mid) var(--v2-ease)}
-html[data-ui="v2"] .nav-sub>div{position:relative;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:2px;padding:2px 0 6px}
+html[data-ui="v2"] .nav-sub>div{position:relative;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:2px;padding:0}
+html[data-ui="v2"] .nav-sub>div>a:first-of-type{margin-top:2px}
+html[data-ui="v2"] .nav-sub>div>a:last-of-type{margin-bottom:6px}
 html[data-ui="v2"] .nav-sub>div:before{content:"";position:absolute;left:21px;top:6px;bottom:10px;width:1px;background:var(--line)}
-html[data-ui="v2"] .nav-sub[data-collapsed="true"]{grid-template-rows:0fr}
+html[data-ui="v2"] .nav-sub[data-collapsed="true"]{grid-template-rows:0fr;transition-duration:var(--v2-fast)}
+html[data-ui="v2"] .nav-sub .nav-sub-link{opacity:1;transform:none}
+html[data-ui="v2"] .nav-sub:not([data-collapsed="true"]) .nav-sub-link{transition:opacity 160ms var(--v2-ease) calc(var(--i,0)*25ms),transform 180ms var(--v2-ease) calc(var(--i,0)*25ms),background-color var(--v2-fast) var(--v2-ease),color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .nav-sub[data-collapsed="true"] .nav-sub-link{opacity:0;transform:translateY(-4px);transition:opacity 90ms ease,transform var(--v2-fast) ease}
+html[data-motion="none"] .nav-sub,html[data-motion="none"] .nav-sub .nav-sub-link,html[data-motion="none"] .nav-chevron{transition:none!important}
+@media (prefers-reduced-motion:reduce){html[data-ui="v2"] .nav-sub,html[data-ui="v2"] .nav-sub .nav-sub-link,html[data-ui="v2"] .nav-chevron{transition:none!important}}
 html[data-ui="v2"] .sidebar .settings-subnav{position:static;padding:0;border:0;border-radius:0;background:transparent;gap:0}
 html[data-ui="v2"] .nav-sub-link{display:flex;align-items:center;min-height:36px;margin-left:32px;padding:8px 12px;border-radius:8px;font-size:14px;line-height:20px;font-weight:500;color:var(--muted);transition:background-color var(--v2-fast) var(--v2-ease),color var(--v2-fast) var(--v2-ease)}
 html[data-ui="v2"] .nav-sub-link .icon{display:none}
@@ -2093,7 +2109,9 @@ html[data-ui="v2"] .settings-empty{margin:24px 0;color:var(--muted)}
   html[data-ui="v2"] .brand-text,html[data-ui="v2"] .sidebar-item-label,html[data-ui="v2"] .sidebar-item kbd{display:none}
   html[data-ui="v2"] .sidebar-item,html[data-ui="v2"] .sidebar-card .button{justify-content:center;padding:9px;font-size:0;gap:0}
   html[data-ui="v2"] .sidebar .brand{justify-content:center;padding:0}
-  html[data-ui="v2"] .sidebar .brand-word,html[data-ui="v2"] .brand-version,html[data-ui="v2"] .nav-label,html[data-ui="v2"] .nav-chevron,html[data-ui="v2"] .nav-sub{display:none}
+  html[data-ui="v2"] .sidebar .brand-word,html[data-ui="v2"] .brand-version,html[data-ui="v2"] .nav-label,html[data-ui="v2"] .nav-toggle,html[data-ui="v2"] .nav-sub{display:none}
+  html[data-ui="v2"] .nav-group{display:contents}
+  html[data-ui="v2"] .nav-link.has-toggle{padding-right:10px}
   html[data-ui="v2"] .nav-link{justify-content:center;padding:10px}
   html[data-ui="v2"] .sidebar-bottom .button{justify-content:center;padding:9px;font-size:0;gap:0}
   html[data-ui="v2"] .page-main{padding:28px 24px 48px}
@@ -2103,7 +2121,9 @@ html[data-ui="v2"] .settings-empty{margin:24px 0;color:var(--muted)}
   html[data-ui="v2"]{--v2-sidebar:0px}
   html[data-ui="v2"] .sidebar{inset:0 0 auto 0;width:auto;padding:8px 12px;border-width:0 0 1px;border-radius:0;background:var(--bg)}
   html[data-ui="v2"] .sidebar .brand,html[data-ui="v2"] .sidebar-bottom{display:none}
-  html[data-ui="v2"] .brand-version,html[data-ui="v2"] .nav-chevron,html[data-ui="v2"] .nav-sub{display:none}
+  html[data-ui="v2"] .brand-version,html[data-ui="v2"] .nav-toggle,html[data-ui="v2"] .nav-sub{display:none}
+  html[data-ui="v2"] .nav-group{display:contents}
+  html[data-ui="v2"] .sidebar .nav-link.has-toggle{padding:0 12px}
   html[data-ui="v2"] .nav-list{margin-top:0}
   html[data-ui="v2"] .sidebar .nav-link{min-height:34px;padding:0 12px;border-radius:999px;font-size:13px}
   html[data-ui="v2"] .page-main{margin-left:0;padding:20px 16px 40px}
@@ -2147,6 +2167,44 @@ html[data-ui="v2"] .rooted-segment>button:focus-visible{outline:0;box-shadow:var
 
 /* ---------- Карточки выбора темы с мини-превью ----------
    Цвета превью — это изображения самих тем (тёмная/светлая), не токены страницы. */
+/* 8.9.9.9 A1: vertical choice list — one of 2–6 long options (same tokens as the segment) */
+html[data-ui="v2"] .rooted-list{position:relative;display:flex;flex-direction:column;width:min(100%,480px);padding:3px;gap:2px;border:1px solid var(--v2-border);border-radius:10px;background:var(--bg)}
+html[data-ui="v2"] .rooted-list>button{display:flex;align-items:center;gap:12px;width:100%;min-height:40px;padding:8px 12px;border:0;border-radius:7px;background:transparent;color:var(--text-soft);font:500 14px/20px var(--font);text-align:left;cursor:pointer;transition:background-color var(--v2-fast) var(--v2-ease),color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .rooted-list>button:hover:not(:disabled){background:var(--v2-hover);color:var(--text)}
+html[data-ui="v2"] .rooted-list>button[aria-checked="true"]{background:var(--raised);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgb(0 0 0/.18),inset 0 0 0 1px color-mix(in srgb,var(--text) 8%,transparent)}
+html[data-ui="v2"] .rooted-list>button:focus-visible{outline:0;box-shadow:var(--v2-ring)}
+html[data-ui="v2"] .rooted-list>button:disabled{opacity:.45;cursor:default}
+html[data-ui="v2"] .rooted-list-radio{flex:none;position:relative;width:16px;height:16px;border:1px solid var(--control-line);border-radius:50%;background:var(--bg);transition:border-color var(--v2-fast) var(--v2-ease),background-color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .rooted-list-radio:after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--accent-ink,#fff);transform:scale(0);transition:transform var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .rooted-list>button[aria-checked="true"] .rooted-list-radio{border-color:var(--accent);background:var(--accent)}
+html[data-ui="v2"] .rooted-list>button[aria-checked="true"] .rooted-list-radio:after{transform:scale(1)}
+html[data-ui="v2"] .rooted-list-copy{display:flex;flex-direction:column;min-width:0}
+html[data-ui="v2"] .rooted-list-text{overflow-wrap:anywhere}
+html[data-ui="v2"] .rooted-list-note{color:var(--muted);font-size:12px;line-height:16px;font-weight:400}
+html[data-ui="v2"] .rooted-list[data-disabled="true"]{opacity:.6}
+html[data-ui="v2"] .setting-row:has(.rooted-list){align-items:start}
+/* 8.9.9.9 A3: new dropdown popover — check on the right, search for big lists, descriptions */
+html[data-ui="v2"] .rooted-select-option{grid-template-columns:minmax(0,1fr) 16px}
+html[data-ui="v2"] .rooted-select-option.selected{background:var(--v2-active,var(--raised));font-weight:600}
+html[data-ui="v2"] .rooted-select-option.selected .rooted-select-check:after{content:"";width:9px;height:5px;margin-top:-3px;border:2px solid var(--accent);border-top:0;border-right:0;transform:rotate(-45deg);animation:none}
+html[data-ui="v2"] .rooted-select-text{display:flex;flex-direction:column;white-space:normal}
+html[data-ui="v2"] .rooted-select-note{color:var(--muted);font-size:12px;line-height:16px;font-weight:400}
+html[data-ui="v2"] .rooted-select-search{display:block;width:100%;min-height:36px;margin:0 0 4px;padding:7px 10px 7px 32px;border:1px solid var(--v2-border);border-radius:6px;background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2399a59c' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px 50%;color:var(--text);font:500 14px/20px var(--font)}
+html[data-ui="v2"] .rooted-select-search:focus{outline:0;border-color:color-mix(in srgb,var(--accent) 70%,var(--control-line));box-shadow:var(--v2-ring)}
+html[data-ui="v2"] .rooted-select-search[hidden]{display:none}
+html[data-ui="v2"] .rooted-select-empty{display:block;padding:10px;color:var(--muted);font-size:13px}
+html[data-ui="v2"] .rooted-select-empty[hidden],html[data-ui="v2"] .rooted-select-option[hidden],html[data-ui="v2"] .rooted-select-group[hidden]{display:none}
+/* 8.9.9.9 A2: multi-select chips (several can be on) — Import «Что импортировать» */
+html[data-ui="v2"] .rooted-multi{display:flex;flex-wrap:wrap;gap:8px;grid-template-columns:none}
+html[data-ui="v2"] .rooted-multi>label{position:relative;display:inline-flex;align-items:center;gap:8px;min-height:36px;margin:0;padding:7px 14px 7px 12px;border:1px solid var(--v2-border);border-radius:999px;background:var(--bg);color:var(--text-soft);font:600 14px/20px var(--font);cursor:pointer;user-select:none;transition:background-color var(--v2-fast) var(--v2-ease),border-color var(--v2-fast) var(--v2-ease),color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .rooted-multi>label:hover{border-color:var(--control-line);color:var(--text)}
+html[data-ui="v2"] .page-main .rooted-multi>label>input[type="checkbox"],html[data-ui="v2"] .rooted-multi>label>input{position:absolute;inset:0;width:100%;height:100%;margin:0;border:0;opacity:0;cursor:pointer}
+html[data-ui="v2"] .rooted-multi>label>span{display:none}
+html[data-ui="v2"] .rooted-multi>label:before{content:"";flex:none;width:16px;height:16px;border:1px solid var(--control-line);border-radius:5px;background:var(--bg) no-repeat 50% 50%/10px 10px;transition:background-color var(--v2-fast) var(--v2-ease),border-color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .rooted-multi>label:has(input:checked){border-color:color-mix(in srgb,var(--accent) 55%,var(--line));background:color-mix(in srgb,var(--accent) 10%,var(--bg));color:var(--text)}
+html[data-ui="v2"] .rooted-multi>label:has(input:checked):before{border-color:var(--accent);background-color:var(--accent);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23172d1f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 6.2 2.3 2.3 4.7-5'/%3E%3C/svg%3E")}
+html[data-ui="v2"] .rooted-multi>label:has(input:focus-visible){box-shadow:var(--v2-ring)}
+html[data-ui="v2"] .rooted-multi>label:has(input:disabled){opacity:.5;cursor:default}
 html[data-ui="v2"] .rooted-choice{position:relative;display:flex;flex-wrap:wrap;gap:16px 20px}
 html[data-ui="v2"] .rooted-choice>button{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:0;border:0;background:transparent;color:var(--text-soft);font:600 14px/20px var(--font);text-align:left}
 html[data-ui="v2"] .rooted-choice-art{--a-bg:#0c0c0d;--a-side:#161617;--a-line:#2a2a2e;--a-text:#ececed;--a-pane:#1c1c1e;position:relative;display:block;width:196px;height:124px;overflow:hidden;border-radius:12px;background:var(--a-bg);box-shadow:0 0 0 1px var(--line);transition:box-shadow var(--v2-mid) var(--v2-ease),transform var(--v2-mid) var(--v2-ease)}
@@ -2198,8 +2256,6 @@ html[data-ui="v2"] .p6-stat.wide strong{font-size:14px;line-height:30px;font-fam
 html[data-ui="v2"] .p6-note{border-radius:12px;padding:14px 16px}
 html[data-ui="v2"] .p6-note.warning{border-color:color-mix(in srgb,var(--warning,#f79009) 40%,var(--line));background:color-mix(in srgb,var(--warning,#f79009) 7%,var(--surface));color:var(--text-soft)}
 html[data-ui="v2"] .p6-actions,html[data-ui="v2"] .p7-toolbar{gap:12px}
-html[data-ui="v2"] .p6-modules-toolbar{display:flex;align-items:center;gap:12px;margin:24px 0 16px;padding:0}
-html[data-ui="v2"] .p6-modules-toolbar .host-state{margin-right:auto;color:var(--muted);font-size:14px}
 html[data-ui="v2"] .p6-console,html[data-ui="v2"] .p6-log{border-radius:12px}
 html[data-ui="v2"] .p6-console-head{padding:12px 0}
 html[data-ui="v2"] .p6-log{border:1px solid var(--line);background:var(--surface);padding:14px 16px;font:13px/20px ui-monospace,"Cascadia Code",Consolas,monospace}
@@ -2213,7 +2269,29 @@ html[data-ui="v2"] .p6-settings-link strong{font-weight:600}
 html[data-ui="v2"] .p6-settings-link small{color:var(--muted);font-size:14px;line-height:20px}
 
 /* ---------- Модули ---------- */
-html[data-ui="v2"] .module-grid{gap:16px}
+/* 8.9.9.9 D1: one tidy action bar + separate documentation links */
+html[data-ui="v2"] .p6-modules-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:24px 0 12px;padding:10px 10px 10px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+html[data-ui="v2"] .p6-modules-toolbar .host-state{display:flex;align-items:center;gap:9px;margin-right:auto;min-width:0;color:var(--muted);font-size:14px}
+html[data-ui="v2"] .p6-toolbar-group{display:flex;flex-wrap:wrap;gap:8px}
+html[data-ui="v2"] .p6-toolbar-group .button{min-height:36px;padding:7px 14px}
+html[data-ui="v2"] .p6-doc-links{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:0 0 24px;padding:0 4px;font-size:13px}
+html[data-ui="v2"] .p6-doc-label{color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.02em}
+html[data-ui="v2"] .p6-doc-link{color:var(--text-soft);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--text-soft) 30%,transparent);padding:2px 0}
+html[data-ui="v2"] .p6-doc-link:hover{color:var(--accent);border-bottom-color:var(--accent)}
+/* 8.9.9.9 D2: equal-height module cards, switch in header, footer pinned to the bottom */
+html[data-ui="v2"] .module-grid{gap:16px;align-items:stretch}
+html[data-ui="v2"] .module-card{display:flex;flex-direction:column}
+html[data-ui="v2"] .module-card-head{grid-template-columns:40px minmax(0,1fr) auto;align-items:start}
+html[data-ui="v2"] .module-state{display:block;margin-top:4px;color:var(--muted);font-size:12px;line-height:16px;font-weight:500}
+html[data-ui="v2"] .module-state.on{color:var(--accent)}
+html[data-ui="v2"] .module-state.error{color:var(--danger)}
+html[data-ui="v2"] .module-switch{margin-top:8px}
+html[data-ui="v2"] .module-switch:disabled{opacity:.45;cursor:not-allowed}
+html[data-ui="v2"] .module-body{flex:1 1 auto;display:flex;flex-direction:column}
+html[data-ui="v2"] .module-actions{margin-top:auto;display:flex;align-items:center;justify-content:flex-end;min-height:56px;padding:8px 12px 8px 20px}
+html[data-ui="v2"] .module-remove{min-height:34px;padding:6px 12px;color:var(--muted)}
+html[data-ui="v2"] .module-remove:hover{color:var(--danger);background:color-mix(in srgb,var(--danger) 9%,transparent)}
+html[data-ui="v2"] .module-remove:focus-visible{color:var(--danger)}
 html[data-ui="v2"] .module-card{border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:var(--v2-shadow-xs)}
 html[data-ui="v2"] .module-card.is-error{border-color:color-mix(in srgb,var(--danger) 45%,var(--line))}
 html[data-ui="v2"] .module-card-head{padding:20px 20px 0}
@@ -2221,26 +2299,37 @@ html[data-ui="v2"] .module-glyph{width:40px;height:40px;border-radius:10px;borde
 html[data-ui="v2"] .module-title strong,html[data-ui="v2"] .module-title{font-size:16px;line-height:24px;font-weight:600}
 html[data-ui="v2"] .module-body{padding:12px 20px 20px}
 html[data-ui="v2"] .module-description{color:var(--muted);font-size:14px;line-height:20px}
-html[data-ui="v2"] .module-actions{gap:12px;padding:16px 20px;border-top:1px solid var(--line)}
+html[data-ui="v2"] .module-actions{gap:12px;border-top:1px solid var(--line)}
 html[data-ui="v2"] .p6-chip{padding:2px 8px;border:1px solid var(--line);background:var(--bg);color:var(--text-soft)}
 html[data-ui="v2"] .module-settings>summary{padding:12px 20px;color:var(--text-soft);font-weight:600}
 html[data-ui="v2"] .module-setting{padding:14px 20px;border-top:1px solid var(--line)}
+/* 8.9.9.9 A2: module settings use the same type scale as the other setting rows */
+html[data-ui="v2"] .module-setting label span{font-size:14px;line-height:20px;font-weight:600;color:var(--text)}
+html[data-ui="v2"] .module-setting label small{margin-top:2px;font-size:14px;line-height:20px;color:var(--muted)}
+html[data-ui="v2"] .settings-module-card .module-setting{padding:16px 20px}
+html[data-ui="v2"] .settings-module-head strong{font-size:16px;line-height:24px;font-weight:600}
+html[data-ui="v2"] .settings-module-head small{font-size:14px;line-height:20px;color:var(--muted)}
+html[data-ui="v2"] .module-setting input:not([type=checkbox]):not([type=color]):not([type=range]){min-height:40px;padding:9px 12px;border:1px solid var(--v2-border);border-radius:8px;background:var(--bg);color:var(--text);font:500 14px/20px var(--font)}
+/* 8.9.9.9 A2: Automation API «Методы» — a clean list, not grey buttons */
+html[data-ui="v2"] .p6-methods{max-height:640px}
+html[data-ui="v2"] .p6-method{display:block;width:100%;margin:0;padding:12px 16px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:background-color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .p6-method:hover{background:var(--v2-hover)}
+html[data-ui="v2"] .p6-method:focus-visible{outline:0;box-shadow:inset var(--v2-ring)}
+html[data-ui="v2"] .p6-method code{display:block;font:600 13px/20px var(--mono,Consolas,monospace);color:var(--accent)}
+html[data-ui="v2"] .p6-method p,html[data-ui="v2"] .p6-method span{display:block;margin:2px 0 0;color:var(--muted);font-size:13px;line-height:18px}
+html[data-ui="v2"] .p6-method-group{padding:14px 16px 6px;color:var(--muted);font-size:13px;line-height:18px;font-weight:600;letter-spacing:0;text-transform:none}
+/* 8.9.9.9 A2: no all-caps sub headings (MCP «Готовые подключения») */
+html[data-ui="v2"] .mcp-subtitle{font-size:14px;line-height:20px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--text-soft)}
 
 /* ---------- Импорт ---------- */
 html[data-ui="v2"] .import-intro{display:block;margin:24px 0 0;padding:0;border:0;background:transparent;box-shadow:none}
 html[data-ui="v2"] .import-intro:before,html[data-ui="v2"] .import-intro:after,html[data-ui="v2"] .import-glyph{display:none}
 html[data-ui="v2"] .import-intro h2{margin:0;font-size:18px;line-height:28px;font-weight:600}
 html[data-ui="v2"] .import-intro p{margin:4px 0 0;font-size:14px;line-height:20px}
-html[data-ui="v2"] .import-trust{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-html[data-ui="v2"] .import-trust span{padding:2px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text-soft);font-size:12px;line-height:18px;font-weight:500}
 html[data-ui="v2"] .import-type-picker,html[data-ui="v2"] .import-command{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:16px 48px;align-items:start;margin:0;padding:24px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}
 html[data-ui="v2"] .import-type-picker{margin-top:24px}
 html[data-ui="v2"] .import-type-picker strong,html[data-ui="v2"] .import-command strong{font-size:14px;line-height:20px;font-weight:600}
 html[data-ui="v2"] .import-type-picker small,html[data-ui="v2"] .import-command span{margin-top:2px;font-size:14px;line-height:20px;color:var(--muted)}
-html[data-ui="v2"] .import-global-types{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;max-width:640px}
-html[data-ui="v2"] .import-global-types label{min-height:48px;padding:0 14px;gap:10px;border:1px solid var(--v2-border);border-radius:10px;background:var(--bg);font-weight:600;color:var(--text-soft);transition:border-color var(--v2-fast) var(--v2-ease),box-shadow var(--v2-fast) var(--v2-ease)}
-html[data-ui="v2"] .import-global-types label:has(input:checked){border-color:var(--text);box-shadow:inset 0 0 0 1px var(--text);color:var(--text)}
-html[data-ui="v2"] .import-global-types span{color:var(--subtle)}
 html[data-ui="v2"] .import-command .p7-toolbar{justify-content:flex-start}
 html[data-ui="v2"] .import-grid{gap:16px}
 html[data-ui="v2"] .import-card{border:1px solid var(--line);border-radius:12px;background:var(--surface)}
@@ -2334,10 +2423,22 @@ html[data-ui="v2"] .design-card>header p{margin:2px 0 0;font-size:14px;line-heig
 html[data-ui="v2"] .design-body{padding:8px 24px 20px}
 html[data-ui="v2"] .design-row{padding:14px 0;border-bottom:1px solid var(--line)}
 html[data-ui="v2"] .design-row:last-child{border-bottom:0}
+/* 8.9.9.9 A1: segments and choice lists get the full row width under the label */
+html[data-ui="v2"] .design-row:has(>.design-control>.rooted-segment,>.design-control>.rooted-list){grid-template-columns:minmax(0,1fr);gap:10px}
+html[data-ui="v2"] .design-row .rooted-list{width:100%}
 html[data-ui="v2"] .design-row>label,html[data-ui="v2"] .design-label{font-weight:600;color:var(--text-soft)}
 html[data-ui="v2"] .design-row small{font-weight:400;color:var(--muted)}
 html[data-ui="v2"] .design-control input:not([type=range]):not([type=color]):not([type=checkbox]),html[data-ui="v2"] .design-control textarea,html[data-ui="v2"] .code-editor{border:1px solid var(--v2-border);border-radius:8px;background:var(--bg);box-shadow:var(--v2-shadow-xs)}
 html[data-ui="v2"] .preset-grid{gap:16px}
+/* 8.9.9.9 (BUGS-8.9.9.8 D4): карточки пресетов «танцевали» — содержимое прижималось
+   к низу (justify-content:flex-end), а названия в 1–2 строки и подпись/её отсутствие
+   сдвигали превью. Теперь одна жёсткая раскладка: превью сверху, название ≤ 2 строк,
+   место под подпись зарезервировано всегда. */
+html[data-ui="v2"] .preset-grid{align-items:stretch}
+html[data-ui="v2"] .preset{display:grid;grid-template-rows:56px 40px 18px;align-content:start;justify-content:stretch;gap:8px;min-height:0;padding:10px}
+html[data-ui="v2"] .preset .preset-swatch{height:56px;border-radius:8px}
+html[data-ui="v2"] .preset strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;line-height:20px;align-self:start}
+html[data-ui="v2"] .preset .preset-tags{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:18px;align-self:start}
 html[data-ui="v2"] .preset-grid button,html[data-ui="v2"] .preset-card{border-radius:12px}
 
 /* ---------- Пароли ---------- */
@@ -2403,6 +2504,38 @@ html[data-ui="v2"] .rp-input:focus-visible,.rp-input:focus{outline:0;box-shadow:
 .rp-seg button{min-height:28px;padding:4px 10px;border:0;border-radius:6px;background:transparent;color:var(--muted);font:600 13px/20px var(--font);white-space:nowrap}
 .rp-seg button:hover{color:var(--text)}
 .rp-seg button[aria-checked="true"]{background:var(--raised);color:var(--text);box-shadow:0 1px 2px rgb(0 0 0/.2)}
+/* 8.9.9.9 B1/B2: live proxies for choice lists, dropdowns, sliders, fields and checkbox groups */
+.rp-item.is-expanded{flex-wrap:wrap;background:color-mix(in srgb,var(--raised) 85%,transparent)}
+.rp-value{min-height:30px;padding:4px 8px 4px 10px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--bg) 70%,transparent);color:var(--text-soft);font:600 13px/20px var(--font);cursor:pointer}
+.rp-value:hover{border-color:var(--control-line);color:var(--text)}
+.rp-value .icon{transform:rotate(90deg);transition:transform 150ms ease}
+.rp-value[aria-expanded="true"]{border-color:color-mix(in srgb,var(--accent) 60%,var(--line));color:var(--text)}
+.rp-value[aria-expanded="true"] .icon{transform:rotate(-90deg)}
+.rp-choices{display:flex;flex-direction:column;gap:2px;flex:1 0 100%;max-height:260px;overflow:auto;margin:4px 0 2px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--bg);animation:rp-choices-in 160ms cubic-bezier(.2,.8,.2,1) both}
+@keyframes rp-choices-in{from{opacity:0;transform:translateY(-4px)}}
+.rp-choice{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:7px 10px;border:0;border-radius:7px;background:transparent;color:var(--text-soft);font:500 14px/20px var(--font);text-align:left;cursor:pointer}
+.rp-choice>span{display:flex;flex-direction:column;flex:1;min-width:0}
+.rp-choice small{color:var(--muted);font-size:12px;line-height:16px;font-weight:400}
+.rp-choice:hover,.rp-choice.is-hot{background:var(--v2-hover,var(--raised));color:var(--text)}
+.rp-choice[aria-selected="true"]{color:var(--text);font-weight:600}
+.rp-choice>i{flex:none;width:16px;height:16px}
+.rp-choice[aria-selected="true"]>i:after{content:"";display:block;width:9px;height:5px;margin:4px 0 0 3px;border:2px solid var(--accent);border-top:0;border-right:0;transform:rotate(-45deg)}
+.rp-choice[hidden]{display:none}
+.rp-choice-filter{width:100%;min-height:34px;margin:0 0 4px;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--text);font:500 14px/20px var(--font)}
+.rp-choice-filter:focus{outline:0;border-color:color-mix(in srgb,var(--accent) 70%,var(--line))}
+.rp-range{display:inline-flex;align-items:center;gap:10px;flex:none;width:min(240px,38%)}
+.rp-range input{flex:1;min-width:0;accent-color:var(--accent)}
+.rp-range output{min-width:44px;color:var(--text-soft);font:600 13px/20px var(--font);font-variant-numeric:tabular-nums;text-align:right}
+.rp-field{flex:none;width:min(220px,36%);min-height:32px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--bg) 70%,transparent);color:var(--text);font:500 13px/20px var(--font)}
+.rp-field[type="color"]{width:48px;padding:3px}
+.rp-field:focus{outline:0;border-color:color-mix(in srgb,var(--accent) 70%,var(--line));box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.rp-multi{display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;flex:none;max-width:55%}
+.rp-multi button{min-height:28px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);font:600 12px/20px var(--font);cursor:pointer}
+.rp-multi button[aria-pressed="true"]{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--text)}
+.rp-multi button.is-hot{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 45%,transparent)}
+.rp-multi button:disabled{opacity:.45}
+html[data-motion="none"] .rp-choices{animation:none}
+@media (prefers-reduced-motion:reduce){.rp-choices{animation:none}}
 .rp-item.is-action .rp-icon{color:var(--text)}
 .rp-foot{display:flex;align-items:center;gap:18px;min-height:46px;padding:8px 18px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--raised) 55%,transparent);color:var(--muted);font-size:13px;font-weight:500}
 .rp-foot span{display:inline-flex;align-items:center;gap:6px}
@@ -2427,6 +2560,33 @@ html[data-motion="none"] .rp-panel,html[data-motion="none"] .rp-backdrop{transit
   html[data-ui="v2"] .p6-stats{grid-template-columns:1fr 1fr}
   html[data-ui="v2"] .design-hero{grid-template-columns:1fr}
 }
+/* 8.9.9.9 A2: date picker (History «День») and hour dropdown («Час») in the new style */
+html[data-ui="v2"] .rooted-date{position:relative;display:inline-flex;min-width:0}
+html[data-ui="v2"] .rooted-date-trigger{display:inline-flex;align-items:center;gap:8px;min-width:180px;min-height:40px;padding:9px 14px;border:1px solid var(--v2-border);border-radius:8px;background:var(--bg);color:var(--text);font:500 14px/20px var(--font);cursor:pointer;text-align:left;transition:border-color var(--v2-fast) var(--v2-ease),box-shadow var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .rooted-date-trigger svg{flex:none;color:var(--subtle)}
+html[data-ui="v2"] .rooted-date[data-empty="true"] .rooted-date-text{color:var(--muted)}
+html[data-ui="v2"] .rooted-date-trigger:hover{border-color:var(--control-line)}
+html[data-ui="v2"] .rooted-date[data-open="true"] .rooted-date-trigger,html[data-ui="v2"] .rooted-date-trigger:focus-visible{outline:0;border-color:color-mix(in srgb,var(--accent) 70%,var(--control-line));box-shadow:var(--v2-ring)}
+.rooted-date-pop{position:fixed;z-index:2147483000;width:292px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);box-shadow:var(--v2-shadow-lg,0 12px 32px rgb(0 0 0/.35));font:500 14px/20px var(--font);opacity:0;transform:translateY(-4px);transition:opacity 140ms ease,transform 160ms cubic-bezier(.2,.8,.2,1)}
+.rooted-date-pop.open{opacity:1;transform:none}
+html[data-motion="none"] .rooted-date-pop{transition:none}
+@media (prefers-reduced-motion:reduce){.rooted-date-pop{transition:none}}
+.rooted-date-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.rooted-date-head strong{font-size:14px;font-weight:600}
+.rooted-date-nav{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--text-soft);font-size:20px;line-height:1;cursor:pointer}
+.rooted-date-nav:hover{background:var(--v2-hover,var(--raised));color:var(--text)}
+.rooted-date-week,.rooted-date-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.rooted-date-week span{padding:4px 0;color:var(--muted);font-size:12px;text-align:center}
+.rooted-date-day{height:36px;border:0;border-radius:18px;background:transparent;color:var(--text);font:500 14px/20px var(--font);font-variant-numeric:tabular-nums;cursor:pointer}
+.rooted-date-day:hover{background:var(--v2-hover,var(--raised))}
+.rooted-date-day.is-out{color:var(--subtle);opacity:.6}
+.rooted-date-day.is-today{color:var(--accent);font-weight:700;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+.rooted-date-day[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.rooted-date-day:focus-visible{outline:0;box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 60%,transparent)}
+.rooted-date-foot{display:flex;justify-content:space-between;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.rooted-date-foot .quiet-button{min-height:32px;padding:5px 10px;font-size:13px}
+html[data-ui="v2"] .date-field .rooted-select{min-width:170px}
+
 </style><script>(() => {
   "use strict";
   const preview = typeof window.__ROOTED_PREVIEW_RPC__ === "function";
@@ -3097,9 +3257,40 @@ html[data-motion="none"] .rp-panel,html[data-motion="none"] .rp-backdrop{transit
       } else if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
       else restore(0);
     }
+    // 8.9.9.9 C2: «Настройки» sub-menu is a real accordion (chevron button or a
+    // second click on «Настройки» while on the settings page). The page starts
+    // in the previous page's visible state (build.py NAV_SUB_INIT) and animates
+    // to the wanted one after the first frame, so View Transition snapshots of
+    // the sidebar match and nothing flashes.
+    const navSub = document.getElementById("navSettingsSub");
+    const navToggle = document.querySelector(".sidebar .nav-toggle");
+    const setNavSub = (open, remember) => {
+      if (!navSub) return;
+      navSub.dataset.collapsed = String(!open);
+      navSub.inert = !open;
+      navToggle?.setAttribute("aria-expanded", String(open));
+      try { sessionStorage.setItem("rooted.nav.settingsShown", open ? "1" : "0"); } catch (_) {}
+      if (remember) try { localStorage.setItem("rooted.nav.settingsOpen", open ? "1" : "0"); } catch (_) {}
+    };
+    const navSubOpen = () => navSub?.dataset.collapsed === "false";
+    if (navSub) {
+      const want = navSub.dataset.want === undefined ? navSubOpen() : navSub.dataset.want === "true";
+      if (want !== navSubOpen()) requestAnimationFrame(() => requestAnimationFrame(() => setNavSub(want, false)));
+      else setNavSub(want, false);
+      navToggle?.addEventListener("click", (e) => { e.preventDefault(); setNavSub(!navSubOpen(), true); });
+      addEventListener("pagehide", () => { try { sessionStorage.setItem("rooted.nav.settingsShown", navSubOpen() ? "1" : "0"); } catch (_) {} });
+    }
     document.querySelectorAll("[data-go]").forEach((a) =>
       a.addEventListener("click", (e) => {
         e.preventDefault();
+        if (navSub && a.dataset.go === "settings" && a.closest(".nav-list")) {
+          if (document.body.dataset.page === "settings") { setNavSub(!navSubOpen(), true); return; }
+          // Opening settings from another page: unfold here first (animated),
+          // the settings page then arrives already unfolded.
+          let pref = null;
+          try { pref = localStorage.getItem("rooted.nav.settingsOpen"); } catch (_) {}
+          if (pref !== "0" && !navSubOpen()) setNavSub(true, false);
+        }
         // r8955: immediate feedback; the page stays on screen (render-blocked
         // next document) until the new section has its first full frame.
         if (a.getAttribute("aria-current") !== "page" && document.querySelector(".page-main")) {
@@ -3379,16 +3570,22 @@ html[data-motion="none"] .rp-panel,html[data-motion="none"] .rp-backdrop{transit
   function choiceKind(select) {
     if (document.documentElement.dataset.ui !== "v2") return "";
     if (select.dataset.uiChoice) return select.dataset.uiChoice;
-    if (!select.closest(".setting-row, .notification-field") || select.closest("dialog, .rp-palette")) return "";
+    // 8.9.9.9 A1/A2: the same choice system on every service page (settings,
+    // Design rows, module settings), not only in settings rows.
+    if (!select.closest(".setting-row, .notification-field, .design-row, .module-setting, .settings-module-card, .mcp-form-field, .providers-shell .field, .motion-fields") || select.closest("dialog, .rp-palette")) return "";
     const options = [...select.options];
-    if (options.length < 2 || options.length > 4 || select.querySelector("optgroup")) return "";
+    if (options.length < 2 || options.length > 6 || select.querySelector("optgroup")) return "";
     const lengths = options.map((o) => textOf(o).length);
-    if (lengths.some((n) => n > 30) || lengths.reduce((a, b) => a + b, 0) > 44) return "";
+    if (options.length > 4 || lengths.some((n) => n > 30) || lengths.reduce((a, b) => a + b, 0) > 44) {
+      // 8.9.9.9 A1: 2–6 long labels → vertical choice list (not the old dropdown).
+      // 7+ or optgroups stay a dropdown (new popover with search).
+      return options.length <= 6 ? "list" : "";
+    }
     return "segment";
   }
   function choice(select, kind) {
-    const cards = kind === "cards";
-    const wrap = span(cards ? "rooted-choice" : "rooted-segment");
+    const cards = kind === "cards", rows = kind === "list";
+    const wrap = span(cards ? "rooted-choice" : rows ? "rooted-list" : "rooted-segment");
     wrap.setAttribute("role", "radiogroup");
     const owner = select.id ? document.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(select.id) : select.id) + '"]') : null;
     const named = select.getAttribute("aria-label") || (owner ? (owner.querySelector("strong") || owner).textContent.replace(/\s+/g, " ").trim() : "");
@@ -3414,6 +3611,12 @@ html[data-motion="none"] .rp-panel,html[data-motion="none"] .rp-backdrop{transit
           art.dataset.art = option.value;
           art.innerHTML = '<i></i><i></i><i></i><i></i>';
           b.append(art, span("rooted-choice-label", textOf(option)));
+        } else if (rows) {
+          const note = option.dataset.description || option.title || "";
+          const copy = span("rooted-list-copy");
+          copy.append(span("rooted-list-text", textOf(option)));
+          if (note) copy.append(span("rooted-list-note", note));
+          b.append(span("rooted-list-radio"), copy);
         } else b.textContent = textOf(option);
         b.addEventListener("click", () => pick(option.index, false));
         wrap.append(b);
@@ -3500,7 +3703,41 @@ html[data-motion="none"] .rp-panel,html[data-motion="none"] .rp-backdrop{transit
     const list = document.createElement("div");
     list.className = "rooted-select-list";
     list.setAttribute("role", "listbox");
-    pop.append(list);
+    // 8.9.9.9 A1/A3: big lists get a search field in the popover.
+    const finder = document.createElement("input");
+    finder.type = "search";
+    finder.className = "rooted-select-search";
+    finder.placeholder = "Поиск";
+    finder.autocomplete = "off";
+    finder.spellcheck = false;
+    finder.setAttribute("aria-label", "Поиск по списку");
+    finder.hidden = true;
+    const nothing = span("rooted-select-empty", "Ничего не найдено");
+    nothing.hidden = true;
+    pop.append(finder, list, nothing);
+    const searchable = () => select.dataset.search !== "off" && (select.options.length >= 8 || select.dataset.search === "on");
+    function filter() {
+      const want = finder.value.toLocaleLowerCase("ru-RU").replace(/ё/g, "е").trim();
+      let shown = 0, header = null, headerHas = false;
+      for (const node of list.children) {
+        if (node.classList.contains("rooted-select-group")) {
+          if (header) header.hidden = !headerHas;
+          header = node; headerHas = false; continue;
+        }
+        const hit = !want || node.textContent.toLocaleLowerCase("ru-RU").replace(/ё/g, "е").includes(want);
+        node.hidden = !hit;
+        if (hit) { shown++; headerHas = true; }
+      }
+      if (header) header.hidden = !headerHas;
+      nothing.hidden = shown > 0;
+    }
+    finder.addEventListener("input", filter);
+    finder.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown") { event.preventDefault(); items()[0]?.focus({ preventScroll: true }); }
+      else if (event.key === "Enter") { event.preventDefault(); const first = items()[0]; if (first) choose(Number(first.dataset.index)); }
+      else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); }
+      else if (event.key === "Tab") close(false);
+    });
 
     const named =
       select.getAttribute("aria-label") ||
@@ -3540,7 +3777,7 @@ html[data-motion="none"] .rp-panel,html[data-motion="none"] .rp-backdrop{transit
       return Number.isFinite(value) && value > 0 ? Math.min(420, value) : 160;
     }
     function items() {
-      return [...list.querySelectorAll(".rooted-select-option:not([disabled])")];
+      return [...list.querySelectorAll(".rooted-select-option:not([disabled]):not([hidden])")];
     }
     function render() {
       list.replaceChildren();
@@ -3562,7 +3799,10 @@ html[data-motion="none"] .rp-panel,html[data-motion="none"] .rp-backdrop{transit
           option.disabled ||
           (owner instanceof HTMLOptGroupElement && owner.disabled);
         if (option.title) item.title = option.title;
-        item.append(span("rooted-select-check"), span("rooted-select-text", textOf(option)));
+        const note = option.dataset.description || "";
+        const text = span("rooted-select-text", textOf(option));
+        if (note) text.append(span("rooted-select-note", note));
+        item.append(text, span("rooted-select-check"));
         item.addEventListener("click", (event) => {
           event.preventDefault();
           choose(Number(item.dataset.index));
@@ -3649,6 +3889,9 @@ html[data-motion="none"] .rp-panel,html[data-motion="none"] .rp-backdrop{transit
       if (current) current.close(false);
       render();
       sync();
+      finder.hidden = !searchable();
+      finder.value = "";
+      nothing.hidden = true;
       (select.closest("dialog[open]") || document.body).append(pop);
       pop.hidden = false;
       pop.classList.remove("closing");
@@ -3668,6 +3911,7 @@ html[data-motion="none"] .rp-panel,html[data-motion="none"] .rp-backdrop{transit
         active.focus({ preventScroll: true });
         active.scrollIntoView({ block: "nearest" });
       }
+      if (!finder.hidden) finder.focus({ preventScroll: true });
       addEventListener("scroll", onScroll, true);
       addEventListener("resize", onResize);
       document.addEventListener("pointerdown", onOutside, true);
@@ -3749,6 +3993,7 @@ html[data-motion="none"] .rp-panel,html[data-motion="none"] .rp-backdrop{transit
         (all[at + 1] || all[0])?.focus({ preventScroll: true });
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
+        if (at <= 0 && !finder.hidden) { finder.focus({ preventScroll: true }); return; }
         (all[at - 1] || all[all.length - 1])?.focus({ preventScroll: true });
       } else if (event.key === "Home") {
         event.preventDefault();
@@ -3880,6 +4125,151 @@ html[data-motion="none"] .rp-panel,html[data-motion="none"] .rp-backdrop{transit
   if (document.readyState === "loading")
     addEventListener("DOMContentLoaded", start);
   else start();
+})();
+// 8.9.9.9 A2: date field in the new style instead of the native mm/dd/yyyy box.
+// The native <input type="date"> stays the source of truth (value, input/change).
+(() => {
+  if (typeof document === "undefined" || typeof HTMLInputElement === "undefined" || window.RootedDate) return;
+  const proto = HTMLInputElement.prototype;
+  const hook = Object.getOwnPropertyDescriptor(proto, "value");
+  if (!hook?.set) return;
+  const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+  const MONTHS_OF = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+  const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+  const pad = (n) => String(n).padStart(2, "0");
+  const iso = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const parse = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || "")); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const done = new WeakSet();
+  let current = null;
+  function upgrade(input) {
+    if (done.has(input) || !(input instanceof HTMLInputElement) || input.type !== "date" || input.dataset.rootedDate === "off") return;
+    done.add(input);
+    const wrap = document.createElement("span");
+    wrap.className = "rooted-date";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "rooted-date-trigger";
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.setAttribute("aria-expanded", "false");
+    const owner = input.closest("label");
+    const name = input.getAttribute("aria-label") || owner?.querySelector("span")?.textContent.trim() || "Дата";
+    trigger.setAttribute("aria-label", name);
+    if (input.title) trigger.title = input.title;
+    const text = document.createElement("span");
+    text.className = "rooted-date-text";
+    trigger.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+    trigger.append(text);
+    input.replaceWith(wrap);
+    wrap.append(input, trigger);
+    input.classList.add("rooted-select-native");
+    input.tabIndex = -1;
+    input.setAttribute("aria-hidden", "true");
+    const pop = document.createElement("div");
+    pop.className = "rooted-date-pop";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", name);
+    pop.hidden = true;
+    let view = null;
+    function sync() {
+      const d = parse(hook.get.call(input));
+      text.textContent = d ? d.getDate() + " " + MONTHS_OF[d.getMonth()] + " " + d.getFullYear() : "Любой день";
+      wrap.dataset.empty = String(!d);
+    }
+    function set(value) {
+      if (hook.get.call(input) === value) return;
+      hook.set.call(input, value);
+      sync();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    function draw(focusIso) {
+      const sel = hook.get.call(input), today = iso(new Date());
+      const first = new Date(view.getFullYear(), view.getMonth(), 1);
+      const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
+      let grid = "";
+      for (let i = 0; i < 42; i++) {
+        const d = new Date(start); d.setDate(start.getDate() + i);
+        const v = iso(d);
+        grid += '<button type="button" class="rooted-date-day' + (d.getMonth() !== view.getMonth() ? " is-out" : "") + (v === today ? " is-today" : "") + '" data-date="' + v + '" aria-pressed="' + (v === sel) + '" tabindex="-1" aria-label="' + d.getDate() + " " + MONTHS_OF[d.getMonth()] + " " + d.getFullYear() + '">' + d.getDate() + "</button>";
+      }
+      pop.innerHTML = '<div class="rooted-date-head"><button type="button" class="rooted-date-nav" data-step="-1" aria-label="Предыдущий месяц">‹</button><strong>' + MONTHS[view.getMonth()].replace(/^./, (c) => c.toUpperCase()) + " " + view.getFullYear() + '</strong><button type="button" class="rooted-date-nav" data-step="1" aria-label="Следующий месяц">›</button></div><div class="rooted-date-week">' + DAYS.map((x) => "<span>" + x + "</span>").join("") + '</div><div class="rooted-date-grid" role="grid">' + grid + '</div><div class="rooted-date-foot"><button type="button" class="quiet-button" data-act="today">Сегодня</button><button type="button" class="quiet-button" data-act="clear">Любой день</button></div>';
+      const target = pop.querySelector('[data-date="' + (focusIso || sel || today) + '"]') || pop.querySelector(".rooted-date-day:not(.is-out)");
+      if (target) { target.tabIndex = 0; target.focus({ preventScroll: true }); }
+    }
+    function place() {
+      const box = trigger.getBoundingClientRect();
+      pop.style.left = "0px"; pop.style.top = "0px";
+      const origin = pop.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth;
+      const up = innerHeight - box.bottom < h + 12 && box.top > h + 12;
+      const top = up ? box.top - h - 6 : box.bottom + 6;
+      const left = Math.min(Math.max(8, box.left), Math.max(8, innerWidth - w - 8));
+      pop.style.left = left - origin.left + "px";
+      pop.style.top = top - origin.top + "px";
+    }
+    const outside = (e) => { if (!pop.contains(e.target) && !wrap.contains(e.target)) close(false); };
+    const onScroll = (e) => { if (!pop.contains(e.target)) close(false); };
+    function open() {
+      if (input.disabled) return;
+      if (current && current !== close) current(false);
+      current = close;
+      view = parse(hook.get.call(input)) || new Date();
+      view = new Date(view.getFullYear(), view.getMonth(), 1);
+      document.body.append(pop);
+      pop.hidden = false;
+      draw();
+      place();
+      requestAnimationFrame(() => pop.classList.add("open"));
+      trigger.setAttribute("aria-expanded", "true");
+      wrap.dataset.open = "true";
+      document.addEventListener("pointerdown", outside, true);
+      addEventListener("scroll", onScroll, true);
+      addEventListener("resize", () => close(false), { once: true });
+    }
+    function close(focus) {
+      if (pop.hidden) return;
+      if (current === close) current = null;
+      pop.classList.remove("open");
+      pop.hidden = true;
+      pop.remove();
+      trigger.setAttribute("aria-expanded", "false");
+      wrap.dataset.open = "false";
+      document.removeEventListener("pointerdown", outside, true);
+      removeEventListener("scroll", onScroll, true);
+      if (focus) trigger.focus({ preventScroll: true });
+    }
+    trigger.addEventListener("click", () => (pop.hidden ? open() : close(true)));
+    trigger.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); open(); } });
+    pop.addEventListener("click", (e) => {
+      const nav = e.target.closest("[data-step]");
+      if (nav) { view = new Date(view.getFullYear(), view.getMonth() + Number(nav.dataset.step), 1); draw(); place(); return; }
+      const day = e.target.closest("[data-date]");
+      if (day) { set(day.dataset.date); close(true); return; }
+      const act = e.target.closest("[data-act]")?.dataset.act;
+      if (act === "today") { set(iso(new Date())); close(true); }
+      else if (act === "clear") { set(""); close(true); }
+    });
+    pop.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); return; }
+      const day = e.target.closest?.("[data-date]");
+      if (!day) return;
+      const moves = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+      if (e.key in moves) {
+        e.preventDefault();
+        const d = parse(day.dataset.date); d.setDate(d.getDate() + moves[e.key]);
+        if (d.getMonth() !== view.getMonth()) view = new Date(d.getFullYear(), d.getMonth(), 1);
+        draw(iso(d)); place();
+      } else if (e.key === "PageUp" || e.key === "PageDown") {
+        e.preventDefault();
+        view = new Date(view.getFullYear(), view.getMonth() + (e.key === "PageDown" ? 1 : -1), 1); draw(); place();
+      }
+    });
+    Object.defineProperty(input, "value", { configurable: true, get() { return hook.get.call(this); }, set(v) { hook.set.call(this, v); sync(); } });
+    sync();
+  }
+  const all = (root) => root.querySelectorAll && root.querySelectorAll('.page-main input[type="date"]').forEach(upgrade);
+  window.RootedDate = { upgrade };
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", () => all(document));
+  else all(document);
 })();
 // Round 8: pressing a link/button on internal pages must not start a native
 // drag (Chromium paints a white drag image the size of the element).
@@ -4129,6 +4519,9 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
     density: "comfortable",
     metrics: { tabHeight: 34, toolbarHeight: 30, bookmarksHeight: 26, chromeWidth: 264, tabMinWidth: 64, tabMaxWidth: 196, iconSize: 16, controlHeight: 36, sidebarWidth: 248, pageWidth: 1120 },
     layout: { tabsPosition: "top", toolbarOrder: ["navigation", "omnibox", "shields", "downloads", "ai"], tabOrder: ["favicon", "title", "audio", "close"], compactLabels: false },
+    // 8.9.9.9 E1: how see-through panels are over a photo/video/gradient
+    // background. null = inherit `opacity`; blur = backdrop-filter under panels.
+    surfaces: { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, blur: false },
     elements: {}, customCSS: "", scopes: {},
   });
 
@@ -4250,6 +4643,11 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
       shadow: ["none", "soft", "strong", "custom"].includes(shape.shadow) ? shape.shadow : "soft",
     };
     value.density = DENSITIES.includes(value.density) ? value.density : "comfortable";
+    const surf = ownObject(value.surfaces), part = (v) => (v === null || v === undefined || v === "" ? null : clamp(v, 0, 100, null));
+    value.surfaces = {
+      opacity: clamp(surf.opacity, 0, 100, 100), sidebar: part(surf.sidebar), cards: part(surf.cards),
+      search: part(surf.search), chrome: part(surf.chrome), ai: part(surf.ai), blur: surf.blur === true,
+    };
     const m = ownObject(value.metrics);
     value.metrics = {
       tabHeight: clamp(m.tabHeight, 26, 64, 34), toolbarHeight: clamp(m.toolbarHeight, 28, 72, 30),
@@ -4462,6 +4860,35 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
     if (!css || cssUnsafe(css)) return "";
     return String(css).replace(/@rooted\s+([a-zA-Z0-9._-]+)\s*\{/g, (_, id) => ELEMENTS[id] ? `${ELEMENTS[id]}{` : `:not(*){`);
   }
+  // 8.9.9.9 E1: panels over a background. Only active when the page really has
+  // a non-default background; 100 % and no blur keep today's look exactly.
+  const SURFACE_GROUPS = Object.freeze({
+    sidebar: [["body:not(.chrome) .sidebar", "--surface"], ["body:not(.chrome) .sidebar-card", "--bg"]],
+    cards: [
+      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised)", "--surface"],
+      ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field)", "--bg"],
+      ["body[data-page=\"menu\"] .popup-body", "--dialog"],
+    ],
+    search: [["body:not(.chrome) .search", "--surface"], ["body:not(.chrome) .search-field", "--bg"], ["body.chrome #url-wrap", "--surface"]],
+    chrome: [["body.chrome .tab", "--raised"]],
+    ai: [["body.ai-shell #composer", "--surface"], ["body.ai-shell .message.user", "--surface"]],
+  });
+  function surfacesCss(value) {
+    const s = value.surfaces || {}, base = Number.isFinite(s.opacity) ? s.opacity : 100, out = [];
+    const on = 'html[data-rooted-background]:not([data-rooted-background="default"])';
+    for (const [group, rules] of Object.entries(SURFACE_GROUPS)) {
+      const alpha = Number.isFinite(s[group]) ? s[group] : base;
+      if (alpha >= 100 && !s.blur) continue;
+      for (const [selector, token] of rules) {
+        const sel = selector.split(/,(?![^(]*\))/).map((x) => `${on} ${x.trim()}`).join(",");
+        const blur = s.blur ? `-webkit-backdrop-filter:blur(14px) saturate(1.15);backdrop-filter:blur(14px) saturate(1.15);` : "";
+        out.push(`${sel}{background-color:color-mix(in srgb,var(${token}) ${alpha}%,transparent)!important;${blur}}`);
+        // Without backdrop-filter support a see-through panel stays readable.
+        if (s.blur && alpha < 70) out.push(`@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){${sel}{background-color:color-mix(in srgb,var(${token}) 70%,transparent)!important}}`);
+      }
+    }
+    return out.join("");
+  }
   function cssFor(value) {
     const css = [], t = value.typography, m = value.metrics, s = value.shape, motion = value.motion;
     // Negative isolated layer keeps the backdrop behind surfaces without changing fixed/sticky/absolute controls.
@@ -4499,6 +4926,7 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
     // (<=700px) chip-row layout, clipping it to 248px next to a wide AI panel.
     css.push(`@media (min-width:701px){.sidebar{width:var(--rooted-sidebar-width);flex-basis:var(--rooted-sidebar-width)}}@media (max-width:700px){.sidebar{width:auto;flex-basis:auto}}.page-inner{max-width:var(--rooted-page-width)}`);
     css.push(`html[data-rooted-density="compact"]{--rooted-density-space:.78}html[data-rooted-density="comfortable"]{--rooted-density-space:1}html[data-rooted-density="spacious"]{--rooted-density-space:1.22}`);
+    css.push(surfacesCss(value));
     for (const [id, item] of Object.entries(value.elements)) {
       const rules = declaration(item.style);
       const motionRules = item.motion === "none" ? "transition:none!important;animation:none!important;" : motion.enabled ? `${item.transition ? `transition:${String(item.transition).replace(/[;}]/g, "")};` : ""}${item.animation ? `animation:${String(item.animation).replace(/[;}]/g, "")};` : ""}` : "";
@@ -4911,11 +5339,11 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   // Begin in <head>, before the first body paint, rather than after DOMContentLoaded.
   if (!booted) load();
 })();
-</script></head><body class="" data-page="settings"><aside class="sidebar"><div class="brand"><span class="brand-mark" aria-hidden="true">R</span><span class="brand-text"><span class="brand-word">Rooted</span><span class="brand-version" title="Версия ROOTED">8.9.9.8</span></span></div><p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера"><a class="nav-link" href="rooted://settings" data-go="settings" title="Настройки" aria-current="page"><span class="nav-glow" aria-hidden="true"></span><span data-icon="settings" aria-hidden="true"></span><span class="nav-label">Настройки</span><span class="nav-chevron" aria-hidden="true"><span data-icon="chevron" aria-hidden="true"></span></span></a><div class="nav-sub settings-subnav" data-collapsed="false" aria-label="Категории настроек"><div><a class="nav-sub-link settings-subnav-link" href="#s-main" data-snav="s-main"><span data-icon="search" aria-hidden="true"></span><span>Основное</span></a><a class="nav-sub-link settings-subnav-link" href="#s-appearance" data-snav="s-appearance"><span data-icon="palette" aria-hidden="true"></span><span>Внешний вид</span></a><a class="nav-sub-link settings-subnav-link" href="#s-ai" data-snav="s-ai"><span data-icon="automation" aria-hidden="true"></span><span>ИИ и модули</span></a><a class="nav-sub-link settings-subnav-link" href="#s-mcp" data-snav="s-mcp"><span data-icon="modules" aria-hidden="true"></span><span>MCP-серверы</span></a><a class="nav-sub-link settings-subnav-link" href="#s-browser" data-snav="s-browser"><span data-icon="downloads" aria-hidden="true"></span><span>Загрузки и данные</span></a><a class="nav-sub-link settings-subnav-link" href="#s-danger" data-snav="s-danger"><span data-icon="trash" aria-hidden="true"></span><span>Сброс</span></a></div></div><a class="nav-link" href="rooted://import" data-go="import" title="Импорт данных"><span class="nav-glow" aria-hidden="true"></span><span data-icon="import" aria-hidden="true"></span><span class="nav-label">Импорт данных</span></a><a class="nav-link" href="rooted://passwords" data-go="passwords" title="Пароли"><span class="nav-glow" aria-hidden="true"></span><span data-icon="key" aria-hidden="true"></span><span class="nav-label">Пароли</span></a><a class="nav-link" href="rooted://hotkeys" data-go="hotkeys" title="Горячие клавиши"><span class="nav-glow" aria-hidden="true"></span><span data-icon="keyboard" aria-hidden="true"></span><span class="nav-label">Горячие клавиши</span></a><a class="nav-link" href="rooted://design" data-go="design" title="Дизайн"><span class="nav-glow" aria-hidden="true"></span><span data-icon="palette" aria-hidden="true"></span><span class="nav-label">Дизайн</span></a><a class="nav-link" href="rooted://automation" data-go="automation" title="Automation API"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Automation API</span></a><a class="nav-link" href="rooted://modules" data-go="modules" title="Модули"><span class="nav-glow" aria-hidden="true"></span><span data-icon="modules" aria-hidden="true"></span><span class="nav-label">Модули</span></a><a class="nav-link" href="rooted://history" data-go="history" title="История"><span class="nav-glow" aria-hidden="true"></span><span data-icon="history" aria-hidden="true"></span><span class="nav-label">История</span></a><a class="nav-link" href="rooted://bookmarks" data-go="bookmarks" title="Закладки"><span class="nav-glow" aria-hidden="true"></span><span data-icon="bookmark" aria-hidden="true"></span><span class="nav-label">Закладки</span></a><a class="nav-link" href="rooted://downloads" data-go="downloads" title="Загрузки"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Загрузки</span></a><a class="nav-link" href="rooted://shields" data-go="shields" title="Блокировщик"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Блокировщик</span></a></nav><div class="sidebar-bottom"><div class="sidebar-card"><button type="button" class="sidebar-item" data-palette-open title="Поиск по всем разделам и настройкам"><span data-icon="search" aria-hidden="true"></span><span class="sidebar-item-label">Поиск</span><kbd>Ctrl K</kbd></button><a class="button" href="rooted://app/newtab.html" data-go="newtab"><span data-icon="plus" aria-hidden="true"></span>Новая вкладка</a></div><p class="sidebar-note">Всё на своём месте.</p></div><script>(()=>{try{const n=document.currentScript.parentNode.querySelector(".nav-list"),v=sessionStorage.getItem("rooted.sidebar.scroll");if(!n||v===null)return;n.scrollTop=Math.max(0,+v||0);const a=n.querySelector('[aria-current="page"]');if(a){const r=a.getBoundingClientRect(),b=n.getBoundingClientRect();if(r.top<b.top)n.scrollTop-=b.top-r.top;else if(r.bottom>b.bottom)n.scrollTop+=r.bottom-b.bottom;}}catch(_){}})()</script></aside><main class="page-main"><div class="page-inner"><header class="page-header"><nav class="page-crumbs" aria-label="Путь"><span>Настройки</span><span class="crumb-sep" data-icon="chevron" aria-hidden="true"></span><span id="settingsCrumb" aria-current="page">Основное</span></nav><h1 id="pageTitle">Настройки</h1><p id="pageSubtitle">Небольшие детали. Ваш характер.</p><div class="header-actions"><label class="search-field"><span data-icon="search" aria-hidden="true"></span><span class="sr-only">Поиск по настройкам</span><input id="settingsSearch" type="search" placeholder="Поиск по настройкам" autocomplete="off" spellcheck="false"></label></div></header><div class="settings-layout"><nav class="settings-tabs" aria-label="Категории настроек"><a href="#s-main" data-snav="s-main">Основное</a><a href="#s-appearance" data-snav="s-appearance">Внешний вид</a><a href="#s-ai" data-snav="s-ai">ИИ и модули</a><a href="#s-mcp" data-snav="s-mcp">MCP-серверы</a><a href="#s-browser" data-snav="s-browser">Загрузки и данные</a><a href="#s-danger" data-snav="s-danger">Сброс</a></nav><p class="settings-empty settings-subempty" id="settingsEmpty" role="status" hidden>Ничего не найдено. Попробуйте другой запрос.</p><div class="settings-content"><section class="settings-group" id="s-main" aria-label="Основное"><div class="settings-group-head"><p class="settings-group-kicker">Основное</p></div><h2 class="section-title">Личное</h2><section class="panel"><div class="setting-row"><label class="setting-label" for="displayName"><strong>Как к вам обращаться</strong><p>Имя или никнейм в приветствии и обращениях ИИ</p></label><input id="displayName" class="select" maxlength="80" placeholder="Ваше имя" autocomplete="nickname"></div><div class="setting-row"><label class="setting-label" for="motion"><strong>Анимация панелей и меню</strong><p>Системное уменьшение движения имеет приоритет</p></label><select id="motion" class="select"><option value="macos">Soft scale · macOS</option><option value="fade">Fade</option><option value="slide">Slide</option><option value="none">Без анимации</option></select></div><p id="personalStatus" role="status" style="padding:0 20px 12px"></p></section><div class="status" id="settingsStatus" role="status" hidden></div>
+</script></head><body class="" data-page="settings"><aside class="sidebar"><div class="brand"><span class="brand-mark" aria-hidden="true">R</span><span class="brand-text"><span class="brand-word">Rooted</span><span class="brand-version" title="Версия ROOTED">8.9.9.9</span></span></div><p class="nav-caption">Настройки и разделы</p><nav class="nav-list" aria-label="Разделы браузера"><div class="nav-group"><a class="nav-link has-toggle" href="rooted://settings" data-go="settings" title="Настройки" aria-current="page"><span class="nav-glow" aria-hidden="true"></span><span data-icon="settings" aria-hidden="true"></span><span class="nav-label">Настройки</span></a><button type="button" class="nav-toggle" aria-controls="navSettingsSub" aria-expanded="true" title="Свернуть или развернуть подменю «Настройки»" aria-label="Подменю «Настройки»"><span class="nav-chevron" aria-hidden="true"><span data-icon="chevron" aria-hidden="true"></span></span></button><div class="nav-sub settings-subnav" id="navSettingsSub" data-collapsed="false" role="group" aria-label="Категории настроек"><div><a class="nav-sub-link settings-subnav-link" style="--i:0" href="#s-main" data-snav="s-main"><span data-icon="search" aria-hidden="true"></span><span>Основное</span></a><a class="nav-sub-link settings-subnav-link" style="--i:1" href="#s-appearance" data-snav="s-appearance"><span data-icon="palette" aria-hidden="true"></span><span>Внешний вид</span></a><a class="nav-sub-link settings-subnav-link" style="--i:2" href="#s-ai" data-snav="s-ai"><span data-icon="automation" aria-hidden="true"></span><span>ИИ и модули</span></a><a class="nav-sub-link settings-subnav-link" style="--i:3" href="#s-mcp" data-snav="s-mcp"><span data-icon="modules" aria-hidden="true"></span><span>MCP-серверы</span></a><a class="nav-sub-link settings-subnav-link" style="--i:4" href="#s-browser" data-snav="s-browser"><span data-icon="downloads" aria-hidden="true"></span><span>Загрузки и данные</span></a><a class="nav-sub-link settings-subnav-link" style="--i:5" href="#s-danger" data-snav="s-danger"><span data-icon="trash" aria-hidden="true"></span><span>Сброс</span></a></div></div><script>(()=>{try{const s=document.currentScript.previousElementSibling,b=s.parentNode.querySelector(".nav-toggle"),p=document.body.dataset.page,auto=p==="settings"||p==="providers";let pref=null,shown=null;try{pref=localStorage.getItem("rooted.nav.settingsOpen")}catch(_){}try{shown=sessionStorage.getItem("rooted.nav.settingsShown")}catch(_){}const want=pref===null?auto:pref==="1",start=shown===null?want:shown==="1";s.dataset.collapsed=String(!start);s.inert=!start;b&&b.setAttribute("aria-expanded",String(start));s.dataset.want=String(want)}catch(_){}})()</script></div><a class="nav-link" href="rooted://import" data-go="import" title="Импорт данных"><span class="nav-glow" aria-hidden="true"></span><span data-icon="import" aria-hidden="true"></span><span class="nav-label">Импорт данных</span></a><a class="nav-link" href="rooted://passwords" data-go="passwords" title="Пароли"><span class="nav-glow" aria-hidden="true"></span><span data-icon="key" aria-hidden="true"></span><span class="nav-label">Пароли</span></a><a class="nav-link" href="rooted://hotkeys" data-go="hotkeys" title="Горячие клавиши"><span class="nav-glow" aria-hidden="true"></span><span data-icon="keyboard" aria-hidden="true"></span><span class="nav-label">Горячие клавиши</span></a><a class="nav-link" href="rooted://design" data-go="design" title="Дизайн"><span class="nav-glow" aria-hidden="true"></span><span data-icon="palette" aria-hidden="true"></span><span class="nav-label">Дизайн</span></a><a class="nav-link" href="rooted://automation" data-go="automation" title="Automation API"><span class="nav-glow" aria-hidden="true"></span><span data-icon="automation" aria-hidden="true"></span><span class="nav-label">Automation API</span></a><a class="nav-link" href="rooted://modules" data-go="modules" title="Модули"><span class="nav-glow" aria-hidden="true"></span><span data-icon="modules" aria-hidden="true"></span><span class="nav-label">Модули</span></a><a class="nav-link" href="rooted://history" data-go="history" title="История"><span class="nav-glow" aria-hidden="true"></span><span data-icon="history" aria-hidden="true"></span><span class="nav-label">История</span></a><a class="nav-link" href="rooted://bookmarks" data-go="bookmarks" title="Закладки"><span class="nav-glow" aria-hidden="true"></span><span data-icon="bookmark" aria-hidden="true"></span><span class="nav-label">Закладки</span></a><a class="nav-link" href="rooted://downloads" data-go="downloads" title="Загрузки"><span class="nav-glow" aria-hidden="true"></span><span data-icon="downloads" aria-hidden="true"></span><span class="nav-label">Загрузки</span></a><a class="nav-link" href="rooted://shields" data-go="shields" title="Блокировщик"><span class="nav-glow" aria-hidden="true"></span><span data-icon="shield" aria-hidden="true"></span><span class="nav-label">Блокировщик</span></a></nav><div class="sidebar-bottom"><div class="sidebar-card"><button type="button" class="sidebar-item" data-palette-open title="Поиск по всем разделам и настройкам"><span data-icon="search" aria-hidden="true"></span><span class="sidebar-item-label">Поиск</span><kbd>Ctrl K</kbd></button><a class="button" href="rooted://app/newtab.html" data-go="newtab"><span data-icon="plus" aria-hidden="true"></span>Новая вкладка</a></div><p class="sidebar-note">Всё на своём месте.</p></div><script>(()=>{try{const n=document.currentScript.parentNode.querySelector(".nav-list"),v=sessionStorage.getItem("rooted.sidebar.scroll");if(!n||v===null)return;n.scrollTop=Math.max(0,+v||0);const a=n.querySelector('[aria-current="page"]');if(a){const r=a.getBoundingClientRect(),b=n.getBoundingClientRect();if(r.top<b.top)n.scrollTop-=b.top-r.top;else if(r.bottom>b.bottom)n.scrollTop+=r.bottom-b.bottom;}}catch(_){}})()</script></aside><main class="page-main"><div class="page-inner"><header class="page-header"><nav class="page-crumbs" aria-label="Путь"><span>Настройки</span><span class="crumb-sep" data-icon="chevron" aria-hidden="true"></span><span id="settingsCrumb" aria-current="page">Основное</span></nav><h1 id="pageTitle">Настройки</h1><p id="pageSubtitle">Небольшие детали. Ваш характер.</p><div class="header-actions"><label class="search-field"><span data-icon="search" aria-hidden="true"></span><span class="sr-only">Поиск по настройкам</span><input id="settingsSearch" type="search" placeholder="Поиск по настройкам" autocomplete="off" spellcheck="false"></label></div></header><div class="settings-layout"><nav class="settings-tabs" aria-label="Категории настроек"><a href="#s-main" data-snav="s-main">Основное</a><a href="#s-appearance" data-snav="s-appearance">Внешний вид</a><a href="#s-ai" data-snav="s-ai">ИИ и модули</a><a href="#s-mcp" data-snav="s-mcp">MCP-серверы</a><a href="#s-browser" data-snav="s-browser">Загрузки и данные</a><a href="#s-danger" data-snav="s-danger">Сброс</a></nav><p class="settings-empty settings-subempty" id="settingsEmpty" role="status" hidden>Ничего не найдено. Попробуйте другой запрос.</p><div class="settings-content"><section class="settings-group" id="s-main" aria-label="Основное"><div class="settings-group-head"><p class="settings-group-kicker">Основное</p></div><h2 class="section-title">Личное</h2><section class="panel"><div class="setting-row"><label class="setting-label" for="displayName"><strong>Как к вам обращаться</strong><p>Имя или никнейм в приветствии и обращениях ИИ</p></label><input id="displayName" class="select" maxlength="80" placeholder="Ваше имя" autocomplete="nickname"></div><div class="setting-row"><label class="setting-label" for="motion"><strong>Анимация панелей и меню</strong><p>Системное уменьшение движения имеет приоритет</p></label><select id="motion" class="select"><option value="macos">Soft scale · macOS</option><option value="fade">Fade</option><option value="slide">Slide</option><option value="none">Без анимации</option></select></div><p id="personalStatus" role="status" style="padding:0 20px 12px"></p></section><div class="status" id="settingsStatus" role="status" hidden></div>
 <h2 class="section-title">Поиск</h2><section class="panel"><div class="setting-row"><label class="setting-label" for="search"><strong>Поисковая система</strong><p>Для адресной строки и новой вкладки</p></label><select class="select" id="search"><option value="ddg">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option><option value="brave">Brave Search</option></select></div><div class="setting-row"><label class="setting-label" for="searchSuggestions"><strong>Поисковые подсказки в адресной строке</strong><p>Локальные — всегда, сетевые — только с вашего согласия.</p><details class="setting-more"><summary>Подробнее о приватности</summary><p>При включении поисковые фразы отправляются выбранному поисковику во время ввода. Адреса и похожие на секреты строки остаются локально. История, закладки и вкладки работают без сети. Подсказки включены по умолчанию и приходят с бесплатных публичных endpoint-ов поисковика (Brave Search использует автодополнение DuckDuckGo). В списке не более трёх сетевых подсказок.</p></details></label><select class="select" id="searchSuggestions"><option value="0">Только локальные</option><option value="1">Добавлять поисковые</option></select></div></section>
 <h2 class="section-title">Страницы ошибок</h2><section class="panel"><div class="setting-row"><label class="setting-label" for="errorPages"><strong>Ошибки загрузки сайтов</strong><p>Кастомный экран не меняет адрес и историю; F5 повторяет исходный запрос</p></label><select id="errorPages" class="select"><option value="custom">Экран ROOTED</option><option value="chromium">Стандартная страница Chromium</option></select></div></section>
 <h2 class="section-title" id="video">Видео</h2><section class="panel" id="codecPanel"><div class="setting-row switch-row"><div class="setting-label" id="codecCompatLabel"><strong>Совместимость H.264/AAC</strong><p id="codecCompatText">Перекодирует H.264/AAC в VP9/Opus в отдельном процессе для сайтов из списка ниже</p></div><button type="button" class="switch" id="codecCompat" role="switch" aria-checked="true" aria-labelledby="codecCompatLabel"><span class="switch-track"></span></button></div><div class="setting-row switch-row"><div class="setting-label" id="codecGpuLabel"><strong>Аппаратное декодирование</strong><p id="codecGpuText">Распаковывает H.264 на видеокарте — меньше нагрузка на процессор, картинка та же. При ошибке видеокарты — автоматически на процессоре</p></div><button type="button" class="switch" id="codecGpu" role="switch" aria-checked="true" aria-labelledby="codecGpuLabel"><span class="switch-track"></span></button></div><div class="setting-row"><label class="setting-label" for="codecSites"><strong>Сайты</strong><p>Домены через запятую, поддомены включаются автоматически</p></label><input class="select" id="codecSites" type="text" spellcheck="false" autocomplete="off" maxlength="2000" placeholder="twitch.tv,vkvideo.ru,vk.com,rutube.ru,ok.ru"></div><p class="p6-note" id="codecNote">Применяется после перезапуска ROOTED. Сжатие в VP9 всегда идёт на процессоре, поэтому нагрузка выше, чем при обычном воспроизведении; живые трансляции идут с задержкой около секунды.</p></section>
-</section><section class="settings-group" id="s-appearance" aria-label="Внешний вид"><div class="settings-group-head"><p class="settings-group-kicker">Внешний вид</p></div><h2 class="section-title">Оформление</h2><section class="panel"><div class="setting-row"><label class="setting-label" for="theme"><strong>Тема интерфейса</strong><p>Спокойный фон для вашего пространства</p></label><div class="appearance-control"><select class="select" id="theme" data-ui-choice="cards"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Как в системе</option><option value="custom" disabled>Кастомная Design-тема</option></select><small id="customAppearanceNote" hidden>Управляется активным пресетом в разделе «Дизайн».</small></div></div><div class="setting-row"><div class="setting-label"><strong>Цвет акцента</strong><p>Только там, где он нужен</p></div><div class="accent-options" role="group" aria-label="Цвет акцента"><button type="button" class="accent-option" data-accent-choice="mint" aria-label="Мята" title="Мята" aria-pressed="false"><span class="accent-dot" style="--swatch:#b6e9c7"><span data-icon="check" aria-hidden="true"></span></span></button><button type="button" class="accent-option" data-accent-choice="ice" aria-label="Лёд" title="Лёд" aria-pressed="false"><span class="accent-dot" style="--swatch:#b3d3ff"><span data-icon="check" aria-hidden="true"></span></span></button><button type="button" class="accent-option" data-accent-choice="sand" aria-label="Песок" title="Песок" aria-pressed="false"><span class="accent-dot" style="--swatch:#edc8a0"><span data-icon="check" aria-hidden="true"></span></span></button><button type="button" class="accent-option" data-accent-choice="lilac" aria-label="Сирень" title="Сирень" aria-pressed="false"><span class="accent-dot" style="--swatch:#d2c3f5"><span data-icon="check" aria-hidden="true"></span></span></button></div></div><div class="setting-row switch-row"><div class="setting-label" id="barLabel"><strong>Панель закладок</strong><p>Быстрый доступ под адресной строкой</p></div><button type="button" class="switch" id="showBar" role="switch" aria-checked="true" aria-labelledby="barLabel"><span class="switch-track"></span></button></div><div class="setting-row switch-row"><div class="setting-label" id="audioVizLabel"><strong>Визуализация звука</strong><p>Полоски спектра по бокам адресной строки, пока играет музыка</p></div><button type="button" class="switch" id="audioVisualizer" role="switch" aria-checked="true" aria-labelledby="audioVizLabel"><span class="switch-track"></span></button></div><div class="setting-row"><label class="setting-label" for="audioVizStyle"><strong>Вид визуализации</strong><p>Как рисуется спектр. Темы и модули могут добавлять свои стили</p></label><select id="audioVizStyle" class="select"><option value="bars">Полоски</option><option value="columns">Столбики (снизу вверх)</option><option value="wave">Волна</option><option value="dots">Точки</option><option value="line">Линия</option><option value="theme">Из темы или модуля</option></select></div><div class="setting-row"><label class="setting-label" for="audioVizScope"><strong>Где показывать</strong><p>«Только на вкладке со звуком» — визуализация открытой вкладки, если звук играет именно в ней</p></label><select id="audioVizScope" class="select"><option value="browser">Во всём браузере</option><option value="tab">Только на вкладке со звуком</option></select></div><div class="setting-row"><label class="setting-label" for="audioVizOrder"><strong>Порядок частот</strong><p>Где басы, а где высокие частоты</p></label><select id="audioVizOrder" class="select"><option value="inner">Басы у адресной строки</option><option value="outer">Басы по краям</option><option value="ltr">Слева направо: от басов к высоким</option><option value="rtl">Справа налево: от басов к высоким</option><option value="center">Басы по центру каждого блока</option></select></div><div class="setting-row"><label class="setting-label" for="audioVizFade"><strong>Затухание</strong><p>Где полоски становятся бледнее</p></label><select id="audioVizFade" class="select"><option value="out">К краям</option><option value="in">К адресной строке</option><option value="mid">От середины блока к обоим концам</option><option value="ends">К середине блока</option><option value="level">По громкости: тихие бледнее</option><option value="none">Без затухания</option></select></div><div class="setting-row"><label class="setting-label" for="audioVizFadeStrength"><strong>Сила затухания</strong><p>Насколько бледнеют полоски: 0% — почти без разницы, 100% — до полной прозрачности</p></label><span class="range-field"><input type="range" id="audioVizFadeStrength" min="0" max="100" step="5" value="70" aria-describedby="audioVizFadeStrengthValue"><output id="audioVizFadeStrengthValue" for="audioVizFadeStrength">70%</output></span></div><div class="setting-row"><div class="setting-label"><strong>Сбросить визуализацию</strong><p>Вернуть включение, вид, место показа, порядок частот, затухание и его силу к значениям по умолчанию</p></div><button type="button" class="button" id="audioVizReset">Сбросить</button></div></section>
+</section><section class="settings-group" id="s-appearance" aria-label="Внешний вид"><div class="settings-group-head"><p class="settings-group-kicker">Внешний вид</p></div><h2 class="section-title">Оформление</h2><section class="panel"><div class="setting-row"><label class="setting-label" for="theme"><strong>Тема интерфейса</strong><p>Спокойный фон для вашего пространства</p></label><div class="appearance-control"><select class="select" id="theme" data-ui-choice="cards"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Как в системе</option><option value="custom" disabled>Кастомная Design-тема</option></select><small id="customAppearanceNote" hidden>Управляется активным пресетом в разделе «Дизайн».</small></div></div><div class="setting-row"><label class="setting-label" for="uiScale"><strong>Масштаб интерфейса</strong><p>Вкладки, панели, меню, ИИ и служебные страницы. Масштаб сайтов не меняется.</p></label><div class="appearance-control"><select class="select" id="uiScale" data-search="off"><option value="auto">Как в Windows</option><option value="80">80 %</option><option value="90">90 %</option><option value="110">110 %</option><option value="125">125 %</option><option value="150">150 %</option><option value="175">175 %</option><option value="200">200 %</option></select><small id="uiScaleNote">Применяется сразу, без перезапуска.</small></div></div><div class="setting-row"><div class="setting-label"><strong>Цвет акцента</strong><p>Только там, где он нужен</p></div><div class="accent-options" role="group" aria-label="Цвет акцента"><button type="button" class="accent-option" data-accent-choice="mint" aria-label="Мята" title="Мята" aria-pressed="false"><span class="accent-dot" style="--swatch:#b6e9c7"><span data-icon="check" aria-hidden="true"></span></span></button><button type="button" class="accent-option" data-accent-choice="ice" aria-label="Лёд" title="Лёд" aria-pressed="false"><span class="accent-dot" style="--swatch:#b3d3ff"><span data-icon="check" aria-hidden="true"></span></span></button><button type="button" class="accent-option" data-accent-choice="sand" aria-label="Песок" title="Песок" aria-pressed="false"><span class="accent-dot" style="--swatch:#edc8a0"><span data-icon="check" aria-hidden="true"></span></span></button><button type="button" class="accent-option" data-accent-choice="lilac" aria-label="Сирень" title="Сирень" aria-pressed="false"><span class="accent-dot" style="--swatch:#d2c3f5"><span data-icon="check" aria-hidden="true"></span></span></button></div></div><div class="setting-row switch-row"><div class="setting-label" id="barLabel"><strong>Панель закладок</strong><p>Быстрый доступ под адресной строкой</p></div><button type="button" class="switch" id="showBar" role="switch" aria-checked="true" aria-labelledby="barLabel"><span class="switch-track"></span></button></div><div class="setting-row switch-row"><div class="setting-label" id="audioVizLabel"><strong>Визуализация звука</strong><p>Полоски спектра по бокам адресной строки, пока играет музыка</p></div><button type="button" class="switch" id="audioVisualizer" role="switch" aria-checked="true" aria-labelledby="audioVizLabel"><span class="switch-track"></span></button></div><div class="setting-row"><label class="setting-label" for="audioVizStyle"><strong>Вид визуализации</strong><p>Как рисуется спектр. Темы и модули могут добавлять свои стили</p></label><select id="audioVizStyle" class="select"><option value="bars">Полоски</option><option value="columns">Столбики (снизу вверх)</option><option value="wave">Волна</option><option value="dots">Точки</option><option value="line">Линия</option><option value="theme">Из темы или модуля</option></select></div><div class="setting-row"><label class="setting-label" for="audioVizScope"><strong>Где показывать</strong><p>«Только на вкладке со звуком» — визуализация открытой вкладки, если звук играет именно в ней</p></label><select id="audioVizScope" class="select"><option value="browser">Во всём браузере</option><option value="tab">Только на вкладке со звуком</option></select></div><div class="setting-row"><label class="setting-label" for="audioVizOrder"><strong>Порядок частот</strong><p>Где басы, а где высокие частоты</p></label><select id="audioVizOrder" class="select"><option value="inner">Басы у адресной строки</option><option value="outer">Басы по краям</option><option value="ltr">Слева направо: от басов к высоким</option><option value="rtl">Справа налево: от басов к высоким</option><option value="center">Басы по центру каждого блока</option></select></div><div class="setting-row"><label class="setting-label" for="audioVizFade"><strong>Затухание</strong><p>Где полоски становятся бледнее</p></label><select id="audioVizFade" class="select"><option value="out">К краям</option><option value="in">К адресной строке</option><option value="mid">От середины блока к обоим концам</option><option value="ends">К середине блока</option><option value="level">По громкости: тихие бледнее</option><option value="none">Без затухания</option></select></div><div class="setting-row"><label class="setting-label" for="audioVizFadeStrength"><strong>Сила затухания</strong><p>Насколько бледнеют полоски: 0% — почти без разницы, 100% — до полной прозрачности</p></label><span class="range-field"><input type="range" id="audioVizFadeStrength" min="0" max="100" step="5" value="70" aria-describedby="audioVizFadeStrengthValue"><output id="audioVizFadeStrengthValue" for="audioVizFadeStrength">70%</output></span></div><div class="setting-row"><div class="setting-label"><strong>Сбросить визуализацию</strong><p>Вернуть включение, вид, место показа, порядок частот, затухание и его силу к значениям по умолчанию</p></div><button type="button" class="button" id="audioVizReset">Сбросить</button></div></section>
 <h2 class="section-title">Rooted Design API</h2><section class="panel"><div class="setting-row"><div class="setting-label"><strong>Полная кастомизация</strong><p>Палитра, фон и фото, размеры, вертикальные вкладки, element overrides и customCSS</p></div><a class="button" href="rooted://design" data-go="design">Открыть редактор</a></div></section>
 </section><section class="settings-group" id="s-ai" aria-label="ИИ и модули"><div class="settings-group-head"><p class="settings-group-kicker">ИИ и модули</p></div><h2 class="section-title">ИИ-помощник</h2><section class="panel"><div class="setting-row"><div class="setting-label"><strong>Подключения и модели</strong><p>Custom providers, API-формат, контекст и возможности</p></div><a class="button" href="rooted://app/providers.html" data-go="providers">Настроить</a></div><div class="setting-row"><div class="setting-label"><strong>MCP-серверы</strong><p>GitHub, почта, Telegram, Discord, Steam, Z Code и свои инструменты для ИИ</p></div><a class="button" href="#s-mcp" data-snav-jump="s-mcp">Открыть</a></div></section><h2 class="section-title">Автоматизация и расширения</h2><section class="panel"><div class="p6-settings-links"><a class="p6-settings-link" href="rooted://automation" data-go="automation"><span data-icon="automation" aria-hidden="true"></span><span><strong>Automation API</strong><br><small>WebSocket, JSON-RPC и CDP</small></span></a><a class="p6-settings-link" href="rooted://modules" data-go="modules"><span data-icon="modules" aria-hidden="true"></span><span><strong>Модули</strong><br><small>Разрешения, настройки и журнал</small></span></a></div></section><div id="moduleSettingsRoot" hidden><h2 class="section-title">Настройки модулей</h2><div class="p6-stack" id="settingsModuleSections"></div></div><h2 class="section-title" id="notifications-title">Уведомления ИИ</h2>
 <section id="notificationSettings" class="notification-settings">
@@ -5271,7 +5699,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
           search: ["ddg", "google", "bing", "brave"].includes(s.search) ? s.search : "ddg",
           showBar: [false, 0, "0"].includes(s.showBar) ? "0" : "1",
         };
-        $("displayName").value=s.displayName||"";$("motion").value=s.motion||"macos";errorPages.value=s.errorPages||"custom";
+        $("displayName").value=s.displayName||"";if($("uiScale"))$("uiScale").value=["80","90","100","110","125","150","175","200"].includes(s.uiScale)?(s.uiScale==="100"?"auto":s.uiScale):"auto";$("motion").value=s.motion||"macos";errorPages.value=s.errorPages||"custom";
         search.value = model.search;
         // Live completions are the default; only an explicit "0" means local-only.
         suggestions.value=s.searchSuggestions==='0'?'0':'1';
@@ -5283,6 +5711,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
         R.status($("settingsStatus"), e.message, load);
       }
     }
+    if($("uiScale"))$("uiScale").onchange=()=>R.query({cmd:"setSetting",k:"uiScale",v:$("uiScale").value}).then(()=>R.toast("Масштаб интерфейса: "+($("uiScale").value==="auto"?"как в Windows":$("uiScale").value+" %"))).catch(e=>R.toast(e.message));
     errorPages.onchange=()=>R.query({cmd:"setSetting",k:"errorPages",v:errorPages.value}).catch(e=>R.toast(e.message));
     for(const key of ['displayName','motion']) $(key).onchange=async()=>{try{await R.query({cmd:'setSetting',k:key,v:$(key).value.trim()});await R.refreshPreferences();$('personalStatus').textContent='Сохранено';}catch(e){$('personalStatus').textContent=e.message;}};
     search.onchange = async () => {
@@ -5569,21 +5998,8 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
         selectNotifyTab(requestedTab === "discord" ? "discord" : "telegram");
         void panels;
       }
-      // Мимолётная отметка взаимодействия на строке (тосты/статусы как были).
-      document.querySelector(".settings-content")?.addEventListener("change", (e) => {
-        const row = e.target?.closest?.(".setting-row, .notify-toggle-row");
-        if (!row || row.querySelector(".row-tick")) return;
-        const tick = document.createElement("span");
-        tick.className = "row-tick";
-        tick.textContent = "✓";
-        tick.title = "Изменение принято";
-        row.classList.add("flash");
-        row.appendChild(tick);
-        setTimeout(() => {
-          tick.remove();
-          row.classList.remove("flash");
-        }, 1800);
-      });
+      // 8.9.9.9: отметка «✓» с полосой после изменения убрана (BUGS-8.9.9.8 C1):
+      // она сдвигала вёрстку строки; подтверждение — сам контрол и тосты.
     } catch (_) {}
   }
   if (page === "menu") {
@@ -5925,7 +6341,7 @@ if(page==="settings"){const collision=$("downloadCollision"),ask=$("downloadAsk"
 
 async function logo(){let mode="static";try{mode=(await R.json({cmd:"settingsData"})).logoMode||"static"}catch{}document.documentElement.classList.remove("logo-dawn","logo-day","logo-sunset","logo-night");if(mode==="timeOfDay"){const h=new Date().getHours();document.documentElement.classList.add(h<7?"logo-night":h<11?"logo-dawn":h<18?"logo-day":h<22?"logo-sunset":"logo-night")}}logo();addEventListener("rooted-native",e=>{if(e.detail?.type==="download")document.documentElement.classList.toggle("logo-loading",["start","progress"].includes(e.detail.state))});
 })();
-</script><script>window.ROOTED_PALETTE={"pages":[{"k":"settings","t":"Настройки","d":"Небольшие детали. Ваш характер.","u":"rooted://settings","i":"settings","sub":[{"id":"s-main","t":"Основное"},{"id":"s-appearance","t":"Внешний вид"},{"id":"s-ai","t":"ИИ и модули"},{"id":"s-mcp","t":"MCP-серверы"},{"id":"s-browser","t":"Загрузки и данные"},{"id":"s-danger","t":"Сброс"}]},{"k":"import","t":"Импорт данных","d":"Закладки, история, cookies и пароли из других браузеров","u":"rooted://import","i":"import","sub":[]},{"k":"passwords","t":"Пароли","d":"Локальное хранилище паролей","u":"rooted://passwords","i":"key","sub":[]},{"k":"hotkeys","t":"Горячие клавиши","d":"Все действия браузера и их сочетания","u":"rooted://hotkeys","i":"keyboard","sub":[]},{"k":"design","t":"Дизайн","d":"Тема, цвета, фоны и анимации","u":"rooted://design","i":"palette","sub":[]},{"k":"providers","t":"Подключения ИИ","d":"Провайдеры, ключи и модели","u":"rooted://providers","i":"sparkle","sub":[]},{"k":"automation","t":"Automation API","d":"WebSocket, JSON-RPC и CDP","u":"rooted://automation","i":"automation","sub":[]},{"k":"modules","t":"Модули","d":"Локальные расширения ROOTED","u":"rooted://modules","i":"modules","sub":[]},{"k":"history","t":"История","d":"Посещённые страницы","u":"rooted://history","i":"history","sub":[]},{"k":"bookmarks","t":"Закладки","d":"Сохранённые страницы","u":"rooted://bookmarks","i":"bookmark","sub":[]},{"k":"downloads","t":"Загрузки","d":"Скачанные файлы","u":"rooted://downloads","i":"downloads","sub":[]},{"k":"shields","t":"Блокировщик","d":"Реклама, трекеры и списки фильтров","u":"rooted://shields","i":"shield","sub":[]}],"items":[{"k":"settings","c":"s-main","g":"Личное","t":"Как к вам обращаться","d":"Имя или никнейм в приветствии и обращениях ИИ"},{"k":"settings","c":"s-main","g":"Личное","t":"Анимация панелей и меню","d":"Системное уменьшение движения имеет приоритет"},{"k":"settings","c":"s-main","g":"Поиск","t":"Поисковая система","d":"Для адресной строки и новой вкладки"},{"k":"settings","c":"s-main","g":"Поиск","t":"Поисковые подсказки в адресной строке","d":"Локальные — всегда, сетевые — только с вашего согласия."},{"k":"settings","c":"s-main","g":"Страницы ошибок","t":"Ошибки загрузки сайтов","d":"Кастомный экран не меняет адрес и историю; F5 повторяет исходный запрос"},{"k":"settings","c":"s-main","g":"Видео","t":"Совместимость H.264/AAC","d":"Перекодирует H.264/AAC в VP9/Opus в отдельном процессе для сайтов из списка ниже"},{"k":"settings","c":"s-main","g":"Видео","t":"Аппаратное декодирование","d":"Распаковывает H.264 на видеокарте — меньше нагрузка на процессор, картинка та же. При ошибке видеокарты — автоматически на процессоре"},{"k":"settings","c":"s-main","g":"Видео","t":"Сайты","d":"Домены через запятую, поддомены включаются автоматически"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Тема интерфейса","d":"Спокойный фон для вашего пространства"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Цвет акцента","d":"Только там, где он нужен"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Панель закладок","d":"Быстрый доступ под адресной строкой"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Визуализация звука","d":"Полоски спектра по бокам адресной строки, пока играет музыка"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Вид визуализации","d":"Как рисуется спектр. Темы и модули могут добавлять свои стили"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Где показывать","d":"«Только на вкладке со звуком» — визуализация открытой вкладки, если звук играет именно в ней"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Порядок частот","d":"Где басы, а где высокие частоты"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Затухание","d":"Где полоски становятся бледнее"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Сила затухания","d":"Насколько бледнеют полоски: 0% — почти без разницы, 100% — до полной прозрачности"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Сбросить визуализацию","d":"Вернуть включение, вид, место показа, порядок частот, затухание и его силу к значениям по умолчанию"},{"k":"settings","c":"s-appearance","g":"Rooted Design API","t":"Полная кастомизация","d":"Палитра, фон и фото, размеры, вертикальные вкладки, element overrides и customCSS"},{"k":"settings","c":"s-ai","g":"ИИ-помощник","t":"Подключения и модели","d":"Custom providers, API-формат, контекст и возможности"},{"k":"settings","c":"s-ai","g":"ИИ-помощник","t":"MCP-серверы","d":"GitHub, почта, Telegram, Discord, Steam, Z Code и свои инструменты для ИИ"},{"k":"settings","c":"s-ai","g":"Автоматизация и расширения","t":"Automation API","d":"WebSocket, JSON-RPC и CDP"},{"k":"settings","c":"s-ai","g":"Автоматизация и расширения","t":"Модули","d":"Разрешения, настройки и журнал"},{"k":"settings","c":"s-ai","g":"Уведомления ИИ","t":"Уведомления Windows","d":"Когда окно неактивно или панель ИИ скрыта"},{"k":"settings","c":"s-ai","g":"Уведомления ИИ","t":"Уведомлять всегда","d":"Telegram и Discord — даже при открытой панели"},{"k":"settings","c":"s-ai","g":"Что отправлять","s":"Уведомления ИИ","t":"Краткий итог задачи","d":"До 480 символов из видимого ответа. Без отдельного запроса к модели."},{"k":"settings","c":"s-ai","g":"Что отправлять","s":"Уведомления ИИ","t":"Название диалога","d":"В раскрывающемся разделе «О задаче» в Telegram"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Доставка в Telegram","d":"Готовые ответы и запросы на уточнение"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Chat ID","d":"Личный чат, группа или канал"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Токен бота","d":"Токен не задан"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Ответы из личного Telegram","d":"Разрешить отправку текста уточнения боту и продолжение задачи по вашему Reply. По умолчанию выключено."},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Управление ИИ из Telegram","d":"Команды /ask, /model, /provider, /think, /mode, /queue, /stop и ответы на уточнения прямо из личного чата. Нужна включённая доставка и числовой Chat ID. По умолчанию выключено."},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Доставка в Discord","d":"Канал сервера или личный чат"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Получатель"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"ID получателя"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Токен бота","d":"Токен не задан"},{"k":"settings","c":"s-mcp","g":"MCP-серверы","t":"Инструменты для ИИ","d":"Model Context Protocol: GitHub, почта, Telegram, Discord, Steam, Z Code или свой сервер. Ключи шифруются DPAPI и не показываются странице и модели."},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Импорт данных","d":"Chrome, Edge, Brave, Firefox и другие"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Горячие клавиши","d":"Настройка хоткеев для действий"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Браузер по умолчанию","d":"Проверяем…"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Закрытие последней вкладки","d":"Что делать, когда закрывается единственная вкладка окна"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Совпадение имён загрузок","d":"До начала скачивания"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Всегда спрашивать путь","d":"Показывать системный диалог сохранения"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Лого окна и панели задач","d":"Цвет знака ROOTED в заголовке окна, на панели задач и в Alt+Tab"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Как работают режимы","d":"Коротко: тема, свои цвета, время суток или подсветка загрузок."},{"k":"settings","c":"s-danger","g":"Данные браузера","t":"Очистить историю посещений"},{"k":"settings","c":"s-danger","g":"Данные браузера","t":"Удалить все закладки"},{"k":"design","g":"Тема и метаданные","t":"Название темы"},{"k":"design","g":"Тема и метаданные","t":"Автор"},{"k":"design","g":"Тема и метаданные","t":"Базовая тема"},{"k":"design","g":"Тема и метаданные","t":"Базовый акцент"},{"k":"design","g":"Экраны ошибок","t":"Как показывать ошибки","d":"Переключение применяется сразу ко всем вкладкам."},{"k":"design","g":"Экраны ошибок","t":"Тип ошибки","d":"Общая основа или отдельное переопределение категории."},{"k":"design","g":"Экраны ошибок","t":"Цвет фона"},{"k":"design","g":"Экраны ошибок","t":"Градиент"},{"k":"design","g":"Экраны ошибок","t":"Фото, GIF или видео","d":"Файл: PNG, JPEG, WebP, GIF до 3 МБ или MP4, WebM до 4 МБ. Ссылка http(s) на фото, GIF или видео проверяется при вставке и работает при подключении к интернету."},{"k":"design","g":"Экраны ошибок","t":"Как вписать фон","d":"Кадрирование фото или видео на экране ошибки."},{"k":"design","g":"Экраны ошибок","t":"Размытие и затемнение","d":"Пока у категории нет своего фона, показаны значения общего."},{"k":"design","g":"Фон","t":"Области","d":"Один фон либо отдельные медиафоны для верхней оболочки и страницы."},{"k":"design","g":"Фон","t":"Внутренние страницы","d":"Настройки, модули, история и другие rooted:// страницы."},{"k":"design","g":"Фон","t":"Анимация окна","d":"Отдельный цвет, градиент, фото, GIF, видео или наследование для каждой rooted:// поверхности."},{"k":"design","g":"Фон","t":"Тип"},{"k":"design","g":"Фон","t":"Подложка"},{"k":"design","g":"Фон","t":"Режим градиента"},{"k":"design","g":"Фон","t":"Геометрия","d":"Угол нужен linear/conic; позиция — radial/conic."},{"k":"design","g":"Фон","t":"Цветовые стопы","d":"От 2 до 16; можно добавлять промежуточные точки."},{"k":"design","g":"Фон","t":"CSS-градиент","d":"Для нескольких слоёв: radial-gradient(...), linear-gradient(...)"},{"k":"design","g":"Фон","t":"Фото, GIF или видео","d":"Ссылка http(s) проверяется при вставке и требует интернета; файл с компьютера работает офлайн."},{"k":"design","g":"Фон","t":"Заполнение"},{"k":"design","g":"Фон","t":"Размытие"},{"k":"design","g":"Фон","t":"Яркость"},{"k":"design","g":"Фон","t":"Затемнение"},{"k":"design","g":"Типографика и формы","t":"Семейство"},{"k":"design","g":"Типографика и формы","t":"Источник шрифта","d":"Google Fonts CSS, HTTPS WOFF/WOFF2/TTF/OTF или локальный файл до 3 МБ."},{"k":"design","g":"Типографика и формы","t":"Загрузка"},{"k":"design","g":"Типографика и формы","t":"Масштаб текста"},{"k":"design","g":"Типографика и формы","t":"Насыщенность"},{"k":"design","g":"Типографика и формы","t":"Общий радиус"},{"k":"design","g":"Типографика и формы","t":"Радиус вкладок"},{"k":"design","g":"Типографика и формы","t":"Тени"},{"k":"design","g":"Анимации и переходы","t":"Motion"},{"k":"design","g":"Анимации и переходы","t":"Длительность по умолчанию"},{"k":"design","g":"Анимации и переходы","t":"Easing"},{"k":"design","g":"Анимации и переходы","t":"prefers-reduced-motion"},{"k":"design","g":"Анимации и переходы","t":"Именованные keyframes","d":"JSON: имя → тело кадров. В element animation укажите это имя."},{"k":"design","g":"Расположение оболочки","t":"Положение вкладок"},{"k":"design","g":"Расположение оболочки","t":"Панель инструментов","d":"Перетащите строку за маркер или используйте стрелки."},{"k":"design","g":"Расположение оболочки","t":"Содержимое вкладки"},{"k":"automation","g":"Automation API","t":"WebSocket-сервер","d":"Loopback-only, до четырёх внешних клиентов, сообщения до 8 МиБ"},{"k":"automation","g":"Automation API","t":"Предпочитаемый порт","d":"Если занят, ROOTED выберет следующий свободный"},{"k":"automation","g":"Automation API","t":"Токен доступа","d":"Зашифрован DPAPI. Не вставляется на страницу до нажатия «Показать»."},{"k":"automation","g":"Расширенные права v2","t":"Расширенные права внешних клиентов","d":"Только чтение/наблюдение tabs, nav, media, system и design. По умолчанию выключено."},{"k":"automation","g":"Chrome DevTools Protocol","t":"Удалённая отладка CDP","d":"Полный Chromium DevTools Protocol на 127.0.0.1"},{"k":"automation","g":"Chrome DevTools Protocol","t":"Предпочитаемый CDP-порт","d":"ROOTED начнёт с этого порта и найдёт свободный"},{"k":"shields","g":"Списки фильтров","t":"Загрузка…","d":"Встроенные списки плюс ваши файлы ads.txt, trackers.txt, telemetry.txt, custom.txt в папке filters профиля."},{"k":"hotkeys","g":"Действия браузера","t":"Новая вкладка","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Закрыть вкладку","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Закрыть вкладку · альтернатива","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Вернуть закрытую вкладку","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Новое окно","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Новое приватное окно","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Следующая вкладка","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Предыдущая вкладка","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 1","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 2","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 3","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 4","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 5","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 6","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 7","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 8","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к последней вкладке","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Фокус на адресной строке","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Добавить страницу в закладки","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Открыть историю","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Открыть загрузки","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Обновить страницу","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Обновить страницу · альтернатива","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Полноэкранный режим","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"DevTools","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"DevTools · альтернатива","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Показать или скрыть ИИ","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Очистить данные браузера","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Домашняя страница","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Назад","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Вперёд","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Панель закладок","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Поиск на странице","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Увеличить масштаб","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Увеличить масштаб · Ctrl+=","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Увеличить масштаб · Num+","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Уменьшить масштаб","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Уменьшить масштаб · Num-","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Сбросить масштаб","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Печать страницы","d":"Сочетание клавиш"},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Блокировщик включён","d":"Главный выключатель. Когда выключен, остальные правила не применяются."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Блокировать рекламу","d":"Рекламные сети и баннеры из списков ads."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Блокировать трекеры","d":"Аналитика, пиксели и телеметрия сторонних сайтов."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Убирать пустые места","d":"Косметические фильтры прячут контейнеры, оставшиеся от рекламы."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Только HTTPS","d":"Переходы по http поднимаются до https. Если сайт не отвечает — откат."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Чистить метки в ссылках","d":"utm_*, fbclid, yclid, gclid и другие параметры отслеживания."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Обрезать referrer","d":"Стороннему сайту уходит только домен, без пути и параметров."},{"k":"import","g":"Импорт","t":"Что импортировать","d":"Закладки, история, cookies и пароли — для всех отмеченных профилей","x":1},{"k":"import","g":"Импорт","t":"Откуда импортировать","d":"Установленные браузеры и их профили","x":1},{"k":"import","g":"Импорт","t":"HTML-закладки","d":"Файл закладок из любого браузера","x":1},{"k":"import","g":"Защищённые данные: cookies v20 и пароли","t":"Файл cookies","d":"Зашифрованный перенос через расширение ROOTED","x":1},{"k":"import","g":"Защищённые данные: cookies v20 и пароли","t":"CSV паролей","d":"Экспорт из менеджера паролей исходного браузера","x":1},{"k":"providers","g":"Подключения","t":"Добавить провайдера","d":"Base URL, формат API, ключ и модели","x":1},{"k":"providers","g":"Подключения","t":"Запасная модель","d":"Используется, когда основная модель не отвечает","x":1},{"k":"providers","g":"Подключение","t":"Base URL","d":"Адрес OpenAI-совместимого или своего API","x":1},{"k":"providers","g":"Подключение","t":"Формат API","x":1},{"k":"providers","g":"Подключение","t":"API-ключ","d":"Хранится под защитой Windows DPAPI","x":1},{"k":"providers","g":"Модели","t":"Модели","d":"Автопрофиль и ручные настройки моделей","x":1},{"k":"modules","g":"Модули","t":"Пересканировать","d":"Найти новые модули в папке профиля","x":1},{"k":"modules","g":"Модули","t":"Открыть папку","d":"Папка модулей в профиле ROOTED","x":1},{"k":"modules","g":"Последние события","t":"Последние события","d":"modules.log · 200 строк","x":1},{"k":"downloads","g":"Загрузки","t":"Поиск по загрузкам","d":"Имя файла или адрес","x":1},{"k":"history","g":"История","t":"Поиск по истории","d":"По названию, адресу, дню и часу","x":1},{"k":"bookmarks","g":"Закладки","t":"Поиск по закладкам","d":"По названию и адресу","x":1}]}</script><script>/* ROOTED UI v2 — общий поиск по служебным страницам (Ctrl K), §14 плана редизайна.
+</script><script>window.ROOTED_PALETTE={"pages":[{"k":"settings","t":"Настройки","d":"Небольшие детали. Ваш характер.","u":"rooted://settings","i":"settings","sub":[{"id":"s-main","t":"Основное"},{"id":"s-appearance","t":"Внешний вид"},{"id":"s-ai","t":"ИИ и модули"},{"id":"s-mcp","t":"MCP-серверы"},{"id":"s-browser","t":"Загрузки и данные"},{"id":"s-danger","t":"Сброс"}]},{"k":"import","t":"Импорт данных","d":"Закладки, история, cookies и пароли из других браузеров","u":"rooted://import","i":"import","sub":[]},{"k":"passwords","t":"Пароли","d":"Локальное хранилище паролей","u":"rooted://passwords","i":"key","sub":[]},{"k":"hotkeys","t":"Горячие клавиши","d":"Все действия браузера и их сочетания","u":"rooted://hotkeys","i":"keyboard","sub":[]},{"k":"design","t":"Дизайн","d":"Тема, цвета, фоны и анимации","u":"rooted://design","i":"palette","sub":[]},{"k":"providers","t":"Подключения ИИ","d":"Провайдеры, ключи и модели","u":"rooted://providers","i":"sparkle","sub":[]},{"k":"automation","t":"Automation API","d":"WebSocket, JSON-RPC и CDP","u":"rooted://automation","i":"automation","sub":[]},{"k":"modules","t":"Модули","d":"Локальные расширения ROOTED","u":"rooted://modules","i":"modules","sub":[]},{"k":"history","t":"История","d":"Посещённые страницы","u":"rooted://history","i":"history","sub":[]},{"k":"bookmarks","t":"Закладки","d":"Сохранённые страницы","u":"rooted://bookmarks","i":"bookmark","sub":[]},{"k":"downloads","t":"Загрузки","d":"Скачанные файлы","u":"rooted://downloads","i":"downloads","sub":[]},{"k":"shields","t":"Блокировщик","d":"Реклама, трекеры и списки фильтров","u":"rooted://shields","i":"shield","sub":[]}],"items":[{"k":"settings","c":"s-main","g":"Личное","t":"Как к вам обращаться","d":"Имя или никнейм в приветствии и обращениях ИИ"},{"k":"settings","c":"s-main","g":"Личное","t":"Анимация панелей и меню","d":"Системное уменьшение движения имеет приоритет"},{"k":"settings","c":"s-main","g":"Поиск","t":"Поисковая система","d":"Для адресной строки и новой вкладки"},{"k":"settings","c":"s-main","g":"Поиск","t":"Поисковые подсказки в адресной строке","d":"Локальные — всегда, сетевые — только с вашего согласия."},{"k":"settings","c":"s-main","g":"Страницы ошибок","t":"Ошибки загрузки сайтов","d":"Кастомный экран не меняет адрес и историю; F5 повторяет исходный запрос"},{"k":"settings","c":"s-main","g":"Видео","t":"Совместимость H.264/AAC","d":"Перекодирует H.264/AAC в VP9/Opus в отдельном процессе для сайтов из списка ниже"},{"k":"settings","c":"s-main","g":"Видео","t":"Аппаратное декодирование","d":"Распаковывает H.264 на видеокарте — меньше нагрузка на процессор, картинка та же. При ошибке видеокарты — автоматически на процессоре"},{"k":"settings","c":"s-main","g":"Видео","t":"Сайты","d":"Домены через запятую, поддомены включаются автоматически"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Тема интерфейса","d":"Спокойный фон для вашего пространства"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Масштаб интерфейса","d":"Вкладки, панели, меню, ИИ и служебные страницы. Масштаб сайтов не меняется."},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Цвет акцента","d":"Только там, где он нужен"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Панель закладок","d":"Быстрый доступ под адресной строкой"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Визуализация звука","d":"Полоски спектра по бокам адресной строки, пока играет музыка"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Вид визуализации","d":"Как рисуется спектр. Темы и модули могут добавлять свои стили"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Где показывать","d":"«Только на вкладке со звуком» — визуализация открытой вкладки, если звук играет именно в ней"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Порядок частот","d":"Где басы, а где высокие частоты"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Затухание","d":"Где полоски становятся бледнее"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Сила затухания","d":"Насколько бледнеют полоски: 0% — почти без разницы, 100% — до полной прозрачности"},{"k":"settings","c":"s-appearance","g":"Оформление","t":"Сбросить визуализацию","d":"Вернуть включение, вид, место показа, порядок частот, затухание и его силу к значениям по умолчанию"},{"k":"settings","c":"s-appearance","g":"Rooted Design API","t":"Полная кастомизация","d":"Палитра, фон и фото, размеры, вертикальные вкладки, element overrides и customCSS"},{"k":"settings","c":"s-ai","g":"ИИ-помощник","t":"Подключения и модели","d":"Custom providers, API-формат, контекст и возможности"},{"k":"settings","c":"s-ai","g":"ИИ-помощник","t":"MCP-серверы","d":"GitHub, почта, Telegram, Discord, Steam, Z Code и свои инструменты для ИИ"},{"k":"settings","c":"s-ai","g":"Автоматизация и расширения","t":"Automation API","d":"WebSocket, JSON-RPC и CDP"},{"k":"settings","c":"s-ai","g":"Автоматизация и расширения","t":"Модули","d":"Разрешения, настройки и журнал"},{"k":"settings","c":"s-ai","g":"Уведомления ИИ","t":"Уведомления Windows","d":"Когда окно неактивно или панель ИИ скрыта"},{"k":"settings","c":"s-ai","g":"Уведомления ИИ","t":"Уведомлять всегда","d":"Telegram и Discord — даже при открытой панели"},{"k":"settings","c":"s-ai","g":"Что отправлять","s":"Уведомления ИИ","t":"Краткий итог задачи","d":"До 480 символов из видимого ответа. Без отдельного запроса к модели."},{"k":"settings","c":"s-ai","g":"Что отправлять","s":"Уведомления ИИ","t":"Название диалога","d":"В раскрывающемся разделе «О задаче» в Telegram"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Доставка в Telegram","d":"Готовые ответы и запросы на уточнение"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Chat ID","d":"Личный чат, группа или канал"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Токен бота","d":"Токен не задан"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Ответы из личного Telegram","d":"Разрешить отправку текста уточнения боту и продолжение задачи по вашему Reply. По умолчанию выключено."},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Управление ИИ из Telegram","d":"Команды /ask, /model, /provider, /think, /mode, /queue, /stop и ответы на уточнения прямо из личного чата. Нужна включённая доставка и числовой Chat ID. По умолчанию выключено."},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Доставка в Discord","d":"Канал сервера или личный чат"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Получатель"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"ID получателя"},{"k":"settings","c":"s-ai","g":"Куда доставлять","s":"Уведомления ИИ","t":"Токен бота","d":"Токен не задан"},{"k":"settings","c":"s-mcp","g":"MCP-серверы","t":"Инструменты для ИИ","d":"Model Context Protocol: GitHub, почта, Telegram, Discord, Steam, Z Code или свой сервер. Ключи шифруются DPAPI и не показываются странице и модели."},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Импорт данных","d":"Chrome, Edge, Brave, Firefox и другие"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Горячие клавиши","d":"Настройка хоткеев для действий"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Браузер по умолчанию","d":"Проверяем…"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Закрытие последней вкладки","d":"Что делать, когда закрывается единственная вкладка окна"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Совпадение имён загрузок","d":"До начала скачивания"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Всегда спрашивать путь","d":"Показывать системный диалог сохранения"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Лого окна и панели задач","d":"Цвет знака ROOTED в заголовке окна, на панели задач и в Alt+Tab"},{"k":"settings","c":"s-browser","g":"Браузер и данные","t":"Как работают режимы","d":"Коротко: тема, свои цвета, время суток или подсветка загрузок."},{"k":"settings","c":"s-danger","g":"Данные браузера","t":"Очистить историю посещений"},{"k":"settings","c":"s-danger","g":"Данные браузера","t":"Удалить все закладки"},{"k":"design","g":"Тема и метаданные","t":"Название темы"},{"k":"design","g":"Тема и метаданные","t":"Автор"},{"k":"design","g":"Тема и метаданные","t":"Базовая тема"},{"k":"design","g":"Тема и метаданные","t":"Базовый акцент"},{"k":"design","g":"Экраны ошибок","t":"Как показывать ошибки","d":"Переключение применяется сразу ко всем вкладкам."},{"k":"design","g":"Экраны ошибок","t":"Тип ошибки","d":"Общая основа или отдельное переопределение категории."},{"k":"design","g":"Экраны ошибок","t":"Цвет фона"},{"k":"design","g":"Экраны ошибок","t":"Градиент"},{"k":"design","g":"Экраны ошибок","t":"Фото, GIF или видео","d":"Файл: PNG, JPEG, WebP, GIF до 3 МБ или MP4, WebM до 4 МБ. Ссылка http(s) на фото, GIF или видео проверяется при вставке и работает при подключении к интернету."},{"k":"design","g":"Экраны ошибок","t":"Как вписать фон","d":"Кадрирование фото или видео на экране ошибки."},{"k":"design","g":"Экраны ошибок","t":"Размытие и затемнение","d":"Пока у категории нет своего фона, показаны значения общего."},{"k":"design","g":"Фон","t":"Области","d":"Один фон либо отдельные медиафоны для верхней оболочки и страницы."},{"k":"design","g":"Фон","t":"Внутренние страницы","d":"Настройки, модули, история и другие rooted:// страницы."},{"k":"design","g":"Фон","t":"Анимация окна","d":"Отдельный цвет, градиент, фото, GIF, видео или наследование для каждой rooted:// поверхности."},{"k":"design","g":"Фон","t":"Тип"},{"k":"design","g":"Фон","t":"Подложка"},{"k":"design","g":"Фон","t":"Режим градиента"},{"k":"design","g":"Фон","t":"Геометрия","d":"Угол нужен linear/conic; позиция — radial/conic."},{"k":"design","g":"Фон","t":"Цветовые стопы","d":"От 2 до 16; можно добавлять промежуточные точки."},{"k":"design","g":"Фон","t":"CSS-градиент","d":"Для нескольких слоёв: radial-gradient(...), linear-gradient(...)"},{"k":"design","g":"Фон","t":"Фото, GIF или видео","d":"Ссылка http(s) проверяется при вставке и требует интернета; файл с компьютера работает офлайн."},{"k":"design","g":"Фон","t":"Заполнение"},{"k":"design","g":"Фон","t":"Размытие"},{"k":"design","g":"Фон","t":"Яркость"},{"k":"design","g":"Фон","t":"Затемнение"},{"k":"design","g":"Панели поверх фона","t":"Прозрачность панелей поверх фона","d":"Непрозрачность: 100 % — панели сплошные, 0 % — полностью прозрачные."},{"k":"design","g":"Панели поверх фона","t":"Одинаково для всех","d":"Выключите, чтобы задать прозрачность отдельно для каждой области."},{"k":"design","g":"Панели поверх фона","t":"Боковая панель","d":"Меню разделов слева на служебных страницах"},{"k":"design","g":"Панели поверх фона","t":"Карточки и строки","d":"Карточки, списки, поля и сегменты"},{"k":"design","g":"Панели поверх фона","t":"Поле поиска","d":"Поиск на новой вкладке, в разделах и адресная строка"},{"k":"design","g":"Панели поверх фона","t":"Вкладки и тулбар","d":"Вкладки в окне браузера"},{"k":"design","g":"Панели поверх фона","t":"Панель ИИ","d":"Поле ввода и ваши сообщения"},{"k":"design","g":"Панели поверх фона","t":"Размытие под панелями","d":"Фон под полупрозрачной панелью размывается (backdrop-filter). Без поддержки — панель становится плотнее."},{"k":"design","g":"Типографика и формы","t":"Семейство"},{"k":"design","g":"Типографика и формы","t":"Источник шрифта","d":"Google Fonts CSS, HTTPS WOFF/WOFF2/TTF/OTF или локальный файл до 3 МБ."},{"k":"design","g":"Типографика и формы","t":"Загрузка"},{"k":"design","g":"Типографика и формы","t":"Масштаб текста"},{"k":"design","g":"Типографика и формы","t":"Насыщенность"},{"k":"design","g":"Типографика и формы","t":"Общий радиус"},{"k":"design","g":"Типографика и формы","t":"Радиус вкладок"},{"k":"design","g":"Типографика и формы","t":"Тени"},{"k":"design","g":"Анимации и переходы","t":"Motion"},{"k":"design","g":"Анимации и переходы","t":"Длительность по умолчанию"},{"k":"design","g":"Анимации и переходы","t":"Easing"},{"k":"design","g":"Анимации и переходы","t":"prefers-reduced-motion"},{"k":"design","g":"Анимации и переходы","t":"Именованные keyframes","d":"JSON: имя → тело кадров. В element animation укажите это имя."},{"k":"design","g":"Расположение оболочки","t":"Положение вкладок"},{"k":"design","g":"Расположение оболочки","t":"Панель инструментов","d":"Перетащите строку за маркер или используйте стрелки."},{"k":"design","g":"Расположение оболочки","t":"Содержимое вкладки"},{"k":"automation","g":"Automation API","t":"WebSocket-сервер","d":"Loopback-only, до четырёх внешних клиентов, сообщения до 8 МиБ"},{"k":"automation","g":"Automation API","t":"Предпочитаемый порт","d":"Если занят, ROOTED выберет следующий свободный"},{"k":"automation","g":"Automation API","t":"Токен доступа","d":"Зашифрован DPAPI. Не вставляется на страницу до нажатия «Показать»."},{"k":"automation","g":"Расширенные права v2","t":"Расширенные права внешних клиентов","d":"Только чтение/наблюдение tabs, nav, media, system и design. По умолчанию выключено."},{"k":"automation","g":"Chrome DevTools Protocol","t":"Удалённая отладка CDP","d":"Полный Chromium DevTools Protocol на 127.0.0.1"},{"k":"automation","g":"Chrome DevTools Protocol","t":"Предпочитаемый CDP-порт","d":"ROOTED начнёт с этого порта и найдёт свободный"},{"k":"shields","g":"Списки фильтров","t":"Загрузка…","d":"Встроенные списки плюс ваши файлы ads.txt, trackers.txt, telemetry.txt, custom.txt в папке filters профиля."},{"k":"hotkeys","g":"Действия браузера","t":"Новая вкладка","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Закрыть вкладку","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Закрыть вкладку · альтернатива","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Вернуть закрытую вкладку","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Новое окно","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Новое приватное окно","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Следующая вкладка","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Предыдущая вкладка","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 1","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 2","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 3","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 4","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 5","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 6","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 7","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к вкладке 8","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Перейти к последней вкладке","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Фокус на адресной строке","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Добавить страницу в закладки","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Открыть историю","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Открыть загрузки","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Обновить страницу","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Обновить страницу · альтернатива","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Полноэкранный режим","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"DevTools","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"DevTools · альтернатива","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Показать или скрыть ИИ","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Очистить данные браузера","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Домашняя страница","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Назад","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Вперёд","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Панель закладок","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Поиск на странице","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Увеличить масштаб","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Увеличить масштаб · Ctrl+=","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Увеличить масштаб · Num+","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Уменьшить масштаб","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Уменьшить масштаб · Num-","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Сбросить масштаб","d":"Сочетание клавиш"},{"k":"hotkeys","g":"Действия браузера","t":"Печать страницы","d":"Сочетание клавиш"},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Блокировщик включён","d":"Главный выключатель. Когда выключен, остальные правила не применяются."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Блокировать рекламу","d":"Рекламные сети и баннеры из списков ads."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Блокировать трекеры","d":"Аналитика, пиксели и телеметрия сторонних сайтов."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Убирать пустые места","d":"Косметические фильтры прячут контейнеры, оставшиеся от рекламы."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Только HTTPS","d":"Переходы по http поднимаются до https. Если сайт не отвечает — откат."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Чистить метки в ссылках","d":"utm_*, fbclid, yclid, gclid и другие параметры отслеживания."},{"k":"shields","g":"По умолчанию — для всех сайтов","t":"Обрезать referrer","d":"Стороннему сайту уходит только домен, без пути и параметров."},{"k":"import","g":"Импорт","t":"Что импортировать","d":"Закладки, история, cookies и пароли — для всех отмеченных профилей","x":1},{"k":"import","g":"Импорт","t":"Откуда импортировать","d":"Установленные браузеры и их профили","x":1},{"k":"import","g":"Импорт","t":"HTML-закладки","d":"Файл закладок из любого браузера","x":1},{"k":"import","g":"Защищённые данные: cookies v20 и пароли","t":"Файл cookies","d":"Зашифрованный перенос через расширение ROOTED","x":1},{"k":"import","g":"Защищённые данные: cookies v20 и пароли","t":"CSV паролей","d":"Экспорт из менеджера паролей исходного браузера","x":1},{"k":"providers","g":"Подключения","t":"Добавить провайдера","d":"Base URL, формат API, ключ и модели","x":1},{"k":"providers","g":"Подключения","t":"Запасная модель","d":"Используется, когда основная модель не отвечает","x":1},{"k":"providers","g":"Подключение","t":"Base URL","d":"Адрес OpenAI-совместимого или своего API","x":1},{"k":"providers","g":"Подключение","t":"Формат API","x":1},{"k":"providers","g":"Подключение","t":"API-ключ","d":"Хранится под защитой Windows DPAPI","x":1},{"k":"providers","g":"Модели","t":"Модели","d":"Автопрофиль и ручные настройки моделей","x":1},{"k":"modules","g":"Модули","t":"Пересканировать","d":"Найти новые модули в папке профиля","x":1},{"k":"modules","g":"Модули","t":"Открыть папку","d":"Папка модулей в профиле ROOTED","x":1},{"k":"modules","g":"Последние события","t":"Последние события","d":"modules.log · 200 строк","x":1},{"k":"downloads","g":"Загрузки","t":"Поиск по загрузкам","d":"Имя файла или адрес","x":1},{"k":"history","g":"История","t":"Поиск по истории","d":"По названию, адресу, дню и часу","x":1},{"k":"bookmarks","g":"Закладки","t":"Поиск по закладкам","d":"По названию и адресу","x":1}]}</script><script>/* ROOTED UI v2 — общий поиск по служебным страницам (Ctrl K), §14 плана редизайна.
    Индекс всех страниц собирает build.py (window.ROOTED_PALETTE); строки текущей
    страницы читаются из живого DOM, поэтому у них есть настоящие переключатели и
    сегменты: прокси только кликает/меняет исходный контрол, источник истины — страница.
@@ -5935,7 +6351,7 @@ async function logo(){let mode="static";try{mode=(await R.json({cmd:"settingsDat
   window.__rootedPalette = true;
   const DATA = window.ROOTED_PALETTE || { pages: [], items: [] };
   const R = () => window.RootedUI || {};
-  const ROWS = ".setting-row, .notify-toggle-row, .notification-field, .p6-settings-link, .design-row, .hotkey-row, .module-setting, .danger-row";
+  const ROWS = ".setting-row, .notify-toggle-row, .notification-field, .p6-settings-link, .design-row, .hotkey-row, .module-setting, .danger-row, .import-type-picker";
   const HEADS = "h2.section-title, h3.notify-section-heading, .design-card > h2, .design-card > header h2, .settings-module-card > header strong";
   const norm = (s) => String(s || "").toLocaleLowerCase("ru-RU").replace(/ё/g, "е").replace(/\s+/g, " ").trim();
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -6020,30 +6436,66 @@ async function logo(){let mode="static";try{mode=(await R.json({cmd:"settingsDat
     return parts;
   }
   // ---------- Прокси живых контролов ----------
+  // 8.9.9.9 B1/B2: every control of the current page is live here — switches,
+  // segments, choice lists and dropdowns (inline list under the row), sliders,
+  // fields and checkbox groups. The palette never closes to change a value.
+  const visible = (n) => !n.hidden && !n.closest("[hidden]:not(.settings-group):not([data-category]):not(.notify-panel)") && !n.classList.contains("rooted-select-native");
   function controlOf(row) {
     if (!row) return null;
     const sw = row.querySelector('[role="switch"]');
     if (sw) return { type: "switch", el: sw };
-    const box = row.querySelector('input[type="checkbox"]');
-    if (box) return { type: "check", el: box };
+    const boxes = [...row.querySelectorAll('input[type="checkbox"]')].filter(visible);
+    if (boxes.length > 1) return { type: "multi", els: boxes };
+    if (boxes.length) return { type: "check", el: boxes[0] };
     const sel = row.querySelector("select");
     if (sel && !sel.multiple) {
       // Тот же вид, что и на странице: сегменты там, где их нарисовал common.js.
-      return { type: sel.closest(".rooted-segment") ? "segment" : "select", el: sel };
+      return { type: sel.closest(".rooted-segment") ? "segment" : "choice", el: sel };
     }
+    const range = row.querySelector('input[type="range"]');
+    if (range && visible(range)) return { type: "range", el: range };
+    const field = [...row.querySelectorAll('input[type="text"], input[type="number"], input[type="url"], input[type="search"], input[type="color"], input:not([type])')].find(visible);
+    if (field && !field.readOnly) return { type: "field", el: field };
     return null;
   }
-  function proxyHtml(ctl) {
+  const boxLabel = (box) => (box.closest("label")?.textContent || box.getAttribute("aria-label") || box.title || box.value || "").replace(/\s+/g, " ").trim();
+  const optionsOf = (sel) => [...sel.options].filter((o) => !o.disabled && !o.hidden);
+  const optText = (o) => String(o.label || o.textContent || o.value).replace(/\s+/g, " ").trim();
+  function rangeText(el) {
+    const v = Number(el.value), unit = el.dataset.unit || "";
+    const out = el.closest(".setting-row, .design-row, .module-setting")?.querySelector("output, .range-value, [data-range-value]");
+    return out && out.textContent.trim() ? out.textContent.trim() : String(Number.isFinite(v) ? v : el.value) + unit;
+  }
+  let expanded = "", choiceAt = 0, multiAt = 0;
+  const keyOf = (it) => norm(it.t) + "|" + norm(it.g) + "|" + it.k;
+  function proxyHtml(ctl, entry) {
     if (!ctl) return "";
     if (ctl.type === "switch" || ctl.type === "check") {
       const on = ctl.type === "switch" ? ctl.el.getAttribute("aria-checked") === "true" : ctl.el.checked;
       return '<span class="rp-switch" data-on="' + on + '"' + (ctl.el.disabled ? ' data-disabled="true"' : "") + ' aria-hidden="true"></span>';
     }
     if (ctl.type === "segment") {
-      return '<span class="rp-seg" role="radiogroup">' + [...ctl.el.options].filter((o) => !o.disabled).map((o) => '<button type="button" tabindex="-1" role="radio" data-value="' + esc(o.value) + '" aria-checked="' + (o.value === ctl.el.value) + '">' + esc(o.textContent.trim()) + "</button>").join("") + "</span>";
+      return '<span class="rp-seg" role="radiogroup">' + optionsOf(ctl.el).map((o) => '<button type="button" tabindex="-1" role="radio" data-value="' + esc(o.value) + '" aria-checked="' + (o.value === ctl.el.value) + '">' + esc(optText(o)) + "</button>").join("") + "</span>";
+    }
+    if (ctl.type === "multi") {
+      return '<span class="rp-multi" role="group">' + ctl.els.map((b, i) => '<button type="button" tabindex="-1" data-box="' + i + '" aria-pressed="' + b.checked + '"' + (b.disabled ? " disabled" : "") + (entry && entry.hot && i === multiAt ? ' class="is-hot"' : "") + ">" + esc(boxLabel(b)) + "</button>").join("") + "</span>";
+    }
+    if (ctl.type === "range") {
+      const el = ctl.el;
+      return '<span class="rp-range"><input type="range" tabindex="-1" min="' + esc(el.min) + '" max="' + esc(el.max) + '" step="' + esc(el.step || "1") + '" value="' + esc(el.value) + '"' + (el.disabled ? " disabled" : "") + ' aria-label="Значение"><output>' + esc(rangeText(el)) + "</output></span>";
+    }
+    if (ctl.type === "field") {
+      const el = ctl.el, type = el.type === "color" ? "color" : el.type === "number" ? "number" : "text";
+      return '<input class="rp-field" type="' + type + '" value="' + esc(el.value) + '" placeholder="' + esc(el.placeholder || "") + '"' + (el.disabled ? " disabled" : "") + (type === "number" ? ' min="' + esc(el.min) + '" max="' + esc(el.max) + '" step="' + esc(el.step || "any") + '"' : "") + ' aria-label="Значение" spellcheck="false" autocomplete="off">';
     }
     const o = ctl.el.options[ctl.el.selectedIndex];
-    return '<span class="rp-value">' + esc(o ? o.textContent.trim() : "") + icon("chevron") + "</span>";
+    const open = entry && expanded === keyOf(entry.it);
+    return '<button type="button" tabindex="-1" class="rp-value" aria-expanded="' + open + '"' + (ctl.el.disabled ? " disabled" : "") + ">" + esc(o ? optText(o) : "—") + icon("chevron") + "</button>";
+  }
+  function choicesHtml(ctl) {
+    const opts = optionsOf(ctl.el);
+    choiceAt = Math.max(0, Math.min(choiceAt, opts.length - 1));
+    return '<div class="rp-choices" role="listbox">' + (opts.length >= 8 ? '<input type="search" class="rp-choice-filter" placeholder="Поиск по вариантам" autocomplete="off" spellcheck="false" aria-label="Поиск по вариантам">' : "") + opts.map((o, i) => '<button type="button" tabindex="-1" role="option" class="rp-choice' + (i === choiceAt ? " is-hot" : "") + '" data-value="' + esc(o.value) + '" aria-selected="' + (o.value === ctl.el.value) + '"><span>' + esc(optText(o)) + (o.dataset.description ? "<small>" + esc(o.dataset.description) + "</small>" : "") + '</span><i aria-hidden="true"></i></button>').join("") + "</div>";
   }
   function flip(ctl) {
     if (!ctl || ctl.el.disabled) return;
@@ -6055,6 +6507,12 @@ async function logo(){let mode="static";try{mode=(await R.json({cmd:"settingsDat
     sel.value = value;
     sel.dispatchEvent(new Event("input", { bubbles: true }));
     sel.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function setField(el, value, final) {
+    if (el.disabled) return;
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    if (final) el.dispatchEvent(new Event("change", { bubbles: true }));
   }
   // ---------- Переход к строке ----------
   function reveal(row) {
@@ -6117,10 +6575,31 @@ async function logo(){let mode="static";try{mode=(await R.json({cmd:"settingsDat
     back = root.querySelector(".rp-back");
     root.addEventListener("pointerdown", (e) => { if (e.target.closest("[data-close]")) close(); });
     back.addEventListener("click", () => { scope = null; input.value = ""; render(); input.focus(); });
-    input.addEventListener("input", () => { active = 0; render(); });
+    input.addEventListener("input", () => { active = 0; collapse(); render(); });
+    // Live proxies: sliders and fields write straight into the page control.
+    list.addEventListener("input", (e) => {
+      const n = e.target.closest(".rp-item"), entry = n && rows[+n.dataset.i];
+      if (e.target.classList.contains("rp-choice-filter")) { choiceFilter = e.target.value; applyChoiceFilter(e.target); return; }
+      if (!entry?.ctl) return;
+      if (entry.ctl.type === "range" && e.target.type === "range") { setField(entry.ctl.el, e.target.value, false); const out = n.querySelector(".rp-range output"); if (out) setTimeout(() => { out.textContent = rangeText(entry.ctl.el); }, 0); }
+      else if (entry.ctl.type === "field" && e.target.classList.contains("rp-field") && e.target.type === "color") setField(entry.ctl.el, e.target.value, false);
+    });
+    list.addEventListener("change", (e) => {
+      const n = e.target.closest(".rp-item"), entry = n && rows[+n.dataset.i];
+      if (!entry?.ctl) return;
+      if (entry.ctl.type === "range" && e.target.type === "range") setField(entry.ctl.el, e.target.value, true);
+      else if (entry.ctl.type === "field" && e.target.classList.contains("rp-field")) setField(entry.ctl.el, e.target.value, true);
+    });
+    list.addEventListener("keydown", (e) => {
+      if (e.target.classList.contains("rp-choice-filter")) { if (!choiceKeys(e) && e.key === "Escape") e.preventDefault(); return; }
+      if (e.target.classList.contains("rp-field")) {
+        if (e.key === "Enter") { e.preventDefault(); e.target.dispatchEvent(new Event("change", { bubbles: true })); input.focus({ preventScroll: true }); refreshSoon(); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); input.focus({ preventScroll: true }); refreshSoon(); }
+      }
+    });
     input.addEventListener("keydown", onKey);
     list.addEventListener("click", onClick);
-    list.addEventListener("pointermove", (e) => { const n = e.target.closest(".rp-item"); if (n) setActive(+n.dataset.i, false); });
+    list.addEventListener("pointermove", (e) => { const n = e.target.closest(".rp-item"); if (n && +n.dataset.i !== active) setActive(+n.dataset.i, false, true); });
   }
   function open(withScope, query) {
     if (!root) build();
@@ -6164,8 +6643,10 @@ async function logo(){let mode="static";try{mode=(await R.json({cmd:"settingsDat
       const ctl = here ? controlOf(it.row) : null;
       const sw = ctl && (ctl.type === "switch" || ctl.type === "check");
       const sub = withCrumb ? crumbOf(it).join(" › ") : it.d;
-      const tail = ctl && !sw ? proxyHtml(ctl) : here ? "" : '<span class="rp-go">' + (withCrumb ? "" : esc(pageByKey[it.k]?.t || "")) + icon("chevron") + "</span>";
-      add({ kind: "item", it, ctl }, (sw ? proxyHtml(ctl) : "") + '<span class="rp-text"><span class="rp-title">' + esc(it.t) + "</span>" + (sub ? '<span class="rp-sub">' + esc(sub) + "</span>" : "") + "</span>" + tail, sw ? "has-switch" : "");
+      const entry = { kind: "item", it, ctl, hot: rows.length === active };
+      const open = ctl && ctl.type === "choice" && expanded === keyOf(it);
+      const tail = ctl && !sw ? proxyHtml(ctl, entry) : here ? "" : '<span class="rp-go">' + (withCrumb ? "" : esc(pageByKey[it.k]?.t || "")) + icon("chevron") + "</span>";
+      add(entry, (sw ? proxyHtml(ctl, entry) : "") + '<span class="rp-text"><span class="rp-title">' + esc(it.t) + "</span>" + (sub ? '<span class="rp-sub">' + esc(sub) + "</span>" : "") + "</span>" + tail + (open ? choicesHtml(ctl) : ""), (sw ? "has-switch" : "") + (ctl && !sw ? " has-" + ctl.type : "") + (open ? " is-expanded" : ""));
     };
     if (scope) {
       const p = pageByKey[scope.k], sub = scope.c && p ? (p.sub || []).find((s) => s.id === scope.c) : null;
@@ -6207,9 +6688,70 @@ async function logo(){let mode="static";try{mode=(await R.json({cmd:"settingsDat
     }
     list.innerHTML = html;
     setActive(Math.min(active, rows.length - 1), true);
+    const filter = list.querySelector(".rp-choice-filter");
+    if (filter) { filter.value = choiceFilter; applyChoiceFilter(filter); if (choiceFocus) filter.focus({ preventScroll: true }); }
+    list.querySelector(".rp-choices")?.querySelector(".rp-choice.is-hot")?.scrollIntoView({ block: "nearest" });
   }
-  function setActive(i, scroll) {
-    active = Math.max(0, i);
+  let choiceFilter = "", choiceFocus = false;
+  function applyChoiceFilter(filter) {
+    const want = norm(filter.value);
+    let first = -1, i = 0;
+    for (const b of filter.parentNode.querySelectorAll(".rp-choice")) {
+      const hit = !want || norm(b.textContent).includes(want);
+      b.hidden = !hit;
+      if (hit && first < 0) first = i;
+      i++;
+    }
+    const hot = filter.parentNode.querySelectorAll(".rp-choice")[choiceAt];
+    if ((!hot || hot.hidden) && first >= 0) moveChoice(first - choiceAt, filter.parentNode);
+  }
+  function moveChoice(delta, box) {
+    const all = [...(box || list.querySelector(".rp-choices"))?.querySelectorAll(".rp-choice") || []];
+    if (!all.length) return;
+    let at = choiceAt;
+    for (let step = 0; step < all.length; step++) {
+      at = (at + (delta > 0 ? 1 : -1) * (step === 0 ? Math.abs(delta) || 1 : 1) + all.length * 4) % all.length;
+      if (!all[at].hidden) break;
+    }
+    if (delta === 0) return;
+    choiceAt = at;
+    all.forEach((b, i) => b.classList.toggle("is-hot", i === choiceAt));
+    all[choiceAt].scrollIntoView({ block: "nearest" });
+  }
+  function collapse() { expanded = ""; choiceFilter = ""; choiceFocus = false; }
+  function expand(entry) {
+    expanded = keyOf(entry.it);
+    choiceFilter = ""; choiceFocus = false;
+    choiceAt = Math.max(0, optionsOf(entry.ctl.el).findIndex((o) => o.value === entry.ctl.el.value));
+    choiceFocus = optionsOf(entry.ctl.el).length >= 8;
+    render();
+  }
+  function pickChoice(entry) {
+    const opts = optionsOf(entry.ctl.el), box = list.querySelector(".rp-choices");
+    const btn = box?.querySelectorAll(".rp-choice")[choiceAt];
+    const value = btn ? btn.dataset.value : opts[choiceAt]?.value;
+    if (value != null) choose(entry.ctl, value);
+    collapse();
+    input.focus({ preventScroll: true });
+    refreshSoon();
+  }
+  function choiceKeys(e) {
+    const entry = rows[active];
+    if (!expanded || !entry?.ctl || entry.ctl.type !== "choice" || expanded !== keyOf(entry.it)) return false;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); moveChoice(e.key === "ArrowDown" ? 1 : -1); return true; }
+    if (e.key === "Home" || e.key === "End") { e.preventDefault(); const all = [...list.querySelectorAll(".rp-choice")]; const vis = all.map((b, i) => [b, i]).filter(([b]) => !b.hidden); const t = e.key === "Home" ? vis[0] : vis[vis.length - 1]; if (t) moveChoice(t[1] - choiceAt); return true; }
+    if (e.key === "Enter") { e.preventDefault(); pickChoice(entry); return true; }
+    if (e.key === "Escape" || e.key === "ArrowLeft") { if (e.key === "ArrowLeft" && e.target.value) return false; e.preventDefault(); e.stopPropagation(); collapse(); render(); input.focus({ preventScroll: true }); return true; }
+    if (e.key === "Tab") { e.preventDefault(); return true; }
+    return false;
+  }
+  function setActive(i, scroll, pointer) {
+    const next = Math.max(0, i);
+    if (next !== active) {
+      multiAt = 0;
+      if (expanded && !pointer) { collapse(); active = next; render(); return; }
+    }
+    active = next;
     list.querySelectorAll(".rp-item").forEach((n) => n.classList.toggle("is-active", +n.dataset.i === active));
     const cur = list.querySelector('.rp-item[data-i="' + active + '"]');
     if (cur) {
@@ -6229,6 +6771,12 @@ async function logo(){let mode="static";try{mode=(await R.json({cmd:"settingsDat
     if (entry.kind === "item") {
       const it = entry.it, ctl = entry.ctl;
       if (ctl && (ctl.type === "switch" || ctl.type === "check") && how !== "go") { flip(ctl); refreshSoon(); return; }
+      if (ctl && how !== "go") {
+        if (ctl.type === "choice") { if (ctl.el.disabled) return; if (expanded === keyOf(it)) pickChoice(entry); else expand(entry); return; }
+        if (ctl.type === "multi") { const b = ctl.els[multiAt]; if (b && !b.disabled) { b.click(); refreshSoon(); } return; }
+        if (ctl.type === "field") { const f = list.querySelector('.rp-item[data-i="' + active + '"] .rp-field'); if (f) { f.focus(); f.select?.(); } return; }
+        if (ctl.type === "range" || ctl.type === "segment") return;
+      }
       if (it.k === currentKey()) { const row = it.row || findRow(it.t, it.g); close(); if (row) reveal(row); return; }
       close();
       goTo(it.k, "#rooted-find=" + encodeURIComponent(it.t) + (it.g ? "&g=" + encodeURIComponent(it.g) : ""));
@@ -6240,10 +6788,37 @@ async function logo(){let mode="static";try{mode=(await R.json({cmd:"settingsDat
     const entry = rows[+n.dataset.i];
     const seg = e.target.closest(".rp-seg button");
     if (seg && entry?.ctl) { choose(entry.ctl, seg.dataset.value); refreshSoon(); return; }
-    if (e.target.closest(".rp-text, .rp-go, .rp-value") && entry?.kind === "item") { activate(entry, "go"); return; }
+    if (e.target.closest(".rp-range, .rp-field, .rp-choice-filter")) return;
+    const opt = e.target.closest(".rp-choice");
+    if (opt && entry?.ctl) { choose(entry.ctl, opt.dataset.value); collapse(); input.focus({ preventScroll: true }); refreshSoon(); return; }
+    if (e.target.closest(".rp-value") && entry?.ctl) { setActive(+n.dataset.i, false); if (expanded === keyOf(entry.it)) { collapse(); render(); } else expand(entry); input.focus({ preventScroll: true }); return; }
+    const chip = e.target.closest(".rp-multi button");
+    if (chip && entry?.ctl) { multiAt = +chip.dataset.box; const b = entry.ctl.els[multiAt]; if (b && !b.disabled) b.click(); refreshSoon(); return; }
+    if (e.target.closest(".rp-text, .rp-go") && entry?.kind === "item") { activate(entry, "go"); return; }
     activate(entry, "click");
   }
   function onKey(e) {
+    if (choiceKeys(e)) return;
+    const cur = rows[active]?.ctl;
+    if (cur && !input.value && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const dir = e.key === "ArrowRight" ? 1 : -1;
+      if (cur.type === "choice" && !cur.el.disabled) {
+        e.preventDefault();
+        const opts = optionsOf(cur.el), at = opts.findIndex((o) => o.value === cur.el.value);
+        const next = opts[(at + dir + opts.length) % opts.length];
+        if (next) { choose(cur, next.value); refreshSoon(); }
+        return;
+      }
+      if (cur.type === "range" && !cur.el.disabled) {
+        e.preventDefault();
+        try { dir > 0 ? cur.el.stepUp() : cur.el.stepDown(); } catch (_) {}
+        setField(cur.el, cur.el.value, true);
+        refreshSoon();
+        return;
+      }
+      if (cur.type === "multi") { e.preventDefault(); multiAt = (multiAt + dir + cur.els.length) % cur.els.length; render(); return; }
+    }
+    if (cur && cur.type === "multi" && e.key === " " && !input.value) { e.preventDefault(); activate(rows[active], "enter"); return; }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!rows.length) return;
@@ -6481,7 +7056,7 @@ load().catch(e=>status(e.message||String(e)));
     async function command(payload,button){
       if(working)return;working=true;
       try{snapshot=await busy(button,()=>R.json(payload));render(snapshot);}
-      catch(error){R.toast(error.message);}
+      catch(error){R.toast(error.message);if(snapshot)render(snapshot);}
       finally{working=false;}
     }
     function settingControl(module,item){
@@ -6500,16 +7075,16 @@ load().catch(e=>status(e.message||String(e)));
       if(!(data.modules||[]).length){const empty=make("div","p6-empty");const title=make("strong","","Модулей пока нет"),copy=make("span","","Добавьте папку с manifest.json или одиночный .js и нажмите «Пересканировать».");empty.append(title,copy);grid.append(empty);}
       for(const module of data.modules||[]){
         const card=make("article","module-card"+(module.error?" is-error":""));
-        const head=make("header","module-card-head"),glyph=make("div","module-glyph",String(module.name||module.id||"M").slice(0,1).toUpperCase()),title=make("div","module-title"),h3=make("h3","",module.name||module.id),sub=make("p","",`${module.id} · ${module.version||"0.0.0"}`),chip=make("span","p6-chip "+(module.status==="enabled"?"on":module.error?"error":""),statusLabels[module.status]||module.status||"—");title.append(h3,sub);head.append(glyph,title,chip);
+        const head=make("header","module-card-head"),glyph=make("div","module-glyph",String(module.name||module.id||"M").slice(0,1).toUpperCase()),title=make("div","module-title"),h3=make("h3","",module.name||module.id),sub=make("p","",`${module.id} · ${module.version||"0.0.0"}`),state=make("small","module-state "+(module.status==="enabled"?"on":module.error?"error":""),statusLabels[module.status]||module.status||"—"),toggle=document.createElement("button");title.append(h3,sub,state);toggle.type="button";toggle.className="switch module-switch";toggle.setAttribute("role","switch");toggle.setAttribute("aria-checked",String(!!module.enabled));toggle.setAttribute("aria-label",(module.enabled?"Выключить ":"Включить ")+(module.name||module.id));toggle.title=!module.valid?"Модуль повреждён — включение недоступно":!module.compatible?"Несовместимая версия Module API":module.enabled?"Выключить модуль":"Включить модуль";toggle.append(make("span","switch-track"));toggle.disabled=!module.valid||!module.compatible;toggle.onclick=()=>{toggle.setAttribute("aria-checked",String(!module.enabled));command({cmd:module.enabled?"moduleDisable":"moduleEnable",id:module.id},toggle);};head.append(glyph,title,toggle);
         const body=make("div","module-body"),description=make("p","module-description",module.manifest?.description||"Локальный модуль ROOTED."),meta=make("div","module-meta");
         for(const permission of module.manifest?.permissions||[])meta.append(make("span","p6-chip",permission));
         if(module.badge)meta.append(make("span","p6-chip on","Badge: "+module.badge));
         body.append(description,meta);
         if((module.manifest?.permissions||[]).includes("memory")){const danger=make("label","module-memory-grant"),box=document.createElement("input"),copy=make("span","","Разрешить модулю доступ к памяти браузера — небезопасно, включайте только для доверенных модулей");box.type="checkbox";box.checked=!!module.grantMemory;box.onchange=async()=>{const wanted=box.checked;box.disabled=true;try{snapshot=await R.json({cmd:"moduleGrantMemory",id:module.id,grant:wanted});render(snapshot);}catch(error){box.checked=!wanted;R.toast(error.message);}finally{box.disabled=false;}};danger.append(box,copy);body.append(danger);}
         if(module.error)body.append(make("p","module-error",module.error));
-        const actions=make("div","module-actions"),toggle=make("button","button",module.enabled?"Выключить":"Включить"),remove=make("button","button danger","Удалить");toggle.type=remove.type="button";toggle.disabled=!module.valid||!module.compatible;toggle.onclick=()=>command({cmd:module.enabled?"moduleDisable":"moduleEnable",id:module.id},toggle);remove.onclick=async()=>{if(await R.confirm({title:"Удалить модуль?",text:`${module.name||module.id} будет перемещён в корзину.`,accept:"Удалить"}))command({cmd:"moduleDelete",id:module.id},remove);};actions.append(toggle,remove);body.append(actions);
+        const actions=make("footer","module-actions"),remove=make("button","quiet-button module-remove","Удалить");remove.type="button";remove.onclick=async()=>{if(await R.confirm({title:"Удалить модуль?",text:`${module.name||module.id} будет перемещён в корзину.`,accept:"Удалить"}))command({cmd:"moduleDelete",id:module.id},remove);};actions.append(remove);
         const specs=module.manifest?.settings||[];if(specs.length){const details=make("details","module-settings"),summary=make("summary","",`Настройки · ${specs.length}`);details.append(summary);for(const item of specs)details.append(settingControl(module,item));body.append(details);}
-        card.append(head,body);grid.append(card);
+        card.append(head,body,actions);grid.append(card);
       }
       $("moduleLog").textContent=data.logTail||"Лог пока пуст.";
     }
@@ -6562,11 +7137,29 @@ load().catch(e=>status(e.message||String(e)));
     try { state = await call("mcpList"); render(); }
     catch (e) { say(e.message, true); }
   }
+  // 8.9.9.9 (BUGS-8.9.9.8 C3): список перерисовывается целиком после каждого
+  // переключателя — раньше высота схлопывалась и страницу бросало к верху
+  // раздела, а фокус терялся. Теперь новые узлы строятся отдельно и ставятся
+  // одной операцией, прокрутка всех предков и фокус (data-focus-key) сохраняются.
+  function scrollers(node) {
+    const out = [];
+    for (let n = node && node.parentElement; n; n = n.parentElement) if (n.scrollTop) out.push([n, n.scrollTop]);
+    const doc = document.scrollingElement;
+    if (doc) out.push([doc, doc.scrollTop]);
+    return out;
+  }
   function render() {
+    const saved = scrollers(root);
+    const focusKey = document.activeElement?.closest?.("[data-focus-key]")?.dataset.focusKey || "";
+    renderLists();
+    for (const [n, top] of saved) if (n.scrollTop !== top) n.scrollTop = top;
+    if (focusKey) [...root.querySelectorAll("[data-focus-key]")].find((n) => n.dataset.focusKey === focusKey)?.focus({ preventScroll: true });
+  }
+  function renderLists() {
     $("#mcpNode").hidden = state.node !== false;
     const list = $("#mcpList");
-    list.replaceChildren();
-    if (!state.servers?.length) list.append(el("p", "mcp-empty", "Серверы не подключены. Добавьте готовый пресет или свой сервер — либо попросите ИИ, он сам предложит подключение."));
+    const items = document.createDocumentFragment();
+    if (!state.servers?.length) items.append(el("p", "mcp-empty", "Серверы не подключены. Добавьте готовый пресет или свой сервер — либо попросите ИИ, он сам предложит подключение."));
     for (const s of state.servers || []) {
       const row = el("div", "mcp-row");
       const info = el("div", "mcp-row-info");
@@ -6575,7 +7168,7 @@ load().catch(e=>status(e.message||String(e)));
       const chip = el("span", "p6-chip " + cls, label);
       info.append(title, chip, el("small", "", (s.transport === "http" ? s.url : [s.command, ...(s.args || [])].join(" ")) + " · подтверждение: " + ({ all: "всех действий", none: "не спрашивать", writes: "изменяющих действий" }[s.confirm] || "изменяющих действий")));
       const actions = el("div", "mcp-row-actions");
-      const toggle = el("button", "switch", ""); toggle.type = "button"; toggle.setAttribute("role", "switch"); toggle.setAttribute("aria-checked", String(!!s.enabled)); toggle.setAttribute("aria-label", "Включить " + (s.name || s.id)); toggle.append(el("span", "switch-track"));
+      const toggle = el("button", "switch", ""); toggle.type = "button"; toggle.setAttribute("role", "switch"); toggle.setAttribute("aria-checked", String(!!s.enabled)); toggle.setAttribute("aria-label", "Включить " + (s.name || s.id)); toggle.dataset.focusKey = "enable:" + s.id; toggle.append(el("span", "switch-track"));
       toggle.onclick = async () => { try { state = await call("mcpEnable", { id: s.id, enabled: !s.enabled }); render(); } catch (e) { say(e.message, true); } };
       const test = el("button", "quiet-button", "Проверить"); test.type = "button";
       test.onclick = async () => { say("Проверяю " + (s.name || s.id) + "… первый запуск может скачивать пакет."); try { const r = await call("mcpTest", { id: s.id }, 130000); say(r.ok ? (s.name || s.id) + ": " + (r.tools || []).length + " инструментов — " + (r.tools || []).slice(0, 12).map((t) => t.name).join(", ") : "Ошибка: " + r.error, !r.ok); refresh(); } catch (e) { say(e.message, true); } };
@@ -6584,17 +7177,19 @@ load().catch(e=>status(e.message||String(e)));
       del.onclick = async () => { if (!(await RootedUI.confirm({ title: "Удалить MCP-сервер?", text: "«" + (s.name || s.id) + "» и его сохранённые ключи будут удалены.", accept: "Удалить" }))) return; try { state = await call("mcpRemove", { id: s.id }); render(); say("Удалено."); } catch (e) { say(e.message, true); } };
       actions.append(test, edit, del, toggle);
       row.append(info, actions, accountsBlock(s));
-      list.append(row);
+      items.append(row);
     }
+    list.replaceChildren(items);
     const presets = $("#mcpPresets");
-    presets.replaceChildren();
+    const presetItems = document.createDocumentFragment();
     for (const p of state.presets || []) {
       const used = (state.servers || []).some((s) => s.preset === p.id);
       const b = el("button", "mcp-preset", ""); b.type = "button";
       b.append(el("strong", "", p.name), el("small", "", used ? "Уже добавлен — изменить" : p.description || ""));
       b.onclick = () => openForm((state.servers || []).find((s) => s.preset === p.id) || { preset: p.id });
-      presets.append(b);
+      presetItems.append(b);
     }
+    presets.replaceChildren(presetItems);
   }
 
   // ---- multi-account: any server may hold several accounts; one is active
@@ -6612,7 +7207,7 @@ load().catch(e=>status(e.message||String(e)));
     for (const a of accountsOf(s)) {
       const chip = el("div", "mcp-account" + (a.id === active ? " active" : ""));
       const pick = el("button", "mcp-account-pick", ""); pick.type = "button";
-      pick.setAttribute("aria-pressed", String(a.id === active));
+      pick.setAttribute("aria-pressed", String(a.id === active)); pick.dataset.focusKey = "pick:" + s.id + ":" + a.id;
       pick.title = a.id === active ? "Сейчас используется ИИ" : "Сделать активным для ИИ";
       const who = a.values && Object.values(a.values).find((v) => v && String(v).length < 80);
       pick.append(el("span", "mcp-account-dot"), el("span", "mcp-account-label", a.label), ...(who ? [el("small", "", who)] : []));
@@ -6637,7 +7232,7 @@ load().catch(e=>status(e.message||String(e)));
     chips.append(add);
     const opt = el("label", "mcp-account-option");
     const sw = el("button", "switch", ""); sw.type = "button"; sw.setAttribute("role", "switch"); sw.setAttribute("aria-checked", String(!!s.aiSwitch)); sw.append(el("span", "switch-track"));
-    sw.setAttribute("aria-label", "ИИ может переключать аккаунты " + (s.name || s.id));
+    sw.setAttribute("aria-label", "ИИ может переключать аккаунты " + (s.name || s.id)); sw.dataset.focusKey = "aiswitch:" + s.id;
     sw.onclick = async () => { try { state = await call("mcpServerOptions", { id: s.id, aiSwitch: !s.aiSwitch }); render(); } catch (e) { say(e.message, true); } };
     opt.append(el("span", "", "ИИ может сам переключать аккаунты этого сервера, если это нужно для задачи"), sw);
     box.append(head, chips, opt);
