@@ -1,0 +1,17 @@
+/* «Журнал» (R13, R14): matte calm background, serif headings, air, galleries. */
+html[data-ai-style=editorial] .ai-shell{--bg:#1c1a17;--surface:#26231f;--raised:#2e2a25;--dialog:#26231f;--text:#efe9df;--text-soft:#ddd5c8;--muted:#ada393;--line:#efe9df1a;--control-line:#efe9df2e;--accent-soft:#efe9df10;--accent-chip:#2e2a25;--chip-bg:#26231f;--serif:Georgia,"Times New Roman",serif;--orb-a:#d9a77c;--orb-b:#fff1e2;--orb-c:#9c6a45;--hero-size:66px;--hero-glow:.3;--hero-shadow:0 22px 30px -16px #000a;color-scheme:dark;color:var(--text);background:#1c1a17}
+html[data-ai-style=editorial][data-theme=light] .ai-shell{--bg:#efebe4;--surface:#e6e1d8;--raised:#f6f3ee;--dialog:#f6f3ee;--text:#24211c;--text-soft:#3c3830;--muted:#6a6358;--line:#24211c1a;--control-line:#24211c2e;--accent-soft:#24211c0d;--accent-chip:#e2dccf;--chip-bg:#f6f3ee;--hero-shadow:0 22px 30px -16px #7a5a3a66;color-scheme:light;background:#efebe4}
+html[data-ai-style=editorial] .ai-shell #welcome h1,html[data-ai-style=editorial] .ai-shell .chat-drawer h2,html[data-ai-style=editorial] .ai-shell .message.assistant .reply h1,html[data-ai-style=editorial] .ai-shell .message.assistant .reply h2,html[data-ai-style=editorial] .ai-shell .message.assistant .reply h3{font-family:var(--serif);font-weight:400;letter-spacing:-.01em}
+html[data-ai-style=editorial] .ai-shell #welcome h1{font-size:34px}
+html[data-ai-style=editorial] .ai-shell .ai-brand strong{font-family:var(--serif);font-weight:400;letter-spacing:.08em}
+html[data-ai-style=editorial] .ai-shell .ai-head{border-bottom-color:transparent}
+html[data-ai-style=editorial] .ai-shell #conversation{padding-left:26px;padding-right:26px}
+html[data-ai-style=editorial] .ai-shell .message{margin-bottom:30px}
+html[data-ai-style=editorial] .ai-shell .message.assistant .reply{font-size:15px;line-height:1.75}
+html[data-ai-style=editorial] .ai-shell .message.assistant>header:before{background:var(--orb-a);box-shadow:none}
+html[data-ai-style=editorial] .ai-shell .message.user{border-radius:14px;background:var(--surface);border-color:transparent}
+html[data-ai-style=editorial] .ai-shell .suggestions button{border-radius:14px;border-color:var(--line);background:transparent}
+html[data-ai-style=editorial] .ai-shell #composer{border-radius:18px;background:var(--raised)}
+html[data-ai-style=editorial] .ai-shell #send{border-radius:50%;background:var(--text);color:var(--bg)}
+html[data-ai-style=editorial] .ai-shell .media-gallery img{height:200px;border-radius:14px}
+html[data-ai-style=editorial] .ai-shell .message-images img{border-radius:14px}

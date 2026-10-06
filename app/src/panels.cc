@@ -14,6 +14,7 @@
 #include <ctime>
 #include <vector>
 #include "include/cef_parser.h"
+#include "include/cef_permission_handler.h"
 #include "include/cef_image.h"
 #include <dwmapi.h>
 
@@ -59,13 +60,25 @@ void RootedHideToolbarPopup(HWND hwnd){
   ::DwmFlush();
 }
 std::string Json(CefRefPtr<CefDictionaryValue> d) { auto v=CefValue::Create(); v->SetDictionary(d); return CefWriteJSON(v,JSON_WRITER_DEFAULT); }
-class PanelClient : public CefClient, public CefLifeSpanHandler, public CefKeyboardHandler {
+class PanelClient : public CefClient, public CefLifeSpanHandler, public CefKeyboardHandler, public CefPermissionHandler {
  public:
   using PanelKind = RootedShell::PanelKind;
   PanelClient(RootedShell* s,PanelKind kind):s_(s),kind_(kind){}
   CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override {return this;}
   bool OnPreKeyEvent(CefRefPtr<CefBrowser>,const CefKeyEvent& e,CefEventHandle,bool*) override {return s_->HandleGlobalKey(e);}
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override {return this;}
+  CefRefPtr<CefPermissionHandler> GetPermissionHandler() override {return this;}
+  // AI-CHAT-STYLES-PLAN §5.13: the AI panel (rooted://app/ai.html) may use the
+  // microphone for voice input; audio is transcribed locally (voice_input.cc).
+  // Nothing else in a panel gets media access, and never the camera.
+  bool OnRequestMediaAccessPermission(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,const CefString& origin,uint32_t requested,CefRefPtr<CefMediaAccessCallback> callback) override {
+    std::string o=origin.ToString();while(!o.empty()&&o.back()=='/')o.pop_back();
+    const std::string url=frame?frame->GetURL().ToString():std::string();
+    const bool ai_panel=kind_==PanelKind::Ai&&o=="rooted://app"&&url.rfind("rooted://app/ai.html",0)==0;
+    const uint32_t audio=static_cast<uint32_t>(CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE);
+    if(ai_panel&&requested==audio)callback->Continue(audio);else callback->Cancel();
+    return true;
+  }
   // 8.9.9.9: ссылка из ответа ИИ (target=_blank) открывала голое окно Windows,
   // которое регистрировалось как панель и не закрывалось. Попапов нет вообще.
   ROOTED_UI_NO_NATIVE_POPUPS(s_)
@@ -351,6 +364,11 @@ bool RootedShell::HandlePanelCommand(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame>
   }
   if((cmd=="aiConfigGet"||cmd=="aiConfigSave"||cmd=="aiTokenReveal"||cmd=="aiModelsList"||cmd=="aiCatalogFetch")&&f->IsMain()&&f->GetURL()=="rooted://app/providers.html"){AiDispatch(this,d,cb);return true;}
   if(cmd=="aiTokenReveal"){cb->Failure(-3,"Saved keys can only be revealed in provider settings");return true;}
+  // Voice model management lives in Settings → ИИ-помощник; transcription stays panel-only.
+  if((cmd=="aiVoiceStatus"||cmd=="aiVoiceDownload"||cmd=="aiVoiceCancel"||cmd=="aiVoiceRemove")&&f->IsMain()){
+    const std::string url=f->GetURL();const std::string page="rooted://app/settings.html";
+    if(url.compare(0,page.size(),page)==0&&(url.size()==page.size()||url[page.size()]=='#'||url[page.size()]=='?')){AiDispatch(this,d,cb);return true;}
+  }
   // Origin is insufficient: only the actual native assistant child may use AI capabilities.
   if(!IsAI(b) || !f->IsMain() || f->GetURL()!="rooted://app/ai.html") {cb->Failure(-3,"Assistant capability denied");return true;}
   // §17: MCP servers for the chat (setup cards, tool lists and calls).

@@ -194,20 +194,81 @@ function toolKindTitle(kind) {
       }
       if (n.tagName === "OL" && /^\d+$/.test(n.getAttribute("start") || ""))
         el.start = Number(n.getAttribute("start"));
+      // Fence language only (rooted-card, followups, code labels): one safe token.
+      if (n.tagName === "CODE" && n.parentNode?.tagName === "PRE") {
+        const lang = /(?:^|\s)language-([a-z0-9_+-]{1,32})(?:\s|$)/i.exec(n.getAttribute("class") || "");
+        if (lang) el.className = "language-" + lang[1].toLowerCase();
+      }
       el.append(clean(n));
       f.append(el);
     }
     return f;
   }
+  // AI-CHAT-STYLES-PLAN §5.8: tables get «Копировать» and «CSV».
+  function tableRows(table){return [...table.rows].map(r=>[...r.cells].map(c=>c.textContent.replace(/\s+/g," ").trim()));}
+  function tableTools(table){
+    const bar=document.createElement("div");bar.className="table-tools";
+    const copy=document.createElement("button");copy.type="button";copy.className="table-tool";copy.textContent="Копировать";
+    copy.onclick=async()=>{try{await navigator.clipboard.writeText(tableRows(table).map(r=>r.join("\t")).join("\n"));copy.textContent="Скопировано";}catch{copy.textContent="Не удалось";}clearTimeout(copy._t);copy._t=setTimeout(()=>{copy.textContent="Копировать";},1600);};
+    const csv=document.createElement("button");csv.type="button";csv.className="table-tool";csv.textContent="Скачать CSV";
+    csv.onclick=()=>{const q=v=>/[",;\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;const text="\ufeff"+tableRows(table).map(r=>r.map(q).join(";")).join("\r\n");
+      const url=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="rooted-table.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);};
+    bar.append(copy,csv);return bar;
+  }
+  // §5.8 rich blocks: ```rooted-card {json}``` → a card built with textContent
+  // only. The model never supplies HTML; unknown types fall back to the code.
+  const CARD_STATES={done:"Готово",working:"Выполняется",error:"Ошибка",todo:"Ожидает",active:"Выполняется"};
+  function cardText(v,max){return String(v==null?"":v).replace(/\s+/g," ").trim().slice(0,max||200);}
+  function richCard(json){
+    let v;try{v=JSON.parse(json);}catch{return null;}
+    if(!v||typeof v!=="object"||Array.isArray(v))return null;
+    const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+    const card=el("div","rich-card rich-card-"+(["metrics","file","progress","note"].includes(v.type)?v.type:"unknown"));
+    if(v.title)card.append(el("div","rich-title",cardText(v.title,120)));
+    if(v.type==="metrics"&&Array.isArray(v.items)){
+      const grid=el("div","rich-metrics");
+      for(const x of v.items.slice(0,8)){if(!x||typeof x!=="object")continue;const m=el("div","rich-metric");
+        m.append(el("span","rich-metric-label",cardText(x.label,60)),el("strong","rich-metric-value",cardText(x.value,40)));
+        if(x.delta!==undefined&&x.delta!==""){const t=["up","down","flat"].includes(x.trend)?x.trend:/^[-−–]/.test(String(x.delta))?"down":"up";const d=el("span","rich-metric-delta",(t==="up"?"↑ ":t==="down"?"↓ ":"")+cardText(x.delta,24));d.dataset.trend=t;m.append(d);}
+        grid.append(m);}
+      card.append(grid);return card;
+    }
+    if(v.type==="file"){
+      const state=["done","working","error"].includes(v.status)?v.status:"working";card.dataset.state=state;
+      const row=el("div","rich-file");row.append(el("span","rich-file-icon",(cardText(v.name,80).split(".").pop()||"файл").slice(0,4).toUpperCase()));
+      const copy=el("div","rich-file-copy");copy.append(el("strong","",cardText(v.name||"Файл",120)),el("span","rich-file-state",(state==="working"?"Создаю файл…":CARD_STATES[state])+(v.note?" · "+cardText(v.note,140):"")));row.append(copy);
+      if(state==="done"){const open=el("button","rich-action","Показать в папке");open.type="button";open.onclick=()=>open.dispatchEvent(new CustomEvent("rooted-card-action",{bubbles:true,detail:{action:"openChatFolder",name:cardText(v.name,200)}}));row.append(open);}
+      card.append(row);return card;
+    }
+    if(v.type==="progress"&&Array.isArray(v.steps)){
+      const steps=v.steps.slice(0,20).filter(x=>x&&typeof x==="object");const done=steps.filter(x=>x.state==="done").length;
+      const bar=el("div","rich-progress");const fill=el("span");fill.style.width=(steps.length?Math.round(done*100/steps.length):0)+"%";bar.append(fill);
+      const list=el("ol","rich-steps");for(const x of steps){const li=el("li","",cardText(x.title,140));li.dataset.state=["done","active","error"].includes(x.state)?x.state:"todo";list.append(li);}
+      card.append(el("span","rich-progress-count",done+" из "+steps.length),bar,list);return card;
+    }
+    if(v.type==="note"){card.dataset.tone=["info","warn","success","error"].includes(v.tone)?v.tone:"info";card.append(el("p","rich-note",cardText(v.text,800)));return card;}
+    return null;
+  }
   function decorate(block) {
+    for (const code of block.querySelectorAll("pre > code.language-rooted-card")) {
+      const pre=code.parentNode,card=richCard(code.textContent);
+      if(card)pre.replaceWith(card);
+      else{const wait=document.createElement("div");wait.className="rich-card rich-pending";wait.textContent="Готовлю карточку…";pre.replaceWith(wait);}
+    }
     for (const table of block.querySelectorAll("table")) {
       const wrap=document.createElement("div");wrap.className="table-scroll";
-      table.replaceWith(wrap);wrap.append(table);
+      const box=document.createElement("div");box.className="table-block";
+      table.replaceWith(box);wrap.append(table);box.append(tableTools(table),wrap);
+    }
+    // §5.9: two or more images in one paragraph become a scrollable gallery.
+    for (const p of block.querySelectorAll("p")) {
+      const media=[...p.children].filter(n=>n.matches("figure.chat-media-image,figure.chat-media-gif"));
+      if(media.length>=2&&[...p.childNodes].every(n=>n.nodeType===1?(media.includes(n)||n.tagName==="BR"):!n.textContent.trim()))p.classList.add("media-gallery");
     }
     for (const pre of block.querySelectorAll("pre")) {
       const wrap=document.createElement("div");wrap.className="code-block";pre.replaceWith(wrap);
       const bar=document.createElement("div");bar.className="code-bar";
-      const name=document.createElement("span");name.textContent="Code";
+      const name=document.createElement("span");name.textContent=(/^language-([a-z0-9_+-]+)$/.exec(pre.querySelector("code")?.className||"")||[])[1]||"Code";
       const copy=document.createElement("button");copy.type="button";copy.textContent="Копировать";
       copy.onclick=async()=>{try{await navigator.clipboard.writeText(pre.textContent);copy.textContent="Скопировано";}catch{copy.textContent="Выделите код вручную";}};
       bar.append(name,copy);wrap.append(bar,pre);
@@ -225,6 +286,40 @@ function toolKindTitle(kind) {
       // Drop the class afterwards: a later DOM move must not replay it.
       n.addEventListener("animationend",()=>{n.classList.remove("md-in");n.style.animationDelay="";},{once:true});
     }
+  }
+  // AI-CHAT-STYLES-PLAN §5.1: new words fade in one by one (CSS only). A word
+  // keeps its birth time across re-renders, so the fade never restarts.
+  const WORD_MS=180;
+  function smoothWords(){try{return root.RootedUI?.getPreferences?.().aiSmoothText!==false;}catch{return true;}}
+  function wrapWords(nodes,prevLen,prevWords,now){
+    const words=new Map();let offset=0,fresh=0;
+    const walk=(node)=>{
+      if(node.nodeType===3){
+        const text=node.data,start=offset;offset+=text.length;
+        if(offset<=prevLen&&!prevWords?.size)return;
+        const parts=text.split(/(\s+)/),out=[];let pos=start,changed=false;
+        for(const part of parts){
+          if(!part)continue;
+          if(/^\s+$/.test(part)){out.push(part);pos+=part.length;continue;}
+          const born=pos>=prevLen?now:prevWords?.get(pos);
+          if(born!==undefined&&now-born<WORD_MS){words.set(pos,born);out.push({w:part,born});changed=true;if(pos>=prevLen)fresh++;}
+          else out.push(part);
+          pos+=part.length;
+        }
+        if(!changed)return;
+        const f=document.createDocumentFragment();let buf="";
+        for(const x of out){if(typeof x==="string"){buf+=x;continue;}if(buf){f.append(buf);buf="";}
+          const w=document.createElement("span");w.className="w-in";w.textContent=x.w;w.style.animationDelay=(-Math.round(now-x.born))+"ms";f.append(w);}
+        if(buf)f.append(buf);
+        node.replaceWith(f);return;
+      }
+      if(node.nodeType!==1)return;
+      // Code, copy bars and cards are counted but not split into words.
+      if(node.tagName==="PRE"||node.matches?.(".code-bar,.table-tools,.rich-card")){offset+=node.textContent.length;return;}
+      for(const c of [...node.childNodes])walk(c);
+    };
+    for(const n of nodes)walk(n);
+    return {textLen:offset,words,fresh};
   }
   function applyHTML(el,html) {
     const template=document.createElement("template");template.innerHTML=html;
@@ -246,11 +341,18 @@ function toolKindTitle(kind) {
       const safe=clean({childNodes:[n]});decorate(safe);
       const nodes=[...safe.childNodes];
       const born=old?old.born??0:(animate?now:0);
-      if(animate)blockIn(nodes,born);
+      let reveal=null;
+      if(animate&&smoothWords()){
+        const tmp=document.createDocumentFragment();tmp.append(...nodes);
+        reveal=wrapWords([...tmp.childNodes],old?old.textLen||0:0,old?.words,now);
+        nodes.length=0;nodes.push(...tmp.childNodes);
+      }
+      // Blocks without words (code, rules, cards) keep the one-time block fade.
+      if(animate&&(!reveal||(!old&&!reveal.fresh)))blockIn(nodes,born);
       for(const child of nodes)el.insertBefore(child,cursor);
       // Remove the old block at this index, preserving later unchanged blocks.
       if(old)for(const child of old.nodes)if(child.parentNode===el){if(child===cursor)cursor=child.nextSibling;child.remove();}
-      signatures.push({signature,nodes,born});
+      signatures.push({signature,nodes,born,textLen:reveal?reveal.textLen:undefined,words:reveal?.words});
     }
     while(cursor){const next=cursor.nextSibling;cursor.remove();cursor=next;}
     el._blocks=signatures;
@@ -470,6 +572,82 @@ function toolKindTitle(kind) {
     if (name === "evaluate") value = String(a.expression || "").split("\n")[0];
     return String(value).slice(0, 75);
   }
+  // §5.4: the model may end a reply with ```followups ["…","…"]```. It is
+  // never shown as text; the questions become buttons under the last answer.
+  function splitFollowups(text){
+    const s=String(text||"");const i=s.search(/```(?:rooted-)?followups\b/);
+    if(i<0)return {text:s,items:[]};
+    const body=s.slice(i).replace(/^```[^\n]*\n?/,"").replace(/```[\s\S]*$/,"");
+    let items=[];
+    try{const v=JSON.parse(body);if(Array.isArray(v))items=v;}
+    catch{items=body.split("\n").map(x=>x.replace(/^\s*(?:[-*•]|\d+[.)])\s*/,"").replace(/^"|",?$/g,"").trim());}
+    items=items.map(x=>String(x||"").replace(/\s+/g," ").trim().slice(0,160)).filter(Boolean).slice(0,3);
+    return {text:s.slice(0,i).replace(/\s+$/,""),items};
+  }
+  function visibleText(m){return m.role==="assistant"?splitFollowups(m.text||"").text:(m.text||"");}
+  // §5.7: sources of a turn — pages the agent opened or read, one per host.
+  function turnSources(tools){
+    const seen=new Map();
+    for(const m of tools){
+      for(const raw of [m.args?.url,m.data?.url,m.data?.finalUrl]){
+        if(typeof raw!=="string")continue;let u;try{u=new URL(raw);}catch{continue;}
+        if(!["http:","https:"].includes(u.protocol))continue;
+        const host=u.hostname.replace(/^www\./,"");if(!host||seen.has(host))continue;
+        seen.set(host,{host,url:u.href,title:typeof m.data?.title==="string"?m.data.title.slice(0,120):""});
+      }
+      if(seen.size>=8)break;
+    }
+    return [...seen.values()];
+  }
+  function sourcesBox(list){
+    const box=document.createElement("div");box.className="message-sources";
+    const head=document.createElement("span");head.className="sources-head";head.textContent="Источники";box.append(head);
+    for(const x of list){
+      const a=document.createElement("a");a.className="source-chip";a.href=x.url;a.target="_blank";a.rel="noopener noreferrer";a.title=x.title?x.title+"\n"+x.url:x.url;
+      const fav=document.createElement("span");fav.className="source-fav";fav.textContent=x.host[0].toUpperCase();fav.setAttribute("aria-hidden","true");
+      fav.style.setProperty("--fav-h",String([...x.host].reduce((h,c)=>(h*31+c.charCodeAt(0))%360,7)));
+      const name=document.createElement("span");name.textContent=x.host;a.append(fav,name);box.append(a);
+    }
+    return box;
+  }
+  // §5.7 live step ribbon: what the agent is doing right now, in words.
+  function stepLabel(m){
+    const a=m.args||{};let host="";for(const raw of [a.url,m.data?.url]){try{if(raw)host=new URL(raw).hostname.replace(/^www\./,"");}catch{}if(host)break;}
+    const n=String(m.name||"");
+    if(n==="navigate"||n==="openTab")return host?"Открывает "+host:"Открывает страницу";
+    if(["snapshot","extract","findText","query","inspect","source","styles","frames"].includes(n))return host?"Читает "+host:"Читает страницу";
+    if(n==="screenshot")return "Смотрит на страницу";
+    if(["click","fill","select","removeElement","setStyles"].includes(n))return "Действует на странице";
+    if(n==="runSubagent")return "Запускает помощника";
+    if(n==="askUser")return "Ждёт вашего ответа";
+    if(n.startsWith("memory"))return "Работает с памятью";
+    if(n.startsWith("mcp_"))return "Обращается к "+(MCP_TITLES[n.slice(4).split("_")[0]]||"сервису");
+    if(n.startsWith("file")||n==="archive")return "Работает с файлами";
+    return "Выполняет "+n;
+  }
+  function fmtClock(sec){sec=Math.max(0,Math.round(sec||0));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");}
+  // §5.13: a voice message is shown like in Telegram: player, waveform,
+  // duration and «Показать текст» for the local transcription.
+  function voiceBubble(node,m){
+    const v=m.voice;let box=node.querySelector(":scope > .voice-message");
+    if(!v||!mediaURL(v.dataUrl||"")){box?.remove();node.classList.remove("has-voice");return;}
+    node.classList.add("has-voice");
+    if(box&&box._src===v.dataUrl)return;
+    box?.remove();box=document.createElement("div");box.className="voice-message";box._src=v.dataUrl;
+    const audio=document.createElement("audio");audio.preload="metadata";audio.src=v.dataUrl;
+    const play=document.createElement("button");play.type="button";play.className="voice-play";play.setAttribute("aria-label","Слушать голосовое");
+    const wave=document.createElement("div");wave.className="voice-peaks";wave.setAttribute("aria-hidden","true");
+    const peaks=Array.isArray(v.peaks)&&v.peaks.length?v.peaks.slice(0,48):Array.from({length:32},()=>0.3);
+    for(const p of peaks){const i=document.createElement("i");i.style.height=Math.round(14+Math.max(0,Math.min(1,Number(p)||0))*86)+"%";wave.append(i);}
+    const time=document.createElement("span");time.className="voice-duration";time.textContent=fmtClock(v.duration);
+    const toggle=document.createElement("button");toggle.type="button";toggle.className="voice-text-toggle";toggle.textContent="Показать текст";toggle.setAttribute("aria-expanded","false");
+    toggle.onclick=()=>{const open=!node.classList.contains("voice-open");node.classList.toggle("voice-open",open);toggle.textContent=open?"Скрыть текст":"Показать текст";toggle.setAttribute("aria-expanded",String(open));};
+    const sync=()=>{const on=!audio.paused;play.dataset.playing=String(on);play.setAttribute("aria-label",on?"Пауза":"Слушать голосовое");const r=audio.duration?audio.currentTime/audio.duration:0;
+      [...wave.children].forEach((x,i)=>x.classList.toggle("played",i/wave.children.length<r));time.textContent=fmtClock(on||audio.currentTime?audio.currentTime:v.duration);};
+    play.onclick=()=>{if(audio.paused)audio.play().catch(()=>{});else audio.pause();};
+    for(const e of ["play","pause","timeupdate","ended"])audio.addEventListener(e,sync);
+    box.append(play,wave,time,toggle,audio);node.insertBefore(box,node.body);
+  }
   class View {
     constructor(container, welcome) {
       this.el = container;
@@ -519,7 +697,11 @@ function toolKindTitle(kind) {
     }
     updateStreaming(m,{display="smooth"}={}) {
       const node=this.nodes.get(m.uiId);if(!node)return;
-      this.display=display;node.target=m.text||"";node.incomplete=!!m.incomplete;
+      this.display=display;const next=visibleText(m);
+      // §5.1: measure how fast text arrives, so the reveal runs at that pace.
+      const nowT=performance.now();if(next.length>(node.target||"").length&&node.lastArrive){const dt=Math.max(16,nowT-node.lastArrive),rate=(next.length-node.target.length)*1000/dt;node.inRate=node.inRate?node.inRate*0.7+rate*0.3:rate;}
+      if(next.length!==(node.target||"").length)node.lastArrive=nowT;
+      node.target=next;node.incomplete=!!m.incomplete;
       node.classList.toggle("is-thinking",!!m.thinking&&!!m.incomplete);
       this.streamState(node,m);
       const box=node.thinkingBox;
@@ -564,6 +746,11 @@ function toolKindTitle(kind) {
       for (const info of turnInfo.values()) {
         const last = info.assistants.at(-1), all = info.assistants.flatMap(m => Array.isArray(m.media) ? m.media : []);
         if (last && all.length) turnMedia.set(last.uiId, all);
+      }
+      const sourcesFor = new Map();
+      for (const info of turnInfo.values()) {
+        const last = info.assistants.at(-1);
+        if (last && info.tools.length && !last.incomplete) { const list = turnSources(info.tools); if (list.length) sourcesFor.set(last.uiId, list); }
       }
       let toolSegment = null;
       let turn = "start",
@@ -669,9 +856,10 @@ function toolKindTitle(kind) {
         // §12 (s12): while a reply streams, the composer pill is the only status;
         // the model line appears once there is actual reply text.
         node.querySelector("header").hidden = m.role === "assistant" && !!m.incomplete && !m.text;
-        node.target = m.text || "";
+        node.target = visibleText(m);
         node.incomplete = !!m.incomplete;
         if(node.painted!==node.target)this.dirty.add(node);
+        if(m.role==="user")voiceBubble(node,m);
         if (m.role !== "assistant" || display === "instant" || this.reduced) {
           if (node.painted !== node.target) {
             prose(node.body, node.target);
@@ -694,9 +882,11 @@ function toolKindTitle(kind) {
         const mediaSig=shownMedia?.length?shownMedia.map(x=>(x?.kind||"")+":"+(x?.dataUrl?.length||0)+":"+(x?.source||"")).join("|"):"";
         if(node.mediaSig!==mediaSig){
           node.querySelector(":scope > .message-media")?.remove();
-          if(mediaSig){const box=document.createElement("div");box.className="message-media";for(const x of shownMedia)if(x)box.append(mediaFigure(x,false));node.body.after(box);}
+          if(mediaSig){const box=document.createElement("div");box.className="message-media"+(shownMedia.filter(x=>x&&["image","gif"].includes(x.kind||"image")).length>=2?" media-gallery":"");for(const x of shownMedia)if(x)box.append(mediaFigure(x,false));node.body.after(box);}
           node.mediaSig=mediaSig;
         }
+        const srcSig=sourcesFor.has(m.uiId)?sourcesFor.get(m.uiId).map(x=>x.host).join("|"):"";
+        if(node.srcSig!==srcSig){node.querySelector(":scope > .message-sources")?.remove();if(srcSig){const box=sourcesBox(sourcesFor.get(m.uiId));(node.querySelector(":scope > .message-media")||node.body).after(box);}node.srcSig=srcSig;}
         this.actions(node,m);
         desired.push(node);
       }
@@ -760,7 +950,11 @@ function toolKindTitle(kind) {
           if (!wrap) {
             wrap = document.createElement("details");
             wrap.className = "activity-turn";
-            wrap.append(document.createElement("summary"));
+            const sum = document.createElement("summary");
+            wrap.labelEl = document.createElement("span"); wrap.labelEl.className = "turn-label";
+            wrap.stepEl = document.createElement("span"); wrap.stepEl.className = "step-live"; wrap.stepEl.hidden = true;
+            sum.append(wrap.labelEl, wrap.stepEl);
+            wrap.append(sum);
             wrap.content = document.createElement("div");
             wrap.content.className = "activity-content";
             wrap.append(wrap.content);
@@ -789,7 +983,7 @@ function toolKindTitle(kind) {
           : tools.reduce((v, m) => v + (m.durationMs || 0), 0);
         const done = !!info?.user.completedAt;
         const failures = tools.filter((m) => m.error).length;
-        wrap.firstChild.textContent =
+        wrap.labelEl.textContent =
           (info?.user.startedAt
             ? done
               ? (["error","stopped"].includes(info?.user.outcome)?"Приостановлено · ":"Завершено за ")
@@ -803,7 +997,12 @@ function toolKindTitle(kind) {
         // r8955 §19: remember the live pieces so the 1s clock can re-render
         // "Работаю · N с" between renders instead of freezing the duration.
         wrap.liveStart = !done && active && info?.user.startedAt ? info.user.startedAt : 0;
-        wrap.livePrefix = wrap.firstChild.textContent.slice(0, wrap.firstChild.textContent.indexOf(" · ") + 3);
+        wrap.livePrefix = wrap.labelEl.textContent.slice(0, wrap.labelEl.textContent.indexOf(" · ") + 3);
+        // §5.7: the current step, live («Открывает example.com…»), shimmering.
+        const runningTool = !done && active ? [...tools].reverse().find(m => m.pending) : null;
+        const stepText = runningTool ? stepLabel(runningTool) : "";
+        if (wrap.stepEl.textContent !== stepText) wrap.stepEl.textContent = stepText;
+        wrap.stepEl.hidden = !stepText;
         wrap.liveSuffix = " · " + tools.length + " " + plural(tools.length,"вызов","вызова","вызовов") + (failures ? " · ошибок " + failures : "");
         if (done && !wrap.userTouched) wrap.open = false;
         wrap.dataset.state = done ? (["error","stopped"].includes(info?.user.outcome) ? "paused" : "done") : active ? "running" : "stopped";
@@ -829,10 +1028,32 @@ function toolKindTitle(kind) {
         if (prev.nextElementSibling !== node) prev.after(node);
         prev = node;
       }
+      this.followups(messages, active);
       if (bottom) this.el.scrollTop = this.el.scrollHeight;
       this.animate();
       this.syncClock();
     }
+    // §5.4: 2–3 follow-up questions under the last finished answer.
+    followups(messages, active) {
+      let enabled=true;try{enabled=root.RootedUI?.getPreferences?.().aiFollowups!==false;}catch{}
+      const last=messages.at(-1);
+      const items=enabled&&!active&&last?.role==="assistant"&&!last.incomplete&&!last.calls?.length?splitFollowups(last.text).items:[];
+      const node=items.length?this.nodes.get(last.uiId):null;
+      const sig=node?last.uiId+":"+items.join("|"):"";
+      if(this.followSig===sig)return;
+      this.followSig=sig;this.followBox?.remove();this.followBox=null;
+      if(!node)return;
+      const box=document.createElement("div");box.className="followups";box.setAttribute("role","group");box.setAttribute("aria-label","Подсказки следующего вопроса");
+      items.forEach((q,i)=>{const b=document.createElement("button");b.type="button";b.className="followup";b.textContent=q;b.dataset.index=String(i);
+        b.onclick=()=>this.onFollowup?.(q);
+        b.onkeydown=e=>{const all=[...box.querySelectorAll(".followup")];const k=all.indexOf(b);
+          if(e.key==="ArrowDown"||e.key==="ArrowRight"){e.preventDefault();all[(k+1)%all.length].focus();}
+          else if(e.key==="ArrowUp"||e.key==="ArrowLeft"){e.preventDefault();if(k===0&&e.key==="ArrowDown")return;all[(k-1+all.length)%all.length].focus();}
+          else if(e.key==="Escape"){e.preventDefault();this.onFollowupEscape?.();}};
+        box.append(b);});
+      node.append(box);this.followBox=box;arrive(box);
+    }
+    focusFollowups(){const b=this.followBox?.querySelector(".followup:last-child");if(b){b.focus();return true;}return false;}
     syncClock() {
       const live = () => [...this.nodes.values()].filter(w => w.liveStart && w.isConnected && w.dataset.state === "running");
       if (!live().length) { if (this.clock) { clearInterval(this.clock); this.clock = 0; } return; }
@@ -840,7 +1061,7 @@ function toolKindTitle(kind) {
       this.clock = setInterval(() => {
         const rows = live();
         if (!rows.length) { clearInterval(this.clock); this.clock = 0; return; }
-        for (const w of rows) w.firstChild.textContent = w.livePrefix + duration(Math.max(0, Date.now() - w.liveStart)) + w.liveSuffix;
+        for (const w of rows) (w.labelEl || w.firstChild).textContent = w.livePrefix + duration(Math.max(0, Date.now() - w.liveStart)) + w.liveSuffix;
       }, 1000);
     }
     animate() {
@@ -869,7 +1090,11 @@ function toolKindTitle(kind) {
           const remain = node.target.length - n;
           let count = remain;
           if (!this.reduced && this.display !== "instant") {
-            const rate = Math.max(90, remain / (node.incomplete ? 0.45 : 0.22));
+            // §5.1: a steady pace equal to the arrival rate; catch up when the
+            // backlog exceeds ~1 s, finish the rest within ~0.25 s at the end.
+            const rate = node.incomplete
+              ? Math.max(40, node.inRate || 90, remain / 1.0, remain > 600 ? remain / 0.5 : 0)
+              : Math.max(90, remain / 0.22);
             node.carry = (node.carry || 0) + rate * dt / 1000;
             count = Math.floor(node.carry);
             if (count < 1) { more = true; continue; }
@@ -888,5 +1113,5 @@ function toolKindTitle(kind) {
       this.timer = frame(tick);
     }
   }
-  root.RootedChatView = { View, prose, safeURL };
+  root.RootedChatView = { View, prose, safeURL, splitFollowups, richCard, turnSources, stepLabel };
 })(globalThis);

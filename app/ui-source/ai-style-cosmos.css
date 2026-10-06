@@ -1,0 +1,18 @@
+/* «Космос» (R1): always dark, night sky and a glowing violet sphere. */
+html[data-ai-style=cosmos] .ai-shell{--bg:#07061a;--surface:#15133a99;--raised:#1d1a4a;--dialog:#13113af5;--text:#efedff;--text-soft:#d6d2fb;--muted:#aaa5d8;--line:#ffffff1c;--control-line:#ffffff30;--accent:#a78bff;--accent-ink:#0b0920;--accent-soft:#a78bff26;--accent-chip:#2a2466;--glass:#17143fa6;--chip-bg:#1a1747a6;--orb-a:#8b5cff;--orb-b:#f0d9ff;--orb-c:#3b1aa8;--hero-size:78px;color-scheme:dark;color:var(--text);background:#07061a;isolation:isolate}
+html[data-ai-style=cosmos] .ai-shell:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(1px 1px at 12% 18%,#fff9,transparent),radial-gradient(1px 1px at 72% 12%,#fffb,transparent),radial-gradient(1.5px 1.5px at 40% 34%,#fff8,transparent),radial-gradient(1px 1px at 86% 48%,#fff9,transparent),radial-gradient(1px 1px at 22% 62%,#fff7,transparent),radial-gradient(1.5px 1.5px at 64% 78%,#fff8,transparent),radial-gradient(1px 1px at 92% 88%,#fff6,transparent),radial-gradient(60% 40% at 70% 0%,#4b2bb066,transparent 70%),radial-gradient(70% 45% at 10% 100%,#2b1b7a88,transparent 70%),linear-gradient(180deg,#0a0824,#07061a 60%,#120b33)}
+html[data-ai-style=cosmos] .ai-shell .ai-head{border-bottom-color:transparent;background:transparent}
+html[data-ai-style=cosmos] .ai-shell #welcome{text-align:center;display:flex;flex-direction:column;align-items:center}
+html[data-ai-style=cosmos] .ai-shell #welcome .hero-orb{margin:8px auto 20px}
+html[data-ai-style=cosmos] .ai-shell #welcome .eyebrow{color:#c7b8ff}
+html[data-ai-style=cosmos] .ai-shell .suggestions{width:100%;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));text-align:left}
+html[data-ai-style=cosmos] .ai-shell #composer,html[data-ai-style=cosmos] .ai-shell .suggestions button,html[data-ai-style=cosmos] .ai-shell .clarification,html[data-ai-style=cosmos] .ai-shell .task-plan,html[data-ai-style=cosmos] .ai-shell .recovery,html[data-ai-style=cosmos] .ai-shell .rich-card,html[data-ai-style=cosmos] .ai-shell .code-block{background:var(--glass);border-color:var(--line);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+html[data-ai-style=cosmos] .ai-shell #composer{border-radius:24px;padding:14px 14px 10px;box-shadow:0 0 0 1px #8b5cff22,0 24px 60px -20px #6b3cff55}
+html[data-ai-style=cosmos] .ai-shell #composer:focus-within{border-color:#a78bff99;box-shadow:0 0 0 1px #a78bff55,0 0 36px -6px #8b5cff66}
+html[data-ai-style=cosmos] .ai-shell #send{border-radius:50%;background:linear-gradient(135deg,#a78bff,#6b3cff);color:#fff}
+html[data-ai-style=cosmos] .ai-shell .suggestions button{border-radius:16px}
+html[data-ai-style=cosmos] .ai-shell .message.user{background:linear-gradient(135deg,#3a2a9a,#5b34c9);border-color:transparent;color:#fff}
+html[data-ai-style=cosmos] .ai-shell .message.assistant>header:before{background:#a78bff;box-shadow:0 0 10px #a78bff}
+html[data-ai-style=cosmos] .ai-shell .chat-drawer{background:#0c0a26}
+html[data-ai-style=cosmos] .ai-shell .message.user .voice-text-toggle,html[data-ai-style=cosmos] .ai-shell .message.user .voice-duration,html[data-ai-style=cosmos] .ai-shell .message.user .voice-peaks i.played{color:#fff}
+html[data-ai-style=cosmos] .ai-shell .message.user .voice-play{background:#fff;color:#5b34c9}
