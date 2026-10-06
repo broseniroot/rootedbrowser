@@ -94,6 +94,8 @@ add_executable(rooted WIN32
   src/context_menu.cc
   src/process_lifecycle.cc
   src/chat_store.cc
+  src/voice_input.cc
+  src/voice_input.h
   src/ai_usage.cc
   src/memory_store.cc
   src/appearance.cc
@@ -230,5 +232,16 @@ if(ROOTED_CODECS)
   else()
     message(WARNING "ROOTED: libvpx/opus not found (configure with the vcpkg toolchain, "
                     "see docs/MEDIA-CODECS-PLAN.md §9 step 1) - rooted_codec_host is skipped")
+  endif()
+endif()
+
+# Voice input for the AI panel (docs/AI-CHAT-STYLES-PLAN.md §5.13): a separate
+# rooted_stt.exe with whisper.cpp, CPU only. Skipped (with a warning) when the
+# whisper.cpp sources cannot be downloaded; rooted.exe does not depend on it.
+option(ROOTED_STT "Build rooted_stt (local speech recognition, whisper.cpp)" ON)
+if(ROOTED_STT)
+  add_subdirectory(stt)
+  if(TARGET rooted_stt)
+    add_dependencies(rooted rooted_stt)
   endif()
 endif()
