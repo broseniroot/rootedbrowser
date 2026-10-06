@@ -117,7 +117,10 @@ bool HandleAIChatsImpl(CefRefPtr<CefDictionaryValue> req,CefRefPtr<AiCallback> c
       if(i>=200)break;auto d=Read(item.path());if(!d)continue;auto doc=d->GetDictionary("document");if(!doc)continue;
       std::string query=req->GetString("q");if(query.size()>2000){cb->Failure(-2,"Слишком длинный поиск");return true;}
       if(!query.empty()&&SearchLower(SearchText(doc)).find(SearchLower(query))==std::wstring::npos)continue;
-      auto row=CefDictionaryValue::Create();row->SetString("id",id);row->SetInt("revision",d->GetInt("revision"));row->SetString("title",doc->GetString("title"));row->SetString("updatedAt",doc->GetString("updatedAt"));list->SetDictionary(i++,row);
+      auto row=CefDictionaryValue::Create();row->SetString("id",id);row->SetInt("revision",d->GetInt("revision"));row->SetString("title",doc->GetString("title"));row->SetString("updatedAt",doc->GetString("updatedAt"));
+      // History drawer shows a chat as a folder with its sub-agents.
+      if(auto agents=doc->GetList("subagents"))row->SetInt("agents",static_cast<int>(agents->GetSize()));
+      list->SetDictionary(i++,row);
     }
     if(cmd=="aiChatsClear"&&std::filesystem::exists(Dir(),ec)){
       // Per-chat folders (tool results, media, code) go with the history.
@@ -449,7 +452,10 @@ bool HandleAIChats(CefRefPtr<CefDictionaryValue> req, CefRefPtr<AiCallback> cb, 
   if (cmd == "aiChatsOpenFolder") {
     // Only the user's menu click sends this; the model has no tool for it.
     std::error_code ec;
-    const auto dir = Dir();
+    // A rich «file» card may ask for its own chat folder (AIChats/<id>).
+    const std::string id = req->GetString("id");
+    auto dir = Dir();
+    if (ValidID(id) && std::filesystem::is_directory(ChatDir(id), ec)) dir = ChatDir(id);
     std::filesystem::create_directories(dir, ec);
     ::ShellExecuteW(nullptr, L"explore", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     cb->Success("{}");
