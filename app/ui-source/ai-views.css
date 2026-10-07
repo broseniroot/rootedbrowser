@@ -118,3 +118,5 @@ body.vw-on:has(#voiceBar:not([hidden])) .vw-voice{display:flex}
 /* the floating card is moved by the native window; the content only settles */
 @keyframes vw-settle{from{transform:translateY(8px)}to{transform:none}}
 body.vw-float{--vw-in-anim:vw-settle}
+/* An empty chat has nothing to jump to: no «↓» over the quick actions. */
+body.vw-on.vw-empty .chat-jump{visibility:hidden}

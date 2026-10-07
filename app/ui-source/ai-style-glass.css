@@ -1,5 +1,5 @@
 /* «Аврора» (R7 Aetheris): pastel aura behind a frosted app — sidebar, centred orb, composer in the middle, recent chats. */
-html[data-ai-style=glass] .ai-shell{--vw-bg:#dfe6ff;--vw-panel:#ffffffb8;--vw-pop-bg:#fffffff5;--vw-text:#1c1e3a;--vw-muted:#5f6386;--vw-line:#1c1e3a17;--vw-accent:#7b6cf0;--vw-hover:#ffffff99;--vw-current:#ffffffd9;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:#33365a;--accent-chip:#ffffffe6;--bg:#f4f5ff;--orb-a:#8f7bff;--orb-b:#ffd6f0;--orb-c:#5ab8ff;--orb-size:22px;color-scheme:light}
+html[data-ai-style=glass] .ai-shell{--vw-bg:var(--rooted-ai-glass-bg,var(--rooted-ai-view-bg,#dfe6ff));--vw-panel:var(--rooted-ai-glass-panel,var(--rooted-ai-view-panel,#ffffffb8));--vw-pop-bg:var(--rooted-ai-glass-pop-bg,var(--rooted-ai-view-pop-bg,#fffffff5));--vw-text:var(--rooted-ai-glass-text,var(--rooted-ai-view-text,#1c1e3a));--vw-muted:var(--rooted-ai-glass-muted,var(--rooted-ai-view-muted,#5f6386));--vw-line:var(--rooted-ai-glass-line,var(--rooted-ai-view-line,#1c1e3a17));--vw-accent:var(--rooted-ai-glass-accent,var(--rooted-ai-view-accent,#7b6cf0));--vw-hover:var(--rooted-ai-glass-hover,var(--rooted-ai-view-hover,#ffffff99));--vw-current:var(--rooted-ai-glass-current,var(--rooted-ai-view-current,#ffffffd9));--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-glass-text,var(--rooted-ai-view-text,#33365a));--accent-chip:#ffffffe6;--bg:var(--rooted-ai-glass-bg,var(--rooted-ai-view-bg,#f4f5ff));--orb-a:var(--rooted-ai-glass-orb-a,var(--rooted-ai-view-orb-a,#8f7bff));--orb-b:var(--rooted-ai-glass-orb-b,var(--rooted-ai-view-orb-b,#ffd6f0));--orb-c:var(--rooted-ai-glass-orb-c,var(--rooted-ai-view-orb-c,#5ab8ff));--orb-size:22px;--vw-accent-ink:var(--rooted-ai-glass-accent-ink,var(--rooted-ai-view-accent-ink,#fff));--vw-grad-a:var(--rooted-ai-glass-accent,var(--rooted-ai-view-accent,#8f7bff));--vw-grad-b:var(--rooted-ai-glass-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-glass-accent,var(--rooted-ai-view-accent,#5ab8ff))));color-scheme:light}
 html[data-ai-style=glass] body.vw-on #vwRoot{background:linear-gradient(120deg,#9ec5ff 0%,#a8e6ff 34%,#c2a6ff 66%,#a993ff 100%)}
 html[data-ai-style=glass] body.vw-on .vw-aura{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1}
 html[data-ai-style=glass] body.vw-on .vw-aura i{position:absolute;border-radius:50%;filter:blur(70px);opacity:.75}
@@ -55,7 +55,7 @@ html[data-ai-style=glass] body.vw-on #composer .vw-row-tools #contextMeter,html[
 html[data-ai-style=glass] body.vw-on #composer .rooted-select-trigger{height:32px;padding:0 12px;color:#3c4270}
 html[data-ai-style=glass] body.vw-on #composer .vw-row-tools>label{margin-left:4px}
 html[data-ai-style=glass] body.vw-on #composer .vw-row-tools>#stopAndSend{margin-left:auto}
-html[data-ai-style=glass] body.vw-on.ai-shell #send{width:38px;height:38px;margin-left:auto;border-radius:50%;background:linear-gradient(140deg,#8f7bff,#5ab8ff);color:#fff;font-size:20px;box-shadow:0 10px 22px -10px #7b6cf0}
+html[data-ai-style=glass] body.vw-on.ai-shell #send{width:38px;height:38px;margin-left:auto;border-radius:50%;background:linear-gradient(140deg,var(--vw-grad-a),var(--vw-grad-b));color:var(--vw-accent-ink);font-size:20px;box-shadow:0 10px 22px -10px var(--vw-accent)}
 html[data-ai-style=glass] body.vw-on #stopAndSend:not([hidden])~#send{margin-left:0}
 html[data-ai-style=glass] body.vw-on .vw-status{max-width:880px;width:100%;margin:0 auto}
 /* below: quick actions and recent chats */
@@ -74,6 +74,6 @@ html[data-ai-style=glass] body.vw-on .vw-recent strong{max-width:100%;overflow:h
 html[data-ai-style=glass] body.vw-on .vw-recent span{font-size:12px;color:var(--vw-muted)}
 /* messages */
 html[data-ai-style=glass] body.vw-on .message.user{background:#ffffffe6;border:1px solid #fff;border-radius:20px 20px 6px 20px;box-shadow:0 12px 30px -24px #3b2c94}
-html[data-ai-style=glass] body.vw-on .message.assistant>header::before{background:linear-gradient(140deg,#ff7ab8,#8f7bff);box-shadow:0 0 0 3px #8f7bff22}
+html[data-ai-style=glass] body.vw-on .message.assistant>header::before{background:linear-gradient(140deg,#ff7ab8,var(--vw-grad-a));box-shadow:0 0 0 3px color-mix(in srgb,var(--vw-grad-a) 13%,transparent)}
 html[data-ai-style=glass] body.vw-on .vw-pop{border-radius:16px;backdrop-filter:blur(18px)}
 @media (max-width:900px){html[data-ai-style=glass] body.vw-on .vw-side{width:210px}html[data-ai-style=glass] body.vw-on .vw-recent-list{grid-template-columns:1fr 1fr}html[data-ai-style=glass] body.vw-on .vw-app{margin:10px}}

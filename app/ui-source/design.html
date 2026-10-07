@@ -52,6 +52,11 @@
   <p class="design-help surfaces-hint" id="surfacesHint" role="status"></p>
 </div></section>
 <section class="design-card wide"><header><h2>Палитра</h2><p>Пустое поле наследует базовую тему. Токены применяются ко всем внутренним поверхностям и нативному UI.</p></header><div class="design-body"><div class="token-grid" id="tokenGrid"></div></div></section>
+<section class="design-card wide" id="aiViewCard"><header><h2>Вид ИИ-чата</h2><p>Цвета видов чата: Аврора, Космос, Бумага, Графит, Студия, Неон, Журнал. Пустое поле — родной цвет вида. «Базовый» берёт цвета из палитры выше. «Акцент из темы» — кнопка отправки, градиенты, орб и выделения во всех видах берут акцент темы браузера.</p></header><div class="design-body">
+  <div class="editor-toolbar"><label class="design-check"><input id="aiViewThemeAccent" type="checkbox"> Акцент из темы</label><button class="button" id="aiViewReset" type="button">Вернуть цвета видов</button></div>
+  <div class="token-grid" id="aiViewTokenGrid"></div>
+  <p class="design-help">Только для одного вида — токен с его именем в JSON темы, например <code>aiNeonAccent</code> или <code>aiPaperBg</code>. Для всех видов — <code>aiViewBg</code>, <code>aiViewAccent</code> и т. д. (CSS: <code>--rooted-ai-view-*</code>).</p>
+</div></section>
 <section class="design-card"><header><h2>Типографика и формы</h2><p>Шрифт, масштаб, насыщенность, радиусы и тени.</p></header><div class="design-body">
   <div class="design-row"><label for="fontFamily">Семейство</label><div class="design-control"><select id="fontFamily"><option value="system">Системное</option><option value="serif">С засечками</option><option value="mono">Моно</option><option value="custom">Своё</option></select><input id="customFamily" placeholder="Например: Manrope, sans-serif"></div></div>
   <div class="design-row"><label for="fontUrl">Источник шрифта<small>Google Fonts CSS, HTTPS WOFF/WOFF2/TTF/OTF или локальный файл до 3 МБ.</small></label><div class="design-control font-source"><input id="fontUrl" type="url" placeholder="https://fonts.googleapis.com/css2?family=Manrope…"><label class="button file-button">Локальный файл<input id="fontFile" type="file" accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf"></label><button class="button" id="clearFont" type="button">Убрать</button></div></div>

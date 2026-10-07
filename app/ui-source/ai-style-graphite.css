@@ -1,5 +1,5 @@
 /* «Графит» (R6 Golo dark): the same floating card in graphite — «Персонализация» switch in the bar, glass composer edge. */
-html[data-ai-style=graphite] .ai-shell{--vw-bg:#232325;--vw-panel:#2c2c2f;--vw-pop-bg:#2f2f33;--vw-text:#f1f1f3;--vw-muted:#a3a3aa;--vw-line:#ffffff1c;--vw-edge:#ffffff14;--vw-accent:#2f9bff;--vw-focus:#5a8fd0;--vw-hover:#ffffff12;--vw-current:#ffffff14;--vw-close-bg:#ffffff14;--vw-composer-shadow:0 0 0 4px #4a6c9433,inset 0 1px 0 #ffffff12;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:#dadade;--accent-chip:#ffffff14;--bg:#232325;--orb-a:#2f9bff;--orb-b:#bfe0ff;--orb-c:#6a5cff;color-scheme:dark}
+html[data-ai-style=graphite] .ai-shell{--vw-bg:var(--rooted-ai-graphite-bg,var(--rooted-ai-view-bg,#232325));--vw-panel:var(--rooted-ai-graphite-panel,var(--rooted-ai-view-panel,#2c2c2f));--vw-pop-bg:var(--rooted-ai-graphite-pop-bg,var(--rooted-ai-view-pop-bg,#2f2f33));--vw-text:var(--rooted-ai-graphite-text,var(--rooted-ai-view-text,#f1f1f3));--vw-muted:var(--rooted-ai-graphite-muted,var(--rooted-ai-view-muted,#a3a3aa));--vw-line:var(--rooted-ai-graphite-line,var(--rooted-ai-view-line,#ffffff1c));--vw-edge:var(--rooted-ai-graphite-edge,var(--rooted-ai-view-edge,#ffffff14));--vw-accent:var(--rooted-ai-graphite-accent,var(--rooted-ai-view-accent,#2f9bff));--vw-focus:var(--rooted-ai-graphite-focus,var(--rooted-ai-view-focus,#5a8fd0));--vw-hover:var(--rooted-ai-graphite-hover,var(--rooted-ai-view-hover,#ffffff12));--vw-current:var(--rooted-ai-graphite-current,var(--rooted-ai-view-current,#ffffff14));--vw-close-bg:#ffffff14;--vw-composer-shadow:0 0 0 4px #4a6c9433,inset 0 1px 0 #ffffff12;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-graphite-text,var(--rooted-ai-view-text,#dadade));--accent-chip:#ffffff14;--bg:var(--rooted-ai-graphite-bg,var(--rooted-ai-view-bg,#232325));--orb-a:var(--rooted-ai-graphite-orb-a,var(--rooted-ai-view-orb-a,#2f9bff));--orb-b:var(--rooted-ai-graphite-orb-b,var(--rooted-ai-view-orb-b,#bfe0ff));--orb-c:var(--rooted-ai-graphite-orb-c,var(--rooted-ai-view-orb-c,#6a5cff));--vw-accent-ink:var(--rooted-ai-graphite-accent-ink,var(--rooted-ai-view-accent-ink,#fff));color-scheme:dark}
 html[data-ai-style=graphite] body.vw-on #vwRoot{background:var(--vw-bg);border-radius:22px;overflow:hidden;border:1px solid var(--vw-edge);box-sizing:border-box}
 html[data-ai-style=graphite] body.vw-on .vw-main{padding:0}
 html[data-ai-style=graphite] body.vw-on .vw-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;height:58px;flex:none;padding:0 12px 0 18px}
@@ -12,14 +12,14 @@ html[data-ai-style=graphite] body.vw-on .vw-bar-r #newChat{width:32px;min-height
 html[data-ai-style=graphite] body.vw-on .vw-bar-r #newChat svg{width:18px;height:18px}
 html[data-ai-style=graphite] body.vw-on .vw-bar-r .vw-icon{border:1px solid var(--vw-line);border-radius:50%;color:var(--vw-muted)}
 html[data-ai-style=graphite] body.vw-on.ai-shell .vw-bar-r #closeAI{border:1px solid var(--vw-line);border-radius:50%;color:var(--vw-muted);background:var(--vw-close-bg,transparent)}
-html[data-ai-style=graphite] body.vw-on #conversation{padding:8px 22px 14px}
-html[data-ai-style=graphite] body.vw-on .vw-hero{gap:10px;padding:0 4px}
+html[data-ai-style=graphite] body.vw-on #conversation{padding:4px 22px 12px}
+html[data-ai-style=graphite] body.vw-on .vw-hero{gap:8px;padding:0 4px}
 html[data-ai-style=graphite] body.vw-on .vw-orb-slot{display:block;margin-bottom:6px}
 html[data-ai-style=graphite] body.vw-on .vw-hero #aiOrb{--orb-size:44px}
 html[data-ai-style=graphite] body.vw-on #aiGreeting{font-size:24px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
-html[data-ai-style=graphite] body.vw-on .vw-sub{margin:0 0 14px;max-width:290px;font-size:14px;line-height:1.5;color:var(--vw-muted)}
+html[data-ai-style=graphite] body.vw-on .vw-sub{margin:0 0 8px;max-width:340px;font-size:14px;line-height:1.5;color:var(--vw-muted)}
 html[data-ai-style=graphite] body.vw-on #quickActions{flex-direction:column;align-items:stretch;gap:2px;width:100%}
-html[data-ai-style=graphite] body.vw-on #quickActions button{width:100%;gap:12px;padding:9px 10px;border:0;border-radius:12px;background:transparent;font-size:14px}
+html[data-ai-style=graphite] body.vw-on #quickActions button{width:100%;gap:12px;padding:7px 10px;border:0;border-radius:12px;background:transparent;font-size:14px}
 html[data-ai-style=graphite] body.vw-on #quickActions button:hover{background:var(--vw-hover)}
 html[data-ai-style=graphite] body.vw-on #quickActions button>div{flex:1}
 html[data-ai-style=graphite] body.vw-on #quickActions small{font-size:12px;color:var(--vw-muted)}
@@ -38,7 +38,7 @@ html[data-ai-style=graphite] body.vw-on #composer #effortChip{border:0;padding:0
 html[data-ai-style=graphite] body.vw-on #composer .vw-row-tools>label{flex:0 1 auto;min-width:0}
 html[data-ai-style=graphite] body.vw-on #composer #voiceRecord{margin-left:auto;border:1px solid var(--vw-line)}
 html[data-ai-style=graphite] body.vw-on #composer .vw-row-meta{padding:6px 0 0;border-top:1px solid var(--vw-line)}
-html[data-ai-style=graphite] body.vw-on.ai-shell #send{width:34px;height:34px;border-radius:50%;background:var(--vw-accent);color:#fff;font-size:18px}
+html[data-ai-style=graphite] body.vw-on.ai-shell #send{width:34px;height:34px;border-radius:50%;background:var(--vw-accent);color:var(--vw-accent-ink);font-size:18px}
 html[data-ai-style=graphite] body.vw-on.vw-float .vw-foot{padding:8px 16px 10px}
 html[data-ai-style=graphite] body.vw-on .message.user{background:var(--vw-hover);border:0;border-radius:18px}
 html[data-ai-style=graphite] body.vw-on .vw-pop{border-radius:14px}
@@ -51,3 +51,11 @@ html[data-ai-style=graphite] body.vw-on .vw-bar-r [aria-checked=true]>.vw-switch
 html[data-ai-style=graphite] body.vw-on .vw-title-btn{max-width:130px}
 html[data-ai-style=graphite] body.vw-on.ai-shell #composer{border-color:#6f8fb866}
 html[data-ai-style=graphite] body.vw-on .message.user{background:#3a3a3e}
+/* Short card (screen height): the empty chat still fits above the composer. */
+@media (max-height:660px){html[data-ai-style=graphite] body.vw-on .vw-hero #aiOrb{--orb-size:34px}html[data-ai-style=graphite] body.vw-on .vw-orb-slot{margin-bottom:0}html[data-ai-style=graphite] body.vw-on #aiGreeting{font-size:21px}html[data-ai-style=graphite] body.vw-on #quickActions button{padding:5px 10px}}
+/* Header fits title + «Персонализация» + ✎ ⋯ × in a 400 px card; the buttons never shrink (× was clipped). */
+html[data-ai-style=graphite] body.vw-on .vw-bar{gap:4px;padding:0 10px 0 16px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-l{flex:1 1 auto}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r{flex:none;gap:2px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r>*{flex:none}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #personalizeToggle{margin-right:2px;padding:0 6px 0 4px;gap:6px;font-size:13px}

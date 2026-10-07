@@ -898,10 +898,12 @@ body.vw-on:has(#voiceBar:not([hidden])) .vw-voice{display:flex}
 /* the floating card is moved by the native window; the content only settles */
 @keyframes vw-settle{from{transform:translateY(8px)}to{transform:none}}
 body.vw-float{--vw-in-anim:vw-settle}
+/* An empty chat has nothing to jump to: no «↓» over the quick actions. */
+body.vw-on.vw-empty .chat-jump{visibility:hidden}
 
 /* ---- Вид ИИ-чата: Аврора (glass) ---- */
 /* «Аврора» (R7 Aetheris): pastel aura behind a frosted app — sidebar, centred orb, composer in the middle, recent chats. */
-html[data-ai-style=glass] .ai-shell{--vw-bg:#dfe6ff;--vw-panel:#ffffffb8;--vw-pop-bg:#fffffff5;--vw-text:#1c1e3a;--vw-muted:#5f6386;--vw-line:#1c1e3a17;--vw-accent:#7b6cf0;--vw-hover:#ffffff99;--vw-current:#ffffffd9;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:#33365a;--accent-chip:#ffffffe6;--bg:#f4f5ff;--orb-a:#8f7bff;--orb-b:#ffd6f0;--orb-c:#5ab8ff;--orb-size:22px;color-scheme:light}
+html[data-ai-style=glass] .ai-shell{--vw-bg:var(--rooted-ai-glass-bg,var(--rooted-ai-view-bg,#dfe6ff));--vw-panel:var(--rooted-ai-glass-panel,var(--rooted-ai-view-panel,#ffffffb8));--vw-pop-bg:var(--rooted-ai-glass-pop-bg,var(--rooted-ai-view-pop-bg,#fffffff5));--vw-text:var(--rooted-ai-glass-text,var(--rooted-ai-view-text,#1c1e3a));--vw-muted:var(--rooted-ai-glass-muted,var(--rooted-ai-view-muted,#5f6386));--vw-line:var(--rooted-ai-glass-line,var(--rooted-ai-view-line,#1c1e3a17));--vw-accent:var(--rooted-ai-glass-accent,var(--rooted-ai-view-accent,#7b6cf0));--vw-hover:var(--rooted-ai-glass-hover,var(--rooted-ai-view-hover,#ffffff99));--vw-current:var(--rooted-ai-glass-current,var(--rooted-ai-view-current,#ffffffd9));--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-glass-text,var(--rooted-ai-view-text,#33365a));--accent-chip:#ffffffe6;--bg:var(--rooted-ai-glass-bg,var(--rooted-ai-view-bg,#f4f5ff));--orb-a:var(--rooted-ai-glass-orb-a,var(--rooted-ai-view-orb-a,#8f7bff));--orb-b:var(--rooted-ai-glass-orb-b,var(--rooted-ai-view-orb-b,#ffd6f0));--orb-c:var(--rooted-ai-glass-orb-c,var(--rooted-ai-view-orb-c,#5ab8ff));--orb-size:22px;--vw-accent-ink:var(--rooted-ai-glass-accent-ink,var(--rooted-ai-view-accent-ink,#fff));--vw-grad-a:var(--rooted-ai-glass-accent,var(--rooted-ai-view-accent,#8f7bff));--vw-grad-b:var(--rooted-ai-glass-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-glass-accent,var(--rooted-ai-view-accent,#5ab8ff))));color-scheme:light}
 html[data-ai-style=glass] body.vw-on #vwRoot{background:linear-gradient(120deg,#9ec5ff 0%,#a8e6ff 34%,#c2a6ff 66%,#a993ff 100%)}
 html[data-ai-style=glass] body.vw-on .vw-aura{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1}
 html[data-ai-style=glass] body.vw-on .vw-aura i{position:absolute;border-radius:50%;filter:blur(70px);opacity:.75}
@@ -957,7 +959,7 @@ html[data-ai-style=glass] body.vw-on #composer .vw-row-tools #contextMeter,html[
 html[data-ai-style=glass] body.vw-on #composer .rooted-select-trigger{height:32px;padding:0 12px;color:#3c4270}
 html[data-ai-style=glass] body.vw-on #composer .vw-row-tools>label{margin-left:4px}
 html[data-ai-style=glass] body.vw-on #composer .vw-row-tools>#stopAndSend{margin-left:auto}
-html[data-ai-style=glass] body.vw-on.ai-shell #send{width:38px;height:38px;margin-left:auto;border-radius:50%;background:linear-gradient(140deg,#8f7bff,#5ab8ff);color:#fff;font-size:20px;box-shadow:0 10px 22px -10px #7b6cf0}
+html[data-ai-style=glass] body.vw-on.ai-shell #send{width:38px;height:38px;margin-left:auto;border-radius:50%;background:linear-gradient(140deg,var(--vw-grad-a),var(--vw-grad-b));color:var(--vw-accent-ink);font-size:20px;box-shadow:0 10px 22px -10px var(--vw-accent)}
 html[data-ai-style=glass] body.vw-on #stopAndSend:not([hidden])~#send{margin-left:0}
 html[data-ai-style=glass] body.vw-on .vw-status{max-width:880px;width:100%;margin:0 auto}
 /* below: quick actions and recent chats */
@@ -976,13 +978,13 @@ html[data-ai-style=glass] body.vw-on .vw-recent strong{max-width:100%;overflow:h
 html[data-ai-style=glass] body.vw-on .vw-recent span{font-size:12px;color:var(--vw-muted)}
 /* messages */
 html[data-ai-style=glass] body.vw-on .message.user{background:#ffffffe6;border:1px solid #fff;border-radius:20px 20px 6px 20px;box-shadow:0 12px 30px -24px #3b2c94}
-html[data-ai-style=glass] body.vw-on .message.assistant>header::before{background:linear-gradient(140deg,#ff7ab8,#8f7bff);box-shadow:0 0 0 3px #8f7bff22}
+html[data-ai-style=glass] body.vw-on .message.assistant>header::before{background:linear-gradient(140deg,#ff7ab8,var(--vw-grad-a));box-shadow:0 0 0 3px color-mix(in srgb,var(--vw-grad-a) 13%,transparent)}
 html[data-ai-style=glass] body.vw-on .vw-pop{border-radius:16px;backdrop-filter:blur(18px)}
 @media (max-width:900px){html[data-ai-style=glass] body.vw-on .vw-side{width:210px}html[data-ai-style=glass] body.vw-on .vw-recent-list{grid-template-columns:1fr 1fr}html[data-ai-style=glass] body.vw-on .vw-app{margin:10px}}
 
 /* ---- Вид ИИ-чата: Космос (cosmos) ---- */
 /* «Космос» (R1 Zyricon): dark violet app over a dusk mountain backdrop — sidebar with workspaces, glowing orb, tool cards under the composer. */
-html[data-ai-style=cosmos] .ai-shell{--vw-bg:#140c22;--vw-panel:#1b1328e6;--vw-pop-bg:#211830f7;--vw-text:#f2ecff;--vw-muted:#a99cc2;--vw-line:#ffffff17;--vw-accent:#a24cf0;--vw-hover:#ffffff10;--vw-current:#ffffff17;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:#ddd3f0;--accent-chip:#a24cf033;--bg:#1a1127;--orb-a:#8c3cff;--orb-b:#e0b8ff;--orb-c:#3c7bff;--orb-size:22px;color-scheme:dark}
+html[data-ai-style=cosmos] .ai-shell{--vw-bg:var(--rooted-ai-cosmos-bg,var(--rooted-ai-view-bg,#140c22));--vw-panel:var(--rooted-ai-cosmos-panel,var(--rooted-ai-view-panel,#1b1328e6));--vw-pop-bg:var(--rooted-ai-cosmos-pop-bg,var(--rooted-ai-view-pop-bg,#211830f7));--vw-text:var(--rooted-ai-cosmos-text,var(--rooted-ai-view-text,#f2ecff));--vw-muted:var(--rooted-ai-cosmos-muted,var(--rooted-ai-view-muted,#a99cc2));--vw-line:var(--rooted-ai-cosmos-line,var(--rooted-ai-view-line,#ffffff17));--vw-accent:var(--rooted-ai-cosmos-accent,var(--rooted-ai-view-accent,#a24cf0));--vw-hover:var(--rooted-ai-cosmos-hover,var(--rooted-ai-view-hover,#ffffff10));--vw-current:var(--rooted-ai-cosmos-current,var(--rooted-ai-view-current,#ffffff17));--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-cosmos-text,var(--rooted-ai-view-text,#ddd3f0));--accent-chip:color-mix(in srgb,var(--vw-accent) 20%,transparent);--bg:var(--rooted-ai-cosmos-bg,var(--rooted-ai-view-bg,#1a1127));--orb-a:var(--rooted-ai-cosmos-orb-a,var(--rooted-ai-view-orb-a,#8c3cff));--orb-b:var(--rooted-ai-cosmos-orb-b,var(--rooted-ai-view-orb-b,#e0b8ff));--orb-c:var(--rooted-ai-cosmos-orb-c,var(--rooted-ai-view-orb-c,#3c7bff));--orb-size:22px;--vw-accent-ink:var(--rooted-ai-cosmos-accent-ink,var(--rooted-ai-view-accent-ink,#fff));--vw-grad-a:var(--rooted-ai-cosmos-accent,var(--rooted-ai-view-accent,#c04dff));--vw-grad-b:var(--rooted-ai-cosmos-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-cosmos-accent,var(--rooted-ai-view-accent,#7b2cd9))));color-scheme:dark}
 html[data-ai-style=cosmos] body.vw-on #vwRoot{background:linear-gradient(180deg,#5a4b8f 0%,#a985c5 26%,#7c5aa8 44%,#3b2a63 70%,#1d1538 100%)}
 html[data-ai-style=cosmos] body.vw-on .vw-aura{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1}
 html[data-ai-style=cosmos] body.vw-on .vw-aura i{position:absolute;left:-5%;right:-5%;bottom:0}
@@ -1038,7 +1040,7 @@ html[data-ai-style=cosmos] body.vw-on.ai-shell #prompt{min-height:64px;font-size
 html[data-ai-style=cosmos] body.vw-on #composer .rooted-select-trigger{font-size:14px;color:var(--vw-text);padding:4px 10px;border-left:1px solid var(--vw-line)}
 html[data-ai-style=cosmos] body.vw-on #composer .vw-row-tools>label{margin-right:auto}
 html[data-ai-style=cosmos] body.vw-on #voiceRecord{background:#ffffff14}
-html[data-ai-style=cosmos] body.vw-on.ai-shell #send{width:38px;height:38px;border-radius:50%;background:linear-gradient(140deg,#c04dff,#7b2cd9);color:#fff;font-size:20px;box-shadow:0 0 22px #a24cf088}
+html[data-ai-style=cosmos] body.vw-on.ai-shell #send{width:38px;height:38px;border-radius:50%;background:linear-gradient(140deg,var(--vw-grad-a),var(--vw-grad-b));color:var(--vw-accent-ink);font-size:20px;box-shadow:0 0 22px color-mix(in srgb,var(--vw-accent) 53%,transparent)}
 /* tool cards */
 html[data-ai-style=cosmos] body.vw-on .vw-below{max-width:900px;width:100%;margin:12px auto 24px}
 html[data-ai-style=cosmos] body.vw-on .vw-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
@@ -1050,12 +1052,12 @@ html[data-ai-style=cosmos] body.vw-on .vw-tool strong{grid-area:t;margin-top:6px
 html[data-ai-style=cosmos] body.vw-on .vw-tool small{grid-area:s;font-size:13px;line-height:1.45;color:var(--vw-muted)}
 /* messages */
 html[data-ai-style=cosmos] body.vw-on .message.user{background:#ffffff12;border:1px solid #c58cff40;border-radius:18px 18px 6px 18px}
-html[data-ai-style=cosmos] body.vw-on .message.assistant>header::before{background:#b678ff;box-shadow:0 0 12px #a24cf0}
+html[data-ai-style=cosmos] body.vw-on .message.assistant>header::before{background:var(--rooted-ai-cosmos-accent,var(--rooted-ai-view-accent,#b678ff));box-shadow:0 0 12px var(--vw-accent)}
 @media (max-width:900px){html[data-ai-style=cosmos] body.vw-on .vw-side{width:210px}html[data-ai-style=cosmos] body.vw-on .vw-tools{grid-template-columns:1fr}}
 
 /* ---- Вид ИИ-чата: Бумага (paper) ---- */
 /* «Бумага» (R3 Golo light): floating white card — title with chat list, ⋯ menu, list of quick actions, composer card with model chip. */
-html[data-ai-style=paper] .ai-shell{--vw-bg:#ffffff;--vw-panel:#ffffff;--vw-pop-bg:#ffffff;--vw-text:#111216;--vw-muted:#6b6e78;--vw-line:#e3e4ea;--vw-edge:#dcdde4;--vw-accent:#4b3df5;--vw-focus:#c9c4ff;--vw-hover:#f2f2f6;--vw-current:#f2f2f6;--vw-composer-shadow:0 10px 30px -20px #11121640;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:#2b2d35;--accent-chip:#f2f2f6;--bg:#fff;--orb-a:#4b3df5;--orb-b:#b9b3ff;--orb-c:#1fb6ff;color-scheme:light}
+html[data-ai-style=paper] .ai-shell{--vw-bg:var(--rooted-ai-paper-bg,var(--rooted-ai-view-bg,#ffffff));--vw-panel:var(--rooted-ai-paper-panel,var(--rooted-ai-view-panel,#ffffff));--vw-pop-bg:var(--rooted-ai-paper-pop-bg,var(--rooted-ai-view-pop-bg,#ffffff));--vw-text:var(--rooted-ai-paper-text,var(--rooted-ai-view-text,#111216));--vw-muted:var(--rooted-ai-paper-muted,var(--rooted-ai-view-muted,#6b6e78));--vw-line:var(--rooted-ai-paper-line,var(--rooted-ai-view-line,#e3e4ea));--vw-edge:var(--rooted-ai-paper-edge,var(--rooted-ai-view-edge,#dcdde4));--vw-accent:var(--rooted-ai-paper-accent,var(--rooted-ai-view-accent,#4b3df5));--vw-focus:var(--rooted-ai-paper-focus,var(--rooted-ai-view-focus,#c9c4ff));--vw-hover:var(--rooted-ai-paper-hover,var(--rooted-ai-view-hover,#f2f2f6));--vw-current:var(--rooted-ai-paper-current,var(--rooted-ai-view-current,#f2f2f6));--vw-composer-shadow:0 10px 30px -20px #11121640;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-paper-text,var(--rooted-ai-view-text,#2b2d35));--accent-chip:#f2f2f6;--bg:var(--rooted-ai-paper-bg,var(--rooted-ai-view-bg,#fff));--orb-a:var(--rooted-ai-paper-orb-a,var(--rooted-ai-view-orb-a,#4b3df5));--orb-b:var(--rooted-ai-paper-orb-b,var(--rooted-ai-view-orb-b,#b9b3ff));--orb-c:var(--rooted-ai-paper-orb-c,var(--rooted-ai-view-orb-c,#1fb6ff));--vw-accent-ink:var(--rooted-ai-paper-accent-ink,var(--rooted-ai-view-accent-ink,#fff));color-scheme:light}
 html[data-ai-style=paper] body.vw-on #vwRoot{background:var(--vw-bg);border-radius:22px;overflow:hidden;border:1px solid var(--vw-edge);box-sizing:border-box}
 html[data-ai-style=paper] body.vw-on .vw-main{padding:0}
 html[data-ai-style=paper] body.vw-on .vw-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;height:58px;flex:none;padding:0 12px 0 18px}
@@ -1068,14 +1070,14 @@ html[data-ai-style=paper] body.vw-on .vw-bar-r #newChat{width:32px;min-height:32
 html[data-ai-style=paper] body.vw-on .vw-bar-r #newChat svg{width:18px;height:18px}
 html[data-ai-style=paper] body.vw-on .vw-bar-r .vw-icon{border:1px solid var(--vw-line);border-radius:50%;color:var(--vw-muted)}
 html[data-ai-style=paper] body.vw-on.ai-shell .vw-bar-r #closeAI{border:1px solid var(--vw-line);border-radius:50%;color:var(--vw-muted);background:var(--vw-close-bg,transparent)}
-html[data-ai-style=paper] body.vw-on #conversation{padding:8px 22px 14px}
-html[data-ai-style=paper] body.vw-on .vw-hero{gap:10px;padding:0 4px}
+html[data-ai-style=paper] body.vw-on #conversation{padding:4px 22px 12px}
+html[data-ai-style=paper] body.vw-on .vw-hero{gap:8px;padding:0 4px}
 html[data-ai-style=paper] body.vw-on .vw-orb-slot{display:block;margin-bottom:6px}
 html[data-ai-style=paper] body.vw-on .vw-hero #aiOrb{--orb-size:44px}
 html[data-ai-style=paper] body.vw-on #aiGreeting{font-size:24px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
-html[data-ai-style=paper] body.vw-on .vw-sub{margin:0 0 14px;max-width:290px;font-size:14px;line-height:1.5;color:var(--vw-muted)}
+html[data-ai-style=paper] body.vw-on .vw-sub{margin:0 0 8px;max-width:340px;font-size:14px;line-height:1.5;color:var(--vw-muted)}
 html[data-ai-style=paper] body.vw-on #quickActions{flex-direction:column;align-items:stretch;gap:2px;width:100%}
-html[data-ai-style=paper] body.vw-on #quickActions button{width:100%;gap:12px;padding:9px 10px;border:0;border-radius:12px;background:transparent;font-size:14px}
+html[data-ai-style=paper] body.vw-on #quickActions button{width:100%;gap:12px;padding:7px 10px;border:0;border-radius:12px;background:transparent;font-size:14px}
 html[data-ai-style=paper] body.vw-on #quickActions button:hover{background:var(--vw-hover)}
 html[data-ai-style=paper] body.vw-on #quickActions button>div{flex:1}
 html[data-ai-style=paper] body.vw-on #quickActions small{font-size:12px;color:var(--vw-muted)}
@@ -1094,14 +1096,16 @@ html[data-ai-style=paper] body.vw-on #composer #effortChip{border:0;padding:0 8p
 html[data-ai-style=paper] body.vw-on #composer .vw-row-tools>label{flex:0 1 auto;min-width:0}
 html[data-ai-style=paper] body.vw-on #composer #voiceRecord{margin-left:auto;border:1px solid var(--vw-line)}
 html[data-ai-style=paper] body.vw-on #composer .vw-row-meta{padding:6px 0 0;border-top:1px solid var(--vw-line)}
-html[data-ai-style=paper] body.vw-on.ai-shell #send{width:34px;height:34px;border-radius:50%;background:var(--vw-accent);color:#fff;font-size:18px}
+html[data-ai-style=paper] body.vw-on.ai-shell #send{width:34px;height:34px;border-radius:50%;background:var(--vw-accent);color:var(--vw-accent-ink);font-size:18px}
 html[data-ai-style=paper] body.vw-on.vw-float .vw-foot{padding:8px 16px 10px}
 html[data-ai-style=paper] body.vw-on .message.user{background:var(--vw-hover);border:0;border-radius:18px}
 html[data-ai-style=paper] body.vw-on .vw-pop{border-radius:14px}
+/* Short card (screen height): the empty chat still fits above the composer. */
+@media (max-height:660px){html[data-ai-style=paper] body.vw-on .vw-hero #aiOrb{--orb-size:34px}html[data-ai-style=paper] body.vw-on .vw-orb-slot{margin-bottom:0}html[data-ai-style=paper] body.vw-on #aiGreeting{font-size:21px}html[data-ai-style=paper] body.vw-on #quickActions button{padding:5px 10px}}
 
 /* ---- Вид ИИ-чата: Графит (graphite) ---- */
 /* «Графит» (R6 Golo dark): the same floating card in graphite — «Персонализация» switch in the bar, glass composer edge. */
-html[data-ai-style=graphite] .ai-shell{--vw-bg:#232325;--vw-panel:#2c2c2f;--vw-pop-bg:#2f2f33;--vw-text:#f1f1f3;--vw-muted:#a3a3aa;--vw-line:#ffffff1c;--vw-edge:#ffffff14;--vw-accent:#2f9bff;--vw-focus:#5a8fd0;--vw-hover:#ffffff12;--vw-current:#ffffff14;--vw-close-bg:#ffffff14;--vw-composer-shadow:0 0 0 4px #4a6c9433,inset 0 1px 0 #ffffff12;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:#dadade;--accent-chip:#ffffff14;--bg:#232325;--orb-a:#2f9bff;--orb-b:#bfe0ff;--orb-c:#6a5cff;color-scheme:dark}
+html[data-ai-style=graphite] .ai-shell{--vw-bg:var(--rooted-ai-graphite-bg,var(--rooted-ai-view-bg,#232325));--vw-panel:var(--rooted-ai-graphite-panel,var(--rooted-ai-view-panel,#2c2c2f));--vw-pop-bg:var(--rooted-ai-graphite-pop-bg,var(--rooted-ai-view-pop-bg,#2f2f33));--vw-text:var(--rooted-ai-graphite-text,var(--rooted-ai-view-text,#f1f1f3));--vw-muted:var(--rooted-ai-graphite-muted,var(--rooted-ai-view-muted,#a3a3aa));--vw-line:var(--rooted-ai-graphite-line,var(--rooted-ai-view-line,#ffffff1c));--vw-edge:var(--rooted-ai-graphite-edge,var(--rooted-ai-view-edge,#ffffff14));--vw-accent:var(--rooted-ai-graphite-accent,var(--rooted-ai-view-accent,#2f9bff));--vw-focus:var(--rooted-ai-graphite-focus,var(--rooted-ai-view-focus,#5a8fd0));--vw-hover:var(--rooted-ai-graphite-hover,var(--rooted-ai-view-hover,#ffffff12));--vw-current:var(--rooted-ai-graphite-current,var(--rooted-ai-view-current,#ffffff14));--vw-close-bg:#ffffff14;--vw-composer-shadow:0 0 0 4px #4a6c9433,inset 0 1px 0 #ffffff12;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-graphite-text,var(--rooted-ai-view-text,#dadade));--accent-chip:#ffffff14;--bg:var(--rooted-ai-graphite-bg,var(--rooted-ai-view-bg,#232325));--orb-a:var(--rooted-ai-graphite-orb-a,var(--rooted-ai-view-orb-a,#2f9bff));--orb-b:var(--rooted-ai-graphite-orb-b,var(--rooted-ai-view-orb-b,#bfe0ff));--orb-c:var(--rooted-ai-graphite-orb-c,var(--rooted-ai-view-orb-c,#6a5cff));--vw-accent-ink:var(--rooted-ai-graphite-accent-ink,var(--rooted-ai-view-accent-ink,#fff));color-scheme:dark}
 html[data-ai-style=graphite] body.vw-on #vwRoot{background:var(--vw-bg);border-radius:22px;overflow:hidden;border:1px solid var(--vw-edge);box-sizing:border-box}
 html[data-ai-style=graphite] body.vw-on .vw-main{padding:0}
 html[data-ai-style=graphite] body.vw-on .vw-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;height:58px;flex:none;padding:0 12px 0 18px}
@@ -1114,14 +1118,14 @@ html[data-ai-style=graphite] body.vw-on .vw-bar-r #newChat{width:32px;min-height
 html[data-ai-style=graphite] body.vw-on .vw-bar-r #newChat svg{width:18px;height:18px}
 html[data-ai-style=graphite] body.vw-on .vw-bar-r .vw-icon{border:1px solid var(--vw-line);border-radius:50%;color:var(--vw-muted)}
 html[data-ai-style=graphite] body.vw-on.ai-shell .vw-bar-r #closeAI{border:1px solid var(--vw-line);border-radius:50%;color:var(--vw-muted);background:var(--vw-close-bg,transparent)}
-html[data-ai-style=graphite] body.vw-on #conversation{padding:8px 22px 14px}
-html[data-ai-style=graphite] body.vw-on .vw-hero{gap:10px;padding:0 4px}
+html[data-ai-style=graphite] body.vw-on #conversation{padding:4px 22px 12px}
+html[data-ai-style=graphite] body.vw-on .vw-hero{gap:8px;padding:0 4px}
 html[data-ai-style=graphite] body.vw-on .vw-orb-slot{display:block;margin-bottom:6px}
 html[data-ai-style=graphite] body.vw-on .vw-hero #aiOrb{--orb-size:44px}
 html[data-ai-style=graphite] body.vw-on #aiGreeting{font-size:24px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
-html[data-ai-style=graphite] body.vw-on .vw-sub{margin:0 0 14px;max-width:290px;font-size:14px;line-height:1.5;color:var(--vw-muted)}
+html[data-ai-style=graphite] body.vw-on .vw-sub{margin:0 0 8px;max-width:340px;font-size:14px;line-height:1.5;color:var(--vw-muted)}
 html[data-ai-style=graphite] body.vw-on #quickActions{flex-direction:column;align-items:stretch;gap:2px;width:100%}
-html[data-ai-style=graphite] body.vw-on #quickActions button{width:100%;gap:12px;padding:9px 10px;border:0;border-radius:12px;background:transparent;font-size:14px}
+html[data-ai-style=graphite] body.vw-on #quickActions button{width:100%;gap:12px;padding:7px 10px;border:0;border-radius:12px;background:transparent;font-size:14px}
 html[data-ai-style=graphite] body.vw-on #quickActions button:hover{background:var(--vw-hover)}
 html[data-ai-style=graphite] body.vw-on #quickActions button>div{flex:1}
 html[data-ai-style=graphite] body.vw-on #quickActions small{font-size:12px;color:var(--vw-muted)}
@@ -1140,7 +1144,7 @@ html[data-ai-style=graphite] body.vw-on #composer #effortChip{border:0;padding:0
 html[data-ai-style=graphite] body.vw-on #composer .vw-row-tools>label{flex:0 1 auto;min-width:0}
 html[data-ai-style=graphite] body.vw-on #composer #voiceRecord{margin-left:auto;border:1px solid var(--vw-line)}
 html[data-ai-style=graphite] body.vw-on #composer .vw-row-meta{padding:6px 0 0;border-top:1px solid var(--vw-line)}
-html[data-ai-style=graphite] body.vw-on.ai-shell #send{width:34px;height:34px;border-radius:50%;background:var(--vw-accent);color:#fff;font-size:18px}
+html[data-ai-style=graphite] body.vw-on.ai-shell #send{width:34px;height:34px;border-radius:50%;background:var(--vw-accent);color:var(--vw-accent-ink);font-size:18px}
 html[data-ai-style=graphite] body.vw-on.vw-float .vw-foot{padding:8px 16px 10px}
 html[data-ai-style=graphite] body.vw-on .message.user{background:var(--vw-hover);border:0;border-radius:18px}
 html[data-ai-style=graphite] body.vw-on .vw-pop{border-radius:14px}
@@ -1153,10 +1157,18 @@ html[data-ai-style=graphite] body.vw-on .vw-bar-r [aria-checked=true]>.vw-switch
 html[data-ai-style=graphite] body.vw-on .vw-title-btn{max-width:130px}
 html[data-ai-style=graphite] body.vw-on.ai-shell #composer{border-color:#6f8fb866}
 html[data-ai-style=graphite] body.vw-on .message.user{background:#3a3a3e}
+/* Short card (screen height): the empty chat still fits above the composer. */
+@media (max-height:660px){html[data-ai-style=graphite] body.vw-on .vw-hero #aiOrb{--orb-size:34px}html[data-ai-style=graphite] body.vw-on .vw-orb-slot{margin-bottom:0}html[data-ai-style=graphite] body.vw-on #aiGreeting{font-size:21px}html[data-ai-style=graphite] body.vw-on #quickActions button{padding:5px 10px}}
+/* Header fits title + «Персонализация» + ✎ ⋯ × in a 400 px card; the buttons never shrink (× was clipped). */
+html[data-ai-style=graphite] body.vw-on .vw-bar{gap:4px;padding:0 10px 0 16px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-l{flex:1 1 auto}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r{flex:none;gap:2px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r>*{flex:none}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #personalizeToggle{margin-right:2px;padding:0 6px 0 4px;gap:6px;font-size:13px}
 
 /* ---- Вид ИИ-чата: Студия (studio) ---- */
 /* «Студия» (R5 Script): full-area workspace — left navigation, centred welcome with 2×2 actions, composer with labelled tools, dialogs on the right. */
-html[data-ai-style=studio] .ai-shell{--vw-bg:#f6f7f9;--vw-panel:#ffffff;--vw-pop-bg:#ffffff;--vw-text:#0d1220;--vw-muted:#5b6275;--vw-line:#e4e7ee;--vw-accent:#2f6bff;--vw-hover:#eef1f6;--vw-current:#ffffff;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:#2a3042;--accent-chip:#eef3ff;--bg:#fff;--orb-a:#2f6bff;--orb-b:#a9c4ff;--orb-c:#7a3cff;--orb-size:56px;color-scheme:light}
+html[data-ai-style=studio] .ai-shell{--vw-bg:var(--rooted-ai-studio-bg,var(--rooted-ai-view-bg,#f6f7f9));--vw-panel:var(--rooted-ai-studio-panel,var(--rooted-ai-view-panel,#ffffff));--vw-pop-bg:var(--rooted-ai-studio-pop-bg,var(--rooted-ai-view-pop-bg,#ffffff));--vw-text:var(--rooted-ai-studio-text,var(--rooted-ai-view-text,#0d1220));--vw-muted:var(--rooted-ai-studio-muted,var(--rooted-ai-view-muted,#5b6275));--vw-line:var(--rooted-ai-studio-line,var(--rooted-ai-view-line,#e4e7ee));--vw-accent:var(--rooted-ai-studio-accent,var(--rooted-ai-view-accent,#2f6bff));--vw-hover:var(--rooted-ai-studio-hover,var(--rooted-ai-view-hover,#eef1f6));--vw-current:var(--rooted-ai-studio-current,var(--rooted-ai-view-current,#ffffff));--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-studio-text,var(--rooted-ai-view-text,#2a3042));--accent-chip:#eef3ff;--bg:var(--rooted-ai-studio-bg,var(--rooted-ai-view-bg,#fff));--orb-a:var(--rooted-ai-studio-orb-a,var(--rooted-ai-view-orb-a,#2f6bff));--orb-b:var(--rooted-ai-studio-orb-b,var(--rooted-ai-view-orb-b,#a9c4ff));--orb-c:var(--rooted-ai-studio-orb-c,var(--rooted-ai-view-orb-c,#7a3cff));--orb-size:56px;--vw-accent-ink:var(--rooted-ai-studio-accent-ink,var(--rooted-ai-view-accent-ink,#fff));--vw-grad-a:var(--rooted-ai-studio-accent,var(--rooted-ai-view-accent,#3aa0ff));--vw-grad-b:var(--rooted-ai-studio-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-studio-accent,var(--rooted-ai-view-accent,#8a5cff))));color-scheme:light}
 html[data-ai-style=studio] body.vw-on #vwRoot{background:var(--vw-bg)}
 html[data-ai-style=studio] body.vw-on .vw-side{display:flex;flex-direction:column;gap:4px;flex:none;width:260px;padding:20px 16px 16px;border-right:1px solid var(--vw-line);overflow:auto}
 html[data-ai-style=studio] body.vw-on .vw-side-top{display:flex;align-items:center;justify-content:space-between;padding:0 6px 22px}
@@ -1169,7 +1181,7 @@ html[data-ai-style=studio] body.vw-on .vw-search kbd{padding:2px 6px;border-radi
 html[data-ai-style=studio] body.vw-on .vw-nav{display:flex;flex-direction:column;gap:4px}
 html[data-ai-style=studio] body.vw-on .vw-nav .vw-item,html[data-ai-style=studio] body.vw-on .vw-nav-current{min-height:44px;font-size:14px;color:#2a3042}
 html[data-ai-style=studio] body.vw-on .vw-nav-current{display:flex;align-items:center;gap:10px;padding:0 12px;border:0;border-radius:12px;background:#fff;box-shadow:0 1px 3px #0d122014;font:600 14px var(--vw-font);cursor:default}
-html[data-ai-style=studio] body.vw-on .vw-nav-current svg{padding:2px;border-radius:5px;background:#2f6bff;color:#fff;fill:none}
+html[data-ai-style=studio] body.vw-on .vw-nav-current svg{padding:2px;border-radius:5px;background:var(--vw-accent);color:var(--vw-accent-ink);fill:none}
 html[data-ai-style=studio] body.vw-on .vw-label{margin:20px 12px 6px;font-size:13px;color:var(--vw-muted)}
 html[data-ai-style=studio] body.vw-on .vw-user{display:flex;align-items:center;gap:10px;margin:0 -16px -16px;padding:16px 22px;border-top:1px solid var(--vw-line)}
 html[data-ai-style=studio] body.vw-on .vw-user>span:last-child{display:flex;flex-direction:column;line-height:1.3;font-size:14px}
@@ -1201,12 +1213,12 @@ html[data-ai-style=studio] body.vw-on #quickActions button>span:last-child{displ
 html[data-ai-style=studio] body.vw-on #quickActions button>span:last-child:before{content:"+";font-size:18px;font-weight:400}
 /* composer */
 html[data-ai-style=studio] body.vw-on .vw-composer,html[data-ai-style=studio] body.vw-on .vw-status{max-width:800px;width:100%;margin:0 auto}
-html[data-ai-style=studio] body.vw-on.ai-shell #composer{gap:0;border:1.5px solid transparent;border-radius:16px;background:linear-gradient(#fff,#fff) padding-box,linear-gradient(100deg,#3aa0ff,#8a5cff) border-box;box-shadow:0 18px 40px -26px #2f6bff66;overflow:hidden}
+html[data-ai-style=studio] body.vw-on.ai-shell #composer{gap:0;border:1.5px solid transparent;border-radius:16px;background:linear-gradient(#fff,#fff) padding-box,linear-gradient(100deg,var(--vw-grad-a),var(--vw-grad-b)) border-box;box-shadow:0 18px 40px -26px color-mix(in srgb,var(--vw-accent) 40%,transparent);overflow:hidden}
 html[data-ai-style=studio] body.vw-on #composer .vw-row-chips{padding:10px 18px 0}
 html[data-ai-style=studio] body.vw-on #composer .vw-row-input{align-items:center;padding:16px 18px}
 html[data-ai-style=studio] body.vw-on.ai-shell #prompt{font-size:16px}
-html[data-ai-style=studio] body.vw-on.ai-shell #send{width:34px;height:34px;border-radius:10px;background:transparent;color:#0d1220;font-size:20px}
-html[data-ai-style=studio] body.vw-on.ai-shell #send:hover{background:#eef1f6}
+html[data-ai-style=studio] body.vw-on.ai-shell #send{width:34px;height:34px;border-radius:10px;background:transparent;color:var(--vw-text);font-size:20px}
+html[data-ai-style=studio] body.vw-on.ai-shell #send:hover{background:var(--vw-hover)}
 html[data-ai-style=studio] body.vw-on #composer .vw-row-tools{gap:0;padding:6px 14px;border-top:1px solid var(--vw-line);background:#f8f9fb}
 html[data-ai-style=studio] body.vw-on #composer .vw-row-tools>*{position:relative}
 html[data-ai-style=studio] body.vw-on #composer .vw-row-tools>*+*:not(.vw-counter):before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:1px;background:var(--vw-line)}
@@ -1236,7 +1248,7 @@ html[data-ai-style=studio] body.vw-on .message.user{background:#f1f4fa;border:0;
 
 /* ---- Вид ИИ-чата: Неон (neon) ---- */
 /* «Неон» (R12 Ronas IT): tall black sheet with a magenta glow — avatar header, action cards, history, gradient bubbles, a live drop while you speak. */
-html[data-ai-style=neon] .ai-shell{--vw-bg:#090607;--vw-panel:#1a1718;--vw-pop-bg:#1d1a1b;--vw-text:#f6f1f4;--vw-muted:#9c9297;--vw-line:#ffffff1f;--vw-accent:#ac1ed6;--vw-hover:#ffffff10;--vw-current:#ffffff14;--vw-font:"Epilogue","Inter","Segoe UI",system-ui,sans-serif;--text-soft:#e3dbe0;--accent-chip:#ac1ed6;--bg:#090607;--orb-a:#e0249a;--orb-b:#ffb3e1;--orb-c:#7a12c9;--orb-size:30px;color-scheme:dark}
+html[data-ai-style=neon] .ai-shell{--vw-bg:var(--rooted-ai-neon-bg,var(--rooted-ai-view-bg,#090607));--vw-panel:var(--rooted-ai-neon-panel,var(--rooted-ai-view-panel,#1a1718));--vw-pop-bg:var(--rooted-ai-neon-pop-bg,var(--rooted-ai-view-pop-bg,#1d1a1b));--vw-text:var(--rooted-ai-neon-text,var(--rooted-ai-view-text,#f6f1f4));--vw-muted:var(--rooted-ai-neon-muted,var(--rooted-ai-view-muted,#9c9297));--vw-line:var(--rooted-ai-neon-line,var(--rooted-ai-view-line,#ffffff1f));--vw-accent:var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#ac1ed6));--vw-hover:var(--rooted-ai-neon-hover,var(--rooted-ai-view-hover,#ffffff10));--vw-current:var(--rooted-ai-neon-current,var(--rooted-ai-view-current,#ffffff14));--vw-font:"Epilogue","Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-neon-text,var(--rooted-ai-view-text,#e3dbe0));--accent-chip:var(--vw-accent);--bg:var(--rooted-ai-neon-bg,var(--rooted-ai-view-bg,#090607));--orb-a:var(--rooted-ai-neon-orb-a,var(--rooted-ai-view-orb-a,#e0249a));--orb-b:var(--rooted-ai-neon-orb-b,var(--rooted-ai-view-orb-b,#ffb3e1));--orb-c:var(--rooted-ai-neon-orb-c,var(--rooted-ai-view-orb-c,#7a12c9));--orb-size:30px;--vw-accent-ink:var(--rooted-ai-neon-accent-ink,var(--rooted-ai-view-accent-ink,#fff));--vw-grad-a:var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#c51fd6));--vw-grad-b:var(--rooted-ai-neon-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#e0249a))));color-scheme:dark}
 html[data-ai-style=neon] body.vw-on #vwRoot{background:radial-gradient(120% 46% at 30% -6%,#c51fa0 0,#6a1474 30%,transparent 62%),var(--vw-bg);border-radius:36px;overflow:hidden;border:1px solid #ffffff1a;box-sizing:border-box}
 html[data-ai-style=neon] body.vw-on:not(.vw-empty) #vwRoot{background:radial-gradient(90% 22% at 50% -4%,#7a1a6e 0,transparent 70%),var(--vw-bg)}
 html[data-ai-style=neon] body.vw-on .vw-main{padding:0}
@@ -1257,7 +1269,7 @@ html[data-ai-style=neon] body.vw-on .vw-big{margin:-8px 0 0;font-size:30px;line-
 html[data-ai-style=neon] body.vw-on .vw-search{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;border:1px solid #ffffff3d;border-radius:999px;background:#0000002e;color:var(--vw-muted);font:14px var(--vw-font);cursor:pointer;text-align:left}
 html[data-ai-style=neon] body.vw-on #quickActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 html[data-ai-style=neon] body.vw-on #quickActions button{position:relative;flex-direction:column;align-items:flex-start;justify-content:space-between;min-height:118px;padding:14px;border:1.5px solid #ffffff38;border-radius:22px;background:#0a0708;font-size:15px;font-weight:600;line-height:1.2}
-html[data-ai-style=neon] body.vw-on #quickActions button:hover{border-color:#e0249a}
+html[data-ai-style=neon] body.vw-on #quickActions button:hover{border-color:var(--vw-grad-b)}
 html[data-ai-style=neon] body.vw-on #quickActions button>span:first-child{order:2;color:#ff7ad0;font-size:18px}
 html[data-ai-style=neon] body.vw-on #quickActions small{margin-top:4px;font-size:11px;font-weight:400;color:var(--vw-muted)}
 html[data-ai-style=neon] body.vw-on #quickActions button>span:last-child{position:absolute;right:14px;bottom:12px;font-size:16px;color:#fff}
@@ -1275,12 +1287,12 @@ html[data-ai-style=neon] body.vw-on #composer #modelChip,html[data-ai-style=neon
 html[data-ai-style=neon] body.vw-on #composer #modelChip{max-width:120px}
 html[data-ai-style=neon] body.vw-on #composer .vw-row-input{align-items:center;gap:4px;min-height:48px;padding:4px 5px 4px 18px;border:1px solid #ffffff2e;border-radius:999px;background:#1a1718}
 html[data-ai-style=neon] body.vw-on.ai-shell #prompt{font-size:14px;max-height:120px}
-html[data-ai-style=neon] body.vw-on.ai-shell #send{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#c51fd6,#e0249a);color:#fff;font-size:18px;box-shadow:0 0 18px #c51fd677}
+html[data-ai-style=neon] body.vw-on.ai-shell #send{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,var(--vw-grad-a),var(--vw-grad-b));color:var(--vw-accent-ink);font-size:18px;box-shadow:0 0 18px color-mix(in srgb,var(--vw-grad-a) 47%,transparent)}
 html[data-ai-style=neon] body.vw-on #voiceRecord{color:#f2c9e7}
 /* messages */
-html[data-ai-style=neon] body.vw-on .message.user{max-width:86%;padding:12px 16px;border:0;border-radius:22px 22px 6px 22px;background:linear-gradient(135deg,#9a1fd6,#e0249a);color:#fff}
+html[data-ai-style=neon] body.vw-on .message.user{max-width:86%;padding:12px 16px;border:0;border-radius:22px 22px 6px 22px;background:linear-gradient(135deg,var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#9a1fd6)),var(--vw-grad-b));color:var(--vw-accent-ink)}
 html[data-ai-style=neon] body.vw-on .message.assistant .reply{padding:12px 16px;border-radius:20px 20px 20px 6px;background:#221f20}
-html[data-ai-style=neon] body.vw-on .message.assistant>header::before{background:#e0249a;box-shadow:0 0 10px #e0249a}
+html[data-ai-style=neon] body.vw-on .message.assistant>header::before{background:var(--vw-grad-b);box-shadow:0 0 10px var(--vw-grad-b)}
 /* voice: a living drop */
 html[data-ai-style=neon] body.vw-on .vw-voice{position:absolute;inset:64px 0 150px;z-index:20;flex-direction:column;align-items:center;justify-content:center;gap:26px;background:#090607e6;pointer-events:none}
 html[data-ai-style=neon] body.vw-on .vw-drop{position:relative;width:170px;height:170px}
@@ -1289,10 +1301,18 @@ html[data-ai-style=neon] body.vw-on .vw-drop i:nth-child(2){inset:12px;opacity:.
 html[data-ai-style=neon] body.vw-on .vw-drop i:nth-child(3){inset:-14px;opacity:.25;filter:blur(18px);animation-duration:8s}
 html[data-ai-style=neon] body.vw-on .vw-voice p{margin:0;font-size:15px;font-weight:600}
 @keyframes vw-neon-blob{0%,100%{border-radius:42% 58% 63% 37%/45% 40% 60% 55%;transform:rotate(0)}33%{border-radius:60% 40% 38% 62%/55% 62% 38% 45%;transform:rotate(60deg) scale(1.04)}66%{border-radius:38% 62% 55% 45%/40% 48% 52% 60%;transform:rotate(130deg) scale(.97)}}
+/* Empty sheet: hero, search, 4 cards and «История» fit above the composer (720 px sheet). */
+html[data-ai-style=neon] body.vw-on .vw-hero{gap:12px;padding-top:6px}
+html[data-ai-style=neon] body.vw-on .vw-big{font-size:27px}
+html[data-ai-style=neon] body.vw-on .vw-search{height:40px}
+html[data-ai-style=neon] body.vw-on #quickActions{gap:8px}
+html[data-ai-style=neon] body.vw-on #quickActions button{min-height:94px;padding:12px 14px}
+html[data-ai-style=neon] body.vw-on #quickActions small{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+@media (max-height:700px){html[data-ai-style=neon] body.vw-on .vw-big{font-size:23px}html[data-ai-style=neon] body.vw-on #quickActions button{min-height:80px}}
 
 /* ---- Вид ИИ-чата: Журнал (editorial) ---- */
 /* «Журнал» (R13 PostGeneric): matte frosted card — glass ribbon, serif greeting, white pill composer with a lavender send. */
-html[data-ai-style=editorial] .ai-shell{--vw-bg:#cfd7dc;--vw-panel:#eef1f0;--vw-pop-bg:#f3f5f4;--vw-text:#2c2a3a;--vw-muted:#6f7482;--vw-line:#2c2a3a1a;--vw-accent:#7d63d9;--vw-hover:#ffffff80;--vw-current:#ffffffa6;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--vw-serif:"Georgia","Times New Roman",serif;--text-soft:#3d3b4d;--accent-chip:#ffffffb3;--bg:#e3e7e5;--orb-a:#5a4fb8;--orb-b:#f3d4b8;--orb-c:#203070;--orb-size:22px;color-scheme:light}
+html[data-ai-style=editorial] .ai-shell{--vw-bg:var(--rooted-ai-editorial-bg,var(--rooted-ai-view-bg,#cfd7dc));--vw-panel:var(--rooted-ai-editorial-panel,var(--rooted-ai-view-panel,#eef1f0));--vw-pop-bg:var(--rooted-ai-editorial-pop-bg,var(--rooted-ai-view-pop-bg,#f3f5f4));--vw-text:var(--rooted-ai-editorial-text,var(--rooted-ai-view-text,#2c2a3a));--vw-muted:var(--rooted-ai-editorial-muted,var(--rooted-ai-view-muted,#6f7482));--vw-line:var(--rooted-ai-editorial-line,var(--rooted-ai-view-line,#2c2a3a1a));--vw-accent:var(--rooted-ai-editorial-accent,var(--rooted-ai-view-accent,#7d63d9));--vw-hover:var(--rooted-ai-editorial-hover,var(--rooted-ai-view-hover,#ffffff80));--vw-current:var(--rooted-ai-editorial-current,var(--rooted-ai-view-current,#ffffffa6));--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--vw-serif:"Georgia","Times New Roman",serif;--text-soft:var(--rooted-ai-editorial-text,var(--rooted-ai-view-text,#3d3b4d));--accent-chip:#ffffffb3;--bg:var(--rooted-ai-editorial-bg,var(--rooted-ai-view-bg,#e3e7e5));--orb-a:var(--rooted-ai-editorial-orb-a,var(--rooted-ai-view-orb-a,#5a4fb8));--orb-b:var(--rooted-ai-editorial-orb-b,var(--rooted-ai-view-orb-b,#f3d4b8));--orb-c:var(--rooted-ai-editorial-orb-c,var(--rooted-ai-view-orb-c,#203070));--orb-size:22px;--vw-accent-ink:var(--rooted-ai-editorial-accent-ink,var(--rooted-ai-view-accent-ink,#2c1f6b));--vw-grad-a:var(--rooted-ai-editorial-accent,var(--rooted-ai-view-accent,#efe6ff));--vw-grad-b:var(--rooted-ai-editorial-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-editorial-accent,var(--rooted-ai-view-accent,#d9c9ff))));color-scheme:light}
 html[data-ai-style=editorial] body.vw-on #vwRoot{background:linear-gradient(180deg,#b3c2d0 0%,#c8d3d9 38%,#dfe3de 100%);border-radius:30px;overflow:hidden;border:1px solid #ffffff80;box-sizing:border-box}
 html[data-ai-style=editorial] body.vw-on .vw-main{padding:0}
 html[data-ai-style=editorial] body.vw-on .vw-bar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px;height:56px;flex:none;padding:6px 12px 0}
@@ -1316,13 +1336,13 @@ html[data-ai-style=editorial] body.vw-on #quickActions{gap:8px}
 html[data-ai-style=editorial] body.vw-on #quickActions button{padding:8px 14px;border:0;border-radius:999px;background:#ffffff8c;font-size:13px;box-shadow:0 6px 18px -14px #2c2a3a}
 html[data-ai-style=editorial] body.vw-on #quickActions button:hover{background:#ffffffd9}
 html[data-ai-style=editorial] body.vw-on #quickActions small,html[data-ai-style=editorial] body.vw-on #quickActions button>span:last-child{font-size:0;width:0;overflow:hidden;opacity:0}
-html[data-ai-style=editorial] body.vw-on #quickActions button>span:first-child{color:#7d63d9}
+html[data-ai-style=editorial] body.vw-on #quickActions button>span:first-child{color:var(--vw-accent)}
 /* composer: white pill, small tools below */
 html[data-ai-style=editorial] body.vw-on .vw-composer,html[data-ai-style=editorial] body.vw-on .vw-status{padding:0 16px}
 html[data-ai-style=editorial] body.vw-on .vw-main>.vw-composer{padding-bottom:14px}
 html[data-ai-style=editorial] body.vw-on #composer .vw-row-input{align-items:center;min-height:56px;padding:6px 7px 6px 20px;border-radius:22px;background:#f4f6f5e6;box-shadow:0 16px 36px -24px #2c2a3a66}
 html[data-ai-style=editorial] body.vw-on.ai-shell #prompt{font-size:15px;max-height:120px}
-html[data-ai-style=editorial] body.vw-on.ai-shell #send{width:52px;height:38px;border-radius:19px;background:linear-gradient(135deg,#efe6ff,#d9c9ff);color:#2c1f6b;font-size:17px;box-shadow:inset 0 1px 0 #fff,0 6px 16px -8px #7d63d9}
+html[data-ai-style=editorial] body.vw-on.ai-shell #send{width:52px;height:38px;border-radius:19px;background:linear-gradient(135deg,var(--vw-grad-a),var(--vw-grad-b));color:var(--vw-accent-ink);font-size:17px;box-shadow:inset 0 1px 0 #fff,0 6px 16px -8px var(--vw-accent)}
 html[data-ai-style=editorial] body.vw-on #composer .vw-row-tools{gap:2px;padding:0 6px;overflow-x:auto;scrollbar-width:none}
 html[data-ai-style=editorial] body.vw-on #composer #modelChip,html[data-ai-style=editorial] body.vw-on #composer #effortChip{height:26px;border:0;background:#ffffff73;font-size:11px}
 html[data-ai-style=editorial] body.vw-on #composer #modelChip{max-width:120px}

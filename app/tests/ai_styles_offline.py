@@ -75,6 +75,23 @@ class AiStyles(unittest.TestCase):
         for i in ["prompt", "send", "composer", "conversation", "closeAI"]:
             self.assertNotIn('id: "' + i + '"', views)
 
+    def test_view_colors_follow_design_api(self):
+        # §10.4: every view colour is a Design API token with the view's own colour as fallback.
+        for s in STYLES[1:]:
+            css = read("ui-source/ai-style-" + s + ".css")
+            root = re.search(r"html\[data-ai-style=" + s + r"\] \.ai-shell\{([^}]*)\}", css).group(1)
+            for name in ["bg", "panel", "text", "muted", "line", "accent", "accent-ink", "orb-a"]:
+                self.assertRegex(root, r"var\(--rooted-ai-" + s + "-" + name + r",var\(--rooted-ai-view-" + name + r",[^)]+\)\)", s + ": " + name)
+            self.assertNotRegex(css, r"#send\{[^}]*color:#fff[;}]", s + ": send ink must be --vw-accent-ink")
+        page, html = read("ui-source/design-page.js"), read("ui-source/design.html")
+        for key in ["aiViewBg", "aiViewAccent", "aiViewAccent2", "aiViewAccentInk", "aiViewOrbA"]:
+            self.assertIn('"' + key + '"', page.replace("aiViewOrbA:", '"aiViewOrbA":'), key)
+        self.assertIn('aiViewAccent: "var(--accent)"', page)
+        for i in ["aiViewThemeAccent", "aiViewTokenGrid", "aiViewReset"]:
+            self.assertIn('id="' + i + '"', html, i)
+        api = read("ui-source/design-api.js")
+        self.assertIn('`--rooted-${token.replace(/[A-Z]/g, (x) => "-" + x.toLowerCase())}`', api)
+
     def test_settings_validation(self):
         storage = read("src/storage.cc")
         for key in ["aiChatStyle", "aiSmoothText", "aiFollowups", "aiQuickActions", "aiVoiceReview", "aiVoiceModel", "aiVoiceLang"]:

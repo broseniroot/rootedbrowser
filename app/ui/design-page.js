@@ -12,6 +12,23 @@
     ["accentInk", "Текст на акценте", "#172d1f"], ["danger", "Опасное действие", "#f4ab9c"],
     ["dangerFill", "Заливка опасного", "#963b33"], ["glow", "Свечение", "#7baf8715"],
   ];
+  // AI-CHAT-STYLES-PLAN §10.4: colours of the «Вид ИИ-чата» views (not «Базовый»).
+  // ai-style-<view>.css reads --rooted-ai-<view>-<name>, then --rooted-ai-view-<name>,
+  // then the view's own colour, so an empty field keeps the view as designed.
+  const AI_VIEW_TOKENS = [
+    ["aiViewBg", "Фон вида", "#ffffff"], ["aiViewPanel", "Панели и поле ввода", "#ffffff"],
+    ["aiViewText", "Текст", "#111216"], ["aiViewMuted", "Вторичный текст", "#6b6e78"],
+    ["aiViewLine", "Разделители", "#e3e4ea"], ["aiViewAccent", "Акцент", "#7b6cf0"],
+    ["aiViewAccent2", "Второй цвет градиента", "#5ab8ff"], ["aiViewAccentInk", "Текст на акценте", "#ffffff"],
+  ];
+  // «Акцент из темы»: the views take the browser theme accent (Design API --accent).
+  const AI_VIEW_THEME_ACCENT = Object.freeze({
+    aiViewAccent: "var(--accent)", aiViewAccent2: "color-mix(in srgb,var(--accent) 72%,#ffffff)",
+    aiViewAccentInk: "var(--accent-ink)", aiViewFocus: "color-mix(in srgb,var(--accent) 45%,transparent)",
+    aiViewOrbA: "var(--accent)", aiViewOrbB: "color-mix(in srgb,var(--accent) 40%,#ffffff)",
+    aiViewOrbC: "color-mix(in srgb,var(--accent) 62%,#000000)",
+  });
+  const AI_VIEW_ACCENT_KEYS = new Set(Object.keys(AI_VIEW_THEME_ACCENT));
   const METRICS = [
     ["tabHeight", "Высота вкладки", 26, 64, " px"],
     ["toolbarHeight", "Высота адресной панели", 28, 72, " px"],
@@ -257,6 +274,42 @@
       pair.append(picker, text); row.append(title, pair); grid.append(row);
     }
   }
+  function aiViewThemeAccentOn() { return draft.tokens.aiViewAccent === AI_VIEW_THEME_ACCENT.aiViewAccent; }
+  function buildAiViewTokens() {
+    const grid = $("aiViewTokenGrid"), toggle = $("aiViewThemeAccent");
+    if (!grid || !toggle) return;
+    grid.replaceChildren();
+    const themed = aiViewThemeAccentOn();
+    toggle.checked = themed;
+    for (const [key, label, fallback] of AI_VIEW_TOKENS) {
+      const row = document.createElement("div"); row.className = "token-item";
+      const title = document.createElement("label"); title.htmlFor = "token-" + key; title.textContent = label;
+      const pair = document.createElement("div"); pair.className = "design-color";
+      const picker = document.createElement("input"); picker.type = "color"; picker.title = label;
+      const text = document.createElement("input"); text.type = "text"; text.id = "token-" + key; text.placeholder = "цвет вида";
+      setColorPair(text, picker, draft.tokens[key], fallback);
+      const locked = themed && AI_VIEW_ACCENT_KEYS.has(key);
+      picker.disabled = text.disabled = locked;
+      if (locked) { text.value = ""; text.placeholder = "из темы"; }
+      picker.oninput = () => change("token." + key, () => { draft.tokens[key] = picker.value; text.value = picker.value; });
+      text.onchange = () => change("token." + key, () => { const value = text.value.trim(); if (value) draft.tokens[key] = value; else delete draft.tokens[key]; setColorPair(text, picker, value, fallback); });
+      pair.append(picker, text); row.append(title, pair); grid.append(row);
+    }
+  }
+  function bindAiViewControls() {
+    const toggle = $("aiViewThemeAccent"), reset = $("aiViewReset");
+    if (toggle) toggle.onchange = () => change("token.aiViewThemeAccent", () => {
+      for (const [key, value] of Object.entries(AI_VIEW_THEME_ACCENT)) {
+        if (toggle.checked) draft.tokens[key] = value;
+        else if (draft.tokens[key] === value) delete draft.tokens[key];
+      }
+      buildAiViewTokens();
+    });
+    if (reset) reset.onclick = () => change("token.aiViewReset", () => {
+      for (const key of Object.keys(draft.tokens)) if (/^aiView[A-Z]/.test(key)) delete draft.tokens[key];
+      buildAiViewTokens();
+    });
+  }
   // BUGS-r8955 §4: the track fill is drawn from the real value (0 == empty
   // track, thumb flush left), the mouse wheel over a hovered slider steps it,
   // and a mouse click no longer leaves a glow "outline" around the control.
@@ -485,7 +538,7 @@
     $("radius").value = draft.shape.radius; $("tabRadius").value = draft.shape.tabRadius; $("shadow").value = draft.shape.shadow;
     $("tabsPosition").value = draft.layout.tabsPosition; $("density").value = draft.density;
     renderSurfaces();
-    buildTokens(); buildMetrics(); orderList("toolbarOrder", "toolbarOrder"); orderList("tabOrder", "tabOrder"); buildElementList(); loadElement();
+    buildTokens(); buildAiViewTokens(); buildMetrics(); orderList("toolbarOrder", "toolbarOrder"); orderList("tabOrder", "tabOrder"); buildElementList(); loadElement();
     if (resetEditors) { loadCssEditor(); refreshJson(); }
     updatePreview(); updateHistoryButtons();
   }
@@ -525,7 +578,7 @@
     $(id).addEventListener(event, () => change(key, () => setter($(id))));
   }
   function bindControls() {
-    bindSurfaces();
+    bindSurfaces(); bindAiViewControls();
     bind("metaName", "meta.name", (e) => draft.meta.name = e.value.trim());
     bind("metaAuthor", "meta.author", (e) => draft.meta.author = e.value.trim());
     bind("baseTheme", "appearance.theme", (e) => draft.appearance.theme = e.value);

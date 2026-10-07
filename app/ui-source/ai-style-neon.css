@@ -1,5 +1,5 @@
 /* «Неон» (R12 Ronas IT): tall black sheet with a magenta glow — avatar header, action cards, history, gradient bubbles, a live drop while you speak. */
-html[data-ai-style=neon] .ai-shell{--vw-bg:#090607;--vw-panel:#1a1718;--vw-pop-bg:#1d1a1b;--vw-text:#f6f1f4;--vw-muted:#9c9297;--vw-line:#ffffff1f;--vw-accent:#ac1ed6;--vw-hover:#ffffff10;--vw-current:#ffffff14;--vw-font:"Epilogue","Inter","Segoe UI",system-ui,sans-serif;--text-soft:#e3dbe0;--accent-chip:#ac1ed6;--bg:#090607;--orb-a:#e0249a;--orb-b:#ffb3e1;--orb-c:#7a12c9;--orb-size:30px;color-scheme:dark}
+html[data-ai-style=neon] .ai-shell{--vw-bg:var(--rooted-ai-neon-bg,var(--rooted-ai-view-bg,#090607));--vw-panel:var(--rooted-ai-neon-panel,var(--rooted-ai-view-panel,#1a1718));--vw-pop-bg:var(--rooted-ai-neon-pop-bg,var(--rooted-ai-view-pop-bg,#1d1a1b));--vw-text:var(--rooted-ai-neon-text,var(--rooted-ai-view-text,#f6f1f4));--vw-muted:var(--rooted-ai-neon-muted,var(--rooted-ai-view-muted,#9c9297));--vw-line:var(--rooted-ai-neon-line,var(--rooted-ai-view-line,#ffffff1f));--vw-accent:var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#ac1ed6));--vw-hover:var(--rooted-ai-neon-hover,var(--rooted-ai-view-hover,#ffffff10));--vw-current:var(--rooted-ai-neon-current,var(--rooted-ai-view-current,#ffffff14));--vw-font:"Epilogue","Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-neon-text,var(--rooted-ai-view-text,#e3dbe0));--accent-chip:var(--vw-accent);--bg:var(--rooted-ai-neon-bg,var(--rooted-ai-view-bg,#090607));--orb-a:var(--rooted-ai-neon-orb-a,var(--rooted-ai-view-orb-a,#e0249a));--orb-b:var(--rooted-ai-neon-orb-b,var(--rooted-ai-view-orb-b,#ffb3e1));--orb-c:var(--rooted-ai-neon-orb-c,var(--rooted-ai-view-orb-c,#7a12c9));--orb-size:30px;--vw-accent-ink:var(--rooted-ai-neon-accent-ink,var(--rooted-ai-view-accent-ink,#fff));--vw-grad-a:var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#c51fd6));--vw-grad-b:var(--rooted-ai-neon-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#e0249a))));color-scheme:dark}
 html[data-ai-style=neon] body.vw-on #vwRoot{background:radial-gradient(120% 46% at 30% -6%,#c51fa0 0,#6a1474 30%,transparent 62%),var(--vw-bg);border-radius:36px;overflow:hidden;border:1px solid #ffffff1a;box-sizing:border-box}
 html[data-ai-style=neon] body.vw-on:not(.vw-empty) #vwRoot{background:radial-gradient(90% 22% at 50% -4%,#7a1a6e 0,transparent 70%),var(--vw-bg)}
 html[data-ai-style=neon] body.vw-on .vw-main{padding:0}
@@ -20,7 +20,7 @@ html[data-ai-style=neon] body.vw-on .vw-big{margin:-8px 0 0;font-size:30px;line-
 html[data-ai-style=neon] body.vw-on .vw-search{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;border:1px solid #ffffff3d;border-radius:999px;background:#0000002e;color:var(--vw-muted);font:14px var(--vw-font);cursor:pointer;text-align:left}
 html[data-ai-style=neon] body.vw-on #quickActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 html[data-ai-style=neon] body.vw-on #quickActions button{position:relative;flex-direction:column;align-items:flex-start;justify-content:space-between;min-height:118px;padding:14px;border:1.5px solid #ffffff38;border-radius:22px;background:#0a0708;font-size:15px;font-weight:600;line-height:1.2}
-html[data-ai-style=neon] body.vw-on #quickActions button:hover{border-color:#e0249a}
+html[data-ai-style=neon] body.vw-on #quickActions button:hover{border-color:var(--vw-grad-b)}
 html[data-ai-style=neon] body.vw-on #quickActions button>span:first-child{order:2;color:#ff7ad0;font-size:18px}
 html[data-ai-style=neon] body.vw-on #quickActions small{margin-top:4px;font-size:11px;font-weight:400;color:var(--vw-muted)}
 html[data-ai-style=neon] body.vw-on #quickActions button>span:last-child{position:absolute;right:14px;bottom:12px;font-size:16px;color:#fff}
@@ -38,12 +38,12 @@ html[data-ai-style=neon] body.vw-on #composer #modelChip,html[data-ai-style=neon
 html[data-ai-style=neon] body.vw-on #composer #modelChip{max-width:120px}
 html[data-ai-style=neon] body.vw-on #composer .vw-row-input{align-items:center;gap:4px;min-height:48px;padding:4px 5px 4px 18px;border:1px solid #ffffff2e;border-radius:999px;background:#1a1718}
 html[data-ai-style=neon] body.vw-on.ai-shell #prompt{font-size:14px;max-height:120px}
-html[data-ai-style=neon] body.vw-on.ai-shell #send{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#c51fd6,#e0249a);color:#fff;font-size:18px;box-shadow:0 0 18px #c51fd677}
+html[data-ai-style=neon] body.vw-on.ai-shell #send{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,var(--vw-grad-a),var(--vw-grad-b));color:var(--vw-accent-ink);font-size:18px;box-shadow:0 0 18px color-mix(in srgb,var(--vw-grad-a) 47%,transparent)}
 html[data-ai-style=neon] body.vw-on #voiceRecord{color:#f2c9e7}
 /* messages */
-html[data-ai-style=neon] body.vw-on .message.user{max-width:86%;padding:12px 16px;border:0;border-radius:22px 22px 6px 22px;background:linear-gradient(135deg,#9a1fd6,#e0249a);color:#fff}
+html[data-ai-style=neon] body.vw-on .message.user{max-width:86%;padding:12px 16px;border:0;border-radius:22px 22px 6px 22px;background:linear-gradient(135deg,var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#9a1fd6)),var(--vw-grad-b));color:var(--vw-accent-ink)}
 html[data-ai-style=neon] body.vw-on .message.assistant .reply{padding:12px 16px;border-radius:20px 20px 20px 6px;background:#221f20}
-html[data-ai-style=neon] body.vw-on .message.assistant>header::before{background:#e0249a;box-shadow:0 0 10px #e0249a}
+html[data-ai-style=neon] body.vw-on .message.assistant>header::before{background:var(--vw-grad-b);box-shadow:0 0 10px var(--vw-grad-b)}
 /* voice: a living drop */
 html[data-ai-style=neon] body.vw-on .vw-voice{position:absolute;inset:64px 0 150px;z-index:20;flex-direction:column;align-items:center;justify-content:center;gap:26px;background:#090607e6;pointer-events:none}
 html[data-ai-style=neon] body.vw-on .vw-drop{position:relative;width:170px;height:170px}
@@ -52,3 +52,11 @@ html[data-ai-style=neon] body.vw-on .vw-drop i:nth-child(2){inset:12px;opacity:.
 html[data-ai-style=neon] body.vw-on .vw-drop i:nth-child(3){inset:-14px;opacity:.25;filter:blur(18px);animation-duration:8s}
 html[data-ai-style=neon] body.vw-on .vw-voice p{margin:0;font-size:15px;font-weight:600}
 @keyframes vw-neon-blob{0%,100%{border-radius:42% 58% 63% 37%/45% 40% 60% 55%;transform:rotate(0)}33%{border-radius:60% 40% 38% 62%/55% 62% 38% 45%;transform:rotate(60deg) scale(1.04)}66%{border-radius:38% 62% 55% 45%/40% 48% 52% 60%;transform:rotate(130deg) scale(.97)}}
+/* Empty sheet: hero, search, 4 cards and «История» fit above the composer (720 px sheet). */
+html[data-ai-style=neon] body.vw-on .vw-hero{gap:12px;padding-top:6px}
+html[data-ai-style=neon] body.vw-on .vw-big{font-size:27px}
+html[data-ai-style=neon] body.vw-on .vw-search{height:40px}
+html[data-ai-style=neon] body.vw-on #quickActions{gap:8px}
+html[data-ai-style=neon] body.vw-on #quickActions button{min-height:94px;padding:12px 14px}
+html[data-ai-style=neon] body.vw-on #quickActions small{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+@media (max-height:700px){html[data-ai-style=neon] body.vw-on .vw-big{font-size:23px}html[data-ai-style=neon] body.vw-on #quickActions button{min-height:80px}}

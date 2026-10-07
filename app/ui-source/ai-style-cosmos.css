@@ -1,5 +1,5 @@
 /* «Космос» (R1 Zyricon): dark violet app over a dusk mountain backdrop — sidebar with workspaces, glowing orb, tool cards under the composer. */
-html[data-ai-style=cosmos] .ai-shell{--vw-bg:#140c22;--vw-panel:#1b1328e6;--vw-pop-bg:#211830f7;--vw-text:#f2ecff;--vw-muted:#a99cc2;--vw-line:#ffffff17;--vw-accent:#a24cf0;--vw-hover:#ffffff10;--vw-current:#ffffff17;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:#ddd3f0;--accent-chip:#a24cf033;--bg:#1a1127;--orb-a:#8c3cff;--orb-b:#e0b8ff;--orb-c:#3c7bff;--orb-size:22px;color-scheme:dark}
+html[data-ai-style=cosmos] .ai-shell{--vw-bg:var(--rooted-ai-cosmos-bg,var(--rooted-ai-view-bg,#140c22));--vw-panel:var(--rooted-ai-cosmos-panel,var(--rooted-ai-view-panel,#1b1328e6));--vw-pop-bg:var(--rooted-ai-cosmos-pop-bg,var(--rooted-ai-view-pop-bg,#211830f7));--vw-text:var(--rooted-ai-cosmos-text,var(--rooted-ai-view-text,#f2ecff));--vw-muted:var(--rooted-ai-cosmos-muted,var(--rooted-ai-view-muted,#a99cc2));--vw-line:var(--rooted-ai-cosmos-line,var(--rooted-ai-view-line,#ffffff17));--vw-accent:var(--rooted-ai-cosmos-accent,var(--rooted-ai-view-accent,#a24cf0));--vw-hover:var(--rooted-ai-cosmos-hover,var(--rooted-ai-view-hover,#ffffff10));--vw-current:var(--rooted-ai-cosmos-current,var(--rooted-ai-view-current,#ffffff17));--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-cosmos-text,var(--rooted-ai-view-text,#ddd3f0));--accent-chip:color-mix(in srgb,var(--vw-accent) 20%,transparent);--bg:var(--rooted-ai-cosmos-bg,var(--rooted-ai-view-bg,#1a1127));--orb-a:var(--rooted-ai-cosmos-orb-a,var(--rooted-ai-view-orb-a,#8c3cff));--orb-b:var(--rooted-ai-cosmos-orb-b,var(--rooted-ai-view-orb-b,#e0b8ff));--orb-c:var(--rooted-ai-cosmos-orb-c,var(--rooted-ai-view-orb-c,#3c7bff));--orb-size:22px;--vw-accent-ink:var(--rooted-ai-cosmos-accent-ink,var(--rooted-ai-view-accent-ink,#fff));--vw-grad-a:var(--rooted-ai-cosmos-accent,var(--rooted-ai-view-accent,#c04dff));--vw-grad-b:var(--rooted-ai-cosmos-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-cosmos-accent,var(--rooted-ai-view-accent,#7b2cd9))));color-scheme:dark}
 html[data-ai-style=cosmos] body.vw-on #vwRoot{background:linear-gradient(180deg,#5a4b8f 0%,#a985c5 26%,#7c5aa8 44%,#3b2a63 70%,#1d1538 100%)}
 html[data-ai-style=cosmos] body.vw-on .vw-aura{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:-1}
 html[data-ai-style=cosmos] body.vw-on .vw-aura i{position:absolute;left:-5%;right:-5%;bottom:0}
@@ -55,7 +55,7 @@ html[data-ai-style=cosmos] body.vw-on.ai-shell #prompt{min-height:64px;font-size
 html[data-ai-style=cosmos] body.vw-on #composer .rooted-select-trigger{font-size:14px;color:var(--vw-text);padding:4px 10px;border-left:1px solid var(--vw-line)}
 html[data-ai-style=cosmos] body.vw-on #composer .vw-row-tools>label{margin-right:auto}
 html[data-ai-style=cosmos] body.vw-on #voiceRecord{background:#ffffff14}
-html[data-ai-style=cosmos] body.vw-on.ai-shell #send{width:38px;height:38px;border-radius:50%;background:linear-gradient(140deg,#c04dff,#7b2cd9);color:#fff;font-size:20px;box-shadow:0 0 22px #a24cf088}
+html[data-ai-style=cosmos] body.vw-on.ai-shell #send{width:38px;height:38px;border-radius:50%;background:linear-gradient(140deg,var(--vw-grad-a),var(--vw-grad-b));color:var(--vw-accent-ink);font-size:20px;box-shadow:0 0 22px color-mix(in srgb,var(--vw-accent) 53%,transparent)}
 /* tool cards */
 html[data-ai-style=cosmos] body.vw-on .vw-below{max-width:900px;width:100%;margin:12px auto 24px}
 html[data-ai-style=cosmos] body.vw-on .vw-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
@@ -67,5 +67,5 @@ html[data-ai-style=cosmos] body.vw-on .vw-tool strong{grid-area:t;margin-top:6px
 html[data-ai-style=cosmos] body.vw-on .vw-tool small{grid-area:s;font-size:13px;line-height:1.45;color:var(--vw-muted)}
 /* messages */
 html[data-ai-style=cosmos] body.vw-on .message.user{background:#ffffff12;border:1px solid #c58cff40;border-radius:18px 18px 6px 18px}
-html[data-ai-style=cosmos] body.vw-on .message.assistant>header::before{background:#b678ff;box-shadow:0 0 12px #a24cf0}
+html[data-ai-style=cosmos] body.vw-on .message.assistant>header::before{background:var(--rooted-ai-cosmos-accent,var(--rooted-ai-view-accent,#b678ff));box-shadow:0 0 12px var(--vw-accent)}
 @media (max-width:900px){html[data-ai-style=cosmos] body.vw-on .vw-side{width:210px}html[data-ai-style=cosmos] body.vw-on .vw-tools{grid-template-columns:1fr}}
