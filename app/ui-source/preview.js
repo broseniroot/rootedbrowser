@@ -487,6 +487,18 @@
         { role: "tool", callId: "t2", name: "askUser", args: { question: "Какой класс подойдёт?" }, pending: true },
       ];
       base.waiting = { question: "Нашёл 6 утренних поездов. Какой класс подойдёт?", options: ["Купе", "Плацкарт", "Сидячий"], feedbackId: "f1", callId: "t2", item: { id: "q1", text: "Найди билеты", providerId: "demo", model: "gpt-4.1", mode: "full" }, createdAt: now };
+    } else if (kind === "tools") {
+      // Steps between tool calls with thinking — how a real agent turn looks.
+      base.title = "Факты обо мне";
+      const think = (text, reasoning, calls) => ({ role: "assistant", text, reasoningText: reasoning, calls, kind: "openai", providerId: "demo", model: "gpt-4.1" });
+      base.messages = [
+        u("расскажи обо мне факты"),
+        think("Посмотрю, что есть в памяти чата о тебе.", "Нужно проверить память чата.", [{ id: "m1", name: "snapshot", args: { task: "Просмотр памяти чата", url: "rooted://memory" } }]),
+        tool("m1", "snapshot", { task: "Просмотр памяти чата", url: "rooted://memory" }, { title: "Файлы памяти" }),
+        think("", "Памяти мало, прочитаю траекторию.", [{ id: "m2", name: "snapshot", args: { task: "Чтение траектории чата", url: "rooted://memory/log" } }]),
+        tool("m2", "snapshot", { task: "Чтение траектории чата", url: "rooted://memory/log" }, { title: "Читаю память" }),
+        { ...a("В памяти чата никаких фактов о тебе не хранится — только лог инструментальных вызовов. Проверю, что можно узнать из текущего окружения."), reasoningText: "Фактов нет." },
+      ];
     } else if (kind === "error") {
       base.title = "Перевод статьи";
       base.messages = [u("Переведи эту статью на русский"), { role: "error", text: "Провайдер вернул 429: превышен лимит запросов. История сохранена — можно повторить или переключиться на запасную модель." }];
@@ -502,7 +514,7 @@
     if (!demo) return undefined;
     if (o.cmd === "aiConfigGet") return { providers: [{ id: "demo", name: "OpenAI", kind: "openai", baseURL: "https://api.openai.com/v1", models: ["gpt-4.1", "gpt-4.1-mini"], enabled: true }] };
     if (o.cmd === "aiChatGet" && /^demo-/.test(o.id || "")) { const d = aiDemoChat(o.id.slice(5)); return { revision: 1, document: d }; }
-    if (o.cmd === "aiChatsList") return { chats: ["dialog", "task", "error", "voice"].map((k, i) => ({ id: "demo-" + k, revision: 1, title: aiDemoChat(k).title, updatedAt: new Date(Date.now() - i * 86400000).toISOString(), agents: k === "task" ? 2 : 0 })) };
+    if (o.cmd === "aiChatsList") return { chats: ["dialog", "tools", "task", "error", "voice"].map((k, i) => ({ id: "demo-" + k, revision: 1, title: aiDemoChat(k).title, updatedAt: new Date(Date.now() - i * 86400000).toISOString(), agents: k === "task" ? 2 : 0 })) };
     if (o.cmd === "aiChatPut" || o.cmd === "aiChatDraft") return { revision: (o.revision || 0) + 1 };
     if (o.cmd === "aiTool" && o.op === "tabs") return { active: 1, tabs: [{ id: 1, title: "ROOTED — браузер", url: "https://rooted.example/" }, { id: 2, title: "Ноутбук B — Яндекс Маркет", url: "https://market.yandex.ru/product/laptop-2" }] };
     if (o.cmd === "aiTool" && o.op === "snapshot") return { url: "https://rooted.example/", title: "ROOTED — браузер", text: "Демо-страница" };

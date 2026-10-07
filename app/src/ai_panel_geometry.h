@@ -19,9 +19,11 @@ struct AIPanelLayout {
   bool sheet = false;          // floating card rises from below the content edge
 };
 inline AIPanelLayout AIPanelLayoutFor(const std::string& style) {
-  if (style == "paper" || style == "graphite") return {kAIPanelFloat, 400, 640, 22, 16, false};
+  // 8.9.10.1: every card rises from below the content edge like «Неон» — the
+  // old 28 px lift popped the card in at full size and read as a glitch.
+  if (style == "paper" || style == "graphite") return {kAIPanelFloat, 400, 640, 22, 16, true};
   if (style == "neon") return {kAIPanelFloat, 390, 720, 36, 16, true};
-  if (style == "editorial") return {kAIPanelFloat, 380, 680, 30, 16, false};
+  if (style == "editorial") return {kAIPanelFloat, 380, 680, 30, 16, true};
   if (style == "glass" || style == "cosmos" || style == "studio") return {kAIPanelOverlay, 0, 0, 0, 0, false};
   return {};
 }

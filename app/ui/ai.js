@@ -185,6 +185,9 @@
     });
     return { blobs, media, commit() { for (const mark of marks) mark(); } };
   }
+  // Unsaved changes (a debounced save or draft is pending): switching chats
+  // flushes only these instead of re-saving (and re-sorting) every time.
+  let pendingSave = false, pendingDraft = false;
   function persist(now = false, target = chat) {
     // §5.11: a temporary chat lives only in memory until the panel closes.
     if (target.temporary) return Promise.resolve();
@@ -198,7 +201,9 @@
       return Promise.resolve();
     clearTimeout(saveTimer);
     clearTimeout(draftTimer);
+    pendingDraft = false;
     const commit = () => {
+      pendingSave = false;
       saveChain = saveChain
         .catch(() => {})
         .then(async () => {
@@ -223,13 +228,15 @@
         .catch((e) => {target.persistenceError=e.message;note("Не сохранено: " + e.message);});
       return saveChain;
     };
+    if (!now) pendingSave = true;
     return now ? commit() : (saveTimer = setTimeout(commit, 350));
   }
   function persistDraft() {
     clearTimeout(draftTimer);
     if(chat.temporary)return;
-    const target=chat;
+    const target=chat;pendingDraft=true;
     draftTimer=setTimeout(()=>{
+      pendingDraft=false;
       if(!target.revision){persist(true,target);return;}
       saveChain=saveChain.catch(()=>{}).then(async()=>{
         target.updatedAt=new Date().toISOString();
@@ -256,7 +263,17 @@
     const ratio = Math.min(1, used / total), percent = Math.round(ratio * 100);
     const meter = $("contextMeter");
     meter.style.setProperty("--context-progress", percent + "%");
-    meter.setAttribute("aria-valuenow", String(percent)); meter.title = detail || `${percent}% контекста`;
+    // No native tooltip (it opened far from the panel): the usage line lives
+    // in the context popover next to the meter.
+    meter.setAttribute("aria-valuenow", String(percent)); meter.removeAttribute("title");
+    meter.setAttribute("aria-label", detail || `${percent}% контекста`);
+    const pop = $("contextPopover");
+    if (pop) {
+      let line = pop.querySelector(".context-usage");
+      if (!line) { line = document.createElement("p"); line.className = "context-usage"; pop.prepend(line); }
+      const text = `Контекст: ≈ ${Math.round(used).toLocaleString("ru-RU")} / ${total.toLocaleString("ru-RU")} токенов · ${percent}%`;
+      if (line.textContent !== text) line.textContent = text;
+    }
   }
   function refreshContextMeter() {
     const meta = selection().meta, total = Number(meta?.context) || 128000;
@@ -666,6 +683,7 @@
     view.render(chat.messages, {
       display: $("displayMode").value || "smooth",
       active: !!active,
+      settle: restoring,
     });
     renderPlan();renderRecovery();renderUsage();renderWaiting();refreshContextMeter();
     renderSubagents(null);chatFlags();orb();studioRender();
@@ -2839,7 +2857,7 @@
         const title=document.createElement("strong"),meta=document.createElement("span");title.textContent=x.title||"Новый диалог";meta.className="saved-chat-meta";
         const date=new Date(x.updatedAt||'');const liveX=liveChat(x.id);meta.textContent=[x.id===chat.id?"Текущий диалог":"",liveX?(runs.has(liveX)?"Выполняется":"Ждёт ответа"):"",Number.isFinite(+date)?date.toLocaleDateString('ru-RU',{day:'numeric',month:'short'}):"Сохранён локально"].filter(Boolean).join(" · ");open.append(title,meta);
         if(x.snippet){const snippet=document.createElement('span');snippet.className='saved-chat-snippet';snippet.textContent=x.snippet.slice(0,160);open.append(snippet);}
-        open.onclick=async()=>{try{await persist(true);const live=liveChat(x.id);if(live){showLiveChat(live);$("chatDrawer").hidden=true;return;}const r=await rpc({cmd:"aiChatGet",id:x.id});restoreChat(r.document,x.id,r.revision);$("chatDrawer").hidden=true;}catch(e){$("historyStatus").textContent=e.message;}};
+        open.onclick=async()=>{try{if(pendingSave||pendingDraft||active||chat.waiting)await persist(true);const live=liveChat(x.id);if(live){showLiveChat(live);$("chatDrawer").hidden=true;return;}const r=await rpc({cmd:"aiChatGet",id:x.id});restoreChat(r.document,x.id,r.revision);$("chatDrawer").hidden=true;}catch(e){$("historyStatus").textContent=e.message;}};
         const rename=document.createElement("button");rename.innerHTML='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m15 4 5 5-11 11H4v-5ZM13 6l5 5"/></svg>';rename.title="Переименовать";rename.setAttribute("aria-label","Переименовать диалог");rename.onclick=()=>renameSaved(x);
         const del=document.createElement("button");RootedUI.buttonIcon(del,"trash");del.title="Удалить диалог";del.setAttribute("aria-label","Удалить диалог");del.onclick=async()=>{try{if(liveChat(x.id)){$("historyStatus").textContent="Сначала остановите задачу в этом диалоге.";return;}if(!await confirmDelete("Удалить «"+(x.title||"Диалог")+"»?"))return;await rpc({cmd:"aiChatDelete",id:x.id,revision:x.revision});if(chat.id===x.id){chat=S.fresh();contextAttachments=[];imageAttachments=[];pageContextEnabled=true;showAttachments();updatePageContextUI();$("prompt").value="";renderMessages();renderQueue();}listHistory();}catch(e){$("historyStatus").textContent=e.message;}};
         row.append(open,rename,del);list.append(row);
@@ -2854,6 +2872,7 @@
     $("prompt").value=chat.draft||"";$("mode").value=chat.preferences?.mode||"full";$("displayMode").value=chat.preferences?.display||"smooth";
     renderMessages();renderQueue();renderWaiting();renderPlan();busy();models();note(active?"Задача этого диалога выполняется":"Диалог ждёт вашего ответа");
   }
+  var restoring=false;
   function restoreChat(doc,id,revision){
     if(feedbackMutations.has(chat)){note("Wait for the clarification to finish saving.");return;}
     chat={...S.fresh(),...doc,id,revision};if(!chat.waiting)S.finishTools(chat.messages);
@@ -2862,7 +2881,7 @@
     paused=!!chat.queue.length;contextAttachments=chat.draftContext||[];imageAttachments=chat.draftImages||[];pageContextEnabled=chat.draftPageContext!==false;showAttachments();updatePageContextUI();
     $("prompt").value=chat.draft||"";$("mode").value=chat.preferences.mode||"full";$("displayMode").value=chat.preferences.display||"smooth";
     syncActive();
-    renderMessages();renderQueue();renderWaiting();renderPlan();busy();models();note("Диалог восстановлен; очередь продолжится только по нажатию.");
+    restoring=true;try{renderMessages();}finally{restoring=false;}renderQueue();renderWaiting();renderPlan();busy();models();note("Диалог восстановлен; очередь продолжится только по нажатию.");
   }
   $("chatDataOpen").onclick=async()=>{try{await persist(true);await rpc({cmd:"aiChatsOpenFolder"});}catch(e){note("Папка данных чатов: "+e.message);}};
   $("historyOpen").onclick=async()=>{
@@ -2903,7 +2922,7 @@
       ))
     )
       return;
-    clearTimeout(saveTimer);clearTimeout(draftTimer);
+    clearTimeout(saveTimer);clearTimeout(draftTimer);pendingSave=pendingDraft=false;
     await saveChain;
     await rpc({ cmd: "aiChatsClear" });
     chat = S.fresh();contextAttachments=[];imageAttachments=[];pageContextEnabled=true;showAttachments();updatePageContextUI();
@@ -3114,17 +3133,48 @@
     if(studioWidth!==agentOptions.width){studioWidth=agentOptions.width;rpc({cmd:"aiResize",width:agentOptions.width}).catch(()=>{});}
     if(list){studioChatsAt=0;studioRender();}
   }
+  // The dialog list is reconciled in place: the order is fixed while the panel
+  // is open (new chats go on top), rows are reused, the scroll stays put.
+  // Rebuilding and re-sorting by updatedAt on every switch made it jump.
+  let studioOpenSerial=0;
+  async function studioOpen(id,b){
+    if(id===chat.id)return;
+    const serial=++studioOpenSerial,host=$("studioChats");
+    for(const o of host.querySelectorAll(".studio-chat"))o.classList.toggle("current",o===b);
+    try{
+      const save=(pendingSave||pendingDraft||active||chat.waiting)?persist(true):null;
+      const live=liveChat(id);if(live){await save;showLiveChat(live);return;}
+      const g=await rpc({cmd:"aiChatGet",id});await save;
+      if(serial!==studioOpenSerial)return;
+      restoreChat(g.document,id,g.revision);studioRender();
+    }catch(e){note(e.message);studioRender();}
+  }
   async function studioChats(){
     if(Date.now()-studioChatsAt<4000)return;studioChatsAt=Date.now();
     const host=$("studioChats");
     try{
-      const r=await rpc({cmd:"aiChatsList",q:""});host.replaceChildren();
-      for(const x of (r.chats||[]).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,40)){
-        const b=document.createElement("button");b.type="button";b.className="studio-chat";b.classList.toggle("current",x.id===chat.id);b.dataset.id=x.id;
-        const t=document.createElement("span");t.textContent=x.title||"Новый диалог";b.append(t);
-        if(x.agents>0){const a=document.createElement("small");a.textContent="агентов: "+x.agents;b.append(a);}
-        b.onclick=async()=>{try{await persist(true);const live=liveChat(x.id);if(live){showLiveChat(live);return;}const g=await rpc({cmd:"aiChatGet",id:x.id});restoreChat(g.document,x.id,g.revision);studioChatsAt=0;studioRender();}catch(e){note(e.message);}};
-        host.append(b);
+      const r=await rpc({cmd:"aiChatsList",q:""});
+      const sorted=(r.chats||[]).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,40);
+      const rows=new Map([...host.querySelectorAll(".studio-chat")].map(b=>[b.dataset.id,b]));
+      const known=sorted.filter(x=>rows.has(x.id)),fresh=sorted.filter(x=>!rows.has(x.id));
+      const pos=new Map([...rows.keys()].map((id,i)=>[id,i]));
+      known.sort((a,b)=>pos.get(a.id)-pos.get(b.id));
+      const order=rows.size?[...fresh,...known]:sorted;
+      host.querySelector(".studio-empty")?.remove();
+      const keep=new Set(order.map(x=>x.id));
+      for(const [id,b] of rows)if(!keep.has(id))b.remove();
+      let prev=null;
+      for(const x of order){
+        let b=rows.get(x.id);
+        if(!b){b=document.createElement("button");b.type="button";b.className="studio-chat";b.dataset.id=x.id;b.append(document.createElement("span"));b.onclick=()=>studioOpen(b.dataset.id,b);}
+        const title=x.title||"Новый диалог";if(b.firstChild.textContent!==title)b.firstChild.textContent=title;
+        const agents=x.agents>0?"агентов: "+x.agents:"";let small=b.querySelector("small");
+        if(agents&&!small){small=document.createElement("small");b.append(small);}
+        if(small){if(agents){if(small.textContent!==agents)small.textContent=agents;}else small.remove();}
+        b.classList.toggle("current",x.id===chat.id);
+        const want=prev?prev.nextSibling:host.firstChild;
+        if(want!==b)host.insertBefore(b,want);
+        prev=b;
       }
       if(!host.children.length){const p=document.createElement("p");p.className="studio-empty";p.textContent="Диалоги появятся здесь";host.append(p);}
     }catch(e){host.textContent=e.message;}

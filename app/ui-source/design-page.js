@@ -297,7 +297,17 @@
     }
   }
   function bindAiViewControls() {
-    const toggle = $("aiViewThemeAccent"), reset = $("aiViewReset");
+    const toggle = $("aiViewThemeAccent"), reset = $("aiViewReset"), pick = $("aiViewStyle");
+    // The view itself is chosen here too (same setting as «Оформление»).
+    if (pick) {
+      const current = () => String(window.RootedPreferences?.aiChatStyle || document.documentElement.dataset.aiStyle || "base");
+      pick.value = current();
+      pick.onchange = async () => {
+        try { await R.query({ cmd: "setSetting", k: "aiChatStyle", v: pick.value }); status("Вид ИИ-чата: " + (pick.selectedOptions[0]?.textContent || pick.value), false, 1600); }
+        catch (e) { status(e.message, true); pick.value = current(); }
+      };
+      addEventListener("rooted-preferences", () => { const v = current(); if (pick.value !== v) pick.value = v; });
+    }
     if (toggle) toggle.onchange = () => change("token.aiViewThemeAccent", () => {
       for (const [key, value] of Object.entries(AI_VIEW_THEME_ACCENT)) {
         if (toggle.checked) draft.tokens[key] = value;

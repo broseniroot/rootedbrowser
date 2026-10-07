@@ -92,6 +92,36 @@ class AiStyles(unittest.TestCase):
         api = read("ui-source/design-api.js")
         self.assertIn('`--rooted-${token.replace(/[A-Z]/g, (x) => "-" + x.toLowerCase())}`', api)
 
+    def test_base_controls_follow_the_view(self):
+        # 8.9.10.1: base controls inside a view use the view's palette and shape.
+        views_css, views_js = read("ui-source/ai-views.css"), read("ui-source/ai-views.js")
+        for need in ["--raised:color-mix(in srgb,var(--vw-text) 7%,transparent)", "--accent-soft:", "color-scheme:light", "color-scheme:dark",
+                     "body.ai-shell .rooted-select-option{grid-template-columns:minmax(0,1fr) 16px}", "body.ai-shell .picker-temp{",
+                     "body.ai-shell .picker-provider>.provider-letter{", "body.vw-on .model-popover", "body.vw-on .tool-row",
+                     "body.vw-on .model-thinking>summary", "body.vw-on #contextPopover{left:var(--vw-cp-x", "vw-collapsed"]:
+            self.assertIn(need, views_css, need)
+        self.assertNotIn('class: "vw-collapse", html: ICON.collapse, "aria-hidden"', views_js)
+        self.assertIn('h("button", { type: "button", class: "vw-collapse"', views_js)
+        self.assertIn("function placeContext()", views_js)
+        self.assertEqual(read("ui/ai-views.js"), views_js)
+        # opening a chat paints old replies at once and keeps the list order
+        ai, view = read("ui-source/ai.js"), read("ui-source/chat-view.js")
+        self.assertIn("settle: restoring", ai)
+        self.assertIn("(settle && !m.incomplete)", view)
+        self.assertIn("async function studioOpen(id,b)", ai)
+        self.assertNotIn('const r=await rpc({cmd:"aiChatsList",q:""});host.replaceChildren();', ai)
+        self.assertIn('meter.removeAttribute("title")', ai)
+        # every floating card rises from below like «Неон»
+        geo = read("src/ai_panel_geometry.h")
+        for s in ["paper", "graphite", "neon", "editorial"]:
+            self.assertRegex(geo, r'style == "' + s + r'"[^;]*kAIPanelFloat, \d+, \d+, \d+, \d+, true\}', s)
+        # the view is chosen in «Дизайн» too (same setting)
+        html, page = read("ui-source/design.html"), read("ui-source/design-page.js")
+        self.assertIn('id="aiViewStyle" data-ui-choice="cards" data-art-prefix="ai-"', html)
+        for s in STYLES:
+            self.assertIn('<option value="' + s + '">', html.split('id="aiViewStyle"', 1)[1].split("</select>", 1)[0], s)
+        self.assertIn('R.query({ cmd: "setSetting", k: "aiChatStyle", v: pick.value })', page)
+
     def test_settings_validation(self):
         storage = read("src/storage.cc")
         for key in ["aiChatStyle", "aiSmoothText", "aiFollowups", "aiQuickActions", "aiVoiceReview", "aiVoiceModel", "aiVoiceLang"]:

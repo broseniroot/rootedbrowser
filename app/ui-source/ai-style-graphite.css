@@ -59,3 +59,8 @@ html[data-ai-style=graphite] body.vw-on .vw-bar-l{flex:1 1 auto}
 html[data-ai-style=graphite] body.vw-on .vw-bar-r{flex:none;gap:2px}
 html[data-ai-style=graphite] body.vw-on .vw-bar-r>*{flex:none}
 html[data-ai-style=graphite] body.vw-on .vw-bar-r #personalizeToggle{margin-right:2px;padding:0 6px 0 4px;gap:6px;font-size:13px}
+/* 8.9.10.1: the title keeps «Новый чат» readable next to the switch */
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #personalizeToggle>svg{position:absolute;width:0;height:0;overflow:hidden}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #personalizeToggle{padding:0 4px;gap:6px;font-size:12.5px}
+html[data-ai-style=graphite] body.vw-on .vw-bar{padding:0 8px 0 14px}
+html[data-ai-style=graphite] body.vw-on .vw-title-btn{gap:2px;padding-inline:2px}
