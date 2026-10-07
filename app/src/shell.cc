@@ -23,8 +23,11 @@ void RootedRefreshTaskbarIcon(HWND hwnd);
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
+#include <vector>
 #include <cstdio>
 #include <regex>
+#include <set>
 #include "ai.h"
 
 #include <fstream>
@@ -44,7 +47,11 @@ void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "include/base/cef_callback.h"
 #include "include/cef_parser.h"
 #include "include/cef_task.h"
+#include "include/cef_urlrequest.h"
 #include "include/wrapper/cef_closure_task.h"
+#if defined(ROOTED_HAS_CODEC_HOST)
+#include "codec_bridge.h"
+#endif
 
 int64_t RootedShell::next_id_ = 1;
 int RootedShell::g_pendingImports = 0;
@@ -185,18 +192,55 @@ std::string NormalizeUrl(const std::string& in) {
 // ---------------------------------------------------------------------------
 // UIClient
 
+bool RootedRouteUiPopup(RootedShell* shell, CefRefPtr<CefBrowser> browser,
+                        CefRefPtr<CefFrame> frame, const std::string& url,
+                        CefLifeSpanHandler::WindowOpenDisposition disposition,
+                        bool user_gesture) {
+  CEF_REQUIRE_UI_THREAD();
+  if (!shell || url.empty()) return true;
+  if (disposition == CEF_WOD_SAVE_TO_DISK || disposition == CEF_WOD_IGNORE_ACTION) return true;
+  if (RootedIsExternalProtocol(url)) {
+    RootedRequestExternalProtocol(shell->NativeWindow(), 0, browser, frame, url, user_gesture);
+    return true;
+  }
+  CefURLParts parts;
+  if (!CefParseURL(url, parts)) return true;
+  const std::string scheme = CefString(&parts.scheme).ToString();
+  // Только по действию пользователя: скрипт служебной страницы без клика
+  // вкладки не открывает.
+  if (!user_gesture || (scheme != "http" && scheme != "https" && scheme != "rooted")) return true;
+  shell->NewTab(url, disposition != CEF_WOD_NEW_BACKGROUND_TAB);
+  return true;
+}
+
+// E3 (8.9.9.9): «Масштаб интерфейса». Every trusted UI browser gets the same
+// CEF zoom level; native geometry uses RootedUiDpi() so the CSS px the UI
+// reports and the pixel rects ROOTED lays out stay in step. Websites are
+// never touched (their own Ctrl +/- zoom is separate).
+void RootedApplyUiZoom(CefRefPtr<CefBrowser> browser) {
+  if (!browser || !browser->GetHost()) return;
+  const double level = RootedUiZoomLevel();
+  if (std::fabs(browser->GetHost()->GetZoomLevel() - level) > 0.001)
+    browser->GetHost()->SetZoomLevel(level);
+}
+
 void UIClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
+  // Попап этого клиента никогда не должен стать интерфейсом окна.
+  if (browser && browser->IsPopup()) { browser->GetHost()->CloseBrowser(true); return; }
   shell_->AttachUi(browser);
+  RootedApplyUiZoom(browser);
 }
 
 void UIClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
+  if (browser && browser->IsPopup()) return;
   shell_->OnUiClosed(browser);
 }
 
-void UIClient::OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int) {
+void UIClient::OnLoadEnd(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int) {
   CEF_REQUIRE_UI_THREAD();
+  if (frame && frame->IsMain()) RootedApplyUiZoom(browser);
 }
 
 bool UIClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
@@ -243,6 +287,10 @@ void ContentClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   shell_->CancelBrowserImports(browser->GetIdentifier());
   RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
   AiTabClosing(browser->GetIdentifier());
+  RootedShell::DownloadSourceClosed(browser);
+#if defined(ROOTED_HAS_CODEC_HOST)
+  RootedCodecBrowserGone(browser->GetIdentifier());
+#endif
   shell_->OnTabClosed(browser);
 }
 
@@ -479,6 +527,9 @@ void ContentClient::OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser,
   CEF_REQUIRE_UI_THREAD();
   RootedExternalProtocolInvalidate(shell_->NativeWindow());
   RootedPasswordManagerCancelForBrowser(browser->GetIdentifier());
+#if defined(ROOTED_HAS_CODEC_HOST)
+  RootedCodecBrowserGone(browser->GetIdentifier());
+#endif
   shell_->ContentRendererTerminated(browser);
 }
 
@@ -530,6 +581,9 @@ bool ContentClient::OnProcessMessageReceived(
     CefRefPtr<CefFrame> frame,
     CefProcessId source_process,
     CefRefPtr<CefProcessMessage> message) {
+#if defined(ROOTED_HAS_CODEC_HOST)
+  if (RootedCodecBrowserMessage(browser, frame, source_process, message)) return true;
+#endif
   if (RootedPasswordManagerBrowserMessage(browser, frame, source_process, message,
       shell_->NativeWindow(), PasswordActiveResolver(shell_->NativeWindow()))) return true;
   return shell_->HandleUiMessage(browser, frame, source_process, message);
@@ -538,9 +592,9 @@ bool ContentClient::OnProcessMessageReceived(
 // ---------------------------------------------------------------------------
 // Reusable custom network-error surface.
 bool ErrorOverlayClient::OnPreKeyEvent(CefRefPtr<CefBrowser>,const CefKeyEvent& event,CefEventHandle,bool*){CEF_REQUIRE_UI_THREAD();return shell_->HandleGlobalKey(event);}
-void ErrorOverlayClient::OnAfterCreated(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();shell_->AttachErrorOverlay(browser);}
+void ErrorOverlayClient::OnAfterCreated(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();shell_->AttachErrorOverlay(browser);RootedApplyUiZoom(browser);}
 void ErrorOverlayClient::OnBeforeClose(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();shell_->OnErrorOverlayClosed(browser);}
-void ErrorOverlayClient::OnLoadEnd(CefRefPtr<CefBrowser>,CefRefPtr<CefFrame> frame,int){CEF_REQUIRE_UI_THREAD();if(frame&&frame->IsMain())shell_->ErrorOverlayReady();}
+void ErrorOverlayClient::OnLoadEnd(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> frame,int){CEF_REQUIRE_UI_THREAD();if(frame&&frame->IsMain()){RootedApplyUiZoom(browser);shell_->ErrorOverlayReady();}}
 bool ErrorOverlayClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame> f,CefProcessId p,CefRefPtr<CefProcessMessage> m){return shell_->HandleUiMessage(b,f,p,m);}
 
 // ---------------------------------------------------------------------------
@@ -549,6 +603,7 @@ bool ErrorOverlayClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> b,CefRef
 void ConfirmClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
   shell_->AttachOverlay(browser);
+  RootedApplyUiZoom(browser);
 }
 
 void ConfirmClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
@@ -587,7 +642,7 @@ void RootedShell::PushDownloadEvent(const std::string& json) {
   // Storage is shared across windows; progress and controls must be shared too.
   auto value=CefParseJSON(json,JSON_PARSER_RFC);
   auto data=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;
-  int active=0;for(const auto& [hwnd,shell]:g_shells)if(shell&&!shell->closing_&&shell->download_client_)active+=static_cast<int>(shell->download_client_->live.size());
+  const int active=ActiveDownloads();  // process-wide registry, interrupted rows excluded
   if(data)data->SetInt("active",active);
   const std::string eventJson=data?CefWriteJSON(value,JSON_WRITER_DEFAULT):json;
   for(const auto& [hwnd,shell]:g_shells){
@@ -618,6 +673,7 @@ void RootedShell::OpenDownload(int id) {
 void MenuClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
   shell_->AttachMenu(browser);
+  RootedApplyUiZoom(browser);
 }
 
 void MenuClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
@@ -638,6 +694,7 @@ bool MenuClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
 void SessionClient::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
   shell_->AttachSession(browser);
+  RootedApplyUiZoom(browser);
 }
 
 void SessionClient::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
@@ -750,6 +807,130 @@ bool UiCommandHandler::HandleImport(CefRefPtr<CefBrowser> browser,
   if (importing && !state->closing && entry->callback) state->latest[browser_id] = entry;
   return true;
 }
+
+// F2 (8.9.9.9): AI tool attachMedia — the browser downloads the media the
+// model wants to show, so the chat never hot-links third-party URLs. HTTPS
+// only, no cookies or stored credentials (UR_FLAG_ALLOW_STORED_CREDENTIALS
+// is deliberately absent), no referrer, no cache, redirects are returned to
+// the caller (which re-checks the target), 16 MB and image/video/audio only.
+namespace {
+constexpr size_t kAiMediaMaxBytes = 16u * 1024u * 1024u;
+std::string AiMediaMime(std::string mime) {
+  const size_t semi = mime.find(';');
+  if (semi != std::string::npos) mime.resize(semi);
+  while (!mime.empty() && mime.back() == ' ') mime.pop_back();
+  std::transform(mime.begin(), mime.end(), mime.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  static const std::set<std::string> allowed = {
+      "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp",
+      "video/mp4", "video/webm", "video/ogg", "video/quicktime",
+      "audio/mpeg", "audio/mp4", "audio/aac", "audio/ogg", "audio/wav", "audio/x-wav",
+      "audio/webm", "audio/flac"};
+  return allowed.count(mime) ? mime : std::string();
+}
+bool AiMediaHostAllowed(const std::string& url) {
+  CefURLParts parts;
+  if (!CefParseURL(url, parts)) return false;
+  if (CefString(&parts.scheme).ToString() != "https") return false;
+  std::string host = CefString(&parts.host).ToString();
+  std::transform(host.begin(), host.end(), host.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  if (host.empty() || host == "localhost" || host.find('[') != std::string::npos ||
+      host.find(':') != std::string::npos)
+    return false;
+  if (host.size() > 6 && host.compare(host.size() - 6, 6, ".local") == 0) return false;
+  if (host.size() > 9 && host.compare(host.size() - 9, 9, ".internal") == 0) return false;
+  // Private/loopback IPv4 literals: the model must not probe the LAN.
+  int a = -1, b = -1, c = -1, d = -1;
+  char tail = 0;
+  if (std::sscanf(host.c_str(), "%d.%d.%d.%d%c", &a, &b, &c, &d, &tail) == 4) {
+    if (a == 10 || a == 127 || a == 0 || (a == 169 && b == 254) ||
+        (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) ||
+        (a == 100 && b >= 64 && b <= 127) || a >= 224)
+      return false;
+  }
+  return true;
+}
+class AiMediaFetchClient : public CefURLRequestClient {
+ public:
+  explicit AiMediaFetchClient(CefRefPtr<CefMessageRouterBrowserSide::Callback> cb)
+      : cb_(cb) {}
+  void OnRequestComplete(CefRefPtr<CefURLRequest> request) override {
+    if (!cb_) return;
+    auto cb = cb_;
+    cb_ = nullptr;
+    if (too_large_) { cb->Failure(413, "Медиа больше 16 МБ"); return; }
+    CefRefPtr<CefResponse> response = request->GetResponse();
+    if (request->GetRequestStatus() != UR_SUCCESS || !response) {
+      cb->Failure(502, request->GetRequestStatus() == UR_CANCELED
+                           ? "Медиа не загрузилось за 20 секунд"
+                           : "Не удалось загрузить медиа");
+      return;
+    }
+    const int status = response->GetStatus();
+    if (status >= 300 && status < 400) {
+      auto d = CefDictionaryValue::Create();
+      d->SetString("redirect", response->GetHeaderByName("Location"));
+      cb->Success(Json(d));
+      return;
+    }
+    if (status != 200) { cb->Failure(502, "Сервер ответил " + std::to_string(status)); return; }
+    const std::string mime = AiMediaMime(response->GetMimeType().ToString());
+    if (mime.empty()) {
+      cb->Failure(415, "Тип не поддерживается: " + response->GetMimeType().ToString());
+      return;
+    }
+    if (body_.empty()) { cb->Failure(502, "Пустой ответ"); return; }
+    auto d = CefDictionaryValue::Create();
+    d->SetString("mime", mime);
+    d->SetInt("bytes", static_cast<int>(body_.size()));
+    d->SetString("dataUrl", "data:" + mime + ";base64," +
+                                CefBase64Encode(body_.data(), body_.size()).ToString());
+    cb->Success(Json(d));
+  }
+  void OnUploadProgress(CefRefPtr<CefURLRequest>, int64_t, int64_t) override {}
+  void OnDownloadProgress(CefRefPtr<CefURLRequest> r, int64_t current, int64_t total) override {
+    if (total > static_cast<int64_t>(kAiMediaMaxBytes)) { too_large_ = true; r->Cancel(); }
+  }
+  void OnDownloadData(CefRefPtr<CefURLRequest> r, const void* data, size_t size) override {
+    if (too_large_) return;
+    if (size > kAiMediaMaxBytes - body_.size()) { too_large_ = true; r->Cancel(); return; }
+    body_.append(static_cast<const char*>(data), size);
+  }
+  bool GetAuthCredentials(bool, const CefString&, int, const CefString&, const CefString&,
+                          CefRefPtr<CefAuthCallback>) override { return false; }
+
+ private:
+  static std::string Json(CefRefPtr<CefDictionaryValue> d) {
+    auto v = CefValue::Create();
+    v->SetDictionary(d);
+    return CefWriteJSON(v, JSON_WRITER_DEFAULT).ToString();
+  }
+  CefRefPtr<CefMessageRouterBrowserSide::Callback> cb_;
+  std::string body_;
+  bool too_large_ = false;
+  IMPLEMENT_REFCOUNTING(AiMediaFetchClient);
+};
+void AiMediaFetch(const std::string& url,
+                  CefRefPtr<CefMessageRouterBrowserSide::Callback> callback) {
+  if (url.size() > 4096 || !AiMediaHostAllowed(url)) {
+    callback->Failure(-2, "Нужна публичная https-ссылка на медиа");
+    return;
+  }
+  auto request = CefRequest::Create();
+  request->SetURL(url);
+  request->SetMethod("GET");
+  request->SetReferrer("", REFERRER_POLICY_NO_REFERRER);
+  request->SetFlags(UR_FLAG_DISABLE_CACHE | UR_FLAG_STOP_ON_REDIRECT |
+                    UR_FLAG_NO_RETRY_ON_5XX);
+  CefRefPtr<CefURLRequest> live =
+      CefURLRequest::Create(request, new AiMediaFetchClient(callback), nullptr);
+  if (!live) { callback->Failure(502, "Не удалось начать загрузку"); return; }
+  CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefURLRequest> r) {
+    if (r && r->GetRequestStatus() == UR_IO_PENDING) r->Cancel();
+  }, live), 20000);
+}
+}  // namespace
 
 bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
                                CefRefPtr<CefFrame> frame,
@@ -890,7 +1071,7 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
   } else if (cmd == "navigate") {
     shell_->Navigate(dict->GetString("url"));
   } else if (cmd == "newTab") {
-    shell_->NewTab(dict->GetString("url"));
+    shell_->NewTab(dict->GetString("url"), !(dict->HasKey("background") && dict->GetBool("background")));
   } else if (cmd == "closeTab") {
     shell_->CloseTab(dict->GetInt("id"), true);
   } else if (cmd == "activateTab") {
@@ -968,9 +1149,9 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
   } else if (cmd == "openDownload") {
     shell_->OpenDownload(dict->GetInt("id")); callback->Success("{}"); return true;
   } else if (cmd == "downloadRemove") {
-    bool ok=RootedStorage::RemoveDownload(dict->GetInt("id"),dict->GetBool("deleteFile"));if(ok)shell_->PushDownloadEvent("{\"type\":\"download\"}");callback->Success(ok?"{\"removed\":true}":"{\"removed\":false}");return true;
+    const int result=RootedShell::RemoveDownloadRow(dict->GetInt("id"),dict->GetBool("deleteFile"));callback->Success(result>0?"{\"removed\":true}":result<0?"{\"removed\":false,\"active\":true}":"{\"removed\":false}");return true;
   } else if (cmd == "downloadsClear") {
-    RootedStorage::ClearDownloads(dict->GetBool("deleteFiles"));shell_->PushDownloadEvent("{\"type\":\"download\"}");callback->Success("{}");return true;
+    RootedShell::ClearDownloadRows(dict->GetBool("deleteFiles"));callback->Success("{}");return true;
   } else if (cmd == "downloadsOpenFolder") {
     ShellExecuteW(shell_->NativeWindow(),L"open",DownloadsDir().c_str(),nullptr,nullptr,SW_SHOWNORMAL);callback->Success("{}");return true;
   } else if (cmd == "downloadShowInFolder") {
@@ -1034,6 +1215,9 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
     shell_->SettingsChanged();
     callback->Success("{}");
     return true;
+  } else if (cmd == "aiMediaFetch") {
+    AiMediaFetch(dict->GetString("url").ToString(), callback);
+    return true;
   } else if (cmd == "historyRemove") {
     RootedStorage::RemoveVisit(dict->GetString("url"));
     callback->Success("{}");
@@ -1088,7 +1272,7 @@ RootedShell* RootedShell::FindShellForPoint(int screen_x, int screen_y,
   auto* target=ForWindow(hwnd);
   if(!target||target==exclude||target->closing_||IsIconic(hwnd))return nullptr;
   POINT q=p;ScreenToClient(hwnd,&q);RECT r{};GetClientRect(hwnd,&r);
-  return q.x>=0&&q.x<r.right&&q.y>=0&&q.y<MulDiv(64,GetDpiForWindow(hwnd),96)?target:nullptr;
+  return q.x>=0&&q.x<r.right&&q.y>=0&&q.y<MulDiv(64,RootedUiDpi(hwnd),96)?target:nullptr;
 }
 
 RootedShell* RootedShell::OwnerForTab(int64_t id) {
@@ -1269,7 +1453,7 @@ void RootedShell::ApplyFullscreen() {
 void RootedShell::MoveTabOut(int64_t id, int x, int y, bool physical) {
   auto it=Find(id);
   if(!CanDragTab(id)||it==tabs_.end())return;
-  const UINT dpi=GetDpiForWindow(main_window_);
+  const UINT dpi=RootedUiDpi(main_window_);
   POINT p{physical?x:MulDiv(x,dpi,96),physical?y:MulDiv(y,dpi,96)};
   auto* target=FindShellForPoint(p.x,p.y,this);
   if(!target&&tabs_.size()==1){
@@ -1430,7 +1614,7 @@ void RootedShell::PromptRestoreSession(std::vector<std::string> urls) {
 CefRect RootedShell::SessionRect() const {
   // A small DPI-scaled gap separates the banner from chrome and page edges.
   // Keep the native child rectangular: CSS owns the soft card outline.
-  const UINT dpi=main_window_?::GetDpiForWindow(main_window_):96;RECT rc{};if(main_window_)::GetClientRect(main_window_,&rc);
+  const UINT dpi=main_window_?RootedUiDpi(main_window_):96;RECT rc{};if(main_window_)::GetClientRect(main_window_,&rc);
   const RootedDesignGeometry design=RootedDesignCurrentGeometry();
   const CefRect chrome=ChromeRect();
   const bool vertical=design.tabs_position=="left"||design.tabs_position=="right";
@@ -1476,7 +1660,13 @@ void RootedShell::PositionSessionWindow(){
   // 8.9.9.4: a square child of the browser window again (r8 hotfix 7 made it
   // an owned DWM-rounded popup, which showed up before the browser on start /
   // restore). It stays at its rect and the page animates in/out (body.banner-in).
-  ::SetWindowPos(hwnd,nullptr,r.x,r.y,r.width,r.height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+  // Уход (Восстановить / Не нужно / Esc): окно сворачивается к своему верхнему
+  // краю, а полоса в странице прижата к низу окна (common.css banner-out) —
+  // она уезжает вверх под край и гаснет. Открытие не меняется.
+  int height=r.height;
+  if(session_motion_to_<=0&&session_motion_progress_<1.0)
+    height=(std::max)(1,static_cast<int>(std::lround(r.height*(std::max)(0.0,session_motion_progress_))));
+  ::SetWindowPos(hwnd,nullptr,r.x,r.y,r.width,height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
 }
 void RootedShell::BeginSessionMotion(bool show){
   if(!session_browser_||!session_ready_)return;
@@ -1580,7 +1770,7 @@ int RootedShell::ChromeBandH() const {
   const RootedDesignGeometry design=RootedDesignCurrentGeometry();
   const int css=design.tab_height+design.toolbar_height+
     (RootedStorage::Setting("showBar")=="0"?0:design.bookmarks_height);
-  const UINT dpi=main_window_?::GetDpiForWindow(main_window_):96;
+  const UINT dpi=main_window_?RootedUiDpi(main_window_):96;
   return ::MulDiv(css,static_cast<int>(dpi),96);
 }
 CefRect RootedShell::ContentRect() const {
@@ -1600,7 +1790,7 @@ CefRect RootedShell::ChromeRect() const {
   const RootedDesignGeometry design=RootedDesignCurrentGeometry();
   if(design.tabs_position=="top")return CefRect(0,0,rc.right,ToolbarH());
   if(design.tabs_position=="bottom"){const int band=(std::min)(static_cast<int>(rc.bottom),ChromeBandH());return CefRect(0,rc.bottom-band,rc.right,band);}
-  const UINT dpi=main_window_?::GetDpiForWindow(main_window_):96;
+  const UINT dpi=main_window_?RootedUiDpi(main_window_):96;
   const int width=(std::min)(static_cast<int>(rc.right),
     ::MulDiv(design.chrome_width,static_cast<int>(dpi),96));
   return CefRect(design.tabs_position=="right"?rc.right-width:0,0,width,rc.bottom);
@@ -1623,7 +1813,6 @@ void RootedShell::Init(HWND main_window) {
   RootedCancelExitDeadline();
   AiWindowOpened();
   main_window_ = main_window;
-  download_client_ = new DownloadClient(this);
   RegisterShell(main_window_, this);
   RootedTelegramControlSync(main_window_); // Enabled control also works before the AI panel is opened.
   RootedExternalProtocolRegisterWindow(main_window_);
@@ -1647,6 +1836,34 @@ void RootedShell::Init(HWND main_window) {
                                 nullptr)) NoteBrowserCreated();
 }
 
+// 8.9.10.2: rounded region of a floating AI card, visible rows only. Each row
+// is one rectangle inset by rooted::AICornerInset, so the four corners step
+// the same way and follow the CSS border-radius of the card (r = 0: a plain cut).
+static HRGN RootedRoundRegion(int w,int h,int r,int visible_h) {
+  if(w<=0||h<=0)return nullptr;
+  r=(std::max)(0,(std::min)(r,(std::min)(w,h)/2));
+  const int vh=(std::max)(0,(std::min)(visible_h,h));
+  std::vector<RECT> rows;
+  const auto add=[&](int y0,int y1,int inset){
+    if(y1<=y0)return;
+    if(!rows.empty()&&rows.back().left==inset&&rows.back().bottom==y0){rows.back().bottom=y1;return;}
+    rows.push_back(RECT{inset,y0,w-inset,y1});
+  };
+  int y=0;
+  for(;y<(std::min)(r,vh);++y)add(y,y+1,rooted::AICornerInset(r,y));
+  const int mid=(std::min)(vh,h-r);
+  if(mid>y){add(y,mid,0);y=mid;}
+  for(;y<vh;++y)add(y,y+1,rooted::AICornerInset(r,h-1-y));
+  if(rows.empty())return CreateRectRgn(0,0,0,0);
+  std::vector<char> data(sizeof(RGNDATAHEADER)+rows.size()*sizeof(RECT));
+  auto* rd=reinterpret_cast<RGNDATA*>(data.data());
+  rd->rdh.dwSize=sizeof(RGNDATAHEADER);rd->rdh.iType=RDH_RECTANGLES;
+  rd->rdh.nCount=static_cast<DWORD>(rows.size());rd->rdh.nRgnSize=static_cast<DWORD>(rows.size()*sizeof(RECT));
+  rd->rdh.rcBound=RECT{0,0,w,vh};
+  memcpy(rd->Buffer,rows.data(),rows.size()*sizeof(RECT));
+  return ExtCreateRegion(nullptr,static_cast<DWORD>(data.size()),rd);
+}
+
 void RootedShell::Layout() {
   if (!main_window_ || !::IsWindow(main_window_)) return;
   RECT rc; ::GetClientRect(main_window_, &rc);
@@ -1663,11 +1880,17 @@ void RootedShell::Layout() {
   const int zoomed = ::IsZoomed(main_window_) ? 1 : 0;
   if (zoomed != last_zoom_) { last_zoom_ = zoomed; SendWinState(); }
   const int available=(std::max)(0,content_right-content_left);
-  const int min_content=::MulDiv(320,::GetDpiForWindow(main_window_),96);
+  const int min_content=::MulDiv(320,RootedUiDpi(main_window_),96);
   const int max_panel=(std::max)(0,available-min_content);
   const bool show_ai = (ai_visible_ || ai_motion_active_) && !fullscreen;
-  const int panel_target=(std::min)(::MulDiv(ai_width_,::GetDpiForWindow(main_window_),96),max_panel);
-  const int panel_w=show_ai?static_cast<int>(std::lround(panel_target*(std::max)(0.0,(std::min)(1.0,ai_motion_progress_)))):0;
+  const int panel_target=(std::min)(::MulDiv(ai_width_,RootedUiDpi(main_window_),96),max_panel);
+  // AI-CHAT-STYLES-PLAN §10: «Вид ИИ-чата» decides the window shape. Only the
+  // dock («Базовый») takes width from the page; a floating card and an overlay
+  // lie over the full-width page.
+  const rooted::AIPanelLayout ai_layout=rooted::AIPanelLayoutFor(RootedStorage::Setting("aiChatStyle"));
+  const bool ai_dock=ai_layout.mode==rooted::kAIPanelDock;
+  const double ai_progress=(std::max)(0.0,(std::min)(1.0,ai_motion_progress_));
+  const int panel_w=show_ai&&ai_dock?static_cast<int>(std::lround(panel_target*ai_progress)):0;
   // Keep an exiting popup alive until the renderer acknowledges its final frame.
   // Never reveal a newly-created popup before its themed document is ready.
   const auto toolbar_shown=[](CefRefPtr<CefBrowser> b,bool ready,bool visible){
@@ -1680,7 +1903,7 @@ void RootedShell::Layout() {
       chrome.x,chrome.y,fullscreen?0:chrome.width,fullscreen?0:chrome.height,SWP_NOZORDER|SWP_NOACTIVATE);
   auto set_surface_geometry = [&](CefRefPtr<CefBrowser> browser, int x, int y) {
     if (!browser || !browser->GetMainFrame() || !browser->GetMainFrame()->IsValid()) return;
-    const UINT dpi = ::GetDpiForWindow(main_window_);
+    const UINT dpi = RootedUiDpi(main_window_);
     const int css_w = ::MulDiv(w, 96, dpi), css_h = ::MulDiv(h, 96, dpi);
     const int css_x = ::MulDiv(x, 96, dpi), css_y = ::MulDiv(y, 96, dpi);
     const std::string js = "try{const s=document.documentElement.style;s.setProperty('--rooted-window-width','" + std::to_string(css_w) + "px');s.setProperty('--rooted-window-height','" + std::to_string(css_h) + "px');s.setProperty('--rooted-surface-x','" + std::to_string(css_x) + "px');s.setProperty('--rooted-surface-y','" + std::to_string(css_y) + "px')}catch(e){}";
@@ -1697,32 +1920,59 @@ void RootedShell::Layout() {
   const int content_w=(std::max)(0L,page_content.right-page_content.left),content_h=(std::max)(0L,content.bottom-content.top);
   const auto active_hwnd=active?active->GetHost()->GetWindowHandle():nullptr;
   const auto ai_hwnd=ai_browser_?ai_browser_->GetHost()->GetWindowHandle():nullptr;
+  RECT ai_rect{content_right-panel_w,top,content_right-panel_w+panel_target,content_bottom};
+  bool ai_shown=show_ai&&panel_w>0;int ai_visible_h=0;
+  if(ai_layout.mode==rooted::kAIPanelFloat) {
+    const auto f=rooted::AIFloatRect(ai_layout,content_left,top,content_right,content_bottom,RootedUiDpi(main_window_),ai_progress);
+    ai_rect={f.x,f.y,f.x+f.w,f.y+f.h};ai_visible_h=f.visible_h;ai_shown=show_ai&&ai_progress>0.0&&f.w>0&&f.visible_h>0;
+  } else if(ai_layout.mode==rooted::kAIPanelOverlay) {
+    // 8.9.10.2: an opaque overlay shown at once hid the page in one frame and
+    // its CSS fade showed a flat surface — it now rises like the «Неон» card.
+    const auto f=rooted::AIOverlayRect(content_left,top,content_right,content_bottom,ai_progress);
+    ai_rect={f.x,f.y,f.x+f.w,f.y+f.h};ai_visible_h=f.visible_h;ai_shown=show_ai&&ai_progress>0.0&&f.w>0&&f.visible_h>0;
+  }
+  const int ai_w=(std::max)(0L,ai_rect.right-ai_rect.left),ai_h=(std::max)(0L,ai_rect.bottom-ai_rect.top);
   HDWP motion_batch=::BeginDeferWindowPos(2);
   if(active_hwnd&&motion_batch)motion_batch=::DeferWindowPos(motion_batch,active_hwnd,nullptr,
       content.left,content.top,content_w,content_h,SWP_NOZORDER|SWP_NOACTIVATE);
   if(ai_hwnd&&show_ai&&motion_batch)motion_batch=::DeferWindowPos(motion_batch,ai_hwnd,HWND_TOP,
-      content_right-panel_w,top,panel_target,(std::max)(0,content_bottom-top),SWP_NOACTIVATE);
+      ai_rect.left,ai_rect.top,ai_w,ai_h,SWP_NOACTIVATE);
   const bool positioned=motion_batch&&::EndDeferWindowPos(motion_batch);
   if(!positioned) {
     if(active_hwnd)::SetWindowPos(active_hwnd,nullptr,content.left,content.top,content_w,content_h,SWP_NOZORDER|SWP_NOACTIVATE);
-    if(ai_hwnd&&show_ai)::SetWindowPos(ai_hwnd,HWND_TOP,content_right-panel_w,top,panel_target,(std::max)(0,content_bottom-top),SWP_NOACTIVATE);
+    if(ai_hwnd&&show_ai)::SetWindowPos(ai_hwnd,HWND_TOP,ai_rect.left,ai_rect.top,ai_w,ai_h,SWP_NOACTIVATE);
   }
   if(ai_hwnd) {
     // BUGS-r8955 §21: a region rebuilt with bRedraw=TRUE on every 16 ms tick
     // erased the whole panel each frame (visible flashing while it slides).
     // The parent already clips a child at its client edge, so a region is only
     // needed when a right-side vertical tab strip sits beyond content_right.
-    const bool need_clip=show_ai&&content_right<w;
-    const int clip_w=need_clip?panel_w:-1,clip_h=need_clip?(std::max)(0,content_bottom-top):-1;
-    if(ai_clip_width_!=clip_w||ai_clip_height_!=clip_h) {
-      if(!need_clip) {
-        if(SetWindowRgn(ai_hwnd,nullptr,FALSE)) {ai_clip_width_=-1;ai_clip_height_=-1;}
-      } else if(HRGN region=CreateRectRgn(0,0,clip_w,clip_h)) {
-        if(SetWindowRgn(ai_hwnd,region,FALSE)) {ai_clip_width_=clip_w;ai_clip_height_=clip_h;}
-        else DeleteObject(region);
+    // §10: a floating card is a rounded region, cut at the content edge while
+    // it rises; rebuilt only when its size changes, never with bRedraw=TRUE.
+    if(ai_layout.mode!=rooted::kAIPanelDock&&show_ai) {
+      // 8.9.10.2: the card's own row-by-row region (RootedRoundRegion) instead of
+      // CreateRoundRectRgn — even stairs on all corners, matching the CSS radius.
+      const int radius=ai_layout.mode==rooted::kAIPanelFloat?(std::max)(1,rooted::AIPanelPx(ai_layout.radius,RootedUiDpi(main_window_))):0;
+      if(ai_clip_width_!=ai_w||ai_clip_height_!=ai_visible_h||ai_clip_radius_!=radius||ai_clip_full_h_!=ai_h) {
+        HRGN region=RootedRoundRegion(ai_w,ai_h,radius,ai_visible_h);
+        if(region) {
+          if(SetWindowRgn(ai_hwnd,region,FALSE)) {ai_clip_width_=ai_w;ai_clip_height_=ai_visible_h;ai_clip_radius_=radius;ai_clip_full_h_=ai_h;}
+          else DeleteObject(region);
+        }
+      }
+    } else {
+      const bool need_clip=show_ai&&ai_dock&&content_right<w;
+      const int clip_w=need_clip?panel_w:-1,clip_h=need_clip?(std::max)(0,content_bottom-top):-1;
+      if(ai_clip_width_!=clip_w||ai_clip_height_!=clip_h||ai_clip_radius_!=0||ai_clip_full_h_!=-1) {
+        if(!need_clip) {
+          if(SetWindowRgn(ai_hwnd,nullptr,FALSE)) {ai_clip_width_=-1;ai_clip_height_=-1;ai_clip_radius_=0;ai_clip_full_h_=-1;}
+        } else if(HRGN region=CreateRectRgn(0,0,clip_w,clip_h)) {
+          if(SetWindowRgn(ai_hwnd,region,FALSE)) {ai_clip_width_=clip_w;ai_clip_height_=clip_h;ai_clip_radius_=0;ai_clip_full_h_=-1;}
+          else DeleteObject(region);
+        }
       }
     }
-    ::ShowWindow(ai_hwnd,show_ai&&panel_w>0?SW_SHOWNOACTIVATE:SW_HIDE);
+    ::ShowWindow(ai_hwnd,ai_shown?SW_SHOWNOACTIVATE:SW_HIDE);
   }
   if(active)::ShowWindow(active->GetHost()->GetWindowHandle(),error_overlay_visible_?SW_HIDE:SW_SHOWNOACTIVATE);
   if(error_browser_){
@@ -1740,22 +1990,27 @@ void RootedShell::Layout() {
   }else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (downloads_browser_ && downloads_visible_) {
     RootedPopupPlace(main_window_,downloads_browser_->GetHost()->GetWindowHandle(),DownloadsRect());
+    { const CefRect pr=DownloadsRect(); set_surface_geometry(downloads_browser_,pr.x,pr.y); }
   }
   if (shields_browser_ && shields_visible_) {
     RootedPopupPlace(main_window_,shields_browser_->GetHost()->GetWindowHandle(),ShieldsRect());
+    { const CefRect pr=ShieldsRect(); set_surface_geometry(shields_browser_,pr.x,pr.y); }
   }
   RootedOmniboxLayout(this);
   if(menu_browser_&&(menu_visible_||menu_motion_active_)){
     auto r=MenuRect();auto hwnd=menu_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
-    const double p=(std::max)(0.0,(std::min)(1.0,menu_motion_progress_));const int minw=(std::max)(8,::MulDiv(22,::GetDpiForWindow(main_window_),96));const int minh=(std::max)(8,::MulDiv(16,::GetDpiForWindow(main_window_),96));const int rw=minw+static_cast<int>((r.width-minw)*p);const int rh=minh+static_cast<int>((r.height-minh)*p);HRGN region=CreateRoundRectRgn(r.width-rw,0,r.width+1,rh+1,(std::max)(4,static_cast<int>(16*p)),(std::max)(4,static_cast<int>(16*p)));SetWindowRgn(hwnd,region,TRUE);::ShowWindow(hwnd,menu_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
+    // 8.9.9.9 E2: the menu is a small child window; without its offset the
+    // continuous photo/video background could not line up with the window.
+    set_surface_geometry(menu_browser_,r.x,r.y);
+    const double p=(std::max)(0.0,(std::min)(1.0,menu_motion_progress_));const int minw=(std::max)(8,::MulDiv(22,RootedUiDpi(main_window_),96));const int minh=(std::max)(8,::MulDiv(16,RootedUiDpi(main_window_),96));const int rw=minw+static_cast<int>((r.width-minw)*p);const int rh=minh+static_cast<int>((r.height-minh)*p);HRGN region=CreateRoundRectRgn(r.width-rw,0,r.width+1,rh+1,(std::max)(4,static_cast<int>(16*p)),(std::max)(4,static_cast<int>(16*p)));SetWindowRgn(hwnd,region,TRUE);::ShowWindow(hwnd,menu_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(menu_browser_)::ShowWindow(menu_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (overlay_browser_ && overlay_visible_) {
-    RootedPopupPlace(main_window_,overlay_browser_->GetHost()->GetWindowHandle(),CenteredRect(460,240));
+    RootedPopupPlace(main_window_,overlay_browser_->GetHost()->GetWindowHandle(),CenteredRect(460,overlay_height_css_));
   }
 }
 
 CefRect RootedShell::CenteredRect(int w_css, int h_css) const {
-  const UINT dpi = main_window_ ? ::GetDpiForWindow(main_window_) : 96;
+  const UINT dpi = main_window_ ? RootedUiDpi(main_window_) : 96;
   const int scale = static_cast<int>(dpi);
   RECT rc;
   ::GetClientRect(main_window_, &rc);
@@ -1768,13 +2023,17 @@ void RootedShell::ShowCloseConfirm() {
   if (closing_) {
     return;
   }
+  // Closing the last window cancels running downloads: say how many.
+  const int downloads = ExitCancelsDownloads() ? ActiveDownloads() : 0;
+  const int height = downloads > 0 ? 268 : 240;
+  overlay_height_css_ = height;
   const std::string payload =
       "{\"type\":\"confirmClose\",\"count\":" + std::to_string(tabs_.size()) +
-      "}";
+      ",\"downloads\":" + std::to_string(downloads) + "}";
   if (overlay_browser_) {
     // Reuse the hidden overlay: refresh the counter and bring it back.
     HWND oh = overlay_browser_->GetHost()->GetWindowHandle();
-    RootedPopupPlace(main_window_, oh, CenteredRect(460, 240));
+    RootedPopupPlace(main_window_, oh, CenteredRect(460, height));
     ::ShowWindow(oh, SW_SHOWNOACTIVATE);  // child window: keyboard focus via SetFocus below
     overlay_visible_ = true;RootedRequestDevToolsLayout(this);Layout();
     PushEventTo(overlay_browser_, payload);
@@ -1782,13 +2041,14 @@ void RootedShell::ShowCloseConfirm() {
     return;
   }
   if(overlay_creating_)return;overlay_creating_=true;
-  const CefRect rect = CenteredRect(460, 240);
+  const CefRect rect = CenteredRect(460, height);
   CefWindowInfo window_info;
   RootedPopupWindowInfo(window_info, main_window_, rect, true);  // 8.9.9.4: square child window
   CefBrowserSettings settings;
   settings.background_color = RootedThemeSurfaceArgb("confirm");
   const std::string url =
-      "rooted://app/confirm.html?count=" + std::to_string(tabs_.size());
+      "rooted://app/confirm.html?count=" + std::to_string(tabs_.size()) +
+      "&downloads=" + std::to_string(downloads);
   const bool created = CefBrowserHost::CreateBrowser(
       window_info, new ConfirmClient(this), url, settings, nullptr, nullptr);
   if(created)NoteBrowserCreated();else overlay_creating_=false;
@@ -1829,7 +2089,7 @@ void RootedShell::HideCloseConfirm() {
 // via OnGotFocus.
 
 CefRect RootedShell::MenuRect() const {
-  const UINT dpi = main_window_ ? ::GetDpiForWindow(main_window_) : 96;
+  const UINT dpi = main_window_ ? RootedUiDpi(main_window_) : 96;
   const int scale = static_cast<int>(dpi);
   RECT rc;
   ::GetClientRect(main_window_, &rc);
@@ -1858,8 +2118,7 @@ CefRect RootedShell::MenuRect() const {
 void RootedShell::BeginMenuMotion(bool show){
   if(!menu_browser_||!menu_ready_)return;
   menu_motion_duration_=240;
-  auto value=CefParseJSON(RootedDesignJson(),JSON_PARSER_RFC);
-  auto design=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;
+  auto design=RootedDesignDocument();
   auto scopes=design?design->GetDictionary("scopes"):nullptr;
   auto menu=scopes?scopes->GetDictionary("menu"):nullptr;
   auto motion=menu?menu->GetDictionary("panelMotion"):nullptr;
@@ -1970,7 +2229,13 @@ void RootedShell::CloseAll() {
   const bool last_window = (Primary() == nullptr);
   bool other_normal=false;for(const auto& [hwnd,other]:g_shells)other_normal=other_normal||(other&&other!=this&&!other->closing_&&!other->incognito_);
   if(!incognito_&&!other_normal)SaveSession(); // Do not overwrite the surviving window session with an empty transfer source.
-  if(last_window){AiBeginShutdown();if(g_pendingImports==0)RootedArmExitDeadline();}
+  if(last_window){
+    // A second launch must not adopt this hidden, dying window (cause C).
+    if(main_window_)::SetPropW(main_window_,L"RootedExiting",reinterpret_cast<HANDLE>(1));
+    // Confirmed in the close dialog: cancel, record «Отменено», release the
+    // browsers kept for downloads of already closed tabs.
+    ShutdownDownloads();
+    AiBeginShutdown();if(g_pendingImports==0)RootedArmExitDeadline();}
   if (main_window_) {
     ::ShowWindow(main_window_, SW_HIDE);  // instant visual close
   } else {
@@ -1995,6 +2260,8 @@ void RootedShell::CloseAll() {
   for (const Tab& tab : tabs_) {
     if (tab.browser) {
       AiTabClosing(tab.browser->GetIdentifier());
+      // Other windows stay open: a running download keeps its source browser.
+      if (!last_window && KeepDownloadSource(tab.browser)) continue;
       tab.browser->GetHost()->CloseBrowser(true);
     }
   }
@@ -2047,11 +2314,18 @@ void RootedShell::CloseWindow() {
     return;
   }
   LOG(INFO) << "rooted: closeWindow, tabs=" << tabs_.size();
-  if (tabs_.size() > 1) {
+  if (tabs_.size() > 1 || ExitCancelsDownloads()) {
     ShowCloseConfirm();  // full-window overlay, Brave-style
   } else {
     CloseAll();  // single tab (or none): force close right away
   }
+}
+
+bool RootedShell::ExitCancelsDownloads() const {
+  if (closing_ || ActiveDownloads() <= 0) return false;
+  for (const auto& [hwnd, other] : g_shells)
+    if (other && other != this && !other->closing_) return false;
+  return true;
 }
 
 void RootedShell::ReorderTabs(std::vector<int64_t> order) {
@@ -2214,7 +2488,7 @@ void RootedShell::CloseTab(int64_t id, bool user_initiated) {
   // window.close() and bulk closes keep the old «replace with new tab» path.
   if (user_initiated && tabs_.size() == 1) {
     const std::string mode = RootedLastTabCloseMode(RootedStorage::Setting("lastTabClose"));
-    if (mode == "close") { CloseAll(); return; }
+    if (mode == "close") { if (ExitCancelsDownloads()) ShowCloseConfirm(); else CloseAll(); return; }
     if (mode == "confirm") { ShowCloseConfirm(); return; }
   }
   RootedExternalProtocolInvalidate(main_window_);
@@ -2272,6 +2546,9 @@ void RootedShell::CloseTab(int64_t id, bool user_initiated) {
       browser->GetMainFrame()->LoadURL("about:blank");
       browser_pool_.push_back(browser);
       pool_clients_.push_back(client);
+    } else if (KeepDownloadSource(browser)) {
+      // Its download still runs: CEF reports (and on 144 keeps) it only while
+      // this browser lives. Closed by the registry once the download ends.
     } else {
       // At least 300 ms from now (as before) and 800 ms from creation.
       const uint64_t now = ::GetTickCount64();
@@ -2395,7 +2672,7 @@ void RootedShell::AttachUi(CefRefPtr<CefBrowser> browser) {
   Layout();
 }
 void RootedShell::AdjustZoom(double delta){page_zoom_level_=(std::max)(-5.0,(std::min)(5.0,page_zoom_level_+delta));auto b=ActiveBrowser();if(b)b->GetHost()->SetZoomLevel(page_zoom_level_);const int percent=static_cast<int>(std::lround(std::pow(1.2,page_zoom_level_)*100.0));PushEvent("{\"type\":\"zoom\",\"percent\":"+std::to_string(percent)+"}");}
-void RootedShell::ResetZoom(){page_zoom_level_=0;auto b=ActiveBrowser();if(b)b->GetHost()->SetZoomLevel(0);PushEvent("{\"type\":\"zoom\",\"percent\":100}");}
+void RootedShell::ResetZoom(){page_zoom_level_=0;auto b=ActiveBrowser();if(b){if(b->GetMainFrame()&&RootedTrustedPage(b->GetMainFrame()->GetURL().ToString()))RootedApplyUiZoom(b);else b->GetHost()->SetZoomLevel(0);}PushEvent("{\"type\":\"zoom\",\"percent\":100}");}
 void RootedShell::PrintActive(){auto b=ActiveBrowser();if(b)b->GetHost()->Print();}
 
 void RootedShell::OnUiClosed(CefRefPtr<CefBrowser> browser) {
@@ -2769,11 +3046,20 @@ void RootedShell::SettingsChanged(){
   const std::string e="{\"type\":\"settingsChanged\",\"design\":"+RootedDesignJson()+",\"moduleDesignOverrides\":"+RootedModuleV2DesignJson()+"}";
   RootedModuleV2SystemChanged();  // system.watch subscribers
   for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;RootedRefreshTaskbarIcon(s->main_window_);s->SendTabsState();s->PushEventTo(s->ui_browser_,e);s->PushEventTo(s->menu_browser_,e);s->PushEventTo(s->ai_browser_,e);s->PushEventTo(s->error_browser_,e);s->PushEventTo(s->downloads_browser_,e);s->PushEventTo(s->shields_browser_,e);s->PushEventTo(s->session_browser_,e);RootedOmniboxSettingsChanged(s,e);for(const auto& tab:s->tabs_)if(RootedTrustedPage(tab.url))s->PushEventTo(tab.browser,e);else if(tab.browser)RootedApplyAllScrollbars(tab.browser);for(auto b:{s->ui_browser_,s->menu_browser_,s->ai_browser_,s->downloads_browser_,s->shields_browser_,s->session_browser_})if(b&&b->GetMainFrame())RootedModuleV2InjectFrame(b->GetMainFrame());for(const auto& tab:s->tabs_)if(tab.browser&&RootedTrustedPage(tab.url)&&tab.browser->GetMainFrame())RootedModuleV2InjectFrame(tab.browser->GetMainFrame());s->SyncErrorOverlay();s->Layout();RootedRefreshDevTools(s);}
+  // E3: «Масштаб интерфейса» applies live: zoom every UI surface, then
+  // re-lay out the native rects with the new RootedUiDpi().
+  static double applied_ui_scale=1.0;const double ui_scale=RootedUiScale();if(std::fabs(ui_scale-applied_ui_scale)>0.001){applied_ui_scale=ui_scale;
+  for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;for(auto b:{s->ui_browser_,s->menu_browser_,s->ai_browser_,s->error_browser_,s->downloads_browser_,s->shields_browser_,s->session_browser_})RootedApplyUiZoom(b);for(const auto& tab:s->tabs_)if(tab.browser&&RootedTrustedPage(tab.url))RootedApplyUiZoom(tab.browser);if(s->main_window_)s->Layout();}}
+  // AI-CHAT-STYLES-PLAN §10: the AI window shape follows «Вид ИИ-чата» live.
+  static std::string applied_ai_style="\x01";const std::string ai_style=RootedStorage::Setting("aiChatStyle");
+  if(ai_style!=applied_ai_style){applied_ai_style=ai_style;for(const auto& pair:g_shells){auto s=pair.second;if(s&&!s->closing_)s->Layout();}}
 }
 
 int RootedShell::MotionDelay(){BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);return enabled&&RootedStorage::Setting("motion")!="none"?200:0;}
 
 void ContentClient::OnLoadEnd(CefRefPtr<CefBrowser> browser,CefRefPtr<CefFrame> f,int status){
+  // E3: rooted:// pages in tabs follow «Масштаб интерфейса».
+  if(f&&f->IsMain()&&RootedTrustedPage(f->GetURL().ToString()))RootedApplyUiZoom(browser);
   RootedApplyPageScrollbars(f);RootedShieldsInjectCosmetics(f);RootedModuleV2InjectFrame(f);
   // Reconcile the ROOTED error surface with what actually committed: some
   // failures (DNS probe reloads, https-only fallbacks, redirect chains)

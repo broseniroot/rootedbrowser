@@ -1470,6 +1470,19 @@ void FilesCommand(CefRefPtr<CefDictionaryValue> d, CefRefPtr<Callback> cb) {
 }
 }  // namespace
 
+// Chat code folder (chat_store.cc): list an archive without unpacking it.
+bool RootedArchiveListing(const std::wstring& archive, std::string* listing, std::string* error) {
+  const std::wstring tar = TarExe();
+  if (::GetFileAttributesW(tar.c_str()) == INVALID_FILE_ATTRIBUTES) { *error = "tar.exe не найден (нужна Windows 10 1803+)"; return false; }
+  std::string output;
+  DWORD code = 0;
+  if (!RunCapture(QuoteW(tar) + L" -tvf " + QuoteW(archive), 60000, &output, &code)) { *error = "Не удалось запустить tar.exe"; return false; }
+  *listing = output;
+  if (code != 0) *error = "tar.exe завершился с кодом " + std::to_string(code) + " (повреждённый/зашифрованный архив или неподдерживаемый формат)";
+  return true;
+}
+std::string RootedCleanUtf8(const std::string& text) { return CleanUtf8(text); }
+
 bool RootedMcpQuery(const std::string& cmd, CefRefPtr<CefDictionaryValue> d, CefRefPtr<Callback> cb, bool from_ai, bool from_settings) {
   if (cmd.rfind("mcp", 0) != 0) return false;
   if (!from_ai && !from_settings) { cb->Failure(-3, "MCP is available to the AI panel and settings only"); return true; }

@@ -29,8 +29,7 @@ COLORREF Hex(const std::string& text, COLORREF fallback) {
   return RGB((color >> 16) & 255, (color >> 8) & 255, color & 255);
 }
 void Theme(Popup& p) {
-  auto value = CefParseJSON(RootedDesignJson(), JSON_PARSER_RFC);
-  auto root = value && value->GetType() == VTYPE_DICTIONARY ? value->GetDictionary() : nullptr;
+  auto root = RootedDesignDocument();
   auto appearance = root ? root->GetDictionary("appearance") : nullptr;
   if (appearance && appearance->GetString("theme") == "light") {
     p.bg = RGB(249,250,249); p.fg = RGB(27,35,30); p.muted = RGB(83,97,89); p.accent = RGB(34,112,69);

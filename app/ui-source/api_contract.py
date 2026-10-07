@@ -222,7 +222,7 @@ def verify_source(root, source, help_data):
     ai_names={t["name"] for t in source["aiTools"]}
     require(len(ai_names)==len(source["aiTools"]),"Duplicate AI tool")
     internal_ai=set(source.get("internalAiTools",["designElement"]))
-    ui_only={"askUser","plan","runSubagent","handoff","otpWait","toolResultRead"}
+    ui_only={"askUser","plan","runSubagent","handoff","otpWait","toolResultRead","attachMedia"}
     require(ai_names-ui_only == inventory["ai-native"]-internal_ai,
             "AI schema/native dispatch drift: missing schema=%s; missing native=%s" %
             (sorted(inventory["ai-native"]-internal_ai-ai_names),sorted(ai_names-ui_only-inventory["ai-native"])))

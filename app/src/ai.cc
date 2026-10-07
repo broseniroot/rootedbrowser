@@ -6,6 +6,7 @@
 #include "api_contract.generated.h"
 #include <cwctype>
 #include "ai.h"
+#include "voice_input.h"
 #include "ai_network.h"
 #include "memory_store.h"
 #include "modules.h"
@@ -490,8 +491,8 @@ void AiRunWorker(std::function<void()> work){
  std::thread thread([done,work=std::move(work)]{try{work();}catch(...){LOG(ERROR)<<"rooted: background operation failed";}done->store(true);});
  workers.push_back({std::move(thread),done});
 }
-void AiBeginShutdown(){shuttingDown=true;CancelChatSearch(nullptr);RootedNotificationsCancel();CancelCdp();for(auto& [s,st]:states){st.run->Cancel();for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();}StopMonitors();}
-void AiShutdown(){shuttingDown=true;CancelCdp();StopMonitors();RootedNetShutdown();for(auto& [s,st]:states){st.run->Cancel();for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();}RootedNotificationsCancel();for(auto& w:workers)if(w.thread.joinable())w.thread.join();workers.clear();}
+void AiBeginShutdown(){shuttingDown=true;RootedVoiceShutdown();CancelChatSearch(nullptr);RootedNotificationsCancel();CancelCdp();for(auto& [s,st]:states){st.run->Cancel();for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();}StopMonitors();}
+void AiShutdown(){shuttingDown=true;RootedVoiceShutdown();CancelCdp();StopMonitors();RootedNetShutdown();for(auto& [s,st]:states){st.run->Cancel();for(auto& [id,request]:st.requests)request->Cancel();st.requests.clear();}RootedNotificationsCancel();for(auto& w:workers)if(w.thread.joinable())w.thread.join();workers.clear();}
 void AiDispatchImpl(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> cb){
   std::string cmd=d->GetString("cmd");
   if(cmd=="aiCancel"){
@@ -530,7 +531,7 @@ void AiDispatchImpl(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiC
     states[s].interaction=mode;cb->Success("{}");return;
   }
   if(cmd=="aiMode"){std::string mode=d->GetString("mode");if(mode!="read"&&mode!="confirm"&&mode!="full"){cb->Failure(-2,"Unknown access mode");return;}states[s].mode=mode;cb->Success("{}");return;}
-  if(HandleAIChats(d,cb,s)||HandleAIUsage(d,cb))return;
+  if(HandleAIChats(d,cb,s)||HandleAIUsage(d,cb)||HandleAIVoice(d,cb))return;
   if(cmd=="aiConfigGet"){
     auto all=Config()->GetList("providers");for(size_t i=0;i<all->GetSize();++i){auto p=all->GetDictionary(i);if(p&&!p->HasKey("id"))p->SetString("id","legacy-"+std::to_string(i));}
     auto clean=Config()->Copy(false);clean->SetString("apiRevision",kRootedApiRevision);auto ps=clean->GetList("providers");for(size_t i=0;i<ps->GetSize();++i){auto p=ps->GetDictionary(i);if(!p)continue;p->SetBool("hasToken",!p->GetString("token").empty());p->Remove("token");}cb->Success(J(clean));return;

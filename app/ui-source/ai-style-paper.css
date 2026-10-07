@@ -1,0 +1,52 @@
+/* «Бумага» (R3 Golo light): floating white card — title with chat list, ⋯ menu, list of quick actions, composer card with model chip. */
+html[data-ai-style=paper] .ai-shell{--vw-bg:var(--rooted-ai-paper-bg,var(--rooted-ai-view-bg,#ffffff));--vw-panel:var(--rooted-ai-paper-panel,var(--rooted-ai-view-panel,#ffffff));--vw-pop-bg:var(--rooted-ai-paper-pop-bg,var(--rooted-ai-view-pop-bg,#ffffff));--vw-text:var(--rooted-ai-paper-text,var(--rooted-ai-view-text,#111216));--vw-muted:var(--rooted-ai-paper-muted,var(--rooted-ai-view-muted,#6b6e78));--vw-line:var(--rooted-ai-paper-line,var(--rooted-ai-view-line,#e3e4ea));--vw-edge:var(--rooted-ai-paper-edge,var(--rooted-ai-view-edge,#dcdde4));--vw-accent:var(--rooted-ai-paper-accent,var(--rooted-ai-view-accent,#4b3df5));--vw-focus:var(--rooted-ai-paper-focus,var(--rooted-ai-view-focus,#c9c4ff));--vw-hover:var(--rooted-ai-paper-hover,var(--rooted-ai-view-hover,#f2f2f6));--vw-current:var(--rooted-ai-paper-current,var(--rooted-ai-view-current,#f2f2f6));--vw-composer-shadow:0 10px 30px -20px #11121640;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-paper-text,var(--rooted-ai-view-text,#2b2d35));--accent-chip:#f2f2f6;--bg:var(--rooted-ai-paper-bg,var(--rooted-ai-view-bg,#fff));--orb-a:var(--rooted-ai-paper-orb-a,var(--rooted-ai-view-orb-a,#4b3df5));--orb-b:var(--rooted-ai-paper-orb-b,var(--rooted-ai-view-orb-b,#b9b3ff));--orb-c:var(--rooted-ai-paper-orb-c,var(--rooted-ai-view-orb-c,#1fb6ff));--vw-accent-ink:var(--rooted-ai-paper-accent-ink,var(--rooted-ai-view-accent-ink,#fff));color-scheme:light}
+html[data-ai-style=paper] body.vw-on #vwRoot{background:var(--vw-bg);border-radius:14px;overflow:hidden;border:1px solid var(--vw-edge);box-sizing:border-box}
+html[data-ai-style=paper] body.vw-on .vw-main{padding:0}
+html[data-ai-style=paper] body.vw-on .vw-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;height:58px;flex:none;padding:0 12px 0 18px}
+html[data-ai-style=paper] body.vw-on .vw-bar-l,html[data-ai-style=paper] body.vw-on .vw-bar-r{display:flex;align-items:center;gap:4px;min-width:0}
+html[data-ai-style=paper] body.vw-on .vw-title-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:170px;padding:6px 6px 6px 0;border:0;background:transparent;color:var(--vw-text);font:500 15px var(--vw-font);cursor:pointer}
+html[data-ai-style=paper] body.vw-on .vw-title-btn>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-ai-style=paper] body.vw-on .vw-title-btn .vw-chev svg{width:15px;height:15px;color:var(--vw-muted)}
+html[data-ai-style=paper] body.vw-on .temp-badge,html[data-ai-style=paper] body.vw-on .personal-badge{padding:2px 8px;border:1px solid var(--vw-line);border-radius:999px;font-size:11px;color:var(--vw-text);white-space:nowrap}
+html[data-ai-style=paper] body.vw-on .vw-bar-r #newChat{width:32px;min-height:32px;padding:0;justify-content:center;color:var(--vw-muted)}
+html[data-ai-style=paper] body.vw-on .vw-bar-r #newChat svg{width:18px;height:18px}
+html[data-ai-style=paper] body.vw-on .vw-bar-r .vw-icon{border:1px solid var(--vw-line);border-radius:50%;color:var(--vw-muted)}
+html[data-ai-style=paper] body.vw-on.ai-shell .vw-bar-r #closeAI{border:1px solid var(--vw-line);border-radius:50%;color:var(--vw-muted);background:var(--vw-close-bg,transparent)}
+html[data-ai-style=paper] body.vw-on #conversation{padding:4px 22px 12px}
+html[data-ai-style=paper] body.vw-on .vw-hero{gap:8px;padding:0 4px}
+html[data-ai-style=paper] body.vw-on .vw-orb-slot{display:block;margin-bottom:6px}
+html[data-ai-style=paper] body.vw-on .vw-hero #aiOrb{--orb-size:44px}
+html[data-ai-style=paper] body.vw-on #aiGreeting{font-size:24px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
+html[data-ai-style=paper] body.vw-on .vw-sub{margin:0 0 8px;max-width:340px;font-size:14px;line-height:1.5;color:var(--vw-muted)}
+html[data-ai-style=paper] body.vw-on #quickActions{flex-direction:column;align-items:stretch;gap:2px;width:100%}
+html[data-ai-style=paper] body.vw-on #quickActions button{width:100%;gap:12px;padding:7px 10px;border:0;border-radius:12px;background:transparent;font-size:14px}
+html[data-ai-style=paper] body.vw-on #quickActions button:hover{background:var(--vw-hover)}
+html[data-ai-style=paper] body.vw-on #quickActions button>div{flex:1}
+html[data-ai-style=paper] body.vw-on #quickActions small{font-size:12px;color:var(--vw-muted)}
+html[data-ai-style=paper] body.vw-on #quickActions button>span:first-child{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:10px;background:var(--vw-hover);color:var(--vw-accent);font-size:16px}
+html[data-ai-style=paper] body.vw-on #quickActions button>span:last-child{color:var(--vw-muted)}
+html[data-ai-style=paper] body.vw-on .vw-composer{padding:0 14px}
+html[data-ai-style=paper] body.vw-on .vw-status{padding:0 14px}
+html[data-ai-style=paper] body.vw-on.ai-shell #composer{padding:12px 12px 10px;gap:10px;border:1px solid var(--vw-line);border-radius:20px;background:var(--vw-panel);box-shadow:var(--vw-composer-shadow)}
+html[data-ai-style=paper] body.vw-on.ai-shell #composer:focus-within{border-color:var(--vw-focus)}
+html[data-ai-style=paper] body.vw-on #composer .vw-row-chips>*{padding:4px 8px;border:1px dashed var(--vw-line);border-radius:10px}
+html[data-ai-style=paper] body.vw-on #composer .vw-row-input{padding:2px 4px}
+html[data-ai-style=paper] body.vw-on.ai-shell #prompt{min-height:26px;font-size:15px}
+html[data-ai-style=paper] body.vw-on #composer .vw-row-tools{gap:4px}
+html[data-ai-style=paper] body.vw-on #composer #modelChip{max-width:132px;border:0;background:var(--vw-hover);font-weight:500}
+html[data-ai-style=paper] body.vw-on #composer #effortChip{border:0;padding:0 8px;color:var(--vw-muted)}
+html[data-ai-style=paper] body.vw-on #composer .vw-row-tools>label{flex:0 1 auto;min-width:0}
+html[data-ai-style=paper] body.vw-on #composer #voiceRecord{margin-left:auto;border:1px solid var(--vw-line)}
+html[data-ai-style=paper] body.vw-on #composer .vw-row-meta{padding:6px 0 0;border-top:1px solid var(--vw-line)}
+html[data-ai-style=paper] body.vw-on.ai-shell #send{width:34px;height:34px;border-radius:50%;background:var(--vw-accent);color:var(--vw-accent-ink);font-size:18px}
+html[data-ai-style=paper] body.vw-on.vw-float .vw-foot{padding:8px 16px 10px}
+html[data-ai-style=paper] body.vw-on .message.user{background:var(--vw-hover);border:0;border-radius:18px}
+html[data-ai-style=paper] body.vw-on .vw-pop{border-radius:14px}
+/* Short card (screen height): the empty chat still fits above the composer. */
+@media (max-height:660px){html[data-ai-style=paper] body.vw-on .vw-hero #aiOrb{--orb-size:34px}html[data-ai-style=paper] body.vw-on .vw-orb-slot{margin-bottom:0}html[data-ai-style=paper] body.vw-on #aiGreeting{font-size:21px}html[data-ai-style=paper] body.vw-on #quickActions button{padding:5px 10px}}
+
+/* 8.9.10.2 · corners: the window region (ai_panel_geometry.h) has no anti-aliasing.
+   Same radius as the region; the pixels between the region stair and the CSS
+   curve take the rim colour, so the stair reads as part of the 1px edge. */
+html[data-ai-style=paper] body.vw-on.vw-float{background:var(--vw-edge)}
+html[data-ai-style=paper] body.vw-on.vw-float #vwRoot{border-color:var(--vw-edge)}

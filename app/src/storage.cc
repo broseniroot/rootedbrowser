@@ -19,6 +19,9 @@
 
 #include "include/cef_parser.h"
 #include "shields.h"
+#if defined(ROOTED_HAS_CODEC_HOST)
+#include "codec_bridge.h"
+#endif
 
 namespace {
 
@@ -37,6 +40,8 @@ struct DownloadRec {
   std::string status = "completed";
   long long received = 0;
   long long total = 0;
+  std::string reason;  // interrupted only: network/server/expired/detached/...
+  std::string url;     // original http(s) address for «Повторить» from scratch
 };
 
 struct G {
@@ -118,10 +123,13 @@ void LoadIfEmpty() {
   if (st.loaded) {
     return;
   }
-  st.loaded = true;
+  // Not before SetDataDir(): a read during CefInitialize (OnContextInitialized,
+  // child process launch) must not mark the store as loaded while empty,
+  // otherwise the next save overwrites history/bookmarks/settings on disk.
   if (st.dir.empty()) {
     return;
   }
+  st.loaded = true;
   // History.
   {
     std::ifstream f(st.dir + L"\\history.json", std::ios::binary);
@@ -167,8 +175,11 @@ void LoadIfEmpty() {
         rec.path = GetStr(d, "path");
         rec.at = ReadEpoch(d, "at");
         rec.status = GetStr(d, "status"); if(rec.status.empty()) rec.status="completed";
-        if(rec.status=="progress"||rec.status=="paused"||rec.status=="start")rec.status="interrupted";
+        rec.reason = rec.status=="interrupted" ? GetStr(d, "reason") : std::string();
+        // The process ended before the download did (crash, kill, exit deadline).
+        if(rec.status=="progress"||rec.status=="paused"||rec.status=="start"){rec.status="interrupted";rec.reason="restart";}
         rec.received = ReadEpoch(d, "received"); rec.total = ReadEpoch(d, "total");
+        rec.url = GetStr(d, "url");
         st.downloads.push_back(rec);
       }
     }
@@ -211,7 +222,7 @@ void LoadIfEmpty() {
 
 void SaveHistory() {
   const G& st = g();
-  if (st.dir.empty()) return;
+  if (st.dir.empty() || !st.loaded) return;
   std::string json = "{\"visits\":[";
   bool first = true;
   for (const auto& [url, visit] : st.history) {
@@ -231,7 +242,7 @@ void SaveHistory() {
 
 void SaveBookmarks() {
   const G& st = g();
-  if (st.dir.empty()) return;
+  if (st.dir.empty() || !st.loaded) return;
   std::string json = "{\"bookmarks\":[";
   bool first = true;
   for (const auto& [url, title, fav] : st.bookmarks) {
@@ -248,7 +259,7 @@ void SaveBookmarks() {
 }
 
 void SaveSettings() {
-  const G& st=g();if(st.dir.empty())return;
+  const G& st=g();if(st.dir.empty()||!st.loaded)return;
   auto d=CefDictionaryValue::Create();for(const auto& pair:st.settings)d->SetString(pair.first,pair.second);
   auto v=CefValue::Create();v->SetDictionary(d);std::string json=CefWriteJSON(v,JSON_WRITER_DEFAULT);
   auto path=st.dir+L"\\settings.json";std::ofstream f(path+L".tmp",std::ios::binary|std::ios::trunc);if(!f)return;f<<json;f.flush();bool ok=static_cast<bool>(f);f.close();if(ok)MoveFileExW((path+L".tmp").c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
@@ -867,7 +878,7 @@ std::string RootedStorage::NewtabJson(size_t top_limit) {
 
 void SaveDownloads() {
   const G& st = g();
-  if (st.dir.empty()) return;
+  if (st.dir.empty() || !st.loaded) return;
   std::string json = "{\"downloads\":[";
   bool first = true;
   for (const auto& rec : st.downloads) {
@@ -878,7 +889,9 @@ void SaveDownloads() {
             EscapeJson(rec.path) + "\",\"at\":" +
             std::to_string(rec.at) + ",\"status\":\"" + EscapeJson(rec.status) +
             "\",\"received\":" + std::to_string(rec.received) +
-            ",\"total\":" + std::to_string(rec.total) + "}";
+            ",\"total\":" + std::to_string(rec.total) +
+            (rec.reason.empty() ? std::string() : ",\"reason\":\"" + EscapeJson(rec.reason) + "\"") +
+            (rec.url.empty() ? std::string() : ",\"url\":\"" + EscapeJson(rec.url) + "\"") + "}";
   }
   json += "]}";
   std::ofstream f(st.dir + L"\\downloads.json",
@@ -891,16 +904,21 @@ void RootedStorage::AddDownload(int id, const std::string& name,
   UpsertDownload(id,name,path,"completed");
 }
 void RootedStorage::UpsertDownload(int id,const std::string& name,const std::string& path,
-                                   const std::string& status,long long received,long long total){
+                                   const std::string& status,long long received,long long total,
+                                   const std::string& reason){
   LoadIfEmpty();auto it=std::find_if(g().downloads.begin(),g().downloads.end(),[&](const DownloadRec&d){return d.id==id;});
   if(it==g().downloads.end()){g().downloads.push_back({});it=std::prev(g().downloads.end());it->id=id;it->at=static_cast<long long>(::time(nullptr));}
-  if(!name.empty())it->name=name;if(!path.empty())it->path=path;if(!status.empty())it->status=status;it->received=received;it->total=total;SaveDownloads();
+  if(!name.empty())it->name=name;if(!path.empty())it->path=path;if(!status.empty()){it->status=status;it->reason=status=="interrupted"?reason:std::string();}it->received=received;it->total=total;SaveDownloads();
 }
-bool RootedStorage::RemoveDownload(int id,bool delete_file){LoadIfEmpty();auto&v=g().downloads;auto it=std::find_if(v.begin(),v.end(),[&](const DownloadRec&d){return d.id==id;});if(it==v.end()||it->status=="progress"||it->status=="paused"||it->status=="start")return false;if(delete_file&&!it->path.empty()){std::error_code ec;std::filesystem::remove(CefString(it->path).ToWString(),ec);if(ec)return false;}v.erase(it);SaveDownloads();return true;}
-void RootedStorage::ClearDownloads(bool delete_files){
+void RootedStorage::SetDownloadUrl(int id,const std::string& url,bool restarted){
+  LoadIfEmpty();for(auto& d:g().downloads)if(d.id==id){d.url=url;if(restarted)d.at=static_cast<long long>(::time(nullptr));SaveDownloads();return;}
+}
+std::string RootedStorage::DownloadUrl(int id){LoadIfEmpty();for(const auto& d:g().downloads)if(d.id==id)return d.url;return std::string();}
+bool RootedStorage::RemoveDownload(int id,bool delete_file){LoadIfEmpty();auto&v=g().downloads;auto it=std::find_if(v.begin(),v.end(),[&](const DownloadRec&d){return d.id==id;});if(it==v.end())return false;if(delete_file&&!it->path.empty()){std::error_code ec;std::filesystem::remove(CefString(it->path).ToWString(),ec);if(ec)return false;}v.erase(it);SaveDownloads();return true;}
+void RootedStorage::ClearDownloads(bool delete_files,const std::vector<int>& keep){
   LoadIfEmpty();auto& rows=g().downloads;
   rows.erase(std::remove_if(rows.begin(),rows.end(),[&](const DownloadRec& d){
-    if(d.status=="progress"||d.status=="paused"||d.status=="start")return false;
+    if(std::find(keep.begin(),keep.end(),d.id)!=keep.end())return false;
     if(delete_files&&!d.path.empty()){std::error_code ec;std::filesystem::remove(CefString(d.path).ToWString(),ec);if(ec)return false;}
     return true;
   }),rows.end());SaveDownloads();
@@ -919,6 +937,9 @@ std::string RootedStorage::DownloadsJson() {
             std::to_string(it->at) + ",\"status\":\"" + EscapeJson(it->status) +
             "\",\"received\":" + std::to_string(it->received) +
             ",\"total\":" + std::to_string(it->total) +
+            (it->reason.empty() ? std::string() : ",\"reason\":\"" + EscapeJson(it->reason) + "\"") +
+            // A stored row can start again from its original address (plan point 6).
+            (it->status=="interrupted" && it->reason!="blocked" && !it->url.empty() ? ",\"retry\":true" : "") +
             // Round 8: the popup shows «Удалено» for files missing on disk.
             ",\"exists\":" + ((!it->path.empty() && GetFileAttributesW(CefString(it->path).ToWString().c_str()) != INVALID_FILE_ATTRIBUTES) ? "true" : "false") + "}";
   }
@@ -937,23 +958,44 @@ std::wstring RootedStorage::DownloadPathW(int id) {
 }
 
 std::string RootedStorage::SettingsJson() {
- LoadIfEmpty();auto d=CefDictionaryValue::Create();d->SetString("search",Setting("search").empty()?"ddg":Setting("search"));d->SetString("showBar",Setting("showBar").empty()?"1":Setting("showBar"));d->SetString("audioVisualizer",Setting("audioVisualizer")=="0"?"0":"1");{const std::string st=Setting("audioVizStyle");d->SetString("audioVizStyle",RootedAudioVizStyleId(st)?st:"bars");}d->SetString("audioVizScope",Setting("audioVizScope")=="tab"?"tab":"browser");d->SetString("audioVizOrder",RootedAudioVizOrderId(Setting("audioVizOrder")));d->SetString("audioVizFade",RootedAudioVizFadeId(Setting("audioVizFade")));d->SetString("audioVizFadeStrength",RootedAudioVizFadeStrength(Setting("audioVizFadeStrength")));d->SetString("lastTabClose",RootedLastTabCloseMode(Setting("lastTabClose")));d->SetString("displayName",Setting("displayName"));d->SetString("theme",Setting("theme"));d->SetString("accent",Setting("accent"));d->SetString("motion",Setting("motion").empty()?"macos":Setting("motion"));d->SetString("downloadCollision",Setting("downloadCollision").empty()?"rename":Setting("downloadCollision"));d->SetString("downloadAsk",Setting("downloadAsk").empty()?"0":Setting("downloadAsk"));d->SetString("downloadFolder",Setting("downloadFolder"));d->SetString("logoMode",Setting("logoMode").empty()?"theme":Setting("logoMode"));d->SetString("logoForeground",Setting("logoForeground").empty()?"#b6e9c7":Setting("logoForeground"));d->SetString("logoBackground",Setting("logoBackground").empty()?"#131916":Setting("logoBackground"));d->SetString("logoUseTheme",Setting("logoUseTheme").empty()?"1":Setting("logoUseTheme"));d->SetString("logoSeasonal",Setting("logoSeasonal").empty()?"0":Setting("logoSeasonal"));d->SetString("gpuMode",Setting("gpuMode").empty()?"auto":Setting("gpuMode"));d->SetString("errorPages",Setting("errorPages").empty()?"custom":Setting("errorPages"));auto v=CefValue::Create();v->SetDictionary(d);return CefWriteJSON(v,JSON_WRITER_DEFAULT);
+ LoadIfEmpty();auto d=CefDictionaryValue::Create();d->SetString("search",Setting("search").empty()?"ddg":Setting("search"));d->SetString("showBar",Setting("showBar").empty()?"1":Setting("showBar"));d->SetString("audioVisualizer",Setting("audioVisualizer")=="0"?"0":"1");{const std::string st=Setting("audioVizStyle");d->SetString("audioVizStyle",RootedAudioVizStyleId(st)?st:"bars");}d->SetString("audioVizScope",Setting("audioVizScope")=="tab"?"tab":"browser");d->SetString("audioVizOrder",RootedAudioVizOrderId(Setting("audioVizOrder")));d->SetString("audioVizFade",RootedAudioVizFadeId(Setting("audioVizFade")));d->SetString("audioVizFadeStrength",RootedAudioVizFadeStrength(Setting("audioVizFadeStrength")));d->SetString("lastTabClose",RootedLastTabCloseMode(Setting("lastTabClose")));d->SetString("displayName",Setting("displayName"));d->SetString("theme",Setting("theme"));d->SetString("accent",Setting("accent"));d->SetString("motion",Setting("motion").empty()?"macos":Setting("motion"));d->SetString("downloadCollision",Setting("downloadCollision").empty()?"rename":Setting("downloadCollision"));d->SetString("downloadAsk",Setting("downloadAsk").empty()?"0":Setting("downloadAsk"));d->SetString("downloadFolder",Setting("downloadFolder"));d->SetString("logoMode",Setting("logoMode").empty()?"theme":Setting("logoMode"));d->SetString("logoForeground",Setting("logoForeground").empty()?"#b6e9c7":Setting("logoForeground"));d->SetString("logoBackground",Setting("logoBackground").empty()?"#131916":Setting("logoBackground"));d->SetString("logoUseTheme",Setting("logoUseTheme").empty()?"1":Setting("logoUseTheme"));d->SetString("logoSeasonal",Setting("logoSeasonal").empty()?"0":Setting("logoSeasonal"));d->SetString("gpuMode",Setting("gpuMode").empty()?"auto":Setting("gpuMode"));d->SetString("uiScale",Setting("uiScale").empty()?"auto":Setting("uiScale"));d->SetString("errorPages",Setting("errorPages").empty()?"custom":Setting("errorPages"));d->SetString("codecCompat",Setting("codecCompat")=="0"?"0":"1");{const std::string st=Setting("aiChatStyle");d->SetString("aiChatStyle",RootedAiChatStyleId(st)?st:"base");}d->SetString("aiSmoothText",Setting("aiSmoothText")=="0"?"0":"1");d->SetString("aiFollowups",Setting("aiFollowups")=="0"?"0":"1");d->SetString("aiQuickActions",RootedAiQuickActionsValid(Setting("aiQuickActions"))?Setting("aiQuickActions"):"summary,translate,find,compare");d->SetString("aiVoiceReview",Setting("aiVoiceReview")=="1"?"1":"0");{const std::string vm=Setting("aiVoiceModel");d->SetString("aiVoiceModel",vm=="base"||vm=="small"?vm:"small");}d->SetString("aiVoiceLang",Setting("aiVoiceLang")=="ru"||Setting("aiVoiceLang")=="en"?Setting("aiVoiceLang"):"auto");d->SetString("codecGpu",Setting("codecGpu")=="0"?"0":"1");
+#if defined(ROOTED_HAS_CODEC_HOST)
+  d->SetBool("codecAvailable",true);d->SetString("codecSites",Setting("codecSites").empty()?kRootedCodecDefaultSites:Setting("codecSites"));{const std::string caps=Setting("codecCaps");d->SetString("codecCaps",caps.empty()?"":caps);}
+#else
+  d->SetBool("codecAvailable",false);d->SetString("codecSites","");d->SetString("codecCaps","");
+#endif
+  auto v=CefValue::Create();v->SetDictionary(d);return CefWriteJSON(v,JSON_WRITER_DEFAULT);
 }
 
 void RootedStorage::SetSetting(const std::string& key, const std::string& value) {
   LoadIfEmpty();
-  static const std::set<std::string> allowed={"jumplistRemoved","search","showBar","audioVisualizer","audioVizStyle","audioVizScope","audioVizOrder","audioVizFade","audioVizFadeStrength","lastTabClose","displayName","motion","hotkeys","downloadCollision","downloadAsk","downloadFolder","logoMode","logoForeground","logoBackground","logoUseTheme","logoSeasonal","gpuMode","errorPages"};
+  static const std::set<std::string> allowed={"jumplistRemoved","search","showBar","audioVisualizer","audioVizStyle","audioVizScope","audioVizOrder","audioVizFade","audioVizFadeStrength","lastTabClose","displayName","motion","hotkeys","downloadCollision","downloadAsk","downloadFolder","logoMode","logoForeground","logoBackground","logoUseTheme","logoSeasonal","gpuMode","uiScale","errorPages","codecCompat","codecGpu","codecSites","codecCaps","aiChatStyle","aiSmoothText","aiFollowups","aiQuickActions","aiVoiceReview","aiVoiceModel","aiVoiceLang"};
   if(!allowed.count(key))return;
   if(value.size()>256*1024)return;
   if(key=="displayName"&&value.size()>320)return;
   if(key=="motion"&&value!="macos"&&value!="fade"&&value!="slide"&&value!="none")return;
   if(key=="errorPages"&&value!="custom"&&value!="chromium")return;
+  if((key=="codecCompat"||key=="codecGpu")&&value!="0"&&value!="1")return;
+#if defined(ROOTED_HAS_CODEC_HOST)
+  if(key=="codecSites"&&!RootedCodecValidSites(value))return;
+  if(key=="codecCaps"&&!RootedCodecValidCaps(value))return;
+#else
+  if(key=="codecSites"||key=="codecCaps")return;  // no rooted_codec_host in this build
+#endif
   if(key=="audioVizStyle"&&!RootedAudioVizStyleId(value))return;
   if(key=="audioVizScope"&&value!="browser"&&value!="tab")return;
   if(key=="audioVizOrder"&&RootedAudioVizOrderId(value)!=value)return;
   if(key=="audioVizFade"&&RootedAudioVizFadeId(value)!=value)return;
   if(key=="audioVizFadeStrength"&&RootedAudioVizFadeStrength(value)!=value)return;
   if(key=="lastTabClose"&&RootedLastTabCloseMode(value)!=value)return;
+  // E3 (8.9.9.9): «Масштаб интерфейса» — only the offered steps.
+  if(key=="uiScale"){static const std::set<std::string> steps={"auto","80","90","100","110","125","150","175","200"};if(!steps.count(value))return;}
+  // AI-CHAT-STYLES-PLAN §2.3: «Вид ИИ-чата» and the chat feature switches.
+  if(key=="aiChatStyle"&&!RootedAiChatStyleId(value))return;
+  if((key=="aiSmoothText"||key=="aiFollowups"||key=="aiVoiceReview")&&value!="0"&&value!="1")return;
+  if(key=="aiQuickActions"&&!RootedAiQuickActionsValid(value))return;
+  if(key=="aiVoiceModel"&&value!="base"&&value!="small")return;
+  if(key=="aiVoiceLang"&&value!="auto"&&value!="ru"&&value!="en")return;
   g().settings[key] = value;
   SaveSettings();
 }

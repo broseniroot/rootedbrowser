@@ -77,7 +77,7 @@ void CancelNetwork(const std::shared_ptr<State>& s){
 void Position(const std::shared_ptr<State>& s){
   if(!s->popup||s->closed||!s->host)return;
   HWND owner=s->shell->NativeWindow(),child=s->popup->GetHost()->GetWindowHandle();
-  RECT r{};GetClientRect(owner,&r);const int dpi=GetDpiForWindow(owner);auto chrome=s->shell->NativeChromeRect();
+  RECT r{};GetClientRect(owner,&r);const int dpi=RootedUiDpi(owner);auto chrome=s->shell->NativeChromeRect();
   const bool up=RootedDesignCurrentGeometry().tabs_position=="bottom";
   s->bounds=up?rooted::PlaceOmniboxAbove(r.right,r.bottom,chrome.x+MulDiv(s->anchor_x,dpi,96),chrome.y+MulDiv(s->anchor_top,dpi,96),MulDiv(s->anchor_width,dpi,96),dpi)
               :rooted::PlaceOmnibox(r.right,r.bottom,chrome.x+MulDiv(s->anchor_x,dpi,96),chrome.y+MulDiv(s->anchor_bottom,dpi,96),MulDiv(s->anchor_width,dpi,96),dpi);
@@ -139,9 +139,10 @@ class PopupClient : public CefClient,public CefLifeSpanHandler,public CefFocusHa
   explicit PopupClient(std::shared_ptr<State> s):s_(std::move(s)){}
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler()override{return this;}
   CefRefPtr<CefFocusHandler> GetFocusHandler()override{return this;}
+  ROOTED_UI_NO_NATIVE_POPUPS(s_->shell)
   bool OnSetFocus(CefRefPtr<CefBrowser>,FocusSource)override{return true;}
   void OnAfterCreated(CefRefPtr<CefBrowser> b)override{
-    s_->creating=false;s_->popup=b;if(s_->closed){b->GetHost()->CloseBrowser(true);return;}ShowWindow(b->GetHost()->GetWindowHandle(),SW_HIDE);Position(s_);
+    s_->creating=false;s_->popup=b;if(s_->closed){b->GetHost()->CloseBrowser(true);return;}RootedApplyUiZoom(b);ShowWindow(b->GetHost()->GetWindowHandle(),SW_HIDE);Position(s_);
   }
   bool DoClose(CefRefPtr<CefBrowser> b)override{
     CefPostTask(TID_UI,base::BindOnce([](CefRefPtr<CefBrowser> browser){if(browser&&browser->IsValid()){HWND child=browser->GetHost()->GetWindowHandle();if(child&&IsWindow(child)&&(GetWindowLongPtrW(child,GWL_STYLE)&WS_CHILD))DestroyWindow(child);}},b));return true;
@@ -227,7 +228,7 @@ bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefP
     else if(command=="omniboxMeasure"){
       if(s->visible&&d->GetInt("model")==s->model_id){
         s->duration=Number(d,"duration",0,1500,180);s->radius=Number(d,"radius",0,80,12);s->measured=true;Position(s);
-        const int target=std::min(s->bounds.height,MulDiv(Number(d,"height",1,392,1),GetDpiForWindow(shell->NativeWindow()),96));
+        const int target=std::min(s->bounds.height,MulDiv(Number(d,"height",1,392,1),RootedUiDpi(shell->NativeWindow()),96));
         if(std::abs(s->to-target)>0.5)Animate(s,target);
       }
     }else if(command=="omniboxChoose"||command=="omniboxHover"){

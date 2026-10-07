@@ -94,6 +94,8 @@ add_executable(rooted WIN32
   src/context_menu.cc
   src/process_lifecycle.cc
   src/chat_store.cc
+  src/voice_input.cc
+  src/voice_input.h
   src/ai_usage.cc
   src/memory_store.cc
   src/appearance.cc
@@ -165,3 +167,81 @@ set_target_properties(rooted_module_host PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CEF_TARGET_OUT_DIR}")
 add_dependencies(rooted rooted_module_host rooted_resources)
 add_dependencies(rooted_module_host rooted_resources)
+
+
+# H.264 / AAC compatibility (docs/MEDIA-CODECS-PLAN.md §9). Separate process:
+# parses MP4 from any site, decodes with Windows Media Foundation, re-encodes
+# to VP9 / Opus (libvpx, libopus: BSD, from vcpkg x64-windows-static). Does
+# not link libcef. Without vcpkg the target is skipped and rooted.exe builds
+# exactly as before.
+option(ROOTED_CODECS "Build rooted_codec_host (H.264/AAC compatibility)" ON)
+if(ROOTED_CODECS)
+  find_package(unofficial-libvpx CONFIG QUIET)
+  find_package(Opus CONFIG QUIET)
+  if(TARGET unofficial::libvpx::libvpx AND TARGET Opus::opus)
+    add_executable(rooted_codec_host
+      src/codec/codec_host_main.cc
+      src/codec/codec_host_ipc.cc
+      src/codec/codec_host_ipc.h
+      src/codec/fmp4.cc
+      src/codec/fmp4.h
+      src/codec/media_types.h
+      src/codec/mf_decoder.cc
+      src/codec/mp4_file.cc
+      src/codec/mp4_file.h
+      src/codec/nal.cc
+      src/codec/nal.h
+      src/codec/opus_encoder.cc
+      src/codec/opus_encoder.h
+      src/codec/platform.h
+      src/codec/pipe_io_win.h
+      src/codec/resampler.cc
+      src/codec/resampler.h
+      src/codec/selftest.cc
+      src/codec/selftest.h
+      src/codec/selftest_clip.inc
+      src/codec/session.cc
+      src/codec/session.h
+      src/codec/vpx_encoder.cc
+      src/codec/webm_muxer.cc
+      src/codec/webm_muxer.h)
+    target_compile_features(rooted_codec_host PRIVATE cxx_std_17)
+    target_compile_options(rooted_codec_host PRIVATE "/utf-8")
+    target_compile_definitions(rooted_codec_host PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_include_directories(rooted_codec_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    # Static CRT to match the x64-windows-static vcpkg triplet.
+    set_property(TARGET rooted_codec_host PROPERTY
+      MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    target_link_libraries(rooted_codec_host PRIVATE
+      unofficial::libvpx::libvpx Opus::opus
+      mfplat mfuuid mf wmcodecdspuuid ole32 advapi32 d3d11 dxgi)
+    set_target_properties(rooted_codec_host PROPERTIES
+      RUNTIME_OUTPUT_DIRECTORY "${CEF_TARGET_OUT_DIR}")
+    add_dependencies(rooted rooted_codec_host)
+    target_compile_definitions("rooted" PRIVATE ROOTED_HAS_CODEC_HOST=1)
+    # Browser side (process launch, pipe, limits) and renderer side (MSE shim).
+    target_sources(rooted PRIVATE
+      src/codec_bridge.cc
+      src/codec_bridge.h
+      src/codec_messages.h
+      src/codec_renderer.cc
+      src/codec_renderer.h
+      src/codec_shim.generated.h)
+    target_link_libraries(rooted PRIVATE advapi32)
+    message(STATUS "ROOTED: rooted_codec_host enabled (libvpx + opus found)")
+  else()
+    message(WARNING "ROOTED: libvpx/opus not found (configure with the vcpkg toolchain, "
+                    "see docs/MEDIA-CODECS-PLAN.md §9 step 1) - rooted_codec_host is skipped")
+  endif()
+endif()
+
+# Voice input for the AI panel (docs/AI-CHAT-STYLES-PLAN.md §5.13): a separate
+# rooted_stt.exe with whisper.cpp, CPU only. Skipped (with a warning) when the
+# whisper.cpp sources cannot be downloaded; rooted.exe does not depend on it.
+option(ROOTED_STT "Build rooted_stt (local speech recognition, whisper.cpp)" ON)
+if(ROOTED_STT)
+  add_subdirectory(stt)
+  if(TARGET rooted_stt)
+    add_dependencies(rooted rooted_stt)
+  endif()
+endif()

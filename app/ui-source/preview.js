@@ -12,6 +12,11 @@
       history: "История",
       bookmarks: "Закладки",
       downloads: "Загрузки",
+      hotkeys: "Горячие клавиши",
+      import: "Импорт данных",
+      passwords: "Пароли",
+      shields: "Блокировщик",
+      providers: "Провайдеры ИИ",
     };
   const notionUrl = "https:" + "//www.notion.so/";
   const firstBookmarks = [
@@ -37,6 +42,7 @@
       at: now - 90000,
     },
   ];
+  const PREVIEW_HOTKEYS = [["new_tab","Новая вкладка","Ctrl+T"],["close_tab","Закрыть вкладку","Ctrl+W"],["reopen_closed_tab","Вернуть закрытую вкладку","Ctrl+Shift+T"],["new_window","Новое окно","Ctrl+N"],["new_private_window","Новое приватное окно","Ctrl+Shift+N"],["cycle_tabs","Следующая вкладка","Ctrl+Tab"],["focus_omnibox","Фокус на адресной строке","Ctrl+L"],["bookmark_page","Добавить страницу в закладки","Ctrl+D"],["open_history","Открыть историю","Ctrl+H"],["open_downloads","Открыть загрузки","Ctrl+J"],["toggle_ai","Показать или скрыть ИИ","Ctrl+Shift+A"],["focus_search","Поиск на странице","Ctrl+F"],["zoom_in","Увеличить масштаб","Ctrl+Plus"],["zoom_out","Уменьшить масштаб","Ctrl+Minus"],["print_page","Печать страницы","Ctrl+P"]];
   const downloads = [
     {
       id: 1,
@@ -79,6 +85,7 @@
     clearTimeout(noteTimer);
     noteTimer = setTimeout(() => ($("previewNote").hidden = true), 4400);
   }
+  let previewHash = "";
   function prelude(section) {
     return (
       "<script>window.__ROOTED_AI_TEST__=o=>parent.RootedPreview.aiRequest(o);window.__ROOTED_PREVIEW_RPC__=o=>parent.RootedPreview.request(o,window);window.__ROOTED_PREVIEW_TAB__=" +
@@ -87,6 +94,8 @@
       JSON.stringify(tabs.length) +
       ";window.__ROOTED_PREVIEW_HOSTS__=" +
       JSON.stringify(tabs.map((t) => { try { return new URL(t.url).hostname.replace(/^www\./, ""); } catch (_) { return ""; } }).filter(Boolean).slice(0, 4).join(",")) +
+      ";window.__ROOTED_PREVIEW_HASH__=" +
+      JSON.stringify(previewHash) +
       ";window.__ROOTED_PREVIEW_LOGO__=" +
       JSON.stringify(ROOTED_LOGO) +
       ";<\/script>"
@@ -120,7 +129,7 @@
     try {
       const u = new URL(url);
       if (u.protocol !== "rooted:") return "external";
-      if (["history", "bookmarks", "downloads", "settings", "design", "automation", "modules"].includes(u.hostname)) return u.hostname;
+      if (["history", "bookmarks", "downloads", "settings", "design", "automation", "modules", "hotkeys", "import", "passwords", "shields", "providers"].includes(u.hostname)) return u.hostname;
       const f = u.pathname.split("/").pop();
       if (f === "data.html")
         return u.searchParams.get("tab") === "bookmarks" ? "bookmarks" : "history";
@@ -146,6 +155,10 @@
       modules: "modules.html",
       providers: "providers.html",
       downloads: "downloads.html",
+      hotkeys: "hotkeys.html",
+      import: "import.html",
+      passwords: "password-manager.html",
+      shields: "shields.html",
     }[section];
     if (file) {
       $("contentFrame").srcdoc = doc(file, section);
@@ -164,7 +177,9 @@
     const t = tabs.find((x) => x.id === active);
     if (!t) return;
     const section = routeFor(url);
-    t.url = url;
+    // Ctrl K palette hand-off (#rooted-palette / #rooted-find): srcdoc has no hash of its own.
+    previewHash = String(url).includes("#") ? String(url).split("#").slice(1).join("#") : "";
+    t.url = String(url).split("#")[0];
     let host;
     try {
       host = new URL(url).hostname;
@@ -217,7 +232,7 @@
       window.ROOTED_PREVIEW_ROUTE ||
       new URL(location.href).searchParams.get("page") ||
       "newtab";
-    if (!ROOTED_PAGES[({ automation: "automation.html", modules: "modules.html", settings: "settings.html", design: "design.html", history: "data.html", bookmarks: "data.html", downloads: "downloads.html", newtab: "newtab.html" })[route]])
+    if (!ROOTED_PAGES[({ automation: "automation.html", modules: "modules.html", settings: "settings.html", design: "design.html", history: "data.html", bookmarks: "data.html", downloads: "downloads.html", newtab: "newtab.html", hotkeys: "hotkeys.html", import: "import.html", passwords: "password-manager.html", shields: "shields.html", providers: "providers.html" })[route]])
       route = "newtab";
     if (route !== "newtab") {
       tabs[0].url = "rooted://" + route;
@@ -303,6 +318,8 @@
             (x.u + " " + x.t).toLowerCase().includes(String(o.q || "").toLowerCase()),
           ),
         };
+      case "hotkeysList":
+        return { bindings: PREVIEW_HOTKEYS.map(([action, label, keys]) => ({ id: action, action, label, keys, enabled: true, custom: false })) };
       case "downloadsList":
         return { d: downloads };
       case "defaultBrowserState":
@@ -313,11 +330,17 @@
         return { present: false };
       case "setupHandoffDone":
         return {};
+      case "aiVoiceStatus":
+        return { helper: false, models: { small: { present: false, size: 0 }, base: { present: false, size: 0 } } };
+      case "aiVoiceDownload": case "aiVoiceCancel": case "aiVoiceRemove":
+        notice("Загрузка модели распознавания доступна в настоящем ROOTED.");
+        return {};
       case "settingsData":
         return { ...settings };
       case "setSetting":
         settings[o.k] = o.v;
         renderChrome();
+        if (o.k === "aiChatStyle") previewAiLayout();
         return {};
       case "bookmarkRemove": {
         const before=bookmarks.length;bookmarks=bookmarks.filter(b=>b.u!==o.url);renderChrome();return {removed:bookmarks.length!==before,starred:false};
@@ -425,9 +448,82 @@
         return {};
     }
   }
+  // AI-CHAT-STYLES-PLAN screenshots: demo chats (dialog, task, clarification,
+  // error) and a demo provider. Only active after RootedPreview.aiDemo is set.
+  function aiDemoImage(a, b, label) {
+    const c = document.createElement("canvas"); c.width = 480; c.height = 300;
+    const g = c.getContext("2d"), grad = g.createLinearGradient(0, 0, 480, 300);
+    grad.addColorStop(0, a); grad.addColorStop(1, b); g.fillStyle = grad; g.fillRect(0, 0, 480, 300);
+    g.fillStyle = "#ffffffcc"; g.beginPath(); g.arc(360, 90, 46, 0, 7); g.fill();
+    g.fillStyle = "#0003"; g.beginPath(); g.moveTo(0, 300); g.lineTo(170, 150); g.lineTo(300, 260); g.lineTo(380, 190); g.lineTo(480, 300); g.fill();
+    g.fillStyle = "#fff"; g.font = "600 28px sans-serif"; g.fillText(label, 24, 48);
+    return c.toDataURL("image/png");
+  }
+  function aiDemoChat(kind) {
+    const now = Date.now(), at = new Date(now - 60000).toISOString();
+    const base = { id: "demo-" + kind, revision: 1, title: "", updatedAt: at, events: [], queue: [], plan: [], preferences: { mode: "full", reasoning: "default", display: "instant" }, draft: "", draftPageContext: true, messages: [] };
+    const u = (text, extra) => ({ role: "user", text, turnStart: true, requestId: "r-" + Math.random().toString(36).slice(2), startedAt: now - 50000, completedAt: now - 20000, ...extra });
+    const call = (id, name, args) => ({ role: "assistant", text: "", calls: [{ id, name, args }], kind: "openai", providerId: "demo", model: "gpt-4.1" });
+    const tool = (id, name, args, data) => ({ role: "tool", callId: id, name, args, data });
+    const a = (text) => ({ role: "assistant", text, kind: "openai", providerId: "demo", model: "gpt-4.1" });
+    if (kind === "dialog") {
+      base.title = "Сравнение ноутбуков";
+      base.messages = [
+        u("Сравни эти два ноутбука и покажи пример кода для расчёта цены за ГБ", { images: [{ dataUrl: aiDemoImage("#6b5cff", "#ff7ac8", "Фото"), name: "laptop.png", width: 480, height: 300, mime: "image/png" }] }),
+        call("c1", "navigate", { url: "https://www.dns-shop.ru/product/laptop-1" }),
+        tool("c1", "navigate", { url: "https://www.dns-shop.ru/product/laptop-1" }, { url: "https://www.dns-shop.ru/product/laptop-1", title: "Ноутбук A" }),
+        call("c2", "snapshot", { url: "https://market.yandex.ru/product/laptop-2" }),
+        tool("c2", "snapshot", { url: "https://market.yandex.ru/product/laptop-2" }, { url: "https://market.yandex.ru/product/laptop-2", title: "Ноутбук B" }),
+        { ...a("## Итог\nОба ноутбука подходят для работы, но **B** выгоднее по цене за гигабайт памяти.\n\n| Модель | ОЗУ | SSD | Цена |\n|---|---|---|---|\n| A | 16 ГБ | 512 ГБ | 89 990 ₽ |\n| B | 32 ГБ | 1 ТБ | 104 990 ₽ |\n\n```rooted-card\n{\"type\":\"metrics\",\"title\":\"Цена за ГБ SSD\",\"items\":[{\"label\":\"Ноутбук A\",\"value\":\"176 ₽\"},{\"label\":\"Ноутбук B\",\"value\":\"103 ₽\",\"delta\":\"−41 %\"}]}\n```\n\n```python\ndef price_per_gb(price, ssd_gb):\n    return round(price / ssd_gb, 1)\n\nprint(price_per_gb(104990, 1024))\n```\n\n```followups\nКакой из них тише под нагрузкой?\nНайди скидки на ноутбук B\nСравни автономность\n```"), media: [{ kind: "image", dataUrl: aiDemoImage("#1f8f6a", "#3d7bff", "A"), name: "a.png", source: "https://www.dns-shop.ru" }, { kind: "image", dataUrl: aiDemoImage("#c97a16", "#c04bd8", "B"), name: "b.png", source: "https://market.yandex.ru" }] },
+      ];
+    } else if (kind === "task") {
+      base.title = "Подбор билетов";
+      base.plan = [{ text: "Открыть сайт перевозчика", status: "done" }, { text: "Найти рейсы на 12 ноября", status: "done" }, { text: "Сравнить цены и время", status: "running" }, { text: "Предложить лучший вариант", status: "pending" }];
+      base.messages = [
+        u("Найди билеты Москва — Казань на 12 ноября, утром"),
+        call("t1", "navigate", { url: "https://www.rzd.ru" }),
+        tool("t1", "navigate", { url: "https://www.rzd.ru" }, { url: "https://www.rzd.ru", title: "РЖД" }),
+        call("t2", "askUser", { question: "Какой класс подойдёт?", options: ["Плацкарт", "Купе", "Сидячий"] }),
+        { role: "tool", callId: "t2", name: "askUser", args: { question: "Какой класс подойдёт?" }, pending: true },
+      ];
+      base.waiting = { question: "Нашёл 6 утренних поездов. Какой класс подойдёт?", options: ["Купе", "Плацкарт", "Сидячий"], feedbackId: "f1", callId: "t2", item: { id: "q1", text: "Найди билеты", providerId: "demo", model: "gpt-4.1", mode: "full" }, createdAt: now };
+    } else if (kind === "tools") {
+      // Steps between tool calls with thinking — how a real agent turn looks.
+      base.title = "Факты обо мне";
+      const think = (text, reasoning, calls) => ({ role: "assistant", text, reasoningText: reasoning, calls, kind: "openai", providerId: "demo", model: "gpt-4.1" });
+      base.messages = [
+        u("расскажи обо мне факты"),
+        think("Посмотрю, что есть в памяти чата о тебе.", "Нужно проверить память чата.", [{ id: "m1", name: "snapshot", args: { task: "Просмотр памяти чата", url: "rooted://memory" } }]),
+        tool("m1", "snapshot", { task: "Просмотр памяти чата", url: "rooted://memory" }, { title: "Файлы памяти" }),
+        think("", "Памяти мало, прочитаю траекторию.", [{ id: "m2", name: "snapshot", args: { task: "Чтение траектории чата", url: "rooted://memory/log" } }]),
+        tool("m2", "snapshot", { task: "Чтение траектории чата", url: "rooted://memory/log" }, { title: "Читаю память" }),
+        { ...a("В памяти чата никаких фактов о тебе не хранится — только лог инструментальных вызовов. Проверю, что можно узнать из текущего окружения."), reasoningText: "Фактов нет." },
+      ];
+    } else if (kind === "error") {
+      base.title = "Перевод статьи";
+      base.messages = [u("Переведи эту статью на русский"), { role: "error", text: "Провайдер вернул 429: превышен лимит запросов. История сохранена — можно повторить или переключиться на запасную модель." }];
+      base.recovery = { id: "q2", text: "Переведи эту статью на русский", providerId: "demo", model: "gpt-4.1", mode: "full" };
+    } else if (kind === "voice") {
+      base.title = "Голосовое";
+      base.messages = [u("Напомни, что я хотел купить к выходным", { voice: { dataUrl: "data:audio/webm;base64,GkXfo0AgQoaBAUL3gQFC8oEEQvOBCEKCQAR3ZWJtQoeBAkKFgQIYU4BnQI0VSalmQCgq17FAAw9CQE2AQAZ3aGFtbXlXQUAGd2hhbW15RIlACECPQAAAAAAAFlSua0AxrkAu14EBY8WBAZyBACK1nEADdW5khkAFVl9WUDglhohAA1ZQOIOBAeBABrCBCLqBCB9DtnVAIueBAKNAHIEAAIAwAQCdASoIAAgAAUAmJaQAA3AA/vz0AAA=", duration: 4.2, peaks: [0.2, 0.5, 0.8, 0.4, 0.9, 0.6, 0.3, 0.7, 1, 0.5, 0.4, 0.6, 0.8, 0.3, 0.2, 0.5, 0.7, 0.9, 0.4, 0.3, 0.6, 0.5, 0.2, 0.4] } }), a("Вы собирались купить **кофе**, **батарейки** и подарок для Ани.")];
+    }
+    return base;
+  }
+  function aiDemoRequest(o) {
+    const demo = window.RootedPreview?.aiDemo;
+    if (!demo) return undefined;
+    if (o.cmd === "aiConfigGet") return { providers: [{ id: "demo", name: "OpenAI", kind: "openai", baseURL: "https://api.openai.com/v1", models: ["gpt-4.1", "gpt-4.1-mini"], enabled: true }] };
+    if (o.cmd === "aiChatGet" && /^demo-/.test(o.id || "")) { const d = aiDemoChat(o.id.slice(5)); return { revision: 1, document: d }; }
+    if (o.cmd === "aiChatsList") return { chats: ["dialog", "tools", "task", "error", "voice"].map((k, i) => ({ id: "demo-" + k, revision: 1, title: aiDemoChat(k).title, updatedAt: new Date(Date.now() - i * 86400000).toISOString(), agents: k === "task" ? 2 : 0 })) };
+    if (o.cmd === "aiChatPut" || o.cmd === "aiChatDraft") return { revision: (o.revision || 0) + 1 };
+    if (o.cmd === "aiTool" && o.op === "tabs") return { active: 1, tabs: [{ id: 1, title: "ROOTED — браузер", url: "https://rooted.example/" }, { id: 2, title: "Ноутбук B — Яндекс Маркет", url: "https://market.yandex.ru/product/laptop-2" }] };
+    if (o.cmd === "aiTool" && o.op === "snapshot") return { url: "https://rooted.example/", title: "ROOTED — браузер", text: "Демо-страница" };
+    return undefined;
+  }
   window.RootedPreview = {
     request,
-    aiRequest: async o=>{if(o.cmd==='aiConfigGet')return {providers:[]};if(o.cmd==='skillsList')return {skills:[{id:'audit-module',name:'Аудит модуля',icon:'⌕',prompt:'Проверь код выбранного модуля и его permissions.',tools:['modulesReadCode','modulesAnalyzeCode']},{id:'page-brief',name:'Кратко о странице',icon:'✦',prompt:'Сделай краткое резюме активной страницы.',tools:['read','inspect']} ]};if(o.cmd==='aiResize'){const f=$('aiFrame');const w=Math.min(innerWidth,Math.max(320,Math.min(1000,Number(o.width)||410)));f.style.flex='0 0 '+w+'px';f.style.width=w+'px';return {width:w};}if(['aiReady','aiRead','aiMemoryAccess','aiBindChat','aiCheckpoint'].includes(o.cmd))return {};if(o.cmd==='aiUsageGet')return {today:{},session:{}};if(o.cmd==='aiCancel'||o.cmd==='aiMode'||o.cmd==='aiInteraction')return {};if(o.cmd==='aiToggle')return request(o);throw Error('Предпросмотр не подключён к модели. Реальные вызовы доступны после сборки ROOTED.');},
+    aiDemo: '',
+    aiRequest: async o=>{const demo=aiDemoRequest(o);if(demo!==undefined)return demo;if(o.cmd==='aiConfigGet')return {providers:[]};if(o.cmd==='skillsList')return {skills:[{id:'audit-module',name:'Аудит модуля',icon:'⌕',prompt:'Проверь код выбранного модуля и его permissions.',tools:['modulesReadCode','modulesAnalyzeCode']},{id:'page-brief',name:'Кратко о странице',icon:'✦',prompt:'Сделай краткое резюме активной страницы.',tools:['read','inspect']} ]};if(o.cmd==='aiResize'){const f=$('aiFrame');const w=Math.min(innerWidth,Math.max(320,Math.min(1000,Number(o.width)||410)));f.style.flex='0 0 '+w+'px';f.style.width=w+'px';return {width:w};}if(['aiReady','aiRead','aiMemoryAccess','aiBindChat','aiCheckpoint'].includes(o.cmd))return {};if(o.cmd==='aiUsageGet')return {today:{},session:{}};if(o.cmd==='aiCancel'||o.cmd==='aiMode'||o.cmd==='aiInteraction')return {};if(o.cmd==='aiToggle')return request(o);throw Error('Предпросмотр не подключён к модели. Реальные вызовы доступны после сборки ROOTED.');},
     navigate,
     popup,
     getState: () => ({ bookmarks, history, settings, tabs, active, route, renderCount }),
@@ -455,9 +551,16 @@
     } catch (_) {}
     updateAppearance(value);
   }
+  // Window shape of the AI panel per view (native: src/ai_panel_geometry.h).
+  function previewAiLayout() {
+    const style = String(settings.aiChatStyle || "base");
+    const mode = ["glass", "cosmos", "studio"].includes(style) ? "overlay" : ["paper", "graphite", "neon", "editorial"].includes(style) ? style : "dock";
+    $("aiFrame").dataset.layout = mode;
+  }
   restoreAppearance();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", restoreAppearance);
   reset();
   $("chromeFrame").srcdoc = doc("index.html", "chrome");
   $("aiFrame").srcdoc=doc("ai.html","ai");
+  previewAiLayout();
 })();

@@ -310,7 +310,8 @@
           search: ["ddg", "google", "bing", "brave"].includes(s.search) ? s.search : "ddg",
           showBar: [false, 0, "0"].includes(s.showBar) ? "0" : "1",
         };
-        $("displayName").value=s.displayName||"";$("motion").value=s.motion||"macos";errorPages.value=s.errorPages||"custom";
+        aiSettingsApply(s);
+        $("displayName").value=s.displayName||"";if($("uiScale"))$("uiScale").value=["80","90","100","110","125","150","175","200"].includes(s.uiScale)?(s.uiScale==="100"?"auto":s.uiScale):"auto";$("motion").value=s.motion||"macos";errorPages.value=s.errorPages||"custom";
         search.value = model.search;
         // Live completions are the default; only an explicit "0" means local-only.
         suggestions.value=s.searchSuggestions==='0'?'0':'1';
@@ -322,6 +323,38 @@
         R.status($("settingsStatus"), e.message, load);
       }
     }
+    // AI-CHAT-STYLES-PLAN: «Вид ИИ-чата», smooth output, follow-ups, quick actions, voice.
+    function aiSettingsApply(s){
+      if($("aiChatStyle"))$("aiChatStyle").value=["base","glass","cosmos","paper","graphite","studio","neon","editorial"].includes(s.aiChatStyle)?s.aiChatStyle:"base";
+      for(const [id,on] of [["aiSmoothText",s.aiSmoothText!=="0"],["aiFollowups",s.aiFollowups!=="0"],["aiVoiceReview",s.aiVoiceReview==="1"]])if($(id))$(id).setAttribute("aria-checked",String(on));
+      const quick=String(s.aiQuickActions||"summary,translate,find,compare");const picked=quick==="none"?[]:quick.split(",");
+      document.querySelectorAll("#aiQuickActions [data-quick]").forEach(c=>{c.checked=picked.includes(c.dataset.quick);});
+      if($("aiVoiceModel"))$("aiVoiceModel").value=s.aiVoiceModel==="base"?"base":"small";
+      if($("aiVoiceLang"))$("aiVoiceLang").value=["ru","en"].includes(s.aiVoiceLang)?s.aiVoiceLang:"auto";
+      voiceStatus();
+    }
+    const aiSet=async(k,v,label)=>{try{await R.query({cmd:"setSetting",k,v});await R.refreshPreferences?.();if(label)R.toast(label);}catch(e){R.toast(e.message);}};
+    if($("aiChatStyle"))$("aiChatStyle").onchange=()=>{const o=$("aiChatStyle").selectedOptions[0];aiSet("aiChatStyle",$("aiChatStyle").value,"Вид ИИ-чата: "+(o?o.textContent:""));};
+    for(const id of ["aiSmoothText","aiFollowups","aiVoiceReview"]){const sw=$(id);if(!sw)continue;sw.onclick=async()=>{if(sw.disabled)return;sw.disabled=true;const next=sw.getAttribute("aria-checked")==="true"?"0":"1";try{await R.query({cmd:"setSetting",k:id,v:next});sw.setAttribute("aria-checked",String(next==="1"));await R.refreshPreferences?.();}catch(e){R.toast(e.message);}finally{sw.disabled=false;}};}
+    document.querySelectorAll("#aiQuickActions [data-quick]").forEach(c=>c.addEventListener("change",()=>{const v=[...document.querySelectorAll("#aiQuickActions [data-quick]")].filter(x=>x.checked).map(x=>x.dataset.quick);aiSet("aiQuickActions",v.length?v.join(","):"none");}));
+    if($("aiVoiceLang"))$("aiVoiceLang").onchange=()=>aiSet("aiVoiceLang",$("aiVoiceLang").value);
+    // §5.13 voice model: download on request into <профиль>\stt, progress is polled.
+    let voiceTimer=0;
+    const mb=n=>Math.round((Number(n)||0)/1048576);
+    async function voiceStatus(){
+      const status=$("aiVoiceStatus"),dl=$("aiVoiceDownload"),rm=$("aiVoiceRemove"),pick=$("aiVoiceModel");if(!status||!dl)return;
+      clearTimeout(voiceTimer);
+      let v;try{v=await R.json({cmd:"aiVoiceStatus"});}catch(e){status.textContent="Голосовой ввод доступен в настоящем ROOTED: "+e.message;dl.disabled=true;return;}
+      const model=pick.value,info=v.models?.[model]||{},d=v.download;
+      if(!v.helper){status.textContent="В этой сборке нет модуля распознавания rooted_stt.exe. Голосовой ввод недоступен.";dl.disabled=true;rm.hidden=true;return;}
+      if(d?.active){const pct=d.total?Math.floor(d.received*100/d.total):0;status.textContent="Скачиваю модель "+d.model+": "+mb(d.received)+(d.total?" из "+mb(d.total)+" МБ · "+pct+" %":" МБ");dl.textContent="Отменить";dl.disabled=false;dl.dataset.mode="cancel";rm.hidden=true;voiceTimer=setTimeout(voiceStatus,700);return;}
+      dl.dataset.mode=info.present?"ready":"download";dl.textContent=info.present?"Модель готова":"Скачать модель";dl.disabled=!!info.present;rm.hidden=!info.present;
+      status.textContent=(d?.error&&d.model===model?d.error+". ":"")+(info.present?"Модель "+model+" скачана ("+mb(info.size)+" МБ). Распознавание идёт на этом компьютере, аудио никуда не отправляется.":"Расшифровка идёт на этом компьютере, аудио никуда не отправляется. Модель скачивается один раз с huggingface.co.");
+    }
+    if($("aiVoiceModel"))$("aiVoiceModel").onchange=()=>{aiSet("aiVoiceModel",$("aiVoiceModel").value);voiceStatus();};
+    if($("aiVoiceDownload"))$("aiVoiceDownload").onclick=async()=>{const b=$("aiVoiceDownload");try{if(b.dataset.mode==="cancel")await R.json({cmd:"aiVoiceCancel"});else await R.json({cmd:"aiVoiceDownload",model:$("aiVoiceModel").value});}catch(e){R.toast(e.message);}voiceStatus();};
+    if($("aiVoiceRemove"))$("aiVoiceRemove").onclick=async()=>{if(!(await R.confirm({title:"Удалить модель распознавания?",text:"Её можно скачать снова в любой момент.",accept:"Удалить"})))return;try{await R.json({cmd:"aiVoiceRemove",model:$("aiVoiceModel").value});}catch(e){R.toast(e.message);}voiceStatus();};
+    if($("uiScale"))$("uiScale").onchange=()=>R.query({cmd:"setSetting",k:"uiScale",v:$("uiScale").value}).then(()=>R.toast("Масштаб интерфейса: "+($("uiScale").value==="auto"?"как в Windows":$("uiScale").value+" %"))).catch(e=>R.toast(e.message));
     errorPages.onchange=()=>R.query({cmd:"setSetting",k:"errorPages",v:errorPages.value}).catch(e=>R.toast(e.message));
     for(const key of ['displayName','motion']) $(key).onchange=async()=>{try{await R.query({cmd:'setSetting',k:key,v:$(key).value.trim()});await R.refreshPreferences();$('personalStatus').textContent='Сохранено';}catch(e){$('personalStatus').textContent=e.message;}};
     search.onchange = async () => {
@@ -406,12 +439,16 @@
     try {
       const subnav = document.querySelector(".settings-subnav");
       if (subnav) {
-        const links = [...subnav.querySelectorAll("[data-snav]")];
-        const groups = links
-          .map((a) => document.getElementById(a.dataset.snav))
+        // UI v2: categories are sub-items of the sidebar (.settings-subnav) plus a
+        // horizontal copy (.settings-tabs) for narrow windows; both drive one state.
+        const links = [...document.querySelectorAll(".settings-subnav [data-snav], .settings-tabs [data-snav]")];
+        const groups = [...new Set(links.map((a) => a.dataset.snav))]
+          .map((id) => document.getElementById(id))
           .filter(Boolean);
         const mark = (id) => {
           links.forEach(a=>a.setAttribute("aria-current",String(a.dataset.snav===id)));
+          const crumb = $("settingsCrumb"), named = links.find((a) => a.dataset.snav === id);
+          if (crumb && named) crumb.textContent = named.textContent.trim();
           // Category navigation is a single pane; search temporarily shows matches across all panes.
           if(!$("settingsSearch")?.value.trim())groups.forEach(g=>g.hidden=g.id!==id);
         };
@@ -524,8 +561,7 @@
                 const any = shown > 0;
                 g.hidden = !any;
                 if (any) visibleGroups++;
-                const link = links.find((a) => a.dataset.snav === g.id);
-                if (link) link.classList.toggle("is-dim", !any);
+                links.filter((a) => a.dataset.snav === g.id).forEach((link) => link.classList.toggle("is-dim", !any));
               }
               if (empty) empty.hidden = visibleGroups > 0;
               if (!q) {
@@ -605,21 +641,8 @@
         selectNotifyTab(requestedTab === "discord" ? "discord" : "telegram");
         void panels;
       }
-      // Мимолётная отметка взаимодействия на строке (тосты/статусы как были).
-      document.querySelector(".settings-content")?.addEventListener("change", (e) => {
-        const row = e.target?.closest?.(".setting-row, .notify-toggle-row");
-        if (!row || row.querySelector(".row-tick")) return;
-        const tick = document.createElement("span");
-        tick.className = "row-tick";
-        tick.textContent = "✓";
-        tick.title = "Изменение принято";
-        row.classList.add("flash");
-        row.appendChild(tick);
-        setTimeout(() => {
-          tick.remove();
-          row.classList.remove("flash");
-        }, 1800);
-      });
+      // 8.9.9.9: отметка «✓» с полосой после изменения убрана (BUGS-8.9.9.8 C1):
+      // она сдвигала вёрстку строки; подтверждение — сам контрол и тосты.
     } catch (_) {}
   }
   if (page === "menu") {
@@ -951,7 +974,7 @@ if(page==="import"){
   window.addEventListener("focus",retryScan);
 }
 if(page==="hotkeys"){R.sectionActive("hotkeys");let bindings=[];const table=$("hotkeyTable"),conflict=$("hotkeyConflict"),addCapture=$("hotkeyAddCapture"),addAction=$("hotkeyAddAction");function combo(e){const p=[];if(e.ctrlKey)p.push("Ctrl");if(e.shiftKey)p.push("Shift");if(e.altKey)p.push("Alt");let k=e.key;if(["Control","Shift","Alt","Meta"].includes(k))return"";const map={" ":"Space",ArrowLeft:"Left",ArrowRight:"Right","+":"Plus","=":"Plus","-":"Minus",Add:"NumpadPlus",Subtract:"NumpadMinus"};k=map[k]||k;if(k.length===1)k=k.toUpperCase();p.push(k);return p.join("+")}function showError(e){conflict.hidden=false;conflict.textContent=e.message||String(e)}function populateActions(){const seen=new Set(),current=addAction.value;addAction.replaceChildren();for(const b of bindings){if(seen.has(b.action)||b.custom)continue;seen.add(b.action);const o=document.createElement("option");o.value=b.action;o.textContent=b.label.replace(/ · .*/,"");addAction.append(o)}if([...addAction.options].some(o=>o.value===current))addAction.value=current}function render(){populateActions();const q=$("hotkeySearch").value.toLocaleLowerCase("ru-RU");table.replaceChildren();for(const b of bindings.filter(x=>(x.label+" "+x.keys).toLocaleLowerCase("ru-RU").includes(q))){const row=document.createElement("div");row.className="hotkey-row";const label=document.createElement("div");label.innerHTML=`<strong>${esc(b.label)}</strong><br><small>${b.custom?"Пользовательское сочетание":esc(b.action)}</small>`;const key=document.createElement("button");key.className="hotkey-capture";key.textContent=b.keys;key.onclick=()=>{key.classList.add("recording");key.textContent="Нажмите сочетание…";key.focus()};key.onkeydown=async e=>{if(!key.classList.contains("recording"))return;e.preventDefault();const keys=combo(e);if(!keys)return;try{const d=await R.json({cmd:"hotkeysRebind",action:b.id||b.action,keys});bindings=d.bindings||[];conflict.hidden=true;render()}catch(err){showError(err);key.textContent=b.keys;key.classList.remove("recording")}};const reset=document.createElement("button");reset.className="quiet-button";reset.textContent="Сбросить";reset.hidden=!!b.custom;reset.onclick=async()=>{try{const d=await R.json({cmd:"hotkeysReset",action:b.id||b.action});bindings=d.bindings||[];render()}catch(e){showError(e)}};const remove=document.createElement("button");remove.className="quiet-button danger";remove.textContent=b.enabled?"Удалить":"Вернуть";remove.onclick=async()=>{try{const d=await R.json(b.enabled?{cmd:"hotkeysRemove",action:b.id||b.action}:{cmd:"hotkeysReset",action:b.id||b.action});bindings=d.bindings||[];render()}catch(e){showError(e)}};key.disabled=!b.enabled;row.classList.toggle("is-disabled",!b.enabled);row.append(label,key,reset,remove);table.append(row)}}async function load(){const d=await R.json({cmd:"hotkeysList"});bindings=d.bindings||[];render()}addCapture.onclick=()=>{addCapture.classList.add("recording");addCapture.textContent="Нажмите сочетание…";addCapture.focus()};addCapture.onkeydown=async e=>{if(!addCapture.classList.contains("recording"))return;e.preventDefault();const keys=combo(e);if(!keys)return;try{const d=await R.json({cmd:"hotkeysAdd",action:addAction.value,keys});bindings=d.bindings||[];conflict.hidden=true;render()}catch(err){showError(err)}finally{addCapture.classList.remove("recording");addCapture.textContent="Нажать комбинацию"}};$("hotkeySearch").oninput=render;$("hotkeyResetAll").onclick=async()=>{const d=await R.json({cmd:"hotkeysReset",action:""});bindings=d.bindings||[];render();R.toast("Горячие клавиши сброшены.")};load()}
-if(page==="settings"){const collision=$("downloadCollision"),ask=$("downloadAsk"),mode=$("logoMode"),fg=$("logoForeground"),bg=$("logoBackground"),colorRow=$("logoColorRow");const set=(k,v)=>R.query({cmd:"setSetting",k,v});const visibility=()=>{if(colorRow)colorRow.hidden=mode.value!=="custom"};R.json({cmd:"settingsData"}).then(x=>{collision.value=x.downloadCollision||"rename";ask.setAttribute("aria-checked",String(x.downloadAsk==="1"));mode.value=x.logoMode||"theme";fg.value=x.logoForeground||"#b6e9c7";bg.value=x.logoBackground||"#131916";visibility()});collision.onchange=()=>set("downloadCollision",collision.value);mode.onchange=async()=>{await set("logoMode",mode.value);visibility()};ask.onclick=async()=>{const n=ask.getAttribute("aria-checked")!=="true";await set("downloadAsk",n?"1":"0");ask.setAttribute("aria-checked",String(n))};fg.oninput=()=>set("logoForeground",fg.value);bg.oninput=()=>set("logoBackground",bg.value);
+if(page==="settings"){const collision=$("downloadCollision"),ask=$("downloadAsk"),mode=$("logoMode"),fg=$("logoForeground"),bg=$("logoBackground"),colorRow=$("logoColorRow");const set=(k,v)=>R.query({cmd:"setSetting",k,v});const visibility=()=>{if(colorRow)colorRow.hidden=mode.value!=="custom"};R.json({cmd:"settingsData"}).then(x=>{collision.value=x.downloadCollision||"rename";ask.setAttribute("aria-checked",String(x.downloadAsk==="1"));mode.value=x.logoMode||"theme";fg.value=x.logoForeground||"#b6e9c7";bg.value=x.logoBackground||"#131916";visibility()});collision.onchange=()=>set("downloadCollision",collision.value);mode.onchange=async()=>{await set("logoMode",mode.value);visibility()};ask.onclick=async()=>{const n=ask.getAttribute("aria-checked")!=="true";await set("downloadAsk",n?"1":"0");ask.setAttribute("aria-checked",String(n))};fg.oninput=()=>set("logoForeground",fg.value);bg.oninput=()=>set("logoBackground",bg.value);const codecSwitch=$("codecCompat"),codecSites=$("codecSites"),codecText=$("codecCompatText");if(codecSwitch&&codecSites){const codecDefault=codecSites.placeholder;R.json({cmd:"settingsData"}).then(x=>{const gpuSwitch=$("codecGpu");if(gpuSwitch)gpuSwitch.setAttribute("aria-checked",String(x.codecGpu!=="0"));if(!x.codecAvailable){codecSwitch.disabled=codecSites.disabled=true;if(gpuSwitch)gpuSwitch.disabled=true;codecText.textContent="В этой сборке нет rooted_codec_host — H.264/AAC недоступны";return}codecSwitch.setAttribute("aria-checked",String(x.codecCompat!=="0"));codecSites.value=x.codecSites||codecDefault;if(x.codecCaps==="none")codecText.textContent="Windows не предоставила декодер H.264/AAC (Media Foundation). Установите «Расширения для видео HEVC/H.264» или пакет Media Feature Pack"});codecSwitch.onclick=async()=>{const n=codecSwitch.getAttribute("aria-checked")!=="true";try{await set("codecCompat",n?"1":"0");codecSwitch.setAttribute("aria-checked",String(n))}catch(e){R.toast(e.message)}};{const gpuSwitch=$("codecGpu");if(gpuSwitch)gpuSwitch.onclick=async()=>{const n=gpuSwitch.getAttribute("aria-checked")!=="true";try{await set("codecGpu",n?"1":"0");gpuSwitch.setAttribute("aria-checked",String(n))}catch(e){R.toast(e.message)}}}codecSites.onchange=async()=>{const v=codecSites.value.toLowerCase().replace(/\s+/g,"").replace(/,+/g,",").replace(/^,|,$/g,"")||codecDefault;try{await set("codecSites",v);const x=await R.json({cmd:"settingsData"});codecSites.value=x.codecSites||codecDefault;if(x.codecSites!==v)R.toast("Список не сохранён: только домены через запятую")}catch(e){R.toast(e.message)}}}
   // Installer: default browser. Windows only lets the user switch it in
   // «Приложения по умолчанию», so the button opens that page for ROOTED.
   const dbText=$("defaultBrowserText"),dbOpen=$("defaultBrowserOpen");

@@ -49,6 +49,9 @@
     "elements": {
       "$ref": "#/$defs/elements"
     },
+    "surfaces": {
+      "$ref": "#/$defs/surfaces"
+    },
     "customCSS": {
       "type": "string",
       "maxLength": 262144
@@ -504,9 +507,95 @@
         "elements": {
           "$ref": "#/$defs/elements"
         },
+        "surfaces": {
+          "$ref": "#/$defs/surfaces"
+        },
         "customCSS": {
           "type": "string",
           "maxLength": 262144
+        }
+      }
+    },
+    "surfaces": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "8.9.9.9: opacity of panels over a non-default background (photo, video, gradient, colour). 100 = solid (default look).",
+      "properties": {
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 100
+        },
+        "sidebar": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "0–100 % opacity for this area; null = inherit surfaces.opacity"
+        },
+        "cards": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "0–100 % opacity for this area; null = inherit surfaces.opacity"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "0–100 % opacity for this area; null = inherit surfaces.opacity"
+        },
+        "chrome": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "0–100 % opacity for this area; null = inherit surfaces.opacity"
+        },
+        "ai": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "0–100 % opacity for this area; null = inherit surfaces.opacity"
+        },
+        "blur": {
+          "type": "boolean",
+          "default": false,
+          "description": "backdrop-filter blur under see-through panels; without support panels fall back to ≥70 %"
         }
       }
     }

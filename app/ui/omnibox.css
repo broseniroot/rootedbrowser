@@ -1,6 +1,9 @@
 html:has(body.omnibox-popup){overflow:hidden;background:var(--surface)}
 body.omnibox-popup{margin:0;min-height:0;height:100vh;overflow:hidden;background:var(--surface);color:var(--text);font-family:var(--rooted-font,system-ui);-webkit-app-region:no-drag}
 #suggestion-card{box-sizing:border-box;width:100%;padding:4px;border:var(--rooted-border-width,1px) solid var(--line);border-radius:var(--rooted-radius,12px);background:var(--surface);box-shadow:none;overflow:hidden}
+/* The native window is the rounded shape (DWM, anti-aliased; 8px = DWMWCP_ROUND). The card matches it instead of being clipped by a 1-bit region. */
+body.omnibox-popup #suggestion-card{border-radius:0}
+html[data-window-round] body.omnibox-popup #suggestion-card{border-radius:8px}
 /* Нативное окно смыкает высоту, а карточка гаснет за тот же интервал:
    потеря фокуса читается одним сворачиванием, а не обрезанным кадром. */
 #suggestion-card.folding{opacity:0;transform:translateY(-5px) scale(.99);pointer-events:none;transition:opacity var(--rooted-fold-duration,140ms) var(--rooted-motion-easing,ease-in),transform var(--rooted-fold-duration,140ms) var(--rooted-motion-easing,ease-in)}

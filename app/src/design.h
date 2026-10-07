@@ -14,6 +14,18 @@ struct RootedDesignGeometry {
   int chrome_width = 264;             // vertical mode, CSS px
 };
 
+// E3 (8.9.9.9): «Масштаб интерфейса» (settings key uiScale). Scales only the
+// browser's own surfaces (window chrome, tabs, toolbar, AI panel, menus,
+// popups, rooted:// pages) — never websites, which keep their own zoom.
+// RootedUiScale() is 1.0 for "auto" (follow Windows). RootedUiDpi() is the
+// window DPI multiplied by that factor and must be used wherever native code
+// converts the UI's CSS px to physical pixels. RootedUiZoomLevel() is the CEF
+// zoom level (1.2^level) applied to every trusted UI browser.
+struct HWND__;
+double RootedUiScale();
+unsigned int RootedUiDpi(HWND__* window);
+double RootedUiZoomLevel();
+
 // Returns the canonical, validated active document. Never returns invalid JSON.
 std::string RootedDesignJson();
 
@@ -60,6 +72,11 @@ bool RootedDesignProfileActivate(const std::string& id,
                                  std::string* error);
 
 RootedDesignGeometry RootedDesignCurrentGeometry();
+
+// Parsed snapshot of the active document, re-parsed only when it changes.
+// Shared and READ-ONLY: never modify it (use Copy(false) for a mutable copy).
+// Use it instead of CefParseJSON(RootedDesignJson()) on hot paths.
+CefRefPtr<CefDictionaryValue> RootedDesignDocument();
 
 // A CSS token from the current document (for native drag/devtools colors).
 // Empty means "use the built-in palette".

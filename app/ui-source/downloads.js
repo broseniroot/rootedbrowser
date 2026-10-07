@@ -7,6 +7,11 @@
   const list=$(popup?'items':'list'), summary=$(popup?'summary':'listCount');
   const activeStates=new Set(['start','progress','paused']);
   const labels={completed:'Готово',complete:'Готово',start:'Подготовка',progress:'Скачивается',paused:'На паузе',cancelled:'Отменено',interrupted:'Прервано'};
+  // Interrupt reasons from panels.cc DownloadReasonKey / storage «reason».
+  const reasons={network:'Прервано: проблема с сетью',server:'Прервано: ошибка сервера','disk-full':'Прервано: нет места на диске',access:'Прервано: нет доступа к папке загрузок',file:'Прервано: ошибка записи файла',blocked:'Заблокировано системой безопасности',expired:'Ссылка истекла',detached:'Вкладка закрылась до конца загрузки',shutdown:'Прервано при закрытии браузера',restart:'Прервано: браузер был закрыт',crash:'Прервано: сбой загрузки'};
+  // Watchdog: «updated» is when bytes last moved (native ms timestamp).
+  const STALL_MS=30000;
+  const stalled=d=>d.state==='progress'&&Number(d.updated)>0&&Date.now()-Number(d.updated)>STALL_MS;
   let records=new Map(), nodes=new Map(), events=new Map(), version=0, request=0, frame=0;
   const bytes=value=>{const n=Math.max(0,Number(value)||0);return n>=2**30?(n/2**30).toFixed(1)+' ГБ':n>=2**20?(n/2**20).toFixed(1)+' МБ':n>=1024?(n/1024).toFixed(1)+' КБ':Math.round(n)+' Б'};
   const valid=d=>d && Number.isInteger(Number(d.id)) && Number(d.id)>0 && (String(d.name||'').trim() || String(d.path||'').trim());
@@ -38,7 +43,7 @@
   async function command(cmd,id,extra={}){return R.json({cmd,...(id?{id}:{}),...extra})}
   async function remove(id){
     const result=await command('downloadRemove',id,{deleteFile:false});
-    if(result.removed===false)throw new Error('Активную загрузку нельзя убрать. Сначала отмените её.');
+    if(result.removed===false&&result.active)throw new Error('Активную загрузку нельзя убрать. Сначала отмените её.');
     records.delete(id);events.set(id,{version:++version,row:null});schedule();
   }
   function createRow(id){
@@ -74,13 +79,14 @@
     const total=Math.max(0,Number(d.total)||0),received=Math.max(0,Number(d.received)||0),speed=d.state==='progress'?Math.max(0,Number(d.speed)||0):0;
     const percent=total>0?Math.min(100,Math.max(0,Number.isFinite(Number(d.percent))&&Number(d.percent)>=0?Number(d.percent):received/total*100)):null;
     view.name.textContent=d.name||'Файл';view.name.title=d.path||d.name||'';
-    let text,bad=false;
+    let text,bad=false;const quiet=stalled(d),retry=quiet||(d.state==='interrupted'&&(d.resumable===true||d.retry===true));
     if(gone)text='Удалено';
     else if(done)text=bytes(total||received);
+    else if(quiet){text='Нет ответа · '+bytes(received)+(total>0?' из '+bytes(total):'');bad=true;}
     else if(d.state==='progress'){text=bytes(received)+(total>0?' из '+bytes(total):'')+' · '+bytes(speed)+'/с';if(Number(d.remaining)>0&&Number.isFinite(Number(d.remaining)))text+=' · осталось '+eta(d.remaining);}
     else if(d.state==='paused')text='На паузе · '+bytes(received)+(total>0?' из '+bytes(total):'');
     else if(d.state==='start')text='Подготовка…';
-    else if(d.state==='interrupted'){text='Прервано · не удалось скачать файл';bad=true;}
+    else if(d.state==='interrupted'){text=reasons[d.reason]||'Прервано · не удалось скачать файл';if(!retry&&(d.reason==='expired'||d.reason==='detached'||d.reason==='restart'))text+=' — скачайте заново';bad=true;}
     else if(d.state==='cancelled')text='Отменено';
     else text=labels[d.state]||'Неизвестный статус';
     if(!popup){const ms=stamp(d.at);if(ms&&!active)text+=' · '+new Date(ms).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});if(active&&percent!==null)text=Math.floor(percent)+'% · '+text;const folder=folderOf(d.path);view.where.textContent=folder;view.where.title=d.path||'';view.where.hidden=!folder;}
@@ -90,10 +96,12 @@
     view.progress.hidden=!active;view.progress.setAttribute('aria-label','Прогресс: '+(d.name||'файл'));
     if(percent===null)view.progress.removeAttribute('value');else view.progress.value=percent;
     fileIcon(view,d);
-    const signature=d.state+'|'+gone;if(view.state===d.state+'|'+gone)return;view.state=signature;
+    const signature=d.state+'|'+gone+'|'+quiet+'|'+retry;if(view.state===d.state+'|'+gone+'|'+quiet+'|'+retry)return;view.state=signature;
     const controls=[];
     if(done&&!gone)controls.push(button('Открыть',()=>command('openDownload',d.id),'button','open'),button('Показать в папке',()=>command('downloadShowInFolder',d.id),'button','folder'));
-    if(d.state==='progress'||d.state==='paused')controls.push(
+    if(retry)controls.push(button('Повторить',()=>command('downloadControl',d.id,{action:'retry'}),'button','resume'));
+    if(quiet)controls.push(button('Отменить',()=>command('downloadControl',d.id,{action:'cancel'}),'button','cancel'));
+    else if(d.state==='progress'||d.state==='paused')controls.push(
       button(d.state==='paused'?'Продолжить':'Пауза',()=>command('downloadControl',d.id,{action:d.state==='paused'?'resume':'pause'}),'button',d.state==='paused'?'resume':'pause'),
       button('Отменить',()=>command('downloadControl',d.id,{action:'cancel'}),'button','cancel'));
     if(!popup&&!gone&&(done||active))controls.push(button('Копировать путь',()=>command('downloadCopyPath',d.id),'button','copy'));
@@ -153,5 +161,7 @@
       await command('downloadsClear',0,{deleteFiles:false});await refresh();
     },'button dl-tool'));list.before(tools);
   }
+  // Repaint stalled rows without polling the native side.
+  setInterval(()=>{for(const d of records.values())if(d.state==='progress'&&Number(d.updated)>0){schedule();break}},5000);
   refresh();
 })();

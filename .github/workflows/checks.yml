@@ -28,8 +28,12 @@ jobs:
         with:
           node-version: "22"
 
+      # ffmpeg/ffprobe: real-media checks of the codec core
+      # (app/tests/codec_core_offline.py; skipped when missing).
       - name: Test dependencies
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg
           python -m pip install --quiet beautifulsoup4
           cd app/tests && npm ci --no-audit --no-fund
 

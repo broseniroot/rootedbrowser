@@ -12,6 +12,23 @@
     ["accentInk", "Текст на акценте", "#172d1f"], ["danger", "Опасное действие", "#f4ab9c"],
     ["dangerFill", "Заливка опасного", "#963b33"], ["glow", "Свечение", "#7baf8715"],
   ];
+  // AI-CHAT-STYLES-PLAN §10.4: colours of the «Вид ИИ-чата» views (not «Базовый»).
+  // ai-style-<view>.css reads --rooted-ai-<view>-<name>, then --rooted-ai-view-<name>,
+  // then the view's own colour, so an empty field keeps the view as designed.
+  const AI_VIEW_TOKENS = [
+    ["aiViewBg", "Фон вида", "#ffffff"], ["aiViewPanel", "Панели и поле ввода", "#ffffff"],
+    ["aiViewText", "Текст", "#111216"], ["aiViewMuted", "Вторичный текст", "#6b6e78"],
+    ["aiViewLine", "Разделители", "#e3e4ea"], ["aiViewAccent", "Акцент", "#7b6cf0"],
+    ["aiViewAccent2", "Второй цвет градиента", "#5ab8ff"], ["aiViewAccentInk", "Текст на акценте", "#ffffff"],
+  ];
+  // «Акцент из темы»: the views take the browser theme accent (Design API --accent).
+  const AI_VIEW_THEME_ACCENT = Object.freeze({
+    aiViewAccent: "var(--accent)", aiViewAccent2: "color-mix(in srgb,var(--accent) 72%,#ffffff)",
+    aiViewAccentInk: "var(--accent-ink)", aiViewFocus: "color-mix(in srgb,var(--accent) 45%,transparent)",
+    aiViewOrbA: "var(--accent)", aiViewOrbB: "color-mix(in srgb,var(--accent) 40%,#ffffff)",
+    aiViewOrbC: "color-mix(in srgb,var(--accent) 62%,#000000)",
+  });
+  const AI_VIEW_ACCENT_KEYS = new Set(Object.keys(AI_VIEW_THEME_ACCENT));
   const METRICS = [
     ["tabHeight", "Высота вкладки", 26, 64, " px"],
     ["toolbarHeight", "Высота адресной панели", 28, 72, " px"],
@@ -26,6 +43,11 @@
   ];
   const PRESETS = [
     { id: "rooted", name: "ROOTED", swatch: "linear-gradient(135deg,#131916,#29332d 65%,#b6e9c7)", patch: {} },
+    // UI v2 (SYSTEM-PAGES-REDESIGN-PLAN §11.2): neutral «Графит» palettes matching the
+    // redesign reference; service pages follow any theme, these just look 1:1.
+    { id: "graphite", name: "Графит", tags: ["Тёмная", "Новый дизайн"], swatch: "linear-gradient(135deg,#0c0c0d,#232325 65%,#ececed)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#0c0c0d", surface: "#161617", raised: "#232325", dialog: "#161617", text: "#f5f5f6", muted: "#94969c", subtle: "#85888e", line: "#26272b", controlLine: "#333438", accent: "#ececed", accentInk: "#0c0c0d", accentSoft: "#ffffff12", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
+    { id: "graphite-light", name: "Графит светлая", tags: ["Светлая", "Новый дизайн"], swatch: "linear-gradient(135deg,#ffffff,#f2f4f7 65%,#101828)", patch: { appearance: { theme: "light", accent: "mint" }, tokens: { bg: "#ffffff", surface: "#f9fafb", raised: "#f2f4f7", dialog: "#ffffff", text: "#101828", muted: "#475467", subtle: "#667085", line: "#eaecf0", controlLine: "#d0d5dd", accent: "#101828", accentInk: "#ffffff", accentSoft: "#1018280d", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
+    { id: "graphite-oled", name: "Графит OLED", tags: ["Тёмная", "Новый дизайн"], swatch: "linear-gradient(135deg,#000,#161617 65%,#ececed)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#000000", surface: "#0c0c0d", raised: "#1a1a1c", dialog: "#0c0c0d", text: "#f5f5f6", muted: "#94969c", subtle: "#85888e", line: "#1f2023", controlLine: "#2c2d31", accent: "#ececed", accentInk: "#000000", accentSoft: "#ffffff10", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
     { id: "oled", name: "OLED", swatch: "linear-gradient(135deg,#000,#171717 70%,#7df5ae)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#000000", surface: "#0b0b0b", raised: "#171717", dialog: "#0d0d0d", line: "#2b2b2b", accent: "#7df5ae", accentInk: "#07140c" }, shape: { radius: 6, controlRadius: 5, tabRadius: 5, shadow: "none" } } },
     { id: "forest", name: "Forest", swatch: "linear-gradient(135deg,#0a1712,#163c2c 65%,#d8b56a)", patch: { tokens: { bg: "#0a1712", surface: "#11231b", raised: "#193529", dialog: "#0d1e17", text: "#edf6ef", muted: "#a5bdad", line: "#2e5141", accent: "#d8b56a", accentInk: "#2b210c", glow: "#d8b56a18" }, background: { type: "gradient", gradient: "radial-gradient(circle at 70% 10%,#244c38 0,transparent 45%),linear-gradient(150deg,#07110d,#14291f)", overlay: 0 } } },
     { id: "nord", name: "Nord", swatch: "linear-gradient(135deg,#242933,#3b4252 65%,#88c0d0)", patch: { appearance: { theme: "dark", accent: "ice" }, tokens: { bg: "#242933", surface: "#2e3440", raised: "#3b4252", dialog: "#2b303b", text: "#eceff4", muted: "#b7c2d0", line: "#4c566a", accent: "#88c0d0", accentInk: "#172027", danger: "#bf616a" } } },
@@ -252,6 +274,52 @@
       pair.append(picker, text); row.append(title, pair); grid.append(row);
     }
   }
+  function aiViewThemeAccentOn() { return draft.tokens.aiViewAccent === AI_VIEW_THEME_ACCENT.aiViewAccent; }
+  function buildAiViewTokens() {
+    const grid = $("aiViewTokenGrid"), toggle = $("aiViewThemeAccent");
+    if (!grid || !toggle) return;
+    grid.replaceChildren();
+    const themed = aiViewThemeAccentOn();
+    toggle.checked = themed;
+    for (const [key, label, fallback] of AI_VIEW_TOKENS) {
+      const row = document.createElement("div"); row.className = "token-item";
+      const title = document.createElement("label"); title.htmlFor = "token-" + key; title.textContent = label;
+      const pair = document.createElement("div"); pair.className = "design-color";
+      const picker = document.createElement("input"); picker.type = "color"; picker.title = label;
+      const text = document.createElement("input"); text.type = "text"; text.id = "token-" + key; text.placeholder = "цвет вида";
+      setColorPair(text, picker, draft.tokens[key], fallback);
+      const locked = themed && AI_VIEW_ACCENT_KEYS.has(key);
+      picker.disabled = text.disabled = locked;
+      if (locked) { text.value = ""; text.placeholder = "из темы"; }
+      picker.oninput = () => change("token." + key, () => { draft.tokens[key] = picker.value; text.value = picker.value; });
+      text.onchange = () => change("token." + key, () => { const value = text.value.trim(); if (value) draft.tokens[key] = value; else delete draft.tokens[key]; setColorPair(text, picker, value, fallback); });
+      pair.append(picker, text); row.append(title, pair); grid.append(row);
+    }
+  }
+  function bindAiViewControls() {
+    const toggle = $("aiViewThemeAccent"), reset = $("aiViewReset"), pick = $("aiViewStyle");
+    // The view itself is chosen here too (same setting as «Оформление»).
+    if (pick) {
+      const current = () => String(window.RootedPreferences?.aiChatStyle || document.documentElement.dataset.aiStyle || "base");
+      pick.value = current();
+      pick.onchange = async () => {
+        try { await R.query({ cmd: "setSetting", k: "aiChatStyle", v: pick.value }); status("Вид ИИ-чата: " + (pick.selectedOptions[0]?.textContent || pick.value), false, 1600); }
+        catch (e) { status(e.message, true); pick.value = current(); }
+      };
+      addEventListener("rooted-preferences", () => { const v = current(); if (pick.value !== v) pick.value = v; });
+    }
+    if (toggle) toggle.onchange = () => change("token.aiViewThemeAccent", () => {
+      for (const [key, value] of Object.entries(AI_VIEW_THEME_ACCENT)) {
+        if (toggle.checked) draft.tokens[key] = value;
+        else if (draft.tokens[key] === value) delete draft.tokens[key];
+      }
+      buildAiViewTokens();
+    });
+    if (reset) reset.onclick = () => change("token.aiViewReset", () => {
+      for (const key of Object.keys(draft.tokens)) if (/^aiView[A-Z]/.test(key)) delete draft.tokens[key];
+      buildAiViewTokens();
+    });
+  }
   // BUGS-r8955 §4: the track fill is drawn from the real value (0 == empty
   // track, thumb flush left), the mouse wheel over a hovered slider steps it,
   // and a mouse click no longer leaves a glow "outline" around the control.
@@ -334,7 +402,7 @@
     const root = $("presets"); root.replaceChildren();
     for (const preset of PRESETS) {
       const b = document.createElement("button"); b.type = "button"; b.className = "preset"; b.title = "Использовать как основу: " + preset.name;
-      b.style.setProperty("--preset", preset.swatch); b.innerHTML = '<span class="preset-swatch"></span><strong></strong><small class="preset-tags"></small>'; b.querySelector("strong").textContent = preset.name; b.querySelector(".preset-tags").textContent = (preset.tags || []).join(" · "); if (!preset.tags?.length) b.querySelector(".preset-tags").remove();
+      b.style.setProperty("--preset", preset.swatch); b.innerHTML = '<span class="preset-swatch"></span><strong></strong><small class="preset-tags"></small>'; b.querySelector("strong").textContent = preset.name; b.querySelector(".preset-tags").textContent = (preset.tags || []).join(" · "); if (!preset.tags?.length) b.querySelector(".preset-tags").setAttribute("aria-hidden", "true");
       b.onclick = () => change("preset", () => { const revision = D.get().revision; draft = D.normalize(merge(D.defaults(), preset.patch)); draft.revision = revision; draft.meta.name = preset.name + " Custom"; }, true);
       root.append(b);
     }
@@ -384,9 +452,53 @@
   }
   const COMPUTED_PROPERTIES=["display","position","inset","z-index","box-sizing","width","min-width","max-width","height","min-height","max-height","margin","padding","gap","order","overflow","opacity","visibility","color","background","border","border-radius","box-shadow","backdrop-filter","filter","transform","transform-origin","transition","animation","font","font-size","font-weight","line-height","letter-spacing","text-align"];
   function inspectorPage(){const prefix=selectedElement.split(".")[0];if(prefix==="chrome")return"index.html";if(prefix==="error")return"error.html";if(prefix==="ai")return"ai.html";if(prefix==="newtab")return"newtab.html";if(prefix==="popup")return"menu.html";const byScope={settings:"settings.html",design:"design.html",newtab:"newtab.html",ai:"ai.html",error:"error.html",errorOffline:"error.html",errorDns:"error.html",errorTimeout:"error.html",errorTls:"error.html",errorConnection:"error.html",errorBlocked:"error.html",errorHttp:"error.html",errorOther:"error.html",popup:"menu.html"};return byScope[selectedScope]||"settings.html";}
+  // Many element IDs (tabs, favicons, suggestion rows…) only exist once the
+  // native side has pushed state, so a freshly loaded preview page has none of
+  // them. Build a throw-away element chain that matches the selector (reusing
+  // the deepest ancestor that already exists), read its computed style and
+  // remove it again. Pseudo-classes/elements are ignored for the sample.
+  function inspectorSample(doc,selector){
+    const first=String(selector||"").split(",")[0].replace(/::?[\w-]+(\((?:[^()]|\([^()]*\))*\))?/g,"").trim();if(!first)return null;
+    const tokens=first.replace(/\s*([>+~])\s*/g," $1 ").split(/\s+/).filter(Boolean),parts=[];let combinator=" ";
+    for(const token of tokens){if(token===">"||token==="+"||token==="~"){combinator=token;continue;}parts.push({sel:token,combinator});combinator=" ";}
+    if(!parts.length)return null;
+    const parse=(sel)=>{const out={tag:"",id:"",classes:[],attrs:[]};const tag=sel.match(/^[a-zA-Z][\w-]*|^\*/);if(tag&&tag[0]!=="*")out.tag=tag[0].toLowerCase();
+      for(const m of sel.matchAll(/#([\w-]+)/g))out.id=m[1];for(const m of sel.matchAll(/\.([\w-]+)/g))out.classes.push(m[1]);
+      for(const m of sel.matchAll(/\[\s*([\w-]+)\s*(?:[~|^$*]?=\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]*)))?\s*\]/g))out.attrs.push([m[1],m[2]??m[3]??m[4]??""]);return out;};
+    const reverts=[],created=[];
+    const decorate=(el,spec)=>{for(const c of spec.classes)if(!el.classList.contains(c)){el.classList.add(c);reverts.push(()=>el.classList.remove(c));}
+      for(const [k,v] of spec.attrs)if(!el.hasAttribute(k)){el.setAttribute(k,v);reverts.push(()=>el.removeAttribute(k));}
+      if(spec.id&&!el.id){el.id=spec.id;reverts.push(()=>el.removeAttribute("id"));}};
+    const prefix=(n)=>parts.slice(0,n+1).map((p,i)=>(i?(p.combinator===" "?" ":` ${p.combinator} `):"")+p.sel).join("");
+    let anchor=null,start=0;
+    for(let i=parts.length-1;i>=0;i--){try{anchor=doc.querySelector(prefix(i));}catch(_){anchor=null;}if(anchor){start=i+1;break;}}
+    const cleanup=()=>{for(const el of created.reverse())el.remove();for(const undo of reverts.reverse())undo();};
+    try{
+      if(!anchor){
+        // Nothing of the chain exists yet. Reuse the last compound whose #id is
+        // on the page; the compounds before it (and, without an id, all but the
+        // target) are approximated by decorating <html>/<body> (`body.chrome`,
+        // `.chrome`, `html[data-…]`), which is where these pages put state.
+        if(!doc.body)return null;
+        let idIndex=-1;for(let i=parts.length-1;i>=0;i--){const spec=parse(parts[i].sel);if(spec.id&&doc.getElementById(spec.id)){idIndex=i;break;}}
+        const outer=(i)=>{const spec=parse(parts[i].sel);decorate(spec.tag==="html"?doc.documentElement:doc.body,spec);};
+        if(idIndex>=0){anchor=doc.getElementById(parse(parts[idIndex].sel).id);for(let i=0;i<idIndex;i++)outer(i);decorate(anchor,parse(parts[idIndex].sel));start=idIndex+1;}
+        else{anchor=doc.body;start=parts.length-1;for(let i=0;i<start;i++)outer(i);const last=parse(parts[start].sel);if(last.tag==="html"||last.tag==="body"){const el=last.tag==="html"?doc.documentElement:doc.body;decorate(el,last);return {node:el,cleanup};}}
+      }
+      let current=anchor;
+      for(let i=start;i<parts.length;i++){
+        const spec=parse(parts[i].sel),el=doc.createElement(spec.tag&&!/^(html|body|head)$/.test(spec.tag)?spec.tag:"div");
+        if(spec.id&&!doc.getElementById(spec.id))el.id=spec.id;for(const c of spec.classes)el.classList.add(c);for(const [k,v] of spec.attrs)el.setAttribute(k,v);
+        if((parts[i].combinator==="+"||parts[i].combinator==="~")&&current.parentNode&&current!==doc.body)current.after(el);else current.append(el);
+        if(i===start||!created.length||!created[0].contains(el))created.push(el);
+        current=el;
+      }
+      return {node:current,cleanup};
+    }catch(_){cleanup();return null;}
+  }
   let inspectorSerial=0;
   function refreshCurrentElementCss(){if($("elementCurrentCss").closest('.design-card')?.hidden)return;const output=$("elementCurrentCss"),frame=$("elementInspectorFrame"),serial=++inspectorSerial,selector=elements[selectedElement];output.value="Загружаем фактический CSS…";const file=inspectorPage(),url=location.protocol==="rooted:"?`${location.protocol}//${location.host}/${file}`:file;
-    const read=()=>setTimeout(()=>{if(serial!==inspectorSerial)return;try{const doc=frame.contentDocument,win=frame.contentWindow;win.RootedDesign?.preview?.(draft);const node=doc?.querySelector(selector);if(!node){output.value=`${selector} {\n  /* Элемент отсутствует на странице ${file} */\n}`;return;}const style=win.getComputedStyle(node),lines=COMPUTED_PROPERTIES.map(name=>[name,style.getPropertyValue(name).trim()]).filter(([,v])=>v&&v!=="none"&&v!=="normal"&&v!=="auto").map(([k,v])=>`  ${k}: ${v};`);output.value=`${selector} {\n${lines.join("\n")||"  /* Нет нестандартных computed-значений */"}\n}`;}catch(e){output.value=`${selector} {\n  /* Не удалось прочитать стили страницы ${file}: ${e.message} */\n}`;}},140);
+    const read=()=>setTimeout(()=>{if(serial!==inspectorSerial)return;try{const doc=frame.contentDocument,win=frame.contentWindow;win.RootedDesign?.preview?.(draft);let node=null;try{node=doc?.querySelector(selector)}catch(_){}let sample=null;if(!node&&doc){sample=inspectorSample(doc,selector);node=sample?.node||null;}if(!node){output.value=`${selector} {\n  /* Элемент отсутствует на странице ${file} */\n}`;return;}try{const style=win.getComputedStyle(node),lines=COMPUTED_PROPERTIES.map(name=>[name,style.getPropertyValue(name).trim()]).filter(([,v])=>v&&v!=="none"&&v!=="normal"&&v!=="auto").map(([k,v])=>`  ${k}: ${v};`);const note=sample?`  /* Элемент создаётся динамически (вкладки, подсказки, списки), поэтому стиль рассчитан на временном образце внутри ${file} */\n`:"";output.value=`${selector} {\n${note}${lines.join("\n")||"  /* Нет нестандартных computed-значений */"}\n}`;}finally{sample?.cleanup();}}catch(e){output.value=`${selector} {\n  /* Не удалось прочитать стили страницы ${file}: ${e.message} */\n}`;}},140);
     if(frame.getAttribute("src")===url&&frame.contentDocument?.readyState==="complete")read();else{frame.onload=read;frame.src=url;}}
   function loadElement() {
     const item = scopeDoc(selectedScope, false).elements?.[selectedElement] || {};
@@ -435,15 +547,48 @@
     const motion = draft.motion; $("motionEnabled").checked = motion.enabled; $("motionDuration").value = motion.defaultDuration; $("motionEasing").value = motion.defaultEasing; $("reducedMotion").value = motion.reducedMotion; $("keyframesEditor").value = JSON.stringify(motion.keyframes, null, 2);
     $("radius").value = draft.shape.radius; $("tabRadius").value = draft.shape.tabRadius; $("shadow").value = draft.shape.shadow;
     $("tabsPosition").value = draft.layout.tabsPosition; $("density").value = draft.density;
-    buildTokens(); buildMetrics(); orderList("toolbarOrder", "toolbarOrder"); orderList("tabOrder", "tabOrder"); buildElementList(); loadElement();
+    renderSurfaces();
+    buildTokens(); buildAiViewTokens(); buildMetrics(); orderList("toolbarOrder", "toolbarOrder"); orderList("tabOrder", "tabOrder"); buildElementList(); loadElement();
     if (resetEditors) { loadCssEditor(); refreshJson(); }
     updatePreview(); updateHistoryButtons();
   }
 
+  // 8.9.9.9 E1: «Панели поверх фона» — draft.surfaces (Design API field).
+  const SURFACE_PARTS = ["sidebar", "cards", "search", "chrome", "ai"];
+  function surfaces() { draft.surfaces ||= { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, blur: false }; return draft.surfaces; }
+  function renderSurfaces() {
+    const s = surfaces(), base = Number.isFinite(Number(s.opacity)) ? Number(s.opacity) : 100;
+    const linked = SURFACE_PARTS.every((k) => s[k] === null || s[k] === undefined);
+    $("surf-opacity").value = base; $("surf-linked").checked = linked; $("surf-blur").checked = !!s.blur;
+    for (const k of SURFACE_PARTS) {
+      const input = $("surf-" + k), value = linked || s[k] === null || s[k] === undefined ? base : Number(s[k]);
+      input.value = value; input.disabled = linked;
+      input.closest(".design-row").hidden = linked;
+      const out = document.querySelector(`[data-surface-output="${k}"]`); if (out) out.textContent = value + " %";
+    }
+    const out = document.querySelector('[data-surface-output="opacity"]'); if (out) out.textContent = base + " %";
+    const values = linked ? [base] : SURFACE_PARTS.map((k) => (s[k] === null || s[k] === undefined ? base : Number(s[k])));
+    const low = Math.min(...values), noBg = (currentBackground().type || "default") === "default";
+    $("surfacesHint").textContent = noBg ? "Сейчас фон системный — выберите цвет, градиент, фото или видео в карточке «Фон», чтобы увидеть эффект." : low < 40 && !s.blur ? "Ниже 40 % текст на светлом или пёстром фото читается хуже — включите размытие или добавьте затемнение фона." : "";
+    syncRangeFills();
+  }
+  function bindSurfaces() {
+    $("surf-opacity").addEventListener("input", () => change("surfaces.opacity", () => { surfaces().opacity = Number($("surf-opacity").value); }));
+    $("surf-opacity").addEventListener("input", renderSurfaces);
+    $("surf-linked").addEventListener("change", () => change("surfaces.linked", () => {
+      const s = surfaces();
+      for (const k of SURFACE_PARTS) s[k] = $("surf-linked").checked ? null : Number(s.opacity);
+    }, true));
+    $("surf-blur").addEventListener("change", () => change("surfaces.blur", () => { surfaces().blur = $("surf-blur").checked; }, true));
+    for (const k of SURFACE_PARTS) {
+      $("surf-" + k).addEventListener("input", () => { change("surfaces." + k, () => { surfaces()[k] = Number($("surf-" + k).value); }); renderSurfaces(); });
+    }
+  }
   function bind(id, key, setter, event = "change") {
     $(id).addEventListener(event, () => change(key, () => setter($(id))));
   }
   function bindControls() {
+    bindSurfaces(); bindAiViewControls();
     bind("metaName", "meta.name", (e) => draft.meta.name = e.value.trim());
     bind("metaAuthor", "meta.author", (e) => draft.meta.author = e.value.trim());
     bind("baseTheme", "appearance.theme", (e) => draft.appearance.theme = e.value);

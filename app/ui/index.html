@@ -597,7 +597,7 @@
     const nav = document.querySelector(".sidebar .nav-list");
     if (nav) {
       const page = document.body.dataset.page;
-      const section = page === "data"
+      const section = page === "providers" ? "settings" : page === "data"
         ? window.__ROOTED_PREVIEW_TAB__ || new URLSearchParams(location.search).get("tab") || (location.hostname === "bookmarks" ? "bookmarks" : "history")
         : page;
       sectionActive(section);
@@ -668,9 +668,40 @@
       } else if (native) json({ cmd: "sidebarState" }).then(state => restore(state.scroll)).catch(() => restore(0));
       else restore(0);
     }
+    // 8.9.9.9 C2: «Настройки» sub-menu is a real accordion (chevron button or a
+    // second click on «Настройки» while on the settings page). The page starts
+    // in the previous page's visible state (build.py NAV_SUB_INIT) and animates
+    // to the wanted one after the first frame, so View Transition snapshots of
+    // the sidebar match and nothing flashes.
+    const navSub = document.getElementById("navSettingsSub");
+    const navToggle = document.querySelector(".sidebar .nav-toggle");
+    const setNavSub = (open, remember) => {
+      if (!navSub) return;
+      navSub.dataset.collapsed = String(!open);
+      navSub.inert = !open;
+      navToggle?.setAttribute("aria-expanded", String(open));
+      try { sessionStorage.setItem("rooted.nav.settingsShown", open ? "1" : "0"); } catch (_) {}
+      if (remember) try { localStorage.setItem("rooted.nav.settingsOpen", open ? "1" : "0"); } catch (_) {}
+    };
+    const navSubOpen = () => navSub?.dataset.collapsed === "false";
+    if (navSub) {
+      const want = navSub.dataset.want === undefined ? navSubOpen() : navSub.dataset.want === "true";
+      if (want !== navSubOpen()) requestAnimationFrame(() => requestAnimationFrame(() => setNavSub(want, false)));
+      else setNavSub(want, false);
+      navToggle?.addEventListener("click", (e) => { e.preventDefault(); setNavSub(!navSubOpen(), true); });
+      addEventListener("pagehide", () => { try { sessionStorage.setItem("rooted.nav.settingsShown", navSubOpen() ? "1" : "0"); } catch (_) {} });
+    }
     document.querySelectorAll("[data-go]").forEach((a) =>
       a.addEventListener("click", (e) => {
         e.preventDefault();
+        if (navSub && a.dataset.go === "settings" && a.closest(".nav-list")) {
+          if (document.body.dataset.page === "settings") { setNavSub(!navSubOpen(), true); return; }
+          // Opening settings from another page: unfold here first (animated),
+          // the settings page then arrives already unfolded.
+          let pref = null;
+          try { pref = localStorage.getItem("rooted.nav.settingsOpen"); } catch (_) {}
+          if (pref !== "0" && !navSubOpen()) setNavSub(true, false);
+        }
         // r8955: immediate feedback; the page stays on screen (render-blocked
         // next document) until the new section has its first full frame.
         if (a.getAttribute("aria-current") !== "page" && document.querySelector(".page-main")) {
@@ -726,10 +757,15 @@
 (() => {
   const R = window.RootedUI;
   const key = "rooted.preferences.v4";
-  let prefs = { displayName: "", motion: "macos" };
+  // AI-CHAT-STYLES-PLAN: «Вид ИИ-чата» and chat feature switches (storage.cc validates).
+  const AI_STYLES = ["base", "glass", "cosmos", "paper", "graphite", "studio", "neon", "editorial"];
+  const AI_QUICK = ["summary", "translate", "find", "compare", "look", "explain", "skills"];
+  let prefs = { displayName: "", motion: "macos", aiChatStyle: "base", aiSmoothText: true, aiFollowups: true, aiQuickActions: ["summary", "translate", "find", "compare"], aiVoiceReview: false, aiVoiceModel: "small", aiVoiceLang: "auto" };
   try {
     Object.assign(prefs, JSON.parse(localStorage.getItem(key) || "{}"));
   } catch {}
+  // Cached view first, so the panel does not flash «Базовый» before settings load.
+  document.documentElement.dataset.aiStyle = AI_STYLES.includes(prefs.aiChatStyle) ? prefs.aiChatStyle : "base";
   let animation;
   function apply(v) {
     prefs = {
@@ -739,8 +775,19 @@
       motion: ["macos", "fade", "slide", "none"].includes(v.motion)
         ? v.motion
         : "macos",
+      aiChatStyle: AI_STYLES.includes(v.aiChatStyle) ? v.aiChatStyle : "base",
+      aiSmoothText: !(v.aiSmoothText === "0" || v.aiSmoothText === false),
+      aiFollowups: !(v.aiFollowups === "0" || v.aiFollowups === false),
+      aiQuickActions: (() => {
+        const raw = Array.isArray(v.aiQuickActions) ? v.aiQuickActions : typeof v.aiQuickActions === "string" ? (v.aiQuickActions === "none" ? [] : v.aiQuickActions.split(",")) : ["summary", "translate", "find", "compare"];
+        return raw.filter((x, i, a) => AI_QUICK.includes(x) && a.indexOf(x) === i);
+      })(),
+      aiVoiceReview: v.aiVoiceReview === "1" || v.aiVoiceReview === true,
+      aiVoiceModel: v.aiVoiceModel === "base" ? "base" : "small",
+      aiVoiceLang: ["ru", "en"].includes(v.aiVoiceLang) ? v.aiVoiceLang : "auto",
     };
     window.RootedPreferences = prefs;
+    document.documentElement.dataset.aiStyle = prefs.aiChatStyle;
     try {
       localStorage.setItem(key, JSON.stringify(prefs));
     } catch {}
@@ -784,8 +831,10 @@
   let nativeAiSerial = -1, nativeAiDone = false;
   function motion(show, state = null) {
     // r8955: the restore bar is moved by the native window; the page only
-    // staggers its contents in (CSS on body.banner-in).
-    if (document.body?.classList.contains("session-banner")) { document.body.classList.toggle("banner-in", !!show); return Promise.resolve(); }
+    // staggers its contents in (CSS on body.banner-in). On close the window
+    // shrinks to its top edge and body.banner-out pins the bar to the bottom,
+    // so it slides up under the edge and fades.
+    if (document.body?.classList.contains("session-banner")) { document.body.classList.toggle("banner-in", !!show); document.body.classList.toggle("banner-out", !show); return Promise.resolve(); }
     const target = document.querySelector(".popup-body") || document.body;
     if (!target) return Promise.resolve();
     if (motionScope() === "ai" && typeof window.cefQuery === "function") {
@@ -942,9 +991,113 @@
     );
   }
 
+  // UI v2 (§14): короткий выбор из 2–4 вариантов — сегменты, тема — карточки
+  // с мини-превью. Нативный select по-прежнему источник истины (тот же класс
+  // rooted-select-native, те же value/selectedIndex/change), меняется только вид.
+  function choiceKind(select) {
+    if (document.documentElement.dataset.ui !== "v2") return "";
+    if (select.dataset.uiChoice) return select.dataset.uiChoice;
+    // 8.9.9.9 A1/A2: the same choice system on every service page (settings,
+    // Design rows, module settings), not only in settings rows.
+    if (!select.closest(".setting-row, .notification-field, .design-row, .module-setting, .settings-module-card, .mcp-form-field, .providers-shell .field, .motion-fields") || select.closest("dialog, .rp-palette")) return "";
+    const options = [...select.options];
+    if (options.length < 2 || options.length > 6 || select.querySelector("optgroup")) return "";
+    const lengths = options.map((o) => textOf(o).length);
+    if (options.length > 4 || lengths.some((n) => n > 30) || lengths.reduce((a, b) => a + b, 0) > 44) {
+      // 8.9.9.9 A1: 2–6 long labels → vertical choice list (not the old dropdown).
+      // 7+ or optgroups stay a dropdown (new popover with search).
+      return options.length <= 6 ? "list" : "";
+    }
+    return "segment";
+  }
+  function choice(select, kind) {
+    const cards = kind === "cards", rows = kind === "list";
+    const wrap = span(cards ? "rooted-choice" : rows ? "rooted-list" : "rooted-segment");
+    wrap.setAttribute("role", "radiogroup");
+    const owner = select.id ? document.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(select.id) : select.id) + '"]') : null;
+    const named = select.getAttribute("aria-label") || (owner ? (owner.querySelector("strong") || owner).textContent.replace(/\s+/g, " ").trim() : "");
+    if (named) wrap.setAttribute("aria-label", named);
+    select.replaceWith(wrap);
+    wrap.append(select);
+    select.classList.add("rooted-select-native");
+    select.setAttribute("aria-hidden", "true");
+    select.tabIndex = -1;
+    const buttons = () => [...wrap.querySelectorAll(":scope > button")];
+    function render() {
+      buttons().forEach((b) => b.remove());
+      for (const option of select.options) {
+        if (cards && option.disabled && option.index !== select.selectedIndex) continue;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("role", "radio");
+        b.dataset.index = String(option.index);
+        b.dataset.value = option.value;
+        b.disabled = option.disabled;
+        if (cards) {
+          const art = span("rooted-choice-art");
+          // data-art-prefix: one card set per setting («Вид ИИ-чата» → ai-<id>).
+          art.dataset.art = (select.dataset.artPrefix || "") + option.value;
+          art.innerHTML = '<i></i><i></i><i></i><i></i>';
+          b.append(art, span("rooted-choice-label", textOf(option)));
+        } else if (rows) {
+          const note = option.dataset.description || option.title || "";
+          const copy = span("rooted-list-copy");
+          copy.append(span("rooted-list-text", textOf(option)));
+          if (note) copy.append(span("rooted-list-note", note));
+          b.append(span("rooted-list-radio"), copy);
+        } else b.textContent = textOf(option);
+        b.addEventListener("click", () => pick(option.index, false));
+        wrap.append(b);
+      }
+      sync();
+    }
+    function sync() {
+      for (const b of buttons()) {
+        const on = Number(b.dataset.index) === select.selectedIndex;
+        b.setAttribute("aria-checked", String(on));
+        b.tabIndex = on ? 0 : -1;
+        b.disabled = !!select.disabled || !!select.options[Number(b.dataset.index)]?.disabled;
+      }
+      if (!buttons().some((b) => b.tabIndex === 0)) { const first = buttons().find((b) => !b.disabled); if (first) first.tabIndex = 0; }
+      wrap.dataset.disabled = String(!!select.disabled);
+    }
+    function pick(index, focus) {
+      const option = select.options[index];
+      if (!option || option.disabled || select.disabled) return;
+      if (select.selectedIndex !== index) {
+        indexHook.set.call(select, index);
+        sync();
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (focus) wrap.querySelector('button[data-index="' + index + '"]')?.focus();
+    }
+    wrap.addEventListener("keydown", (event) => {
+      const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+      if (!(event.key in keys) && event.key !== "Home" && event.key !== "End") return;
+      const live = buttons().filter((b) => !b.disabled);
+      if (!live.length) return;
+      event.preventDefault();
+      const at = live.findIndex((b) => b === document.activeElement);
+      const next = event.key === "Home" ? live[0] : event.key === "End" ? live[live.length - 1] : live[(Math.max(0, at) + keys[event.key] + live.length) % live.length];
+      pick(Number(next.dataset.index), true);
+    });
+    select.addEventListener("focus", () => wrap.querySelector('button[tabindex="0"]')?.focus({ preventScroll: true }));
+    select.addEventListener("change", sync);
+    new MutationObserver(render).observe(select, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["disabled", "label", "selected"] });
+    Object.defineProperty(select, "value", { configurable: true, get() { return valueHook.get.call(this); }, set(next) { valueHook.set.call(this, next); sync(); } });
+    Object.defineProperty(select, "selectedIndex", { configurable: true, get() { return indexHook.get.call(this); }, set(next) { indexHook.set.call(this, next); sync(); } });
+    const instance = { select, wrap, trigger: null, pop: null, open() {}, close() {}, refresh: render };
+    registry.set(select, instance);
+    render();
+    return instance;
+  }
+
   function upgrade(select) {
     if (registry.has(select)) return registry.get(select);
     if (!eligible(select)) return null;
+    const kind = choiceKind(select);
+    if (kind) return choice(select, kind);
 
     // Ширину снимаем до замены: если нативный список тянулся на всю строку,
     // кнопка-триггер должна вести себя так же.
@@ -978,7 +1131,41 @@
     const list = document.createElement("div");
     list.className = "rooted-select-list";
     list.setAttribute("role", "listbox");
-    pop.append(list);
+    // 8.9.9.9 A1/A3: big lists get a search field in the popover.
+    const finder = document.createElement("input");
+    finder.type = "search";
+    finder.className = "rooted-select-search";
+    finder.placeholder = "Поиск";
+    finder.autocomplete = "off";
+    finder.spellcheck = false;
+    finder.setAttribute("aria-label", "Поиск по списку");
+    finder.hidden = true;
+    const nothing = span("rooted-select-empty", "Ничего не найдено");
+    nothing.hidden = true;
+    pop.append(finder, list, nothing);
+    const searchable = () => select.dataset.search !== "off" && (select.options.length >= 8 || select.dataset.search === "on");
+    function filter() {
+      const want = finder.value.toLocaleLowerCase("ru-RU").replace(/ё/g, "е").trim();
+      let shown = 0, header = null, headerHas = false;
+      for (const node of list.children) {
+        if (node.classList.contains("rooted-select-group")) {
+          if (header) header.hidden = !headerHas;
+          header = node; headerHas = false; continue;
+        }
+        const hit = !want || node.textContent.toLocaleLowerCase("ru-RU").replace(/ё/g, "е").includes(want);
+        node.hidden = !hit;
+        if (hit) { shown++; headerHas = true; }
+      }
+      if (header) header.hidden = !headerHas;
+      nothing.hidden = shown > 0;
+    }
+    finder.addEventListener("input", filter);
+    finder.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown") { event.preventDefault(); items()[0]?.focus({ preventScroll: true }); }
+      else if (event.key === "Enter") { event.preventDefault(); const first = items()[0]; if (first) choose(Number(first.dataset.index)); }
+      else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); }
+      else if (event.key === "Tab") close(false);
+    });
 
     const named =
       select.getAttribute("aria-label") ||
@@ -1018,7 +1205,7 @@
       return Number.isFinite(value) && value > 0 ? Math.min(420, value) : 160;
     }
     function items() {
-      return [...list.querySelectorAll(".rooted-select-option:not([disabled])")];
+      return [...list.querySelectorAll(".rooted-select-option:not([disabled]):not([hidden])")];
     }
     function render() {
       list.replaceChildren();
@@ -1040,7 +1227,10 @@
           option.disabled ||
           (owner instanceof HTMLOptGroupElement && owner.disabled);
         if (option.title) item.title = option.title;
-        item.append(span("rooted-select-check"), span("rooted-select-text", textOf(option)));
+        const note = option.dataset.description || "";
+        const text = span("rooted-select-text", textOf(option));
+        if (note) text.append(span("rooted-select-note", note));
+        item.append(text, span("rooted-select-check"));
         item.addEventListener("click", (event) => {
           event.preventDefault();
           choose(Number(item.dataset.index));
@@ -1127,6 +1317,9 @@
       if (current) current.close(false);
       render();
       sync();
+      finder.hidden = !searchable();
+      finder.value = "";
+      nothing.hidden = true;
       (select.closest("dialog[open]") || document.body).append(pop);
       pop.hidden = false;
       pop.classList.remove("closing");
@@ -1146,6 +1339,7 @@
         active.focus({ preventScroll: true });
         active.scrollIntoView({ block: "nearest" });
       }
+      if (!finder.hidden) finder.focus({ preventScroll: true });
       addEventListener("scroll", onScroll, true);
       addEventListener("resize", onResize);
       document.addEventListener("pointerdown", onOutside, true);
@@ -1227,6 +1421,7 @@
         (all[at + 1] || all[0])?.focus({ preventScroll: true });
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
+        if (at <= 0 && !finder.hidden) { finder.focus({ preventScroll: true }); return; }
         (all[at - 1] || all[all.length - 1])?.focus({ preventScroll: true });
       } else if (event.key === "Home") {
         event.preventDefault();
@@ -1359,9 +1554,162 @@
     addEventListener("DOMContentLoaded", start);
   else start();
 })();
+// 8.9.9.9 A2: date field in the new style instead of the native mm/dd/yyyy box.
+// The native <input type="date"> stays the source of truth (value, input/change).
+(() => {
+  if (typeof document === "undefined" || typeof HTMLInputElement === "undefined" || window.RootedDate) return;
+  const proto = HTMLInputElement.prototype;
+  const hook = Object.getOwnPropertyDescriptor(proto, "value");
+  if (!hook?.set) return;
+  const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+  const MONTHS_OF = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+  const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+  const pad = (n) => String(n).padStart(2, "0");
+  const iso = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const parse = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || "")); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const done = new WeakSet();
+  let current = null;
+  function upgrade(input) {
+    if (done.has(input) || !(input instanceof HTMLInputElement) || input.type !== "date" || input.dataset.rootedDate === "off") return;
+    done.add(input);
+    const wrap = document.createElement("span");
+    wrap.className = "rooted-date";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "rooted-date-trigger";
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.setAttribute("aria-expanded", "false");
+    const owner = input.closest("label");
+    const name = input.getAttribute("aria-label") || owner?.querySelector("span")?.textContent.trim() || "Дата";
+    trigger.setAttribute("aria-label", name);
+    if (input.title) trigger.title = input.title;
+    const text = document.createElement("span");
+    text.className = "rooted-date-text";
+    trigger.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+    trigger.append(text);
+    input.replaceWith(wrap);
+    wrap.append(input, trigger);
+    input.classList.add("rooted-select-native");
+    input.tabIndex = -1;
+    input.setAttribute("aria-hidden", "true");
+    const pop = document.createElement("div");
+    pop.className = "rooted-date-pop";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", name);
+    pop.hidden = true;
+    let view = null;
+    function sync() {
+      const d = parse(hook.get.call(input));
+      text.textContent = d ? d.getDate() + " " + MONTHS_OF[d.getMonth()] + " " + d.getFullYear() : "Любой день";
+      wrap.dataset.empty = String(!d);
+    }
+    function set(value) {
+      if (hook.get.call(input) === value) return;
+      hook.set.call(input, value);
+      sync();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    function draw(focusIso) {
+      const sel = hook.get.call(input), today = iso(new Date());
+      const first = new Date(view.getFullYear(), view.getMonth(), 1);
+      const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
+      let grid = "";
+      for (let i = 0; i < 42; i++) {
+        const d = new Date(start); d.setDate(start.getDate() + i);
+        const v = iso(d);
+        grid += '<button type="button" class="rooted-date-day' + (d.getMonth() !== view.getMonth() ? " is-out" : "") + (v === today ? " is-today" : "") + '" data-date="' + v + '" aria-pressed="' + (v === sel) + '" tabindex="-1" aria-label="' + d.getDate() + " " + MONTHS_OF[d.getMonth()] + " " + d.getFullYear() + '">' + d.getDate() + "</button>";
+      }
+      pop.innerHTML = '<div class="rooted-date-head"><button type="button" class="rooted-date-nav" data-step="-1" aria-label="Предыдущий месяц">‹</button><strong>' + MONTHS[view.getMonth()].replace(/^./, (c) => c.toUpperCase()) + " " + view.getFullYear() + '</strong><button type="button" class="rooted-date-nav" data-step="1" aria-label="Следующий месяц">›</button></div><div class="rooted-date-week">' + DAYS.map((x) => "<span>" + x + "</span>").join("") + '</div><div class="rooted-date-grid" role="grid">' + grid + '</div><div class="rooted-date-foot"><button type="button" class="quiet-button" data-act="today">Сегодня</button><button type="button" class="quiet-button" data-act="clear">Любой день</button></div>';
+      const target = pop.querySelector('[data-date="' + (focusIso || sel || today) + '"]') || pop.querySelector(".rooted-date-day:not(.is-out)");
+      if (target) { target.tabIndex = 0; target.focus({ preventScroll: true }); }
+    }
+    function place() {
+      const box = trigger.getBoundingClientRect();
+      pop.style.left = "0px"; pop.style.top = "0px";
+      const origin = pop.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth;
+      const up = innerHeight - box.bottom < h + 12 && box.top > h + 12;
+      const top = up ? box.top - h - 6 : box.bottom + 6;
+      const left = Math.min(Math.max(8, box.left), Math.max(8, innerWidth - w - 8));
+      pop.style.left = left - origin.left + "px";
+      pop.style.top = top - origin.top + "px";
+    }
+    const outside = (e) => { if (!pop.contains(e.target) && !wrap.contains(e.target)) close(false); };
+    const onScroll = (e) => { if (!pop.contains(e.target)) close(false); };
+    function open() {
+      if (input.disabled) return;
+      if (current && current !== close) current(false);
+      current = close;
+      view = parse(hook.get.call(input)) || new Date();
+      view = new Date(view.getFullYear(), view.getMonth(), 1);
+      document.body.append(pop);
+      pop.hidden = false;
+      draw();
+      place();
+      requestAnimationFrame(() => pop.classList.add("open"));
+      trigger.setAttribute("aria-expanded", "true");
+      wrap.dataset.open = "true";
+      document.addEventListener("pointerdown", outside, true);
+      addEventListener("scroll", onScroll, true);
+      addEventListener("resize", () => close(false), { once: true });
+    }
+    function close(focus) {
+      if (pop.hidden) return;
+      if (current === close) current = null;
+      pop.classList.remove("open");
+      pop.hidden = true;
+      pop.remove();
+      trigger.setAttribute("aria-expanded", "false");
+      wrap.dataset.open = "false";
+      document.removeEventListener("pointerdown", outside, true);
+      removeEventListener("scroll", onScroll, true);
+      if (focus) trigger.focus({ preventScroll: true });
+    }
+    trigger.addEventListener("click", () => (pop.hidden ? open() : close(true)));
+    trigger.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); open(); } });
+    pop.addEventListener("click", (e) => {
+      const nav = e.target.closest("[data-step]");
+      if (nav) { view = new Date(view.getFullYear(), view.getMonth() + Number(nav.dataset.step), 1); draw(); place(); return; }
+      const day = e.target.closest("[data-date]");
+      if (day) { set(day.dataset.date); close(true); return; }
+      const act = e.target.closest("[data-act]")?.dataset.act;
+      if (act === "today") { set(iso(new Date())); close(true); }
+      else if (act === "clear") { set(""); close(true); }
+    });
+    pop.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); return; }
+      const day = e.target.closest?.("[data-date]");
+      if (!day) return;
+      const moves = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+      if (e.key in moves) {
+        e.preventDefault();
+        const d = parse(day.dataset.date); d.setDate(d.getDate() + moves[e.key]);
+        if (d.getMonth() !== view.getMonth()) view = new Date(d.getFullYear(), d.getMonth(), 1);
+        draw(iso(d)); place();
+      } else if (e.key === "PageUp" || e.key === "PageDown") {
+        e.preventDefault();
+        view = new Date(view.getFullYear(), view.getMonth() + (e.key === "PageDown" ? 1 : -1), 1); draw(); place();
+      }
+    });
+    Object.defineProperty(input, "value", { configurable: true, get() { return hook.get.call(this); }, set(v) { hook.set.call(this, v); sync(); } });
+    sync();
+  }
+  const all = (root) => root.querySelectorAll && root.querySelectorAll('.page-main input[type="date"]').forEach(upgrade);
+  window.RootedDate = { upgrade };
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", () => all(document));
+  else all(document);
+})();
 // Round 8: pressing a link/button on internal pages must not start a native
 // drag (Chromium paints a white drag image the size of the element).
 addEventListener("dragstart",e=>{if(document.body?.classList.contains("chrome")||location.pathname.endsWith("omnibox-popup.html"))return;const t=e.target instanceof Element?e.target:null;if(t&&!t.closest('[draggable="true"]')&&(t.closest("a,button,[role=tab],[role=menuitem],.nav-link")||t.tagName==="IMG"))e.preventDefault();},true);
+
+// Focus ring only after keyboard navigation. Dialogs focus their safe button
+// programmatically (e.g. «Отмена» in «Закрыть браузер?»); Chromium treats a
+// script focus without prior pointer input as :focus-visible, so the ring
+// showed up although the user never touched the keyboard.
+(()=>{const root=document.documentElement,keys=new Set(["Tab","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," ","Enter"]);
+addEventListener("keydown",e=>{if(keys.has(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey)root.dataset.keyboardFocus="1";},true);
+addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})();
 
 /* Ephemeral module presentation. Never mutates the user theme or localStorage. */
 (function(root) {
@@ -1505,6 +1853,10 @@ addEventListener("dragstart",e=>{if(document.body?.classList.contains("chrome")|
     "chrome.omnibox.suggestion.icon": "body.omnibox-popup .suggestion-icon",
     "chrome.omnibox.ai": "body.omnibox-popup .suggestion-row[data-kind=ai]",
     "chrome.omnibox.footer": "body.omnibox-popup #suggestion-footer",
+    "chrome.audioViz": "body.chrome .audio-viz",
+    "chrome.audioViz.left": "body.chrome .audio-viz-left",
+    "chrome.audioViz.right": "body.chrome .audio-viz-right",
+    "chrome.audioViz.single": "body.chrome .audio-viz-single",
     "chrome.security": "body.chrome #security-icon",
     "chrome.bookmark": "body.chrome #star",
     "chrome.shields": "body.chrome #shieldsbtn",
@@ -1595,6 +1947,9 @@ addEventListener("dragstart",e=>{if(document.body?.classList.contains("chrome")|
     density: "comfortable",
     metrics: { tabHeight: 34, toolbarHeight: 30, bookmarksHeight: 26, chromeWidth: 264, tabMinWidth: 64, tabMaxWidth: 196, iconSize: 16, controlHeight: 36, sidebarWidth: 248, pageWidth: 1120 },
     layout: { tabsPosition: "top", toolbarOrder: ["navigation", "omnibox", "shields", "downloads", "ai"], tabOrder: ["favicon", "title", "audio", "close"], compactLabels: false },
+    // 8.9.9.9 E1: how see-through panels are over a photo/video/gradient
+    // background. null = inherit `opacity`; blur = backdrop-filter under panels.
+    surfaces: { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, blur: false },
     elements: {}, customCSS: "", scopes: {},
   });
 
@@ -1716,6 +2071,11 @@ addEventListener("dragstart",e=>{if(document.body?.classList.contains("chrome")|
       shadow: ["none", "soft", "strong", "custom"].includes(shape.shadow) ? shape.shadow : "soft",
     };
     value.density = DENSITIES.includes(value.density) ? value.density : "comfortable";
+    const surf = ownObject(value.surfaces), part = (v) => (v === null || v === undefined || v === "" ? null : clamp(v, 0, 100, null));
+    value.surfaces = {
+      opacity: clamp(surf.opacity, 0, 100, 100), sidebar: part(surf.sidebar), cards: part(surf.cards),
+      search: part(surf.search), chrome: part(surf.chrome), ai: part(surf.ai), blur: surf.blur === true,
+    };
     const m = ownObject(value.metrics);
     value.metrics = {
       tabHeight: clamp(m.tabHeight, 26, 64, 34), toolbarHeight: clamp(m.toolbarHeight, 28, 72, 30),
@@ -1928,6 +2288,35 @@ addEventListener("dragstart",e=>{if(document.body?.classList.contains("chrome")|
     if (!css || cssUnsafe(css)) return "";
     return String(css).replace(/@rooted\s+([a-zA-Z0-9._-]+)\s*\{/g, (_, id) => ELEMENTS[id] ? `${ELEMENTS[id]}{` : `:not(*){`);
   }
+  // 8.9.9.9 E1: panels over a background. Only active when the page really has
+  // a non-default background; 100 % and no blur keep today's look exactly.
+  const SURFACE_GROUPS = Object.freeze({
+    sidebar: [["body:not(.chrome) .sidebar", "--surface"], ["body:not(.chrome) .sidebar-card", "--bg"]],
+    cards: [
+      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised)", "--surface"],
+      ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field)", "--bg"],
+      ["body[data-page=\"menu\"] .popup-body", "--dialog"],
+    ],
+    search: [["body:not(.chrome) .search", "--surface"], ["body:not(.chrome) .search-field", "--bg"], ["body.chrome #url-wrap", "--surface"]],
+    chrome: [["body.chrome .tab", "--raised"]],
+    ai: [["body.ai-shell #composer", "--surface"], ["body.ai-shell .message.user", "--surface"]],
+  });
+  function surfacesCss(value) {
+    const s = value.surfaces || {}, base = Number.isFinite(s.opacity) ? s.opacity : 100, out = [];
+    const on = 'html[data-rooted-background]:not([data-rooted-background="default"])';
+    for (const [group, rules] of Object.entries(SURFACE_GROUPS)) {
+      const alpha = Number.isFinite(s[group]) ? s[group] : base;
+      if (alpha >= 100 && !s.blur) continue;
+      for (const [selector, token] of rules) {
+        const sel = selector.split(/,(?![^(]*\))/).map((x) => `${on} ${x.trim()}`).join(",");
+        const blur = s.blur ? `-webkit-backdrop-filter:blur(14px) saturate(1.15);backdrop-filter:blur(14px) saturate(1.15);` : "";
+        out.push(`${sel}{background-color:color-mix(in srgb,var(${token}) ${alpha}%,transparent)!important;${blur}}`);
+        // Without backdrop-filter support a see-through panel stays readable.
+        if (s.blur && alpha < 70) out.push(`@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){${sel}{background-color:color-mix(in srgb,var(${token}) 70%,transparent)!important}}`);
+      }
+    }
+    return out.join("");
+  }
   function cssFor(value) {
     const css = [], t = value.typography, m = value.metrics, s = value.shape, motion = value.motion;
     // Negative isolated layer keeps the backdrop behind surfaces without changing fixed/sticky/absolute controls.
@@ -1965,6 +2354,7 @@ addEventListener("dragstart",e=>{if(document.body?.classList.contains("chrome")|
     // (<=700px) chip-row layout, clipping it to 248px next to a wide AI panel.
     css.push(`@media (min-width:701px){.sidebar{width:var(--rooted-sidebar-width);flex-basis:var(--rooted-sidebar-width)}}@media (max-width:700px){.sidebar{width:auto;flex-basis:auto}}.page-inner{max-width:var(--rooted-page-width)}`);
     css.push(`html[data-rooted-density="compact"]{--rooted-density-space:.78}html[data-rooted-density="comfortable"]{--rooted-density-space:1}html[data-rooted-density="spacious"]{--rooted-density-space:1.22}`);
+    css.push(surfacesCss(value));
     for (const [id, item] of Object.entries(value.elements)) {
       const rules = declaration(item.style);
       const motionRules = item.motion === "none" ? "transition:none!important;animation:none!important;" : motion.enabled ? `${item.transition ? `transition:${String(item.transition).replace(/[;}]/g, "")};` : ""}${item.animation ? `animation:${String(item.animation).replace(/[;}]/g, "")};` : ""}` : "";
@@ -2156,6 +2546,15 @@ addEventListener("dragstart",e=>{if(document.body?.classList.contains("chrome")|
     if (applyLog.length > 40) applyLog.shift();
     if (authority && report.value.revision < nativeRevision) return clone(state);
     if (authority && ['native','native-event'].includes(options.source) && report.value.revision === nativeRevision) return clone(state);
+    // 8.9.9.8: the first native design lands after the first frame; without this
+    // every token-coloured border/background faded in from the default theme
+    // (a visible 180 ms flash on each internal page and the AI panel).
+    const boot = authority && nativeRevision < 0;
+    if (boot) {
+      const html = document.documentElement;
+      html.classList.add("rooted-design-boot");
+      requestAnimationFrame(() => requestAnimationFrame(() => html.classList.remove("rooted-design-boot")));
+    }
     if (authority) nativeRevision = report.value.revision;
     state = report.value;
     const resolved = effective(state), value = resolved.value;

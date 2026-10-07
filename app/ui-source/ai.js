@@ -18,7 +18,7 @@
     paused = false;
   // Menu animation uses CSS state (no delayed hide callbacks to race on reopening).
   const menuToggle=$("aiMenuToggle"),headerMenu=$("aiMenu");
-  const menuItems=()=>[...headerMenu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+  const menuItems=()=>[...headerMenu.querySelectorAll('[role^="menuitem"]:not(:disabled)')];
   function setHeaderMenu(open,focus=false,last=false){
     if(!open&&headerMenu.contains(document.activeElement))menuToggle.focus({preventScroll:true});
     headerMenu.inert=!open;headerMenu.classList.toggle("open",open);
@@ -27,7 +27,7 @@
   }
   menuToggle.onclick=()=>setHeaderMenu(menuToggle.getAttribute("aria-expanded")!=="true",true);
   menuToggle.onkeydown=e=>{if(["ArrowDown","ArrowUp"].includes(e.key)){e.preventDefault();setHeaderMenu(true,true,e.key==="ArrowUp");}};
-  headerMenu.addEventListener("click",e=>{if(e.target.closest('[role="menuitem"]'))setHeaderMenu(false);},{capture:true});
+  headerMenu.addEventListener("click",e=>{if(e.target.closest('[role^="menuitem"]'))setHeaderMenu(false);},{capture:true});
   headerMenu.addEventListener("keydown",e=>{
     const items=menuItems(),index=items.indexOf(document.activeElement);
     if(e.key==="Escape"){e.preventDefault();e.stopPropagation();setHeaderMenu(false);return;}
@@ -125,7 +125,72 @@
   $("skillsOpen").onclick=()=>{$("skillsMenu").hidden=!$("skillsMenu").hidden;if(!$("skillsMenu").hidden&&!skills.length)loadSkills();};
   $("clearSkill").onclick=()=>selectSkill(null);
   document.addEventListener("pointerdown",e=>{if(!$("skillsMenu").hidden&&!e.target.closest("#skillsMenu,#skillsOpen"))$("skillsMenu").hidden=true;});
+  // Big tool results go once to AIChats/<id>/blobs (encrypted like the chat),
+  // screenshots and attached photos to AIChats/<id>/media as plain files.
+  // The chat file keeps references only, so its size is not limited.
+  // Marks are applied after a successful save, so a reference never points
+  // at a file that was not written.
+  const BLOB_MIN = 16000, dataSize = new WeakMap();
+  function storageKey() { const a = new Uint8Array(16); crypto.getRandomValues(a); return Array.from(a, (x) => x.toString(16).padStart(2, "0")).join(""); }
+  const MEDIA_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/bmp": "bmp", "image/avif": "avif", "video/mp4": "mp4", "video/webm": "webm", "audio/webm": "webm", "audio/opus": "opus", "video/quicktime": "mov", "audio/mpeg": "mp3", "audio/wav": "wav", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/aac": "aac", "audio/flac": "flac" };
+  function mediaName(kind, mime) {
+    const ext = MEDIA_EXT[String(mime || "").toLowerCase()];
+    if (!ext) return "";
+    const d = new Date(), p = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + "-" + kind + "-" + storageKey().slice(0, 8) + "." + ext;
+  }
+  function externalize(target, document) {
+    const blobs = [], media = [], marks = [];
+    document.messages = document.messages.map((record, index) => {
+      const m = target.messages[index];
+      if (!m || record.role !== m.role) return record;
+      let out = record;
+      if (m.role === "tool" && m.mime) {
+        if (!m.mediaFile && typeof m.image === "string" && m.image) {
+          const name = mediaName("shot", m.mime);
+          if (name) { media.push({ name, base64: m.image }); marks.push(() => { m.mediaFile = name; }); out = { ...out, mediaFile: name }; }
+        }
+        const file = out.mediaFile || m.mediaFile;
+        if (file) out = { ...out, data: { ...(out.data || {}), note: "Снимок сохранён: media/" + file } };
+      } else if (m.role === "tool" && !m.pending && m.data && typeof m.data === "object") {
+        if (m.blob) out = { ...out, data: { __rootedBlob: m.blob } };
+        else {
+          let size = dataSize.get(m.data), text = null;
+          if (size === undefined) { try { text = JSON.stringify(m.data); } catch { text = ""; } size = text ? text.length : 0; dataSize.set(m.data, size); }
+          if (size >= BLOB_MIN) {
+            if (text === null) try { text = JSON.stringify(m.data); } catch { text = ""; }
+            if (text) { const key = storageKey(); blobs.push({ key, text }); marks.push(() => { m.blob = key; }); out = { ...out, blob: key, data: { __rootedBlob: key } }; }
+          }
+        }
+        if (m.data.truncated && !m.fullBlob) {
+          const full = toolStore().get(target.id + "/" + (m.data.callId || m.callId));
+          if (typeof full === "string") { const key = storageKey(); blobs.push({ key, text: full }); marks.push(() => { m.fullBlob = key; }); out = { ...out, fullBlob: key }; }
+        }
+      }
+      // §5.13: the voice recording is written once to media/ next to photos.
+      if (m.role === "user" && m.voice && typeof m.voice.dataUrl === "string" && !m.voice.mediaFile) {
+        const match = /^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/.exec(m.voice.dataUrl), name = match && mediaName("voice", match[1]);
+        if (name) { media.push({ name, base64: match[2] }); const v = m.voice; marks.push(() => { v.mediaFile = name; }); out = { ...out, voice: { ...m.voice, mediaFile: name } }; }
+      }
+      if (Array.isArray(m.images) && m.images.some((x) => x && typeof x.dataUrl === "string" && !x.mediaFile)) {
+        out = { ...out, images: m.images.map((x) => {
+          if (!x || typeof x.dataUrl !== "string" || x.mediaFile) return x;
+          const match = /^data:([^;,]+);base64,(.+)$/.exec(x.dataUrl), name = match && mediaName("photo", match[1]);
+          if (!name) return x;
+          media.push({ name, base64: match[2] }); marks.push(() => { x.mediaFile = name; });
+          return { ...x, mediaFile: name };
+        }) };
+      }
+      return out;
+    });
+    return { blobs, media, commit() { for (const mark of marks) mark(); } };
+  }
+  // Unsaved changes (a debounced save or draft is pending): switching chats
+  // flushes only these instead of re-saving (and re-sorting) every time.
+  let pendingSave = false, pendingDraft = false;
   function persist(now = false, target = chat) {
+    // §5.11: a temporary chat lives only in memory until the panel closes.
+    if (target.temporary) return Promise.resolve();
     if (
       !target.revision &&
       !target.messages.length &&
@@ -136,19 +201,25 @@
       return Promise.resolve();
     clearTimeout(saveTimer);
     clearTimeout(draftTimer);
+    pendingDraft = false;
     const commit = () => {
+      pendingSave = false;
       saveChain = saveChain
         .catch(() => {})
         .then(async () => {
           target.updatedAt = new Date().toISOString();
           const document = S.persistable(target);
           delete document.revision;
+          const files = externalize(target, document);
           const r = await rpc({
             cmd: "aiChatPut",
             id: target.id,
             revision: target.revision,
             document,
+            ...(files.blobs.length ? { blobs: files.blobs } : {}),
+            ...(files.media.length ? { media: files.media } : {}),
           });
+          files.commit();
           target.revision = r.revision;delete target.persistenceError;
           try {
             localStorage.setItem("rooted.ai.lastChat", target.id);
@@ -157,12 +228,15 @@
         .catch((e) => {target.persistenceError=e.message;note("Не сохранено: " + e.message);});
       return saveChain;
     };
+    if (!now) pendingSave = true;
     return now ? commit() : (saveTimer = setTimeout(commit, 350));
   }
   function persistDraft() {
     clearTimeout(draftTimer);
-    const target=chat;
+    if(chat.temporary)return;
+    const target=chat;pendingDraft=true;
     draftTimer=setTimeout(()=>{
+      pendingDraft=false;
       if(!target.revision){persist(true,target);return;}
       saveChain=saveChain.catch(()=>{}).then(async()=>{
         target.updatedAt=new Date().toISOString();
@@ -189,7 +263,17 @@
     const ratio = Math.min(1, used / total), percent = Math.round(ratio * 100);
     const meter = $("contextMeter");
     meter.style.setProperty("--context-progress", percent + "%");
-    meter.setAttribute("aria-valuenow", String(percent)); meter.title = detail || `${percent}% контекста`;
+    // No native tooltip (it opened far from the panel): the usage line lives
+    // in the context popover next to the meter.
+    meter.setAttribute("aria-valuenow", String(percent)); meter.removeAttribute("title");
+    meter.setAttribute("aria-label", detail || `${percent}% контекста`);
+    const pop = $("contextPopover");
+    if (pop) {
+      let line = pop.querySelector(".context-usage");
+      if (!line) { line = document.createElement("p"); line.className = "context-usage"; pop.prepend(line); }
+      const text = `Контекст: ≈ ${Math.round(used).toLocaleString("ru-RU")} / ${total.toLocaleString("ru-RU")} токенов · ${percent}%`;
+      if (line.textContent !== text) line.textContent = text;
+    }
   }
   function refreshContextMeter() {
     const meta = selection().meta, total = Number(meta?.context) || 128000;
@@ -290,6 +374,8 @@
       // v6.6: chat-side fragments carry their own label; page context keeps the old chip.
       chip.textContent = x.label ? x.label + (quote ? " · " + quote : "") : (quote || "Страница · "+(x.title||x.url));
       if (x.label) chip.classList.add("chat-fragment");
+      if (x.origin === "chat" && x.kind !== "toolCall") chip.classList.add("quote-chip");
+      if (x.kind === "mentionTab" || x.kind === "mentionChat" || x.kind === "mentionFile") chip.classList.add("mention-chip");
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "×";
@@ -468,6 +554,7 @@
   }
   let busySignature="";
   function busy() {
+    orb();
     const signature=[!!active,active?.stage,!!active?.stopped,!!chat.waiting].join("|");
     if(signature===busySignature)return;
     busySignature=signature;
@@ -587,7 +674,7 @@
     streamPaint=setTimeout(()=>{
       streamPaint=0;
       const m=pendingStreamMessage;pendingStreamMessage=null;
-      if(m)view.updateStreaming(m,{display:$("displayMode").value||"smooth"});
+      if(m){view.updateStreaming(m,{display:$("displayMode").value||"smooth"});orb("writing");}
     },70);
   }
   function renderMessages() {
@@ -596,9 +683,10 @@
     view.render(chat.messages, {
       display: $("displayMode").value || "smooth",
       active: !!active,
+      settle: restoring,
     });
     renderPlan();renderRecovery();renderUsage();renderWaiting();refreshContextMeter();
-    renderSubagents(null);
+    renderSubagents(null);chatFlags();orb();studioRender();
   }
   function addError(text, target = chat, requestId) {
     target.messages.push({ role: "error", text, ...(requestId ? { requestId: "err:" + requestId } : {}) });
@@ -877,7 +965,7 @@
         const available=Math.min(meta.context,meta.maxInput||meta.context)-S.estimate(wire)-overhead;
         if(available<512)throw Error('Контекст подагента заполнен');
         const netEvents=takeNetEvents(run.chat.id,child.taskKey);
-        const body=C.body(p.kind,item.model,wire,item.reasoning,meta,item.mode,Math.min(8192,M.requestedOutput(meta,available)),RootedUI.getPreferences().displayName,
+        const body=C.body(p.kind,item.model,wire,item.reasoning,meta,item.mode,Math.min(8192,M.requestedOutput(meta,available)),personalName(run.chat),
           {tabId:child.tabId,interaction:agentOptions.interaction,toolAllowlist:allowed,nested:true,subagents:false,netEvents,...(meta.tools?await mcpRuntime():{})});
         child.allowedTools=new Set((body.tools||[]).map(t=>t.name||t.function?.name));
         const answer=await R.retry(()=>stream(p.id,body,p.kind,()=>{},()=>{},signal),{signal,
@@ -900,14 +988,14 @@
       return {report:last||'Подагент не сформировал итог.',steps:used,incomplete:true,untrusted:true};
       }finally{run.children?.delete(guard);rpc({cmd:"aiNetTaskEnd",chatId:run.chat.id,taskId:child.taskKey}).catch(()=>{});}
     });
-    registry.push({id:spawned.id,task:task.slice(0,240)});if(registry.length>40)registry.splice(0,registry.length-40);
+    registry.push({id:spawned.id,task:task.slice(0,240),model:run.item?.model,startedAt:Date.now(),status:"running"});if(registry.length>40)registry.splice(0,registry.length-40);
     return spawned;
   }
   // Hoisted (function declarations), so early renders never hit a TDZ.
   function poolStore(){return poolStore.map||(poolStore.map=new Map());}
   function chatPool(target){
     const key=target.id||target;let pool=poolStore().get(key);
-    if(!pool){pool=new A.SubagentPool(()=>renderSubagents({chat:target,pool}));poolStore().set(key,pool);}
+    if(!pool){pool=new A.SubagentPool(()=>{syncRegistry(target,pool);renderSubagents({chat:target,pool});});poolStore().set(key,pool);}
     return pool;
   }
   // ---------------------------------------------------------------- §17 MCP
@@ -953,7 +1041,7 @@
   async function mcpRuntime() {
     const set = await mcpTools();
     if (!fileRoots) try { fileRoots = await rpc({ cmd: "mcpFiles", op: "roots" }); } catch (_) {}
-    return { extraTools: [...MCP_LOCAL, ...FILE_TOOLS, ...BG_TOOLS, ...set.tools], mcpNote: MCP_NOTE + MCP_NOTE_EXTRA + (fileRoots ? " Рабочая папка: " + fileRoots.workspace + "." : "") + (set.errors.length ? " Не подключились: " + set.errors.map((e) => e.server + " (" + String(e.error).slice(0, 160) + ")").join("; ") + "." : "") };
+    return { extraTools: [...MCP_LOCAL, ...FILE_TOOLS, ...CODE_TOOLS, ...BG_TOOLS, ...set.tools], mcpNote: MCP_NOTE + MCP_NOTE_EXTRA + (fileRoots ? " Рабочая папка: " + fileRoots.workspace + "." : "") + (set.errors.length ? " Не подключились: " + set.errors.map((e) => e.server + " (" + String(e.error).slice(0, 160) + ")").join("; ") + "." : "") };
   }
   async function mcpServersTool() {
     const d = await rpc({ cmd: "mcpList" });
@@ -1242,6 +1330,25 @@
     { name: "fileWrite", description: "Записать текстовый файл в рабочую папку MCP (например, чтобы отправить его через Telegram/почту).", parameters: { type: "object", properties: { path: { type: "string", description: "Имя или путь внутри рабочей папки" }, text: { type: "string" } }, required: ["path", "text"], additionalProperties: false } },
     { name: "fileArchive", description: "Архивы через встроенный tar Windows: op=list — содержимое zip/rar/7z/tar.gz (и ipa/apk/docx как zip); extract — распаковать в рабочую папку (dest необязателен); create — упаковать files в path (.zip/.7z/.tar.gz по расширению, внутри рабочей папки).", parameters: { type: "object", properties: { op: { type: "string", enum: ["list", "extract", "create"] }, path: { type: "string" }, dest: { type: "string" }, files: { type: "array", items: { type: "string" } } }, required: ["op", "path"], additionalProperties: false } },
   ];
+  // ---------------------------------------------------------------- chat code folder (save / list / read only)
+  // AIChats/<id>/code. Nothing here is ever run or unpacked: native refuses
+  // double-click-executable formats and marks files as downloaded.
+  const CODE_TOOLS = [
+    { name: "codeSave", description: "Сохранить файл в папку code этого чата (AIChats/<id>/code): исходники, скрипты .py/.js, архивы zip/rar/7z, дампы и т.п. — для исследования. Только сохранение: ROOTED эти файлы не запускает и не распаковывает. Текст — text, двоичное (архив) — base64. Форматы, которые Windows запускает двойным кликом (.exe, .bat, .cmd, .vbs, .ps1, .msi, .lnk, .hta, .scr и т.п.), не сохраняются. Существующий файл не перезаписывается без overwrite:true (имя получит суффикс).", parameters: { type: "object", properties: { name: { type: "string", description: "Имя или относительный путь внутри code, например bundle/app.js" }, text: { type: "string" }, base64: { type: "string" }, overwrite: { type: "boolean" } }, required: ["name"], additionalProperties: false } },
+    { name: "codeList", readOnly: true, description: "Список файлов в папке code этого чата (имя, размер) и путь к папке.", parameters: { type: "object", properties: {}, additionalProperties: false } },
+    { name: "codeRead", readOnly: true, description: "Прочитать файл из папки code этого чата: текст кусками (offset, maxBytes ≤ 2 МБ, продолжение по nextOffset); для архивов zip/rar/7z/tar.gz — только список содержимого, без распаковки.", parameters: { type: "object", properties: { name: { type: "string" }, offset: { type: "number" }, maxBytes: { type: "number" }, list: { type: "boolean", description: "Показать список содержимого архива" } }, required: ["name"], additionalProperties: false } },
+  ];
+  async function codeTool(call, run) {
+    const a = call.args || {}, id = run.chat?.id;
+    if (!id) throw Error("Диалог ещё не создан");
+    if (call.name === "codeList") return rpc({ cmd: "aiChatCode", op: "list", id });
+    if (call.name === "codeRead") return { ...(await rpc({ cmd: "aiChatCode", op: "read", id, name: String(a.name || ""), offset: Number(a.offset) || 0, maxBytes: Number(a.maxBytes) || 200000, list: !!a.list })), untrusted: true };
+    if (a.text == null && a.base64 == null) throw Error("Нужен text или base64");
+    const request = { cmd: "aiChatCode", op: "save", id, name: String(a.name || ""), overwrite: !!a.overwrite };
+    if (a.base64 != null) request.base64 = String(a.base64).replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
+    else request.text = String(a.text);
+    return rpc(request);
+  }
   let fileRoots = null;
   async function fileTool(call) {
     const a = call.args || {};
@@ -1486,7 +1593,43 @@
     box.replaceChildren(...items);
   }
   function bgIn(at) { const s = Math.round((at - Date.now()) / 1000); return s <= 1 ? "сейчас" : s < 60 ? "через " + s + " с" : s < 3600 ? "через " + Math.round(s / 60) + " мин" : "в " + bgTime(at); }
-  const LOCAL_EXTRA = new Map([...FILE_TOOLS.map((t) => [t.name, fileTool]), ...BG_TOOLS.map((t) => [t.name, bgTool])]);
+  const LOCAL_EXTRA = new Map([...FILE_TOOLS.map((t) => [t.name, fileTool]), ...CODE_TOOLS.map((t) => [t.name, codeTool]), ...BG_TOOLS.map((t) => [t.name, bgTool])]);
+  // F2 (8.9.9.9): the model shows real media in its reply. HTTPS media is
+  // downloaded by the browser (aiMediaFetch: no cookies/referrer, 16 MB,
+  // image/video/audio only); the chat then renders bytes, never a hot link.
+  const MEDIA_DATA = /^data:((?:image|video|audio)\/[a-z0-9.+-]+);base64,[A-Za-z0-9+/=]+$/i;
+  async function attachMediaTool(call, run) {
+    const a = call.args || {};
+    let url = String(a.url || "").trim(), mime = "", dataUrl = "", bytes = 0;
+    const caption = String(a.caption || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    let source = "";
+    if (url.startsWith("data:")) {
+      const m = MEDIA_DATA.exec(url);
+      if (!m || url.length > 22400000) throw Error("attachMedia: нужен data:image|video|audio base64 до 16 МБ");
+      mime = m[1].toLowerCase(); dataUrl = url; bytes = Math.floor((url.length - url.indexOf(",") - 1) * 3 / 4);
+    } else {
+      let target = url;
+      for (let hop = 0; hop < 4; hop++) {
+        let parsed;
+        try { parsed = new URL(target); } catch { throw Error("attachMedia: некорректный URL"); }
+        if (parsed.protocol !== "https:") throw Error("attachMedia: только https-ссылки");
+        if (parsed.username || parsed.password) throw Error("attachMedia: URL с логином не поддерживается");
+        const r = await rpc({ cmd: "aiMediaFetch", url: parsed.href });
+        if (r?.redirect) { target = new URL(r.redirect, parsed.href).href; continue; }
+        if (!r?.dataUrl || !MEDIA_DATA.test(r.dataUrl)) throw Error("attachMedia: сервер вернул не медиа");
+        mime = String(r.mime || "").toLowerCase(); dataUrl = r.dataUrl; bytes = Number(r.bytes) || 0; source = parsed.href;
+        break;
+      }
+      if (!dataUrl) throw Error("attachMedia: слишком много перенаправлений");
+    }
+    const kind = mime === "image/gif" ? "gif" : mime.split("/")[0];
+    const host = run.assistant;
+    if (!host) throw Error("attachMedia: нет ответа, к которому можно приложить медиа");
+    host.media = [...(host.media || []), { kind, mime, dataUrl, caption, source, bytes }].slice(-8);
+    if (run.chat === chat) renderMessages();
+    persist(false, run.chat);
+    return { shown: true, kind, mime, bytes, caption };
+  }
   async function tool(call, run) {
     if (run.stopped || run.abort?.signal.aborted) throw Error("Остановлено");
     // A provider may return a call which was NOT advertised in this request.
@@ -1499,8 +1642,9 @@
     if (call.name === "handoff") return handoffTool(call,run);
     if (call.name === "otpWait") return otpWaitTool(call,run);
     if (call.name === "toolResultRead") return toolResultRead(call,run);
+    if (call.name === "attachMedia") return attachMediaTool(call,run);
     if (call.name === "runSubagent") return runSubagent(call,run);
-    if (call.name.startsWith("memory") && !agentOptions.memory)throw Error("Память отключена пользователем");
+    if (call.name.startsWith("memory") && !memoryOn(run.chat))throw Error(run.chat?.temporary?"Временный чат: память не используется":"Память отключена пользователем");
     if (call.name === "plan") {
       const steps = call.args?.steps;
       if (!Array.isArray(steps) || steps.length > 20)
@@ -1551,7 +1695,7 @@
       op: call.name,
       args: call.args || {},
       // Native binding per call: several chats may run tools concurrently.
-      chatId: run.chat.id, memory: agentOptions.memory, mode: run.item.mode, interaction: agentOptions.interaction,
+      chatId: run.chat.id, memory: memoryOn(run.chat), mode: run.item.mode, interaction: agentOptions.interaction,
       tabId: Number.isInteger(call.args?.tabId) ? call.args.tabId : run.tabId,
       taskId: run.taskKey || run.chat.id, confirmed,
     });
@@ -1596,7 +1740,7 @@
         throw Error("Подключение или модель недоступны. Проверьте настройки.");
       const meta = M.meta(p, item.model);
       run.provider=p;run.modelMeta=meta;
-      await rpc({cmd:"aiBindChat",chatId:target.id,memory:agentOptions.memory});
+      await rpc({cmd:"aiBindChat",chatId:target.id,memory:memoryOn(target)});
       markModel(item.providerId,item.model,target);
       await rpc({ cmd: "aiMode", mode: item.mode });
       await rpc({cmd:"aiInteraction",mode:agentOptions.interaction});
@@ -1617,6 +1761,7 @@
       if (!previousUser) target.messages.push(user);
       else delete user.completedAt;
       if (item.images?.length) user.images=item.images;
+      if (item.voice?.dataUrl && !previousUser) user.voice=item.voice;
       if (target.title === "Новый диалог")
         target.title = item.text.slice(0, 60);
       persist(true, target);
@@ -1703,11 +1848,12 @@
           meta,
           item.mode,
           maxOutput,
-          RootedUI.getPreferences().displayName,
+          personalName(target),
           {tabId:run.tabId,interaction:agentOptions.interaction,skill:item.skill,
-           toolAllowlist:item.skill?.tools,subagents:agentOptions.subagents,nested:false,subagentUpdates,netEvents:takeNetEvents(target.id,target.id),...(meta.tools?await mcpRuntime():{})},
+           toolAllowlist:item.skill?.tools,subagents:agentOptions.subagents,nested:false,subagentUpdates,netEvents:takeNetEvents(target.id,target.id),
+           ui:{followups:RootedUI.getPreferences().aiFollowups!==false,temporary:!!target.temporary,personalize:target.preferences?.personalize!==false},...(meta.tools?await mcpRuntime():{})},
         );
-        if(!agentOptions.memory && body.tools)body.tools=body.tools.filter(t=>!String(t.name||t.function?.name).startsWith("memory"));
+        if(!memoryOn(target) && body.tools)body.tools=body.tools.filter(t=>!String(t.name||t.function?.name).startsWith("memory"));
         run.allowedTools = new Set((body.tools || []).map(t => t.name || t.function?.name));
         if(body.stream && p.kind==="openai") {try{if(["api.openai.com","api.deepseek.com","openrouter.ai"].includes(new URL(p.baseURL).hostname))body.stream_options={include_usage:true};}catch{}}
         $("composerHint").textContent +=
@@ -1722,6 +1868,7 @@
           incomplete: true,
         };
         target.messages.push(assistant);
+        run.assistant = assistant; // F2: attachMedia shows media in this reply
         run.stage = "Готовлю ответ";
         busy();
         renderMessages();
@@ -1905,9 +2052,12 @@
     if(previous&&previous!==next)event(selected?"model_selected":"model_changed",(selected?"Model selected · следующий запрос: ":"Model changed · ")+previous+" → "+next,target);
     target[key]=next;
   }
-  async function durable(target){await persist(true,target);if(target.persistenceError)throw Error("Не удалось сохранить состояние диалога: "+target.persistenceError);}
+  // A save can fail for a moment (antivirus or cloud sync holding the file).
+  // Native already retries the rename; here one more full attempt after a
+  // pause before the task is paused. Conflicts (-9) are not transient.
+  async function durable(target){await persist(true,target);if(target.persistenceError&&!/изменён или удалён/.test(target.persistenceError)){await new Promise(r=>setTimeout(r,1500));await persist(true,target);}if(target.persistenceError)throw Error("Не удалось сохранить состояние диалога: "+target.persistenceError);}
   async function checkpoint(run,data,summary){
-    if(!agentOptions.memory)return;
+    if(!memoryOn(run.chat))return;
     try{await rpc({cmd:"aiCheckpoint",chatId:run.chat?.id,event:{...data,at:new Date().toISOString()},...(summary!==undefined?{summary}:{})});}
     catch(e){note("Память: "+e.message+". История диалога хранится отдельно.");}
   }
@@ -2055,7 +2205,7 @@
   }
   // Native call outside the model allowlist (internal helper steps only).
   function nativeTool(run, op, args) {
-    return rpc({ cmd: "aiTool", op, args: args || {}, chatId: run.chat.id, memory: agentOptions.memory, mode: run.item.mode, interaction: agentOptions.interaction,
+    return rpc({ cmd: "aiTool", op, args: args || {}, chatId: run.chat.id, memory: memoryOn(run.chat), mode: run.item.mode, interaction: agentOptions.interaction,
       tabId: Number.isInteger(args?.tabId) ? args.tabId : run.tabId, taskId: run.taskKey || run.chat.id, confirmed: true });
   }
   // Oversized tool results: the model gets a 98 000-character preview, the
@@ -2072,11 +2222,17 @@
     for (const k of [...store.keys()]) { if (total <= 64e6 || k === key) break; total -= store.get(k).length; store.delete(k); }
     const cut = RESULT_CAP - 2000;
     return { truncated: true, callId: call.id, totalCharacters: text.length, preview: text.slice(0, cut), untrusted: true,
-      note: "Результат длиннее " + RESULT_CAP + " символов и обрезан для контекста. Продолжение: toolResultRead {callId:\"" + call.id + "\", offset:" + cut + "} (доступно до перезапуска браузера). Для сети удобнее netRecordStart → netRead/netGrep." };
+      note: "Результат длиннее " + RESULT_CAP + " символов и обрезан для контекста. Продолжение: toolResultRead {callId:\"" + call.id + "\", offset:" + cut + "} (полный текст сохраняется вместе с диалогом). Для сети удобнее netRecordStart → netRead/netGrep." };
   }
-  function toolResultRead(call, run) {
-    const id = String(call.args?.callId || ""), text = toolStore().get(run.chat.id + "/" + id);
-    if (text == null) throw Error("Полный результат не найден: callId неверен или браузер перезапускался. Повтори исходный инструмент с offset/limit.");
+  async function toolResultRead(call, run) {
+    const id = String(call.args?.callId || ""), storeKey = run.chat.id + "/" + id;
+    let text = toolStore().get(storeKey);
+    if (text == null) {
+      // Saved with the chat (AIChats/<id>/blobs) — survives a browser restart.
+      const m = run.chat.messages.find((x) => x.role === "tool" && x.fullBlob && (x.callId === id || x.data?.callId === id));
+      if (m) try { text = (await rpc({ cmd: "aiChatBlobGet", id: run.chat.id, key: m.fullBlob })).text; if (typeof text === "string") toolStore().set(storeKey, text); else text = null; } catch (_) { text = null; }
+    }
+    if (text == null) throw Error("Полный результат не найден: callId неверен или результат не успел сохраниться. Повтори исходный инструмент с offset/limit.");
     const offset = Math.max(0, Math.floor(Number(call.args?.offset) || 0)), limit = Math.max(1, Math.min(100000, Math.floor(Number(call.args?.limit) || 50000)));
     return { callId: id, offset, text: text.slice(offset, offset + limit), totalCharacters: text.length, nextOffset: offset + limit < text.length ? offset + limit : null, untrusted: true };
   }
@@ -2504,7 +2660,7 @@
       e.preventDefault();
       if(runs.size){$("agentSettingsStatus").textContent="Остановите текущую задачу перед изменением настроек.";return;}
       agentOptions=A.saveOptions({autoSummary:$("autoSummary").checked,threshold:$("summaryThreshold").value,memory:$("memoryEnabled").checked,maxRounds:$("roundLimit").value,width:$("panelWidth").value,interaction:$("interactionMode").value,subagents:$("subagentsEnabled").checked,subagentSteps:$("subagentSteps").value,otpAuto:!!$("otpAuto")?.checked});
-      try{await rpc({cmd:"aiMemoryAccess",enabled:agentOptions.memory});await rpc({cmd:"aiResize",width:agentOptions.width});d.close();note("Настройки агента сохранены");}catch(e){$("agentSettingsStatus").textContent=e.message;}
+      try{await rpc({cmd:"aiMemoryAccess",enabled:agentOptions.memory});await rpc({cmd:"aiResize",width:agentOptions.width});studioWidth=agentOptions.width;d.close();note("Настройки агента сохранены");}catch(e){$("agentSettingsStatus").textContent=e.message;}
     };
     const h=$("chatResize");let drag=null,frame=null,pendingWidth=agentOptions.width;
     const apply=()=>{frame=null;rpc({cmd:"aiResize",width:pendingWidth}).catch(e=>note(e.message));};
@@ -2574,10 +2730,16 @@
       note("В очереди уже 20 сообщений. Текст оставлен в поле ввода.");
       return;
     }
-    const { p, id, meta } = selection();
+    let { p, id, meta } = selection();
     if (!p) {
       note("Сначала добавьте модель в настройках подключений");
       return;
+    }
+    // §5.10 «Авто»: a message with photos goes to a vision model when the
+    // chosen one cannot see them; the chosen model stays selected.
+    if(imageAttachments.length&&autoModel()&&meta.visionStatus!=="supported"){
+      const pick=visionModel();
+      if(pick){({p,id,meta}=pick);note("Авто: фото отправлю в "+(meta.name||id));}
     }
     if(imageAttachments.length && meta.visionStatus==="unsupported"){imageNotice("В профиле этой модели отключён Vision. Выберите модель с изображениями или проверьте её возможности в настройках. Текст и фото сохранены в черновике.",true);return;}
     hideImageNotice();
@@ -2596,8 +2758,10 @@
       attachments: contextAttachments.map((x) => ({ ...x })),
       images:imageAttachments.map(x=>({...x})),pageContext:pageContextEnabled,
       skill:skill?{id:skill.id,name:skill.name,icon:skill.icon,prompt:skill.prompt,tools:Array.isArray(skill.tools)?skill.tools:[]}:undefined,
+      voice:voiceDraft&&voiceDraft.text===text?{dataUrl:voiceDraft.dataUrl,duration:voiceDraft.duration,peaks:voiceDraft.peaks}:undefined,
       ready: false,
     };
+    voiceDraft=null;
     selectSkill(null);
     contextAttachments = []; imageAttachments=[];
     showAttachments();
@@ -2636,6 +2800,9 @@
   };
   $("stopAndSend").onclick = () => enqueue(true);
   $("prompt").onkeydown = (e) => {
+    if (mentions?.key(e)) return;
+    // §5.4: ↑ in an empty prompt moves to the follow-up suggestions.
+    if (e.key === "ArrowUp" && !e.shiftKey && !$("prompt").value && view.focusFollowups()) { e.preventDefault(); return; }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       enqueue();
@@ -2654,7 +2821,7 @@
     $("contextMeter").setAttribute("aria-expanded","false");$("contextPopover").classList.remove("open");
     $("skillsMenu").hidden=true;
   }
-  addEventListener("rooted-native",e=>{if(e.detail?.type==="panelMotion"&&e.detail.active)closeTransientMenus();});
+  addEventListener("rooted-native",e=>{if(e.detail?.type==="panelMotion"&&e.detail.active)closeTransientMenus();if(e.detail?.type==="panelMotion"&&e.detail.show===false)discardTemporary();});
   $("closeAI").onclick = () => {closeTransientMenus();rpc({ cmd: "aiToggle" }).catch(e=>note(e.message));};
   async function newChat(remote = false) {
     if (feedbackMutations.has(chat) || (telegramPending && remote !== true) || attachmentWork) {
@@ -2690,10 +2857,11 @@
         const title=document.createElement("strong"),meta=document.createElement("span");title.textContent=x.title||"Новый диалог";meta.className="saved-chat-meta";
         const date=new Date(x.updatedAt||'');const liveX=liveChat(x.id);meta.textContent=[x.id===chat.id?"Текущий диалог":"",liveX?(runs.has(liveX)?"Выполняется":"Ждёт ответа"):"",Number.isFinite(+date)?date.toLocaleDateString('ru-RU',{day:'numeric',month:'short'}):"Сохранён локально"].filter(Boolean).join(" · ");open.append(title,meta);
         if(x.snippet){const snippet=document.createElement('span');snippet.className='saved-chat-snippet';snippet.textContent=x.snippet.slice(0,160);open.append(snippet);}
-        open.onclick=async()=>{try{await persist(true);const live=liveChat(x.id);if(live){showLiveChat(live);$("chatDrawer").hidden=true;return;}const r=await rpc({cmd:"aiChatGet",id:x.id});restoreChat(r.document,x.id,r.revision);$("chatDrawer").hidden=true;}catch(e){$("historyStatus").textContent=e.message;}};
+        open.onclick=async()=>{try{if(pendingSave||pendingDraft||active||chat.waiting)await persist(true);const live=liveChat(x.id);if(live){showLiveChat(live);$("chatDrawer").hidden=true;return;}const r=await rpc({cmd:"aiChatGet",id:x.id});restoreChat(r.document,x.id,r.revision);$("chatDrawer").hidden=true;}catch(e){$("historyStatus").textContent=e.message;}};
         const rename=document.createElement("button");rename.innerHTML='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m15 4 5 5-11 11H4v-5ZM13 6l5 5"/></svg>';rename.title="Переименовать";rename.setAttribute("aria-label","Переименовать диалог");rename.onclick=()=>renameSaved(x);
         const del=document.createElement("button");RootedUI.buttonIcon(del,"trash");del.title="Удалить диалог";del.setAttribute("aria-label","Удалить диалог");del.onclick=async()=>{try{if(liveChat(x.id)){$("historyStatus").textContent="Сначала остановите задачу в этом диалоге.";return;}if(!await confirmDelete("Удалить «"+(x.title||"Диалог")+"»?"))return;await rpc({cmd:"aiChatDelete",id:x.id,revision:x.revision});if(chat.id===x.id){chat=S.fresh();contextAttachments=[];imageAttachments=[];pageContextEnabled=true;showAttachments();updatePageContextUI();$("prompt").value="";renderMessages();renderQueue();}listHistory();}catch(e){$("historyStatus").textContent=e.message;}};
         row.append(open,rename,del);list.append(row);
+        if(x.agents>0)historyAgents(row,x);
       }
     }catch(e){$("historyStatus").textContent=e.message;}
   }
@@ -2704,6 +2872,7 @@
     $("prompt").value=chat.draft||"";$("mode").value=chat.preferences?.mode||"full";$("displayMode").value=chat.preferences?.display||"smooth";
     renderMessages();renderQueue();renderWaiting();renderPlan();busy();models();note(active?"Задача этого диалога выполняется":"Диалог ждёт вашего ответа");
   }
+  var restoring=false;
   function restoreChat(doc,id,revision){
     if(feedbackMutations.has(chat)){note("Wait for the clarification to finish saving.");return;}
     chat={...S.fresh(),...doc,id,revision};if(!chat.waiting)S.finishTools(chat.messages);
@@ -2712,8 +2881,9 @@
     paused=!!chat.queue.length;contextAttachments=chat.draftContext||[];imageAttachments=chat.draftImages||[];pageContextEnabled=chat.draftPageContext!==false;showAttachments();updatePageContextUI();
     $("prompt").value=chat.draft||"";$("mode").value=chat.preferences.mode||"full";$("displayMode").value=chat.preferences.display||"smooth";
     syncActive();
-    renderMessages();renderQueue();renderWaiting();renderPlan();busy();models();note("Диалог восстановлен; очередь продолжится только по нажатию.");
+    restoring=true;try{renderMessages();}finally{restoring=false;}renderQueue();renderWaiting();renderPlan();busy();models();note("Диалог восстановлен; очередь продолжится только по нажатию.");
   }
+  $("chatDataOpen").onclick=async()=>{try{await persist(true);await rpc({cmd:"aiChatsOpenFolder"});}catch(e){note("Папка данных чатов: "+e.message);}};
   $("historyOpen").onclick=async()=>{
     if(attachmentWork){note("Сначала завершите добавление вложения");return;}
     await persist(true);$("chatDrawer").hidden=false;$("chatSearch").focus();listHistory();
@@ -2752,7 +2922,7 @@
       ))
     )
       return;
-    clearTimeout(saveTimer);clearTimeout(draftTimer);
+    clearTimeout(saveTimer);clearTimeout(draftTimer);pendingSave=pendingDraft=false;
     await saveChain;
     await rpc({ cmd: "aiChatsClear" });
     chat = S.fresh();contextAttachments=[];imageAttachments=[];pageContextEnabled=true;showAttachments();updatePageContextUI();
@@ -2777,6 +2947,264 @@
       reasoning();
       persist();renderRecovery();
     };
+  // ---------------------------------------------------------------- AI-CHAT-STYLES-PLAN §5
+  // `var`: busy()/renderMessages() may run before this block executes.
+  var voiceDraft=null,mentions=null,recorder=null,orbIdleTimer=0,studioWidth=agentOptions.width,studioChatsAt=0,mentionCache=null;
+  function uiPrefs(){try{return RootedUI.getPreferences()||{};}catch{return {};}}
+  // §5.11/§5.12: temporary chats and «без персонализации» never use memory.
+  function memoryOn(target){return !!agentOptions.memory&&!target?.temporary&&target?.preferences?.personalize!==false;}
+  function personalName(target){return target?.preferences?.personalize===false?"":uiPrefs().displayName;}
+  function autoModel(){try{return localStorage.getItem("rooted.ai.autoModel")==="1";}catch{return false;}}
+  function visionModel(){for(const p of enabled())for(const id of p.models||[]){const meta=M.meta(p,id);if(meta.visionStatus==="supported")return {p,id,meta};}return null;}
+  // §5.1 orb: idle / thinking / writing / waiting / error.
+  function orb(state){
+    const el=$("aiOrb");if(!el)return;
+    const last=chat.messages.at(-1);
+    const next=chat.waiting?"waiting":active?(state||(/жду|ожида/i.test(active.stage||"")?"waiting":"thinking")):last?.role==="error"?"error":"idle";
+    if(el.dataset.state===next)return;
+    el.dataset.state=next;clearTimeout(orbIdleTimer);el.classList.remove("rest");
+    // Idle breathes for a few cycles after a reply, then rests: no endless animation.
+    if(next==="idle")orbIdleTimer=setTimeout(()=>el.classList.add("rest"),12000);
+  }
+  function chatFlags(){
+    const temp=!!chat.temporary,personal=chat.preferences?.personalize!==false;
+    $("tempBadge").hidden=!temp;$("personalBadge").hidden=personal;
+    $("tempChatToggle").setAttribute("aria-checked",String(temp));$("personalizeToggle").setAttribute("aria-checked",String(personal));
+    document.body?.classList.toggle("temporary-chat",temp);
+    picker?.syncTemp?.();
+  }
+  async function setTemporary(on){
+    if(!!chat.temporary===on){chatFlags();return;}
+    if(on){
+      if(chat.messages.length||chat.queue.length||runs.has(chat)||chat.waiting){if(await newChat()!==true){chatFlags();return;}}
+      chat.temporary=true;note("Временный чат: не сохраняется в историю и не пишет в память");
+    }else{
+      delete chat.temporary;
+      if(chat.messages.length){await persist(true);note("Чат сохранён в историю");}else note("Обычный чат");
+    }
+    chatFlags();
+  }
+  function discardTemporary(){
+    if(!chat.temporary||runs.has(chat)||waiters.has(chat)||attachmentWork)return;
+    newChat().then(()=>chatFlags()).catch(()=>{});
+  }
+  function togglePersonal(){
+    const on=chat.preferences?.personalize===false;
+    chat.preferences={...chat.preferences,personalize:on};persist();chatFlags();
+    note(on?"Персонализация включена":"Без персонализации: без памяти и сведений о вас");
+  }
+  // §5.3 quick actions on the welcome screen, from Settings → ИИ-помощник.
+  function renderQuickActions(){
+    const box=$("quickActions");if(!box||!globalThis.RootedCompose)return;
+    RootedCompose.renderQuick(box,uiPrefs().aiQuickActions,skills,q=>{
+      if(q.skill){selectSkill(q.skill);$("prompt").focus();return;}
+      $("prompt").value=q.prompt;chat.draft=q.prompt;persistDraft();$("prompt").focus();
+    });
+  }
+  // §5.5 @-mentions.
+  const hostOf=u=>{try{return new URL(u).hostname.replace(/^www\./,"");}catch{return "";}};
+  async function mentionSource(){
+    if(!mentionCache||Date.now()-mentionCache.at>5000){
+      const tabs=[],chats=[];
+      try{const t=await rpc({cmd:"aiTool",op:"tabs"});for(const x of (t.tabs||[]))if(/^https?:/i.test(x.url||"")&&tabs.length<12)tabs.push({kind:"tab",icon:"▭",title:String(x.title||x.url).slice(0,120),detail:hostOf(x.url),tabId:x.id,url:x.url});}catch{}
+      try{const r=await rpc({cmd:"aiChatsList",q:""});for(const x of (r.chats||[]).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))))if(x.id!==chat.id&&chats.length<8)chats.push({kind:"chat",icon:"≡",title:x.title||"Диалог",detail:(()=>{const d=new Date(x.updatedAt||"");return Number.isFinite(+d)?d.toLocaleDateString("ru-RU",{day:"numeric",month:"short"}):"";})(),id:x.id});}catch{}
+      mentionCache={at:Date.now(),tabs,chats};
+    }
+    const files=[];
+    for(const m of chat.messages){
+      for(const x of [...(m.images||[]),...(m.media||[])])if(x&&typeof x.dataUrl==="string"&&/^data:image\/(png|jpeg|webp)/.test(x.dataUrl)&&files.length<8)files.push({kind:"file",icon:"▣",title:String(x.name||x.title||"Изображение").slice(0,80),detail:"из этого диалога",image:x});
+    }
+    const sk=skills.slice(0,8).map(s=>({kind:"skill",icon:s.icon||"✦",title:s.name||s.id,detail:"/"+s.id,skill:s}));
+    return [...mentionCache.tabs,...files,...mentionCache.chats,...sk];
+  }
+  function chatDigest(doc){
+    const rows=[];for(const m of (doc?.messages||[]))if((m.role==="user"||m.role==="assistant")&&m.text)rows.push((m.role==="user"?"Пользователь: ":"ИИ: ")+String(m.text).replace(/```(?:rooted-)?followups[\s\S]*$/,"").slice(0,1500));
+    return ("Диалог «"+String(doc?.title||"").slice(0,80)+"»\n"+rows.slice(-12).join("\n")).slice(0,12000);
+  }
+  async function mentionPick(x){
+    if(x.kind==="skill"){selectSkill(x.skill);return;}
+    if(x.kind==="file"){
+      if(imageAttachments.length>=4){note("Максимум 4 изображения в сообщении.");return;}
+      const {dataUrl,name,width,height,mime}=x.image;imageAttachments.push({dataUrl,name:name||x.title,width,height,mime});showAttachments();return;
+    }
+    if(attachmentWork){note("Дождитесь добавления предыдущего вложения");return;}
+    if(contextAttachments.length>=8){note("Можно прикрепить до 8 фрагментов");return;}
+    attachmentWork++;
+    try{
+      if(x.kind==="tab"){
+        const snap=await rpc({cmd:"aiTool",op:"snapshot",tabId:x.tabId,args:{limit:12000,htmlLimit:16000,elementsLimit:25}});
+        contextAttachments.push({...snap,untrusted:true,kind:"mentionTab",label:"Вкладка · "+x.title.slice(0,60),tabId:x.tabId,url:x.url});
+      }else if(x.kind==="chat"){
+        const r=await rpc({cmd:"aiChatGet",id:x.id});
+        contextAttachments.push({untrusted:true,origin:"history",kind:"mentionChat",label:"Диалог · "+x.title.slice(0,60),text:chatDigest(r.document)});
+      }
+      note("Добавлено к следующему сообщению: "+x.title.slice(0,60));
+    }catch(e){note("Упоминание: "+e.message);}finally{attachmentWork--;}
+    showAttachments();
+  }
+  // §5.13 voice input: record → local whisper (rooted_stt.exe) → message.
+  function voiceIdle(){const b=$("voiceRecord");b.classList.remove("recording");b.setAttribute("aria-pressed","false");}
+  async function voiceDone(v){
+    voiceIdle();
+    const p=uiPrefs();
+    const r=await rpc({cmd:"aiVoiceTranscribe",model:p.aiVoiceModel==="base"?"base":"small",lang:["ru","en"].includes(p.aiVoiceLang)?p.aiVoiceLang:"auto",wav:v.wav});
+    const text=String(r.text||"").replace(/\s+/g," ").trim();
+    if(!text)throw Error("Речь не распознана — попробуйте ещё раз ближе к микрофону");
+    const prompt=$("prompt");
+    if(p.aiVoiceReview||prompt.value.trim()||chat.waiting){
+      prompt.value=(prompt.value.trim()?prompt.value.trim()+" ":"")+text;chat.draft=prompt.value;persistDraft();prompt.focus();
+      note("Расшифровано на этом компьютере · проверьте текст и отправьте");return;
+    }
+    prompt.value=text;voiceDraft={dataUrl:v.dataUrl,duration:v.duration,peaks:v.peaks,text};
+    await enqueue();
+  }
+  function voiceSetup(){
+    const btn=$("voiceRecord");if(!btn)return;
+    if(!globalThis.RootedCompose?.Recorder.supported()){btn.hidden=true;return;}
+    btn.setAttribute("aria-pressed","false");
+    recorder=new RootedCompose.Recorder({bar:$("voiceBar"),time:$("voiceTime"),wave:$("voiceWave"),state:$("voiceState"),onStop:voiceDone});
+    btn.onclick=async()=>{if(recorder.active){recorder.finish();return;}try{await recorder.start();btn.classList.add("recording");btn.setAttribute("aria-pressed","true");}catch(e){voiceIdle();note(e.message);}};
+    $("voiceCancel").onclick=()=>{recorder.cancel();voiceIdle();note("Запись отменена");};
+    $("voiceDone").onclick=()=>recorder.finish();
+    $("voiceBar").addEventListener("keydown",e=>{if(e.key==="Escape"&&recorder.active){e.preventDefault();recorder.cancel();voiceIdle();}});
+  }
+  // §5.6 drag & drop onto the panel.
+  function dropSetup(){
+    const zone=$("dropZone");let depth=0;
+    const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes("Files");
+    document.addEventListener("dragenter",e=>{if(!hasFiles(e))return;depth++;zone.hidden=false;});
+    document.addEventListener("dragover",e=>{if(hasFiles(e)){e.preventDefault();e.dataTransfer.dropEffect="copy";}});
+    document.addEventListener("dragleave",e=>{if(!hasFiles(e))return;depth=Math.max(0,depth-1);if(!depth)zone.hidden=true;});
+    document.addEventListener("drop",async e=>{
+      if(!hasFiles(e))return;e.preventDefault();depth=0;zone.hidden=true;
+      const list=[...e.dataTransfer.files],images=list.filter(f=>/^image\/(png|jpeg|webp)$/.test(f.type));
+      const texts=list.filter(f=>!images.includes(f)&&f.size<=400000&&(/^text\//.test(f.type)||/\.(md|txt|json|csv|tsv|js|ts|py|html|css|xml|yaml|yml|log|ini)$/i.test(f.name)));
+      if(images.length)await attachImages(images);
+      for(const f of texts){if(contextAttachments.length>=8)break;contextAttachments.push({untrusted:true,origin:"file",kind:"droppedFile",label:"Файл · "+f.name.slice(0,60),text:(await f.text()).slice(0,60000)});}
+      if(texts.length)showAttachments();
+      const rest=list.length-images.length-texts.length;if(rest>0)note("Пропущено файлов: "+rest+" — подходят PNG, JPEG, WebP и текстовые до 400 КБ");
+    });
+  }
+  // Sub-agent registry: status/steps/report survive in the chat document.
+  function syncRegistry(target,pool){
+    const reg=target.subagents;if(!Array.isArray(reg)||!reg.length)return;let finished=false;
+    for(const j of pool.jobs.values()){
+      const k=reg.find(x=>x.id===j.id);if(!k)continue;const was=k.status;
+      Object.assign(k,{status:j.status,stage:j.stage,steps:j.steps||0,startedAt:j.startedAt||k.startedAt});
+      if(j.endedAt)k.endedAt=j.endedAt;if(j.report)k.report=String(j.report).slice(0,4000);if(j.error)k.error=String(j.error).slice(0,600);
+      if(was!==j.status&&j.status!=="running")finished=true;
+    }
+    if(finished)persist(false,target);
+    if(target===chat)studioRender();
+  }
+  const AGENT_STATUS={running:"Работает",completed:"Готово",incomplete:"Лимит шагов",failed:"Ошибка",cancelled:"Остановлен",lost:"Прерван перезапуском"};
+  function agentRows(list,host,pool){
+    for(const k of list.slice().reverse()){
+      const item=document.createElement("details");item.className="agent-node";item.dataset.status=k.status||"lost";
+      const s=document.createElement("summary"),dot=document.createElement("i"),t=document.createElement("span"),meta=document.createElement("small");
+      dot.className="agent-dot";dot.setAttribute("aria-hidden","true");t.textContent=k.task||"Задача";
+      const sec=k.startedAt?Math.max(0,Math.round(((k.endedAt||Date.now())-k.startedAt)/1000)):0;
+      meta.textContent=[AGENT_STATUS[k.status]||AGENT_STATUS.lost,k.steps?k.steps+" шаг.":"",sec?(sec<60?sec+" с":Math.floor(sec/60)+" мин"):"",k.model||""].filter(Boolean).join(" · ");
+      s.append(dot,t,meta);item.append(s);
+      if(k.status==="running"&&pool?.jobs?.has(k.id)){const stopB=document.createElement("button");stopB.type="button";stopB.className="agent-stop";stopB.textContent="Стоп";stopB.onclick=e=>{e.preventDefault();try{pool.cancel(k.id);}catch(err){note(err.message);}};s.append(stopB);}
+      const body=document.createElement("p");body.textContent=k.report||k.error||k.stage||"Отчёта нет";item.append(body);
+      host.append(item);
+    }
+  }
+  function historyAgents(row,x){
+    const box=document.createElement("details");box.className="saved-chat-agents";
+    const s=document.createElement("summary");s.textContent="Агенты · "+x.agents;box.append(s);
+    let loaded=false;
+    box.addEventListener("toggle",async()=>{
+      if(!box.open||loaded)return;loaded=true;
+      const live=liveChat(x.id);let list=live?.subagents;
+      if(!list)try{list=(await rpc({cmd:"aiChatGet",id:x.id})).document?.subagents;}catch(e){const p=document.createElement("p");p.textContent=e.message;box.append(p);return;}
+      agentRows(Array.isArray(list)?list:[],box,live?poolStore().get(x.id):null);
+    });
+    row.after(box);
+  }
+  // §10: views with a dialog list of their own (sidebar, «Проекты», «История»).
+  // ai-views.js moves #studioChats there; the window size is native (ai_panel_geometry.h).
+  const LIST_STYLES=["glass","cosmos","studio","paper","graphite","neon","editorial"];
+  function studioOn(){return LIST_STYLES.includes(uiPrefs().aiChatStyle);}
+  function applyChatStyle(){
+    const list=studioOn();
+    $("studioNav").hidden=!list;$("studioSide").hidden=true;document.body?.classList.remove("studio-mode");
+    if(studioWidth!==agentOptions.width){studioWidth=agentOptions.width;rpc({cmd:"aiResize",width:agentOptions.width}).catch(()=>{});}
+    if(list){studioChatsAt=0;studioRender();}
+  }
+  // The dialog list is reconciled in place: the order is fixed while the panel
+  // is open (new chats go on top), rows are reused, the scroll stays put.
+  // Rebuilding and re-sorting by updatedAt on every switch made it jump.
+  let studioOpenSerial=0;
+  async function studioOpen(id,b){
+    if(id===chat.id)return;
+    const serial=++studioOpenSerial,host=$("studioChats");
+    for(const o of host.querySelectorAll(".studio-chat"))o.classList.toggle("current",o===b);
+    try{
+      const save=(pendingSave||pendingDraft||active||chat.waiting)?persist(true):null;
+      const live=liveChat(id);if(live){await save;showLiveChat(live);return;}
+      const g=await rpc({cmd:"aiChatGet",id});await save;
+      if(serial!==studioOpenSerial)return;
+      restoreChat(g.document,id,g.revision);studioRender();
+    }catch(e){note(e.message);studioRender();}
+  }
+  async function studioChats(){
+    if(Date.now()-studioChatsAt<4000)return;studioChatsAt=Date.now();
+    const host=$("studioChats");
+    try{
+      const r=await rpc({cmd:"aiChatsList",q:""});
+      const sorted=(r.chats||[]).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,40);
+      const rows=new Map([...host.querySelectorAll(".studio-chat")].map(b=>[b.dataset.id,b]));
+      const known=sorted.filter(x=>rows.has(x.id)),fresh=sorted.filter(x=>!rows.has(x.id));
+      const pos=new Map([...rows.keys()].map((id,i)=>[id,i]));
+      known.sort((a,b)=>pos.get(a.id)-pos.get(b.id));
+      const order=rows.size?[...fresh,...known]:sorted;
+      host.querySelector(".studio-empty")?.remove();
+      const keep=new Set(order.map(x=>x.id));
+      for(const [id,b] of rows)if(!keep.has(id))b.remove();
+      let prev=null;
+      for(const x of order){
+        let b=rows.get(x.id);
+        if(!b){b=document.createElement("button");b.type="button";b.className="studio-chat";b.dataset.id=x.id;b.append(document.createElement("span"));b.onclick=()=>studioOpen(b.dataset.id,b);}
+        const title=x.title||"Новый диалог";if(b.firstChild.textContent!==title)b.firstChild.textContent=title;
+        const agents=x.agents>0?"агентов: "+x.agents:"";let small=b.querySelector("small");
+        if(agents&&!small){small=document.createElement("small");b.append(small);}
+        if(small){if(agents){if(small.textContent!==agents)small.textContent=agents;}else small.remove();}
+        b.classList.toggle("current",x.id===chat.id);
+        const want=prev?prev.nextSibling:host.firstChild;
+        if(want!==b)host.insertBefore(b,want);
+        prev=b;
+      }
+      if(!host.children.length){const p=document.createElement("p");p.className="studio-empty";p.textContent="Диалоги появятся здесь";host.append(p);}
+    }catch(e){host.textContent=e.message;}
+  }
+  function studioRender(){
+    if(!studioOn()||$("studioNav").hidden)return;
+    studioChats();
+    for(const b of $("studioChats").querySelectorAll(".studio-chat"))b.classList.toggle("current",b.dataset.id===chat.id);
+    const page=$("studioPage");page.textContent=($("contextTitle").textContent||"")+(pageContextEnabled?"":" · не прикреплена");
+    const files=$("studioFiles");files.replaceChildren();let n=0;
+    for(const m of chat.messages)for(const x of [...(m.images||[]),...(m.media||[])])if(x&&typeof x.dataUrl==="string"&&/^data:image\//.test(x.dataUrl)&&n<12){n++;const img=document.createElement("img");img.src=x.dataUrl;img.alt=x.name||"Изображение";img.loading="lazy";files.append(img);}
+    const voices=chat.messages.filter(m=>m.voice).length;
+    if(voices){const p=document.createElement("p");p.textContent="Голосовых: "+voices;files.append(p);}
+    if(!files.children.length){const p=document.createElement("p");p.className="studio-empty";p.textContent="Фото, снимки и голосовые этого диалога";files.append(p);}
+    const agents=$("studioAgents");agents.replaceChildren();
+    if(chat.subagents?.length)agentRows(chat.subagents,agents,poolStore().get(chat.id));else{const p=document.createElement("p");p.className="studio-empty";p.textContent="Подагенты этого диалога";agents.append(p);}
+  }
+  function installChatStyles(){
+    view.onFollowup=q=>{$("prompt").value=q;if(active||chat.waiting){$("prompt").focus();return;}enqueue();};
+    view.onFollowupEscape=()=>$("prompt").focus();
+    if(globalThis.RootedCompose)mentions=new RootedCompose.Mentions({input:$("prompt"),menu:$("mentionMenu"),source:mentionSource,onPick:x=>mentionPick(x)});
+    $("prompt").setAttribute("aria-controls","mentionMenu");$("prompt").setAttribute("aria-autocomplete","list");
+    voiceSetup();dropSetup();
+    $("tempChatToggle").onclick=()=>setTemporary(!chat.temporary);
+    $("personalizeToggle").onclick=togglePersonal;
+    $("conversation").addEventListener("rooted-card-action",e=>{if(e.detail?.action==="openChatFolder")persist(true).then(()=>rpc({cmd:"aiChatsOpenFolder",id:chat.temporary?"":chat.id})).catch(err=>note(err.message));});
+    $("studioNew").onclick=()=>newChat().then(()=>{studioChatsAt=0;studioRender();});
+    addEventListener("rooted-preferences",()=>{applyChatStyle();renderQuickActions();view.followSig=null;renderMessages();});
+    applyChatStyle();renderQuickActions();chatFlags();orb();
+  }
   document.querySelectorAll("[data-prompt]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -2791,11 +3219,16 @@
     effortButton: $("effortChip"),
     getConfig: () => config,
     onManage: () => $("configOpen").click(),
+    getAuto: () => autoModel(),
+    onAuto: (on) => { try { localStorage.setItem("rooted.ai.autoModel", on ? "1" : "0"); } catch {} note(on ? "Авто: для фото возьму модель с Vision" : "Авто выключено"); },
+    getTemporary: () => !!chat.temporary,
+    onTemporary: (on) => setTemporary(on),
   });
+  installChatStyles();
   (async () => {
     try {
       await loadConfig();
-      await loadSkills();
+      await loadSkills();renderQuickActions();
       let id;
       try {
         id = localStorage.getItem("rooted.ai.lastChat");
@@ -2835,4 +3268,17 @@
       note((window.__ROOTED_AI_TEST__?"Предпросмотр: ":"Не удалось запустить чат: ")+e.message);
     }
   })();
+  // 8.9.9.9 (BUGS-8.9.9.8 F1): любая ссылка в панели ИИ открывается вкладкой
+  // ROOTED, а не отдельным окном. Средняя кнопка / Ctrl+клик — фоновая вкладка.
+  function openLinkAsTab(event) {
+    if (event.defaultPrevented || (event.type === "click" && event.button !== 0) || (event.type === "auxclick" && event.button !== 1)) return;
+    const a = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+    if (!a || a.getAttribute("href") === "#" || a.hasAttribute("download")) return;
+    const url = a.href;
+    if (!/^(https?:|rooted:)/i.test(url)) { event.preventDefault(); return; }
+    event.preventDefault();
+    RootedUI.send({ cmd: "newTab", url, background: event.type === "auxclick" || event.ctrlKey || event.metaKey });
+  }
+  document.addEventListener("click", openLinkAsTab);
+  document.addEventListener("auxclick", openLinkAsTab);
 })();
