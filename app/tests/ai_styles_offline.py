@@ -52,6 +52,46 @@ class AiStyles(unittest.TestCase):
                         self.assertNotRegex(part, r"#" + re.escape(i) + r"\b", s + " hides #" + i)
                     self.assertTrue(any(a in part for a in allowed_hidden) or ":before" in part or "audio" in part, s + ": " + part.strip())
 
+    def test_views_layer_and_native_shape(self):
+        views, geo = read("ui-source/ai-views.js"), read("src/ai_panel_geometry.h")
+        modes = dict(re.findall(r'(\w+): \{ mode: "(\w+)"', views))
+        self.assertEqual(sorted(modes), sorted(STYLES[1:]))
+        native = {"float": "kAIPanelFloat", "overlay": "kAIPanelOverlay"}
+        for s, mode in modes.items():
+            m = re.search(r'style == "' + s + r'"[^;]*return \{(\w+)', geo)
+            self.assertTrue(m, s)
+            self.assertEqual(m.group(1), native[mode], s)
+            self.assertIn("BUILD", views)
+            self.assertRegex(views, r"\n    " + s + r"\(root\)", s)
+        self.assertIn('<script src="ai-views.js"></script>', read("ui-source/ai.html"))
+        self.assertIn('"/ai-views.js"', read("src/scheme.cc"))
+        build = read("ui-source/build.py")
+        self.assertIn("ai-views.css", build)
+        self.assertIn("'ai-views.js'", build)
+        shell = read("src/shell.cc")
+        self.assertIn("AIPanelLayoutFor(RootedStorage::Setting(\"aiChatStyle\"))", shell)
+        self.assertIn("CreateRoundRectRgn(0,0,ai_w+1,ai_h+1,radius,radius)", shell)
+        # the views move existing controls; they never create a second send/prompt
+        for i in ["prompt", "send", "composer", "conversation", "closeAI"]:
+            self.assertNotIn('id: "' + i + '"', views)
+
+    def test_view_colors_follow_design_api(self):
+        # §10.4: every view colour is a Design API token with the view's own colour as fallback.
+        for s in STYLES[1:]:
+            css = read("ui-source/ai-style-" + s + ".css")
+            root = re.search(r"html\[data-ai-style=" + s + r"\] \.ai-shell\{([^}]*)\}", css).group(1)
+            for name in ["bg", "panel", "text", "muted", "line", "accent", "accent-ink", "orb-a"]:
+                self.assertRegex(root, r"var\(--rooted-ai-" + s + "-" + name + r",var\(--rooted-ai-view-" + name + r",[^)]+\)\)", s + ": " + name)
+            self.assertNotRegex(css, r"#send\{[^}]*color:#fff[;}]", s + ": send ink must be --vw-accent-ink")
+        page, html = read("ui-source/design-page.js"), read("ui-source/design.html")
+        for key in ["aiViewBg", "aiViewAccent", "aiViewAccent2", "aiViewAccentInk", "aiViewOrbA"]:
+            self.assertIn('"' + key + '"', page.replace("aiViewOrbA:", '"aiViewOrbA":'), key)
+        self.assertIn('aiViewAccent: "var(--accent)"', page)
+        for i in ["aiViewThemeAccent", "aiViewTokenGrid", "aiViewReset"]:
+            self.assertIn('id="' + i + '"', html, i)
+        api = read("ui-source/design-api.js")
+        self.assertIn('`--rooted-${token.replace(/[A-Z]/g, (x) => "-" + x.toLowerCase())}`', api)
+
     def test_settings_validation(self):
         storage = read("src/storage.cc")
         for key in ["aiChatStyle", "aiSmoothText", "aiFollowups", "aiQuickActions", "aiVoiceReview", "aiVoiceModel", "aiVoiceLang"]:

@@ -10,7 +10,10 @@ read = lambda rel: (ROOT / rel).read_text(encoding="utf-8")
 
 class Bugs8999(unittest.TestCase):
     def test_version(self):
-        self.assertIn('#define ROOTED_VERSION_STRING "8.9.9.9"', read("src/version.h"))
+        # 8.9.9.9 or any later build (the installer must see an upgrade).
+        m = re.search(r'#define ROOTED_VERSION_STRING "(\d+)\.(\d+)\.(\d+)\.(\d+)"', read("src/version.h"))
+        self.assertIsNotNone(m)
+        self.assertGreaterEqual(tuple(map(int, m.groups())), (8, 9, 9, 9))
 
     def test_f1_ui_clients_never_open_native_popups(self):
         shell_h, panels, omnibox = read("src/shell.h"), read("src/panels.cc"), read("src/omnibox.cc")

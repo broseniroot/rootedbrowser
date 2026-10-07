@@ -2642,7 +2642,7 @@
       e.preventDefault();
       if(runs.size){$("agentSettingsStatus").textContent="Остановите текущую задачу перед изменением настроек.";return;}
       agentOptions=A.saveOptions({autoSummary:$("autoSummary").checked,threshold:$("summaryThreshold").value,memory:$("memoryEnabled").checked,maxRounds:$("roundLimit").value,width:$("panelWidth").value,interaction:$("interactionMode").value,subagents:$("subagentsEnabled").checked,subagentSteps:$("subagentSteps").value,otpAuto:!!$("otpAuto")?.checked});
-      try{await rpc({cmd:"aiMemoryAccess",enabled:agentOptions.memory});await rpc({cmd:"aiResize",width:studioOn()?Math.max(agentOptions.width,880):agentOptions.width});studioWidth=studioOn()?Math.max(agentOptions.width,880):agentOptions.width;d.close();note("Настройки агента сохранены");}catch(e){$("agentSettingsStatus").textContent=e.message;}
+      try{await rpc({cmd:"aiMemoryAccess",enabled:agentOptions.memory});await rpc({cmd:"aiResize",width:agentOptions.width});studioWidth=agentOptions.width;d.close();note("Настройки агента сохранены");}catch(e){$("agentSettingsStatus").textContent=e.message;}
     };
     const h=$("chatResize");let drag=null,frame=null,pendingWidth=agentOptions.width;
     const apply=()=>{frame=null;rpc({cmd:"aiResize",width:pendingWidth}).catch(e=>note(e.message));};
@@ -3104,14 +3104,15 @@
     });
     row.after(box);
   }
-  // §6 «Студия»: wide panel with dialogs on the left and context on the right.
-  function studioOn(){return uiPrefs().aiChatStyle==="studio";}
+  // §10: views with a dialog list of their own (sidebar, «Проекты», «История»).
+  // ai-views.js moves #studioChats there; the window size is native (ai_panel_geometry.h).
+  const LIST_STYLES=["glass","cosmos","studio","paper","graphite","neon","editorial"];
+  function studioOn(){return LIST_STYLES.includes(uiPrefs().aiChatStyle);}
   function applyChatStyle(){
-    const studio=studioOn();
-    $("studioNav").hidden=$("studioSide").hidden=!studio;document.body?.classList.toggle("studio-mode",studio);
-    const want=studio?Math.max(agentOptions.width,880):agentOptions.width;
-    if(want!==studioWidth){studioWidth=want;rpc({cmd:"aiResize",width:want}).catch(()=>{});}
-    if(studio){studioChatsAt=0;studioRender();}
+    const list=studioOn();
+    $("studioNav").hidden=!list;$("studioSide").hidden=true;document.body?.classList.remove("studio-mode");
+    if(studioWidth!==agentOptions.width){studioWidth=agentOptions.width;rpc({cmd:"aiResize",width:agentOptions.width}).catch(()=>{});}
+    if(list){studioChatsAt=0;studioRender();}
   }
   async function studioChats(){
     if(Date.now()-studioChatsAt<4000)return;studioChatsAt=Date.now();

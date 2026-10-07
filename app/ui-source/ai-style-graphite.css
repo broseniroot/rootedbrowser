@@ -1,14 +1,61 @@
-/* «Графит» (R6): the dark pair of «Бумага», same document layout. */
-html[data-ai-style=graphite] .ai-shell{--bg:#151617;--surface:#1f2022;--raised:#26272a;--dialog:#1f2022;--text:#ebebe8;--text-soft:#d2d2ce;--muted:#a1a19c;--line:#ffffff17;--control-line:#ffffff2b;--accent-soft:#ffffff10;--accent-chip:#26272a;--chip-bg:#1f2022;--orb-a:#e7e7e3;--orb-b:#ffffff;--orb-c:#7b7b77;--hero-size:44px;--hero-glow:.25;--hero-shine:.6;color-scheme:dark;color:var(--text);background:#151617}
-html[data-ai-style=graphite] .ai-shell .ai-head{border-bottom-color:var(--line)}
-html[data-ai-style=graphite] .ai-shell #welcome h1{font-weight:600;letter-spacing:-.03em}
-html[data-ai-style=graphite] .ai-shell .suggestions button{border-radius:12px;background:var(--surface)}
-html[data-ai-style=graphite] .ai-shell #composer{border-radius:16px;background:var(--surface);box-shadow:0 12px 30px -18px #000}
-html[data-ai-style=graphite] .ai-shell #composer:focus-within{border-color:#ffffff40}
-html[data-ai-style=graphite] .ai-shell #send{border-radius:50%;background:#ebebe8;color:#151617}
-html[data-ai-style=graphite] .ai-shell .message.user{background:var(--raised);border-color:transparent;color:var(--text)}
-html[data-ai-style=graphite] .ai-shell .message.assistant>header{color:var(--muted);font-weight:500}
-html[data-ai-style=graphite] .ai-shell .message.assistant>header:before{background:var(--text);box-shadow:none}
-html[data-ai-style=graphite] .ai-shell .message.assistant .reply{font-size:15px;line-height:1.7}
-html[data-ai-style=graphite] .ai-shell .activity-turn{border-left:2px solid var(--line);padding-left:10px}
-html[data-ai-style=graphite] .ai-shell .code-block{background:#1b1c1e}
+/* «Графит» (R6 Golo dark): the same floating card in graphite — «Персонализация» switch in the bar, glass composer edge. */
+html[data-ai-style=graphite] .ai-shell{--vw-bg:var(--rooted-ai-graphite-bg,var(--rooted-ai-view-bg,#232325));--vw-panel:var(--rooted-ai-graphite-panel,var(--rooted-ai-view-panel,#2c2c2f));--vw-pop-bg:var(--rooted-ai-graphite-pop-bg,var(--rooted-ai-view-pop-bg,#2f2f33));--vw-text:var(--rooted-ai-graphite-text,var(--rooted-ai-view-text,#f1f1f3));--vw-muted:var(--rooted-ai-graphite-muted,var(--rooted-ai-view-muted,#a3a3aa));--vw-line:var(--rooted-ai-graphite-line,var(--rooted-ai-view-line,#ffffff1c));--vw-edge:var(--rooted-ai-graphite-edge,var(--rooted-ai-view-edge,#ffffff14));--vw-accent:var(--rooted-ai-graphite-accent,var(--rooted-ai-view-accent,#2f9bff));--vw-focus:var(--rooted-ai-graphite-focus,var(--rooted-ai-view-focus,#5a8fd0));--vw-hover:var(--rooted-ai-graphite-hover,var(--rooted-ai-view-hover,#ffffff12));--vw-current:var(--rooted-ai-graphite-current,var(--rooted-ai-view-current,#ffffff14));--vw-close-bg:#ffffff14;--vw-composer-shadow:0 0 0 4px #4a6c9433,inset 0 1px 0 #ffffff12;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-graphite-text,var(--rooted-ai-view-text,#dadade));--accent-chip:#ffffff14;--bg:var(--rooted-ai-graphite-bg,var(--rooted-ai-view-bg,#232325));--orb-a:var(--rooted-ai-graphite-orb-a,var(--rooted-ai-view-orb-a,#2f9bff));--orb-b:var(--rooted-ai-graphite-orb-b,var(--rooted-ai-view-orb-b,#bfe0ff));--orb-c:var(--rooted-ai-graphite-orb-c,var(--rooted-ai-view-orb-c,#6a5cff));--vw-accent-ink:var(--rooted-ai-graphite-accent-ink,var(--rooted-ai-view-accent-ink,#fff));color-scheme:dark}
+html[data-ai-style=graphite] body.vw-on #vwRoot{background:var(--vw-bg);border-radius:22px;overflow:hidden;border:1px solid var(--vw-edge);box-sizing:border-box}
+html[data-ai-style=graphite] body.vw-on .vw-main{padding:0}
+html[data-ai-style=graphite] body.vw-on .vw-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;height:58px;flex:none;padding:0 12px 0 18px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-l,html[data-ai-style=graphite] body.vw-on .vw-bar-r{display:flex;align-items:center;gap:4px;min-width:0}
+html[data-ai-style=graphite] body.vw-on .vw-title-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:170px;padding:6px 6px 6px 0;border:0;background:transparent;color:var(--vw-text);font:500 15px var(--vw-font);cursor:pointer}
+html[data-ai-style=graphite] body.vw-on .vw-title-btn>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-ai-style=graphite] body.vw-on .vw-title-btn .vw-chev svg{width:15px;height:15px;color:var(--vw-muted)}
+html[data-ai-style=graphite] body.vw-on .temp-badge,html[data-ai-style=graphite] body.vw-on .personal-badge{padding:2px 8px;border:1px solid var(--vw-line);border-radius:999px;font-size:11px;color:var(--vw-text);white-space:nowrap}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #newChat{width:32px;min-height:32px;padding:0;justify-content:center;color:var(--vw-muted)}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #newChat svg{width:18px;height:18px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r .vw-icon{border:1px solid var(--vw-line);border-radius:50%;color:var(--vw-muted)}
+html[data-ai-style=graphite] body.vw-on.ai-shell .vw-bar-r #closeAI{border:1px solid var(--vw-line);border-radius:50%;color:var(--vw-muted);background:var(--vw-close-bg,transparent)}
+html[data-ai-style=graphite] body.vw-on #conversation{padding:4px 22px 12px}
+html[data-ai-style=graphite] body.vw-on .vw-hero{gap:8px;padding:0 4px}
+html[data-ai-style=graphite] body.vw-on .vw-orb-slot{display:block;margin-bottom:6px}
+html[data-ai-style=graphite] body.vw-on .vw-hero #aiOrb{--orb-size:44px}
+html[data-ai-style=graphite] body.vw-on #aiGreeting{font-size:24px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
+html[data-ai-style=graphite] body.vw-on .vw-sub{margin:0 0 8px;max-width:340px;font-size:14px;line-height:1.5;color:var(--vw-muted)}
+html[data-ai-style=graphite] body.vw-on #quickActions{flex-direction:column;align-items:stretch;gap:2px;width:100%}
+html[data-ai-style=graphite] body.vw-on #quickActions button{width:100%;gap:12px;padding:7px 10px;border:0;border-radius:12px;background:transparent;font-size:14px}
+html[data-ai-style=graphite] body.vw-on #quickActions button:hover{background:var(--vw-hover)}
+html[data-ai-style=graphite] body.vw-on #quickActions button>div{flex:1}
+html[data-ai-style=graphite] body.vw-on #quickActions small{font-size:12px;color:var(--vw-muted)}
+html[data-ai-style=graphite] body.vw-on #quickActions button>span:first-child{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:10px;background:var(--vw-hover);color:var(--vw-accent);font-size:16px}
+html[data-ai-style=graphite] body.vw-on #quickActions button>span:last-child{color:var(--vw-muted)}
+html[data-ai-style=graphite] body.vw-on .vw-composer{padding:0 14px}
+html[data-ai-style=graphite] body.vw-on .vw-status{padding:0 14px}
+html[data-ai-style=graphite] body.vw-on.ai-shell #composer{padding:12px 12px 10px;gap:10px;border:1px solid var(--vw-line);border-radius:20px;background:var(--vw-panel);box-shadow:var(--vw-composer-shadow)}
+html[data-ai-style=graphite] body.vw-on.ai-shell #composer:focus-within{border-color:var(--vw-focus)}
+html[data-ai-style=graphite] body.vw-on #composer .vw-row-chips>*{padding:4px 8px;border:1px dashed var(--vw-line);border-radius:10px}
+html[data-ai-style=graphite] body.vw-on #composer .vw-row-input{padding:2px 4px}
+html[data-ai-style=graphite] body.vw-on.ai-shell #prompt{min-height:26px;font-size:15px}
+html[data-ai-style=graphite] body.vw-on #composer .vw-row-tools{gap:4px}
+html[data-ai-style=graphite] body.vw-on #composer #modelChip{max-width:132px;border:0;background:var(--vw-hover);font-weight:500}
+html[data-ai-style=graphite] body.vw-on #composer #effortChip{border:0;padding:0 8px;color:var(--vw-muted)}
+html[data-ai-style=graphite] body.vw-on #composer .vw-row-tools>label{flex:0 1 auto;min-width:0}
+html[data-ai-style=graphite] body.vw-on #composer #voiceRecord{margin-left:auto;border:1px solid var(--vw-line)}
+html[data-ai-style=graphite] body.vw-on #composer .vw-row-meta{padding:6px 0 0;border-top:1px solid var(--vw-line)}
+html[data-ai-style=graphite] body.vw-on.ai-shell #send{width:34px;height:34px;border-radius:50%;background:var(--vw-accent);color:var(--vw-accent-ink);font-size:18px}
+html[data-ai-style=graphite] body.vw-on.vw-float .vw-foot{padding:8px 16px 10px}
+html[data-ai-style=graphite] body.vw-on .message.user{background:var(--vw-hover);border:0;border-radius:18px}
+html[data-ai-style=graphite] body.vw-on .vw-pop{border-radius:14px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #personalizeToggle{width:auto;min-height:32px;padding:0 10px 0 6px;margin-right:6px;gap:8px;font-size:14px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #personalizeToggle>svg{width:0;height:0}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #personalizeToggle>span{flex:initial}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #personalizeToggle .vw-switch{width:36px;height:22px;border-radius:11px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #personalizeToggle .vw-switch:after{width:18px;height:18px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r [aria-checked=true]>.vw-switch:after{transform:translateX(14px)}
+html[data-ai-style=graphite] body.vw-on .vw-title-btn{max-width:130px}
+html[data-ai-style=graphite] body.vw-on.ai-shell #composer{border-color:#6f8fb866}
+html[data-ai-style=graphite] body.vw-on .message.user{background:#3a3a3e}
+/* Short card (screen height): the empty chat still fits above the composer. */
+@media (max-height:660px){html[data-ai-style=graphite] body.vw-on .vw-hero #aiOrb{--orb-size:34px}html[data-ai-style=graphite] body.vw-on .vw-orb-slot{margin-bottom:0}html[data-ai-style=graphite] body.vw-on #aiGreeting{font-size:21px}html[data-ai-style=graphite] body.vw-on #quickActions button{padding:5px 10px}}
+/* Header fits title + «Персонализация» + ✎ ⋯ × in a 400 px card; the buttons never shrink (× was clipped). */
+html[data-ai-style=graphite] body.vw-on .vw-bar{gap:4px;padding:0 10px 0 16px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-l{flex:1 1 auto}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r{flex:none;gap:2px}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r>*{flex:none}
+html[data-ai-style=graphite] body.vw-on .vw-bar-r #personalizeToggle{margin-right:2px;padding:0 6px 0 4px;gap:6px;font-size:13px}
