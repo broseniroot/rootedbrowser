@@ -5427,7 +5427,8 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   <p class="design-help surfaces-hint" id="surfacesHint" role="status"></p>
 </div></section>
 <section class="design-card wide"><header><h2>Палитра</h2><p>Пустое поле наследует базовую тему. Токены применяются ко всем внутренним поверхностям и нативному UI.</p></header><div class="design-body"><div class="token-grid" id="tokenGrid"></div></div></section>
-<section class="design-card wide" id="aiViewCard"><header><h2>Вид ИИ-чата</h2><p>Цвета видов чата: Аврора, Космос, Бумага, Графит, Студия, Неон, Журнал. Пустое поле — родной цвет вида. «Базовый» берёт цвета из палитры выше. «Акцент из темы» — кнопка отправки, градиенты, орб и выделения во всех видах берут акцент темы браузера.</p></header><div class="design-body">
+<section class="design-card wide" id="aiViewCard"><header><h2>Вид ИИ-чата</h2><p>Выбор вида и его цвета: Аврора, Космос, Бумага, Графит, Студия, Неон, Журнал. Пустое поле — родной цвет вида. «Базовый» берёт цвета из палитры выше. «Акцент из темы» — кнопка отправки, градиенты, орб и выделения во всех видах берут акцент темы браузера.</p></header><div class="design-body">
+  <div class="ai-view-pick" style="display:grid;gap:8px;margin-bottom:16px"><label class="design-help" for="aiViewStyle">Какой вид открыт в панели ИИ — то же, что «Настройки → Оформление → Вид ИИ-чата».</label><select class="select" id="aiViewStyle" data-ui-choice="cards" data-art-prefix="ai-" aria-label="Вид ИИ-чата"><option value="base">Базовый</option><option value="glass">Аврора</option><option value="cosmos">Космос</option><option value="paper">Бумага</option><option value="graphite">Графит</option><option value="studio">Студия</option><option value="neon">Неон</option><option value="editorial">Журнал</option></select></div>
   <div class="editor-toolbar"><label class="design-check"><input id="aiViewThemeAccent" type="checkbox"> Акцент из темы</label><button class="button" id="aiViewReset" type="button">Вернуть цвета видов</button></div>
   <div class="token-grid" id="aiViewTokenGrid"></div>
   <p class="design-help">Только для одного вида — токен с его именем в JSON темы, например <code>aiNeonAccent</code> или <code>aiPaperBg</code>. Для всех видов — <code>aiViewBg</code>, <code>aiViewAccent</code> и т. д. (CSS: <code>--rooted-ai-view-*</code>).</p>
@@ -5768,7 +5769,17 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
     }
   }
   function bindAiViewControls() {
-    const toggle = $("aiViewThemeAccent"), reset = $("aiViewReset");
+    const toggle = $("aiViewThemeAccent"), reset = $("aiViewReset"), pick = $("aiViewStyle");
+    // The view itself is chosen here too (same setting as «Оформление»).
+    if (pick) {
+      const current = () => String(window.RootedPreferences?.aiChatStyle || document.documentElement.dataset.aiStyle || "base");
+      pick.value = current();
+      pick.onchange = async () => {
+        try { await R.query({ cmd: "setSetting", k: "aiChatStyle", v: pick.value }); status("Вид ИИ-чата: " + (pick.selectedOptions[0]?.textContent || pick.value), false, 1600); }
+        catch (e) { status(e.message, true); pick.value = current(); }
+      };
+      addEventListener("rooted-preferences", () => { const v = current(); if (pick.value !== v) pick.value = v; });
+    }
     if (toggle) toggle.onchange = () => change("token.aiViewThemeAccent", () => {
       for (const [key, value] of Object.entries(AI_VIEW_THEME_ACCENT)) {
         if (toggle.checked) draft.tokens[key] = value;
