@@ -10,7 +10,9 @@
 | Проводник: устройство, сборка, тесты, правила | [`PROJECT-GUIDE.md`](PROJECT-GUIDE.md) |
 | Состояние: что сделано, что работает, что дальше | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) |
 | Установщик: план и как он устроен | [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md) |
-| Текущий баг-репорт и исправления | [`reports/`](reports/) |
+| Ветки: какая для чего | [`docs/BRANCHES.md`](docs/BRANCHES.md) |
+| Текущие замечания владельца | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) §0, [`docs/feedback/`](docs/feedback/) |
+| Старые баг-репорты (закрыты) | [`reports/`](reports/), [`docs/BUGS-8.9.9.8.md`](docs/BUGS-8.9.9.8.md) |
 | API для модулей и интеграций | [`app/docs/`](app/docs/) |
 | Старое и неактуальное | [`docs/archive/`](docs/archive/) |
 
@@ -38,8 +40,8 @@ powershell -ExecutionPolicy Bypass -File tools\build_installer.ps1 -Build app\bu
 **Установщик пока без цифровой подписи.** При первом запуске Windows SmartScreen покажет «Система Windows защитила ваш компьютер» → нажмите **«Подробнее»** → **«Выполнить в любом случае»**. Перед этим проверьте, что файл не подменён — SHA-256 должен совпасть с `.sha256` рядом с установщиком:
 
 ```powershell
-certutil -hashfile RootedSetup-8.9.5.5.exe SHA256
-# или: (Get-FileHash RootedSetup-8.9.5.5.exe).Hash
+certutil -hashfile RootedSetup-8.9.9.9.exe SHA256
+# или: (Get-FileHash RootedSetup-8.9.9.9.exe).Hash
 ```
 
 Тихая установка/удаление: `RootedSetup-<версия>.exe /VERYSILENT` (параметры — [`docs/INSTALLER-PLAN.md` §13](docs/INSTALLER-PLAN.md#13-реализация-как-сделано)).
