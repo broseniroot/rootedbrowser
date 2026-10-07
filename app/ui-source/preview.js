@@ -340,6 +340,7 @@
       case "setSetting":
         settings[o.k] = o.v;
         renderChrome();
+        if (o.k === "aiChatStyle") previewAiLayout();
         return {};
       case "bookmarkRemove": {
         const before=bookmarks.length;bookmarks=bookmarks.filter(b=>b.u!==o.url);renderChrome();return {removed:bookmarks.length!==before,starred:false};
@@ -538,9 +539,16 @@
     } catch (_) {}
     updateAppearance(value);
   }
+  // Window shape of the AI panel per view (native: src/ai_panel_geometry.h).
+  function previewAiLayout() {
+    const style = String(settings.aiChatStyle || "base");
+    const mode = ["glass", "cosmos", "studio"].includes(style) ? "overlay" : ["paper", "graphite", "neon", "editorial"].includes(style) ? style : "dock";
+    $("aiFrame").dataset.layout = mode;
+  }
   restoreAppearance();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", restoreAppearance);
   reset();
   $("chromeFrame").srcdoc = doc("index.html", "chrome");
   $("aiFrame").srcdoc=doc("ai.html","ai");
+  previewAiLayout();
 })();

@@ -1,0 +1,120 @@
+/* AI-CHAT-STYLES-PLAN §10 — layout shared by every «Вид ИИ-чата» except «Базовый».
+   ai-views.js builds the skeleton (#vwRoot) and moves the existing controls in.
+   Per-view look: ai-style-<id>.css. Native window shape: src/ai_panel_geometry.h. */
+body.vw-on.ai-shell{display:block;height:100dvh;margin:0;padding:0;overflow:hidden;border-left:0;background:transparent;color:var(--vw-text,var(--text))}
+body.vw-on #vwRoot{position:fixed;inset:0;display:flex;min-width:0;min-height:0;color:var(--vw-text);font-family:var(--vw-font,var(--font));isolation:isolate}
+body.vw-on .vw-app{position:relative;display:flex;min-width:0;min-height:0;flex:1}
+body.vw-on .vw-main{position:relative;display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+body.vw-on .vw-top:empty,body.vw-on .vw-below:empty{display:none}
+body.vw-on .vw-body{display:flex;flex-direction:column;flex:1;min-height:0}
+body.vw-on .vw-status{display:flex;flex-direction:column;gap:6px;flex:none}
+body.vw-on .vw-status>[hidden]{display:none!important}
+body.vw-on .vw-composer{flex:none;position:relative}
+body.vw-on .vw-below{flex:none}
+body.vw-on:not(.vw-empty) .vw-below,body.vw-on:not(.vw-empty) .vw-above{display:none}
+body.vw-on .vw-slot{display:contents}
+body.vw-on #vwStash{display:none!important}
+/* chat column */
+body.vw-on #conversation{flex:1;min-height:0;overflow:auto;padding:16px 20px;scrollbar-width:thin}
+body.vw-on #welcome{padding:0;margin:0}
+body.vw-on #welcome>.vw-hero{display:flex;flex-direction:column;min-width:0}
+body.vw-on #aiGreeting{margin:0}
+/* composer: the same form, rows built by ai-views.js */
+body.vw-on.ai-shell #composer{position:relative;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;max-height:none;overflow:visible;display:flex;flex-direction:column;gap:6px}
+body.vw-on.ai-shell #composer:focus-within{border-color:transparent}
+body.vw-on #composer .vw-row{display:flex;align-items:center;gap:6px;min-width:0}
+body.vw-on #composer .vw-row:empty,body.vw-on #composer .vw-row-chips:not(:has(>:not([hidden]))){display:none}
+body.vw-on #composer .vw-row-input{align-items:flex-end}
+body.vw-on.ai-shell #prompt{flex:1;min-width:0;width:auto;min-height:24px;height:auto;max-height:30dvh;padding:0;border:0;background:transparent;resize:none;font:15px/1.5 var(--vw-font,var(--font));color:var(--vw-text);field-sizing:content}
+body.vw-on.ai-shell #prompt::placeholder{color:var(--vw-muted)}
+body.vw-on #composer .attachment-menu-wrap,body.vw-on #composer .context-meter-wrap{position:relative;flex:none}
+body.vw-on #composer .vw-row-tools>label{display:flex;align-items:center}
+body.vw-on #composer .rooted-select-trigger{min-width:0!important;height:32px;border:0;border-radius:999px;background:transparent;color:var(--vw-muted);font:12px var(--vw-font,var(--font));padding:0 10px;cursor:pointer;box-shadow:none}
+body.vw-on #composer .vw-grow,body.vw-on .vw-grow{flex:1}
+body.vw-on.ai-shell #send{display:grid;place-items:center;flex:none;padding:0;border:0;cursor:pointer}
+body.vw-on #voiceRecord,body.vw-on #attachMenuToggle{display:grid;place-items:center;flex:none}
+body.vw-on #stopAndSend[hidden]{display:none}
+/* rows inside popovers and sidebars: same buttons as the base menu */
+body.vw-on .vw-item{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:7px 10px;border:0;border-radius:10px;background:transparent;color:inherit;font:13px/1.3 var(--vw-font,var(--font));text-align:left;cursor:pointer}
+body.vw-on .vw-item>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.vw-on .vw-item svg,body.vw-on .vw-proxy svg,body.vw-on .vw-icon svg,body.vw-on .vw-pill svg,body.vw-on .vw-logo svg,body.vw-on .vw-chev svg,body.vw-on .vw-search svg,body.vw-on .vw-tool-ic svg,body.vw-on .vw-collapse svg,body.vw-on .vw-nav-current svg{width:18px;height:18px;flex:none;fill:currentColor}
+body.vw-on .vw-item svg path,body.vw-on .vw-item svg circle,body.vw-on .vw-item svg rect,body.vw-on .vw-item svg ellipse{fill:none}
+body.vw-on .vw-icon svg circle{fill:currentColor}
+body.vw-on .vw-switch{position:relative;flex:none;width:30px;height:18px;border-radius:9px;background:var(--vw-line);transition:background .18s}
+body.vw-on .vw-switch:after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.25);transition:transform .18s}
+body.vw-on [aria-checked=true]>.vw-switch{background:var(--vw-accent)}
+body.vw-on [aria-checked=true]>.vw-switch:after{transform:translateX(12px)}
+body.vw-on .vw-proxy{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
+body.vw-on .vw-icon{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:transparent;color:inherit;cursor:pointer}
+body.vw-on.ai-shell #closeAI{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:transparent;color:inherit;font-size:20px;line-height:1;cursor:pointer}
+body.vw-on .vw-pop-wrap{position:relative}
+body.vw-on .vw-pop{position:absolute;top:calc(100% + 6px);right:0;z-index:40;min-width:232px;padding:6px;border:1px solid var(--vw-line);border-radius:14px;background:var(--vw-pop-bg,var(--vw-panel));color:var(--vw-text);box-shadow:0 18px 50px -18px rgb(0 0 0/.45)}
+body.vw-on .vw-pop[hidden]{display:none}
+body.vw-on .vw-pop-up{top:auto;bottom:calc(100% + 8px);left:0;right:0}
+body.vw-on .vw-brand{display:flex;align-items:center;gap:8px;min-width:0}
+body.vw-on .vw-logo{display:grid;place-items:center;width:26px;height:26px;border-radius:8px}
+/* tokens for drawer, dialogs and messages inside the view */
+body.vw-on{--text:var(--vw-text);--muted:var(--vw-muted);--line:var(--vw-line);--control-line:var(--vw-line);--surface:var(--vw-panel);--dialog:var(--vw-pop-bg,var(--vw-panel));--accent:var(--vw-accent)}
+body.vw-on .chat-drawer{position:fixed;z-index:60;top:0;bottom:0;left:0;width:min(400px,100%);background:var(--bg);color:var(--vw-text);border-right:1px solid var(--vw-line);box-shadow:0 20px 60px -20px rgb(0 0 0/.5)}
+body.vw-float .chat-drawer{width:100%;border-right:0}
+body.vw-on #mentionMenu{z-index:45}
+/* dialog list (from #studioChats) */
+body.vw-on .studio-chats{display:flex;flex-direction:column;gap:2px;min-height:0}
+body.vw-on .studio-chat{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;padding:7px 10px;border:0;border-radius:9px;background:transparent;color:inherit;text-align:left;cursor:pointer;font:13px/1.35 var(--vw-font,var(--font))}
+body.vw-on .studio-chat span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.vw-on .studio-chat small{color:var(--vw-muted);font-size:11px}
+body.vw-on .studio-empty{margin:4px 10px;color:var(--vw-muted);font-size:12px}
+body.vw-on #studioNew{border:0;background:transparent;color:var(--vw-muted);font:12px var(--vw-font,var(--font));cursor:pointer;padding:2px 6px;border-radius:6px}
+/* messages: shared structure, colours from the view */
+body.vw-on .message.user .bubble,body.vw-on .message.user>.content{max-width:86%}
+/* appear in the view's own way; native code only moves the window */
+@keyframes vw-rise{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes vw-fade{from{opacity:0}to{opacity:1}}
+@keyframes vw-pop{from{opacity:0;transform:translateY(14px) scale(.965)}to{opacity:1;transform:none}}
+@keyframes vw-orb-in{0%{transform:scale(.6);opacity:0;filter:brightness(2.2)}60%{transform:scale(1.06);opacity:1}100%{transform:none;filter:none}}
+@keyframes vw-out{to{opacity:0;transform:translateY(8px) scale(.985)}}
+body.vw-on #vwRoot.vw-out .vw-app{animation:vw-out calc(var(--vw-dur,240ms) * .8) ease-in both}
+@media (prefers-reduced-motion:reduce){body.vw-on #vwRoot *,body.vw-on #vwRoot{animation:none!important;transition:none!important}}
+html[data-motion=none] body.vw-on #vwRoot,html[data-motion=none] body.vw-on #vwRoot *{animation:none!important;transition:none!important}
+/* empty chat: overlays keep the composer in the middle, cards keep it at the bottom */
+body.vw-overlay.vw-empty .vw-body{flex:none;margin-top:auto}
+body.vw-overlay.vw-empty #conversation{flex:none;overflow:visible}
+body.vw-overlay.vw-empty .vw-main>:last-child{margin-bottom:auto}
+body.vw-float.vw-empty #conversation{display:flex;flex-direction:column}
+body.vw-float.vw-empty #welcome{margin:auto 0}
+body.vw-on .vw-hero{align-items:center;text-align:center}
+/* quick actions: same buttons, the view decides the shape */
+body.vw-on #quickActions{display:flex;flex-wrap:wrap;gap:8px;margin:0;justify-content:center}
+body.vw-on #quickActions button{display:inline-flex;align-items:center;gap:8px;width:auto;min-height:0;margin:0;text-align:left;cursor:pointer;font:13px/1.3 var(--vw-font,var(--font));color:inherit}
+body.vw-on #quickActions button>div{flex:initial}
+body.vw-on.vw-float .vw-foot{margin:0;padding:6px 16px 10px;text-align:center;font-size:11px;color:var(--vw-muted)}
+/* chips over the composer and model chips as plain controls */
+body.vw-on #modelChip,body.vw-on #effortChip{display:inline-flex;align-items:center;gap:6px;max-width:190px;height:30px;padding:0 10px;border:1px solid var(--vw-line);border-radius:999px;background:transparent;color:inherit;font:12px/1 var(--vw-font,var(--font));white-space:nowrap;cursor:pointer}
+body.vw-on #modelLabel{overflow:hidden;text-overflow:ellipsis}
+body.vw-on #attachMenuToggle,body.vw-on #voiceRecord,body.vw-on #contextMeter{width:32px;height:32px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--vw-muted);font-size:18px;cursor:pointer}
+body.vw-on #attachMenuToggle:hover,body.vw-on #voiceRecord:hover,body.vw-on .vw-icon:hover,body.vw-on.ai-shell #closeAI:hover{background:var(--vw-hover,rgb(127 127 127/.14));color:var(--vw-text)}
+body.vw-on .vw-item:hover,body.vw-on .studio-chat:hover{background:var(--vw-hover,rgb(127 127 127/.12))}
+body.vw-on .studio-chat.current{background:var(--vw-current,rgb(127 127 127/.16))}
+body.vw-on #attachMenu{bottom:calc(100% + 8px);top:auto;left:0;z-index:40;background:var(--vw-pop-bg,var(--vw-panel));border:1px solid var(--vw-line);color:var(--vw-text)}
+body.vw-on #contextPopover{z-index:40}
+body.vw-on .vw-row-chips{flex-wrap:wrap}
+body.vw-on #contextAttachments{padding:0;max-height:80px}
+body.vw-on .vw-hero .ai-orb{position:relative}
+body.vw-on #vwRoot.vw-in .vw-app{animation:var(--vw-in-anim,vw-rise) var(--vw-dur,280ms) cubic-bezier(.2,.8,.2,1) both}
+body.vw-on #vwRoot.vw-in .vw-orb{animation:vw-orb-in calc(var(--vw-dur,280ms) * 2) cubic-bezier(.2,.8,.2,1) both}
+body.vw-on #composer .vw-row>*{order:0;margin-top:0;margin-bottom:0}
+body.vw-on:not(.vw-empty) .vw-main>.vw-composer{padding-bottom:var(--vw-pad-bottom,18px)}
+body.vw-on #composer .vw-row>*{margin-left:0;margin-right:0}
+body.vw-on #composer .context-meter-wrap{flex:none;width:auto}
+body.vw-overlay.vw-empty .vw-main{overflow-y:auto;scrollbar-width:thin}
+body.vw-on #modelChip *,body.vw-on #effortChip *{color:inherit}
+body.vw-on .vw-fab #aiOrb,body.vw-on .vw-hero #aiOrb{width:var(--orb-size);height:var(--orb-size)}
+body.vw-on #composer .vw-row-meta{gap:2px;margin-top:-4px;color:var(--vw-muted);font-size:12px}
+body.vw-on #composer .vw-row-meta #contextMeter{width:26px;height:26px}
+body.vw-on #composer .vw-row>label{flex:none}
+/* live drop for voice input (Неон); the voice bar itself stays in the composer */
+body.vw-on .vw-voice{display:none}
+body.vw-on:has(#voiceBar:not([hidden])) .vw-voice{display:flex}
+/* the floating card is moved by the native window; the content only settles */
+@keyframes vw-settle{from{transform:translateY(8px)}to{transform:none}}
+body.vw-float{--vw-in-anim:vw-settle}

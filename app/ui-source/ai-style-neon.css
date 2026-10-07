@@ -1,19 +1,54 @@
-/* «Неон» (R12): black with pink-violet neon, gradient bubbles, a live drop. */
-html[data-ai-style=neon] .ai-shell{--bg:#050307;--surface:#140c1c;--raised:#1c1127;--dialog:#140c1cf7;--text:#fbeefe;--text-soft:#ecd6f3;--muted:#c3a6cf;--line:#ff5ed91f;--control-line:#ff5ed940;--accent:#ff5ed9;--accent-ink:#1a0516;--accent-soft:#ff5ed91f;--accent-chip:#2a1236;--chip-bg:#140c1c;--danger:#ff5a6e;--orb-a:#ff4fd8;--orb-b:#ffd1f6;--orb-c:#7a2cff;--hero-size:72px;--hero-fill:radial-gradient(circle at 30% 26%,#ffe0f8,#ff4fd8 38%,#7a2cff 78%,#2a0a5c);color-scheme:dark;color:var(--text);background:#050307;isolation:isolate}
-html[data-ai-style=neon] .ai-shell:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(50% 30% at 100% 0%,#7a2cff40,transparent 70%),radial-gradient(50% 30% at 0% 100%,#ff4fd830,transparent 70%)}
-html[data-ai-style=neon] .ai-shell .ai-head{border-bottom-color:var(--line)}
-html[data-ai-style=neon] .ai-shell .hero-orb i:nth-child(1){border-radius:46% 54% 52% 48%/55% 45% 55% 45%}
-html[data-ai-style=neon] .ai-shell #welcome h1{text-shadow:0 0 24px #ff4fd855}
-html[data-ai-style=neon] .ai-shell .suggestions button{border-radius:14px;background:var(--surface);border-color:var(--line)}
-html[data-ai-style=neon] .ai-shell .suggestions button:hover{border-color:#ff5ed9;box-shadow:0 0 18px -4px #ff4fd866}
-html[data-ai-style=neon] .ai-shell #composer{border-radius:20px;background:var(--surface);border-color:var(--control-line)}
-html[data-ai-style=neon] .ai-shell #composer:focus-within{border-color:#ff5ed9;box-shadow:0 0 0 1px #ff5ed955,0 0 30px -6px #ff4fd877}
-html[data-ai-style=neon] .ai-shell #send{border-radius:50%;background:linear-gradient(135deg,#ff4fd8,#7a2cff);color:#fff;box-shadow:0 0 16px -2px #ff4fd899}
-html[data-ai-style=neon] .ai-shell .message.user{background:linear-gradient(135deg,#ff4fd8,#8b35ff);border-color:transparent;color:#fff}
-html[data-ai-style=neon] .ai-shell .message.user a{color:#fff}
-html[data-ai-style=neon] .ai-shell .message.assistant>header:before{background:#ff5ed9;box-shadow:0 0 10px #ff5ed9}
-html[data-ai-style=neon] .ai-shell .voice-bar{background:linear-gradient(90deg,#1c1127,#140c1c);color:#ff5ed9}
-html[data-ai-style=neon] .ai-shell .voice-message .voice-play{background:#fff;color:#8b35ff}
-html[data-ai-style=neon] .ai-shell .message.user .voice-peaks i.played{color:#fff}
-html[data-ai-style=neon] .ai-shell .message.user .voice-duration,html[data-ai-style=neon] .ai-shell .message.user .voice-text-toggle{color:#fff}
-html[data-ai-style=neon] .ai-shell .chat-drawer{background:#0b0610}
+/* «Неон» (R12 Ronas IT): tall black sheet with a magenta glow — avatar header, action cards, history, gradient bubbles, a live drop while you speak. */
+html[data-ai-style=neon] .ai-shell{--vw-bg:#090607;--vw-panel:#1a1718;--vw-pop-bg:#1d1a1b;--vw-text:#f6f1f4;--vw-muted:#9c9297;--vw-line:#ffffff1f;--vw-accent:#ac1ed6;--vw-hover:#ffffff10;--vw-current:#ffffff14;--vw-font:"Epilogue","Inter","Segoe UI",system-ui,sans-serif;--text-soft:#e3dbe0;--accent-chip:#ac1ed6;--bg:#090607;--orb-a:#e0249a;--orb-b:#ffb3e1;--orb-c:#7a12c9;--orb-size:30px;color-scheme:dark}
+html[data-ai-style=neon] body.vw-on #vwRoot{background:radial-gradient(120% 46% at 30% -6%,#c51fa0 0,#6a1474 30%,transparent 62%),var(--vw-bg);border-radius:36px;overflow:hidden;border:1px solid #ffffff1a;box-sizing:border-box}
+html[data-ai-style=neon] body.vw-on:not(.vw-empty) #vwRoot{background:radial-gradient(90% 22% at 50% -4%,#7a1a6e 0,transparent 70%),var(--vw-bg)}
+html[data-ai-style=neon] body.vw-on .vw-main{padding:0}
+html[data-ai-style=neon] body.vw-on .vw-bar{display:flex;align-items:center;gap:8px;height:64px;flex:none;padding:6px 12px 0 10px}
+html[data-ai-style=neon] body.vw-on .vw-bar>.vw-proxy{width:34px;height:34px;justify-content:center;border-radius:50%}
+html[data-ai-style=neon] body.vw-on .vw-who{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+html[data-ai-style=neon] body.vw-on .vw-who>span:last-child{display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;min-width:0;line-height:1.2}
+html[data-ai-style=neon] body.vw-on .vw-who strong{font-size:15px;font-weight:600}
+html[data-ai-style=neon] body.vw-on .vw-who-sub{flex-basis:100%;font-size:12px;color:var(--vw-muted)}
+html[data-ai-style=neon] body.vw-on .vw-who #aiOrb{--orb-size:30px;width:30px;height:30px}
+html[data-ai-style=neon] body.vw-on .vw-who #aiOrb i:first-child{background:conic-gradient(from 200deg,#ff3d6e,#ffb33d,#ff2fb0,#7a12c9,#ff3d6e);clip-path:polygon(50% 0,62% 36%,100% 50%,62% 64%,50% 100%,38% 64%,0 50%,38% 36%);box-shadow:none}
+html[data-ai-style=neon] body.vw-on .temp-badge,html[data-ai-style=neon] body.vw-on .personal-badge{order:3;padding:1px 7px;border-radius:999px;background:#ffffff14;font-size:10px;color:var(--vw-muted)}
+html[data-ai-style=neon] body.vw-on .vw-bar-r{display:flex;align-items:center;gap:2px}
+html[data-ai-style=neon] body.vw-on #conversation{padding:6px 16px 12px}
+html[data-ai-style=neon] body.vw-on .vw-hero{align-items:stretch;gap:14px;padding:12px 4px 4px;text-align:left}
+html[data-ai-style=neon] body.vw-on #aiGreeting{font-size:14px;font-weight:500;color:#f2c9e7}
+html[data-ai-style=neon] body.vw-on .vw-big{margin:-8px 0 0;font-size:30px;line-height:1.12;font-weight:600;letter-spacing:-.025em}
+html[data-ai-style=neon] body.vw-on .vw-search{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;border:1px solid #ffffff3d;border-radius:999px;background:#0000002e;color:var(--vw-muted);font:14px var(--vw-font);cursor:pointer;text-align:left}
+html[data-ai-style=neon] body.vw-on #quickActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+html[data-ai-style=neon] body.vw-on #quickActions button{position:relative;flex-direction:column;align-items:flex-start;justify-content:space-between;min-height:118px;padding:14px;border:1.5px solid #ffffff38;border-radius:22px;background:#0a0708;font-size:15px;font-weight:600;line-height:1.2}
+html[data-ai-style=neon] body.vw-on #quickActions button:hover{border-color:#e0249a}
+html[data-ai-style=neon] body.vw-on #quickActions button>span:first-child{order:2;color:#ff7ad0;font-size:18px}
+html[data-ai-style=neon] body.vw-on #quickActions small{margin-top:4px;font-size:11px;font-weight:400;color:var(--vw-muted)}
+html[data-ai-style=neon] body.vw-on #quickActions button>span:last-child{position:absolute;right:14px;bottom:12px;font-size:16px;color:#fff}
+html[data-ai-style=neon] body.vw-on .vw-history>header{display:flex;align-items:center;justify-content:space-between;margin:6px 0 6px;font-size:16px}
+html[data-ai-style=neon] body.vw-on .vw-history .vw-link{font-size:12px;color:var(--vw-muted)}
+html[data-ai-style=neon] body.vw-on .vw-history .studio-chat{position:relative;padding:10px 30px 10px 44px;font-size:14px}
+html[data-ai-style=neon] body.vw-on .vw-history .studio-chat:before{content:"";position:absolute;left:8px;top:50%;width:26px;height:26px;margin-top:-13px;border-radius:50%;background:radial-gradient(circle at 50% 50%,#fff 0 3px,transparent 3.5px),conic-gradient(#ff3d6e,#ffb33d,#ff2fb0,#7a12c9,#ff3d6e)}
+html[data-ai-style=neon] body.vw-on .vw-history .studio-chat:after{content:"›";position:absolute;right:10px;top:50%;transform:translateY(-55%);font-size:20px;color:var(--vw-muted)}
+/* composer: tools over a dark pill */
+html[data-ai-style=neon] body.vw-on .vw-composer,html[data-ai-style=neon] body.vw-on .vw-status{padding:0 14px}
+html[data-ai-style=neon] body.vw-on:not(.vw-empty) .vw-main>.vw-composer{--vw-pad-bottom:16px}
+html[data-ai-style=neon] body.vw-on.vw-empty .vw-main>.vw-composer{padding-bottom:16px}
+html[data-ai-style=neon] body.vw-on #composer .vw-row-tools{gap:4px;overflow-x:auto;scrollbar-width:none}
+html[data-ai-style=neon] body.vw-on #composer #modelChip,html[data-ai-style=neon] body.vw-on #composer #effortChip{height:28px;border-color:#ffffff24;font-size:11px}
+html[data-ai-style=neon] body.vw-on #composer #modelChip{max-width:120px}
+html[data-ai-style=neon] body.vw-on #composer .vw-row-input{align-items:center;gap:4px;min-height:48px;padding:4px 5px 4px 18px;border:1px solid #ffffff2e;border-radius:999px;background:#1a1718}
+html[data-ai-style=neon] body.vw-on.ai-shell #prompt{font-size:14px;max-height:120px}
+html[data-ai-style=neon] body.vw-on.ai-shell #send{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#c51fd6,#e0249a);color:#fff;font-size:18px;box-shadow:0 0 18px #c51fd677}
+html[data-ai-style=neon] body.vw-on #voiceRecord{color:#f2c9e7}
+/* messages */
+html[data-ai-style=neon] body.vw-on .message.user{max-width:86%;padding:12px 16px;border:0;border-radius:22px 22px 6px 22px;background:linear-gradient(135deg,#9a1fd6,#e0249a);color:#fff}
+html[data-ai-style=neon] body.vw-on .message.assistant .reply{padding:12px 16px;border-radius:20px 20px 20px 6px;background:#221f20}
+html[data-ai-style=neon] body.vw-on .message.assistant>header::before{background:#e0249a;box-shadow:0 0 10px #e0249a}
+/* voice: a living drop */
+html[data-ai-style=neon] body.vw-on .vw-voice{position:absolute;inset:64px 0 150px;z-index:20;flex-direction:column;align-items:center;justify-content:center;gap:26px;background:#090607e6;pointer-events:none}
+html[data-ai-style=neon] body.vw-on .vw-drop{position:relative;width:170px;height:170px}
+html[data-ai-style=neon] body.vw-on .vw-drop i{position:absolute;inset:0;border-radius:42% 58% 63% 37%/45% 40% 60% 55%;background:radial-gradient(circle at 35% 30%,#ffd1f0,transparent 40%),radial-gradient(circle at 70% 70%,#7a12c9,transparent 55%),#e0249a;filter:blur(.4px);opacity:.75;animation:vw-neon-blob 5s ease-in-out infinite}
+html[data-ai-style=neon] body.vw-on .vw-drop i:nth-child(2){inset:12px;opacity:.5;animation-duration:6.5s;animation-direction:reverse}
+html[data-ai-style=neon] body.vw-on .vw-drop i:nth-child(3){inset:-14px;opacity:.25;filter:blur(18px);animation-duration:8s}
+html[data-ai-style=neon] body.vw-on .vw-voice p{margin:0;font-size:15px;font-weight:600}
+@keyframes vw-neon-blob{0%,100%{border-radius:42% 58% 63% 37%/45% 40% 60% 55%;transform:rotate(0)}33%{border-radius:60% 40% 38% 62%/55% 62% 38% 45%;transform:rotate(60deg) scale(1.04)}66%{border-radius:38% 62% 55% 45%/40% 48% 52% 60%;transform:rotate(130deg) scale(.97)}}

@@ -1,17 +1,42 @@
-/* «Журнал» (R13, R14): matte calm background, serif headings, air, galleries. */
-html[data-ai-style=editorial] .ai-shell{--bg:#1c1a17;--surface:#26231f;--raised:#2e2a25;--dialog:#26231f;--text:#efe9df;--text-soft:#ddd5c8;--muted:#ada393;--line:#efe9df1a;--control-line:#efe9df2e;--accent-soft:#efe9df10;--accent-chip:#2e2a25;--chip-bg:#26231f;--serif:Georgia,"Times New Roman",serif;--orb-a:#d9a77c;--orb-b:#fff1e2;--orb-c:#9c6a45;--hero-size:66px;--hero-glow:.3;--hero-shadow:0 22px 30px -16px #000a;color-scheme:dark;color:var(--text);background:#1c1a17}
-html[data-ai-style=editorial][data-theme=light] .ai-shell{--bg:#efebe4;--surface:#e6e1d8;--raised:#f6f3ee;--dialog:#f6f3ee;--text:#24211c;--text-soft:#3c3830;--muted:#6a6358;--line:#24211c1a;--control-line:#24211c2e;--accent-soft:#24211c0d;--accent-chip:#e2dccf;--chip-bg:#f6f3ee;--hero-shadow:0 22px 30px -16px #7a5a3a66;color-scheme:light;background:#efebe4}
-html[data-ai-style=editorial] .ai-shell #welcome h1,html[data-ai-style=editorial] .ai-shell .chat-drawer h2,html[data-ai-style=editorial] .ai-shell .message.assistant .reply h1,html[data-ai-style=editorial] .ai-shell .message.assistant .reply h2,html[data-ai-style=editorial] .ai-shell .message.assistant .reply h3{font-family:var(--serif);font-weight:400;letter-spacing:-.01em}
-html[data-ai-style=editorial] .ai-shell #welcome h1{font-size:34px}
-html[data-ai-style=editorial] .ai-shell .ai-brand strong{font-family:var(--serif);font-weight:400;letter-spacing:.08em}
-html[data-ai-style=editorial] .ai-shell .ai-head{border-bottom-color:transparent}
-html[data-ai-style=editorial] .ai-shell #conversation{padding-left:26px;padding-right:26px}
-html[data-ai-style=editorial] .ai-shell .message{margin-bottom:30px}
-html[data-ai-style=editorial] .ai-shell .message.assistant .reply{font-size:15px;line-height:1.75}
-html[data-ai-style=editorial] .ai-shell .message.assistant>header:before{background:var(--orb-a);box-shadow:none}
-html[data-ai-style=editorial] .ai-shell .message.user{border-radius:14px;background:var(--surface);border-color:transparent}
-html[data-ai-style=editorial] .ai-shell .suggestions button{border-radius:14px;border-color:var(--line);background:transparent}
-html[data-ai-style=editorial] .ai-shell #composer{border-radius:18px;background:var(--raised)}
-html[data-ai-style=editorial] .ai-shell #send{border-radius:50%;background:var(--text);color:var(--bg)}
-html[data-ai-style=editorial] .ai-shell .media-gallery img{height:200px;border-radius:14px}
-html[data-ai-style=editorial] .ai-shell .message-images img{border-radius:14px}
+/* «Журнал» (R13 PostGeneric): matte frosted card — glass ribbon, serif greeting, white pill composer with a lavender send. */
+html[data-ai-style=editorial] .ai-shell{--vw-bg:#cfd7dc;--vw-panel:#eef1f0;--vw-pop-bg:#f3f5f4;--vw-text:#2c2a3a;--vw-muted:#6f7482;--vw-line:#2c2a3a1a;--vw-accent:#7d63d9;--vw-hover:#ffffff80;--vw-current:#ffffffa6;--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--vw-serif:"Georgia","Times New Roman",serif;--text-soft:#3d3b4d;--accent-chip:#ffffffb3;--bg:#e3e7e5;--orb-a:#5a4fb8;--orb-b:#f3d4b8;--orb-c:#203070;--orb-size:22px;color-scheme:light}
+html[data-ai-style=editorial] body.vw-on #vwRoot{background:linear-gradient(180deg,#b3c2d0 0%,#c8d3d9 38%,#dfe3de 100%);border-radius:30px;overflow:hidden;border:1px solid #ffffff80;box-sizing:border-box}
+html[data-ai-style=editorial] body.vw-on .vw-main{padding:0}
+html[data-ai-style=editorial] body.vw-on .vw-bar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px;height:56px;flex:none;padding:6px 12px 0}
+html[data-ai-style=editorial] body.vw-on .vw-bar>.vw-proxy{width:34px;height:34px;justify-content:center;border-radius:50%;background:#ffffff59}
+html[data-ai-style=editorial] body.vw-on .vw-bar-c{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0}
+html[data-ai-style=editorial] body.vw-on .vw-bar-r{display:flex;align-items:center;gap:2px}
+html[data-ai-style=editorial] body.vw-on .vw-bar-r .vw-icon,html[data-ai-style=editorial] body.vw-on.ai-shell .vw-bar-r #closeAI{border-radius:50%;background:#ffffff59}
+html[data-ai-style=editorial] body.vw-on .temp-badge,html[data-ai-style=editorial] body.vw-on .personal-badge{padding:2px 8px;border-radius:999px;background:#ffffff8c;font-size:10px;color:var(--vw-muted)}
+html[data-ai-style=editorial] body.vw-on #conversation{padding:8px 20px 12px}
+html[data-ai-style=editorial] body.vw-on .vw-hero{gap:0;padding:0 0 18px}
+html[data-ai-style=editorial] body.vw-on .vw-ribbon{position:relative;width:220px;height:170px;margin:0 auto 26px;filter:drop-shadow(0 18px 24px #1f2a6b33);animation:vw-ribbon-turn 18s linear infinite}
+html[data-ai-style=editorial] body.vw-on .vw-ribbon i{position:absolute;inset:18px 6px;border-radius:50%;background:conic-gradient(from 210deg,#1d2766,#3a3f9a 18%,#f2a65a 34%,#fbe2c8 42%,#c9b8f0 56%,#1d2766 70%,#7f8be0 86%,#1d2766);-webkit-mask:radial-gradient(closest-side,transparent 52%,#000 56%,#000 98%,transparent);mask:radial-gradient(closest-side,transparent 52%,#000 56%,#000 98%,transparent);opacity:.9}
+html[data-ai-style=editorial] body.vw-on .vw-ribbon i:nth-child(1){transform:rotate(-14deg) scaleY(.62)}
+html[data-ai-style=editorial] body.vw-on .vw-ribbon i:nth-child(2){transform:rotate(8deg) scaleY(.5) translateY(14px);opacity:.7;filter:blur(.6px)}
+html[data-ai-style=editorial] body.vw-on .vw-ribbon i:nth-child(3){inset:30px 26px;transform:rotate(-30deg) scaleY(.7) translate(10px,-6px);opacity:.55}
+html[data-ai-style=editorial] body.vw-on .vw-ribbon i:nth-child(4){inset:4px -6px;background:radial-gradient(closest-side,#ffffff8c,#ffffff26 70%,transparent);-webkit-mask:none;mask:none;transform:scaleY(.72);opacity:.6}
+@keyframes vw-ribbon-turn{0%,100%{transform:rotate(-4deg) translateY(0)}50%{transform:rotate(4deg) translateY(-6px)}}
+html[data-ai-style=editorial] body.vw-on #aiGreeting{font:400 27px/1.15 var(--vw-serif);letter-spacing:-.01em;color:#3a3848}
+html[data-ai-style=editorial] body.vw-on .vw-ask{margin:2px 0 22px;font-size:24px;font-weight:650;letter-spacing:-.025em;color:#2c2a3a}
+html[data-ai-style=editorial] body.vw-on #quickActions{gap:8px}
+html[data-ai-style=editorial] body.vw-on #quickActions button{padding:8px 14px;border:0;border-radius:999px;background:#ffffff8c;font-size:13px;box-shadow:0 6px 18px -14px #2c2a3a}
+html[data-ai-style=editorial] body.vw-on #quickActions button:hover{background:#ffffffd9}
+html[data-ai-style=editorial] body.vw-on #quickActions small,html[data-ai-style=editorial] body.vw-on #quickActions button>span:last-child{font-size:0;width:0;overflow:hidden;opacity:0}
+html[data-ai-style=editorial] body.vw-on #quickActions button>span:first-child{color:#7d63d9}
+/* composer: white pill, small tools below */
+html[data-ai-style=editorial] body.vw-on .vw-composer,html[data-ai-style=editorial] body.vw-on .vw-status{padding:0 16px}
+html[data-ai-style=editorial] body.vw-on .vw-main>.vw-composer{padding-bottom:14px}
+html[data-ai-style=editorial] body.vw-on #composer .vw-row-input{align-items:center;min-height:56px;padding:6px 7px 6px 20px;border-radius:22px;background:#f4f6f5e6;box-shadow:0 16px 36px -24px #2c2a3a66}
+html[data-ai-style=editorial] body.vw-on.ai-shell #prompt{font-size:15px;max-height:120px}
+html[data-ai-style=editorial] body.vw-on.ai-shell #send{width:52px;height:38px;border-radius:19px;background:linear-gradient(135deg,#efe6ff,#d9c9ff);color:#2c1f6b;font-size:17px;box-shadow:inset 0 1px 0 #fff,0 6px 16px -8px #7d63d9}
+html[data-ai-style=editorial] body.vw-on #composer .vw-row-tools{gap:2px;padding:0 6px;overflow-x:auto;scrollbar-width:none}
+html[data-ai-style=editorial] body.vw-on #composer #modelChip,html[data-ai-style=editorial] body.vw-on #composer #effortChip{height:26px;border:0;background:#ffffff73;font-size:11px}
+html[data-ai-style=editorial] body.vw-on #composer #modelChip{max-width:120px}
+html[data-ai-style=editorial] body.vw-on #composer .vw-row-tools>#voiceRecord{margin-left:auto}
+html[data-ai-style=editorial] body.vw-on #attachMenuToggle,html[data-ai-style=editorial] body.vw-on #voiceRecord,html[data-ai-style=editorial] body.vw-on #contextMeter{width:28px;height:28px}
+/* messages: pill question with the orb, plain answer */
+html[data-ai-style=editorial] body.vw-on .message.user{padding:10px 16px;border:0;border-radius:999px;background:#ffffffa6;box-shadow:0 10px 24px -18px #2c2a3a}
+html[data-ai-style=editorial] body.vw-on .message.assistant .reply h1,html[data-ai-style=editorial] body.vw-on .message.assistant .reply h2,html[data-ai-style=editorial] body.vw-on .message.assistant .reply h3{font-weight:650;letter-spacing:-.02em}
+html[data-ai-style=editorial] body.vw-on .message.assistant>header::before{background:linear-gradient(140deg,#1d2766,#f2a65a)}
+html[data-ai-style=editorial] body.vw-on .vw-pop{border-radius:18px;backdrop-filter:blur(16px)}

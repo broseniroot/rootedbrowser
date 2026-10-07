@@ -1854,7 +1854,13 @@ void RootedShell::Layout() {
   const int max_panel=(std::max)(0,available-min_content);
   const bool show_ai = (ai_visible_ || ai_motion_active_) && !fullscreen;
   const int panel_target=(std::min)(::MulDiv(ai_width_,RootedUiDpi(main_window_),96),max_panel);
-  const int panel_w=show_ai?static_cast<int>(std::lround(panel_target*(std::max)(0.0,(std::min)(1.0,ai_motion_progress_)))):0;
+  // AI-CHAT-STYLES-PLAN §10: «Вид ИИ-чата» decides the window shape. Only the
+  // dock («Базовый») takes width from the page; a floating card and an overlay
+  // lie over the full-width page.
+  const rooted::AIPanelLayout ai_layout=rooted::AIPanelLayoutFor(RootedStorage::Setting("aiChatStyle"));
+  const bool ai_dock=ai_layout.mode==rooted::kAIPanelDock;
+  const double ai_progress=(std::max)(0.0,(std::min)(1.0,ai_motion_progress_));
+  const int panel_w=show_ai&&ai_dock?static_cast<int>(std::lround(panel_target*ai_progress)):0;
   // Keep an exiting popup alive until the renderer acknowledges its final frame.
   // Never reveal a newly-created popup before its themed document is ready.
   const auto toolbar_shown=[](CefRefPtr<CefBrowser> b,bool ready,bool visible){
@@ -1884,32 +1890,58 @@ void RootedShell::Layout() {
   const int content_w=(std::max)(0L,page_content.right-page_content.left),content_h=(std::max)(0L,content.bottom-content.top);
   const auto active_hwnd=active?active->GetHost()->GetWindowHandle():nullptr;
   const auto ai_hwnd=ai_browser_?ai_browser_->GetHost()->GetWindowHandle():nullptr;
+  RECT ai_rect{content_right-panel_w,top,content_right-panel_w+panel_target,content_bottom};
+  bool ai_shown=show_ai&&panel_w>0;int ai_visible_h=0;
+  if(ai_layout.mode==rooted::kAIPanelFloat) {
+    const auto f=rooted::AIFloatRect(ai_layout,content_left,top,content_right,content_bottom,RootedUiDpi(main_window_),ai_progress);
+    ai_rect={f.x,f.y,f.x+f.w,f.y+f.h};ai_visible_h=f.visible_h;ai_shown=show_ai&&ai_progress>0.0&&f.w>0&&f.visible_h>0;
+  } else if(ai_layout.mode==rooted::kAIPanelOverlay) {
+    // Shown at once; the view plays its own appear animation (ai-views.js).
+    ai_rect={content_left,top,content_right,content_bottom};ai_shown=show_ai&&content_right>content_left&&content_bottom>top;
+  }
+  const int ai_w=(std::max)(0L,ai_rect.right-ai_rect.left),ai_h=(std::max)(0L,ai_rect.bottom-ai_rect.top);
   HDWP motion_batch=::BeginDeferWindowPos(2);
   if(active_hwnd&&motion_batch)motion_batch=::DeferWindowPos(motion_batch,active_hwnd,nullptr,
       content.left,content.top,content_w,content_h,SWP_NOZORDER|SWP_NOACTIVATE);
   if(ai_hwnd&&show_ai&&motion_batch)motion_batch=::DeferWindowPos(motion_batch,ai_hwnd,HWND_TOP,
-      content_right-panel_w,top,panel_target,(std::max)(0,content_bottom-top),SWP_NOACTIVATE);
+      ai_rect.left,ai_rect.top,ai_w,ai_h,SWP_NOACTIVATE);
   const bool positioned=motion_batch&&::EndDeferWindowPos(motion_batch);
   if(!positioned) {
     if(active_hwnd)::SetWindowPos(active_hwnd,nullptr,content.left,content.top,content_w,content_h,SWP_NOZORDER|SWP_NOACTIVATE);
-    if(ai_hwnd&&show_ai)::SetWindowPos(ai_hwnd,HWND_TOP,content_right-panel_w,top,panel_target,(std::max)(0,content_bottom-top),SWP_NOACTIVATE);
+    if(ai_hwnd&&show_ai)::SetWindowPos(ai_hwnd,HWND_TOP,ai_rect.left,ai_rect.top,ai_w,ai_h,SWP_NOACTIVATE);
   }
   if(ai_hwnd) {
     // BUGS-r8955 §21: a region rebuilt with bRedraw=TRUE on every 16 ms tick
     // erased the whole panel each frame (visible flashing while it slides).
     // The parent already clips a child at its client edge, so a region is only
     // needed when a right-side vertical tab strip sits beyond content_right.
-    const bool need_clip=show_ai&&content_right<w;
-    const int clip_w=need_clip?panel_w:-1,clip_h=need_clip?(std::max)(0,content_bottom-top):-1;
-    if(ai_clip_width_!=clip_w||ai_clip_height_!=clip_h) {
-      if(!need_clip) {
-        if(SetWindowRgn(ai_hwnd,nullptr,FALSE)) {ai_clip_width_=-1;ai_clip_height_=-1;}
-      } else if(HRGN region=CreateRectRgn(0,0,clip_w,clip_h)) {
-        if(SetWindowRgn(ai_hwnd,region,FALSE)) {ai_clip_width_=clip_w;ai_clip_height_=clip_h;}
-        else DeleteObject(region);
+    // §10: a floating card is a rounded region, cut at the content edge while
+    // it rises; rebuilt only when its size changes, never with bRedraw=TRUE.
+    if(ai_layout.mode==rooted::kAIPanelFloat&&show_ai) {
+      const int radius=(std::max)(2,rooted::AIPanelPx(ai_layout.radius*2,RootedUiDpi(main_window_)));
+      if(ai_clip_width_!=ai_w||ai_clip_height_!=ai_visible_h||ai_clip_radius_!=radius||ai_clip_full_h_!=ai_h) {
+        HRGN region=CreateRoundRectRgn(0,0,ai_w+1,ai_h+1,radius,radius);
+        HRGN cut=CreateRectRgn(0,0,ai_w,ai_visible_h);
+        if(region&&cut)CombineRgn(region,region,cut,RGN_AND);
+        if(cut)DeleteObject(cut);
+        if(region) {
+          if(SetWindowRgn(ai_hwnd,region,FALSE)) {ai_clip_width_=ai_w;ai_clip_height_=ai_visible_h;ai_clip_radius_=radius;ai_clip_full_h_=ai_h;}
+          else DeleteObject(region);
+        }
+      }
+    } else {
+      const bool need_clip=show_ai&&ai_dock&&content_right<w;
+      const int clip_w=need_clip?panel_w:-1,clip_h=need_clip?(std::max)(0,content_bottom-top):-1;
+      if(ai_clip_width_!=clip_w||ai_clip_height_!=clip_h||ai_clip_radius_!=0) {
+        if(!need_clip) {
+          if(SetWindowRgn(ai_hwnd,nullptr,FALSE)) {ai_clip_width_=-1;ai_clip_height_=-1;ai_clip_radius_=0;ai_clip_full_h_=-1;}
+        } else if(HRGN region=CreateRectRgn(0,0,clip_w,clip_h)) {
+          if(SetWindowRgn(ai_hwnd,region,FALSE)) {ai_clip_width_=clip_w;ai_clip_height_=clip_h;ai_clip_radius_=0;ai_clip_full_h_=-1;}
+          else DeleteObject(region);
+        }
       }
     }
-    ::ShowWindow(ai_hwnd,show_ai&&panel_w>0?SW_SHOWNOACTIVATE:SW_HIDE);
+    ::ShowWindow(ai_hwnd,ai_shown?SW_SHOWNOACTIVATE:SW_HIDE);
   }
   if(active)::ShowWindow(active->GetHost()->GetWindowHandle(),error_overlay_visible_?SW_HIDE:SW_SHOWNOACTIVATE);
   if(error_browser_){
@@ -2987,6 +3019,9 @@ void RootedShell::SettingsChanged(){
   // re-lay out the native rects with the new RootedUiDpi().
   static double applied_ui_scale=1.0;const double ui_scale=RootedUiScale();if(std::fabs(ui_scale-applied_ui_scale)>0.001){applied_ui_scale=ui_scale;
   for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;for(auto b:{s->ui_browser_,s->menu_browser_,s->ai_browser_,s->error_browser_,s->downloads_browser_,s->shields_browser_,s->session_browser_})RootedApplyUiZoom(b);for(const auto& tab:s->tabs_)if(tab.browser&&RootedTrustedPage(tab.url))RootedApplyUiZoom(tab.browser);if(s->main_window_)s->Layout();}}
+  // AI-CHAT-STYLES-PLAN §10: the AI window shape follows «Вид ИИ-чата» live.
+  static std::string applied_ai_style="\x01";const std::string ai_style=RootedStorage::Setting("aiChatStyle");
+  if(ai_style!=applied_ai_style){applied_ai_style=ai_style;for(const auto& pair:g_shells){auto s=pair.second;if(s&&!s->closing_)s->Layout();}}
 }
 
 int RootedShell::MotionDelay(){BOOL enabled=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);return enabled&&RootedStorage::Setting("motion")!="none"?200:0;}

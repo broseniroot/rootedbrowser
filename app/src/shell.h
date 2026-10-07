@@ -728,7 +728,7 @@ class RootedShell {
   ULONGLONG ai_motion_started_=0;
   int ai_motion_duration_=560;
   std::string ai_motion_mode_="macos";
-  int ai_clip_width_=-1,ai_clip_height_=-1;
+  int ai_clip_width_=-1,ai_clip_height_=-1,ai_clip_radius_=0,ai_clip_full_h_=-1;  // cached AI window region (§10)
   bool ai_visible_=false, ai_creating_=false, downloads_visible_=false, downloads_creating_=false, shields_visible_=false, shields_creating_=false;
   static int g_aliveWindows;
   static int g_aliveBrowsers;
