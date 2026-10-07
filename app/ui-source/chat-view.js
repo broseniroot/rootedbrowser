@@ -716,7 +716,7 @@ function toolKindTitle(kind) {
       if(node.painted!==node.target)this.dirty.add(node);
       this.animate();
     }
-    render(messages, { display = "smooth", active = false } = {}) {
+    render(messages, { display = "smooth", active = false, settle = false } = {}) {
       this.display = display;
       const bottom =
         this.el.scrollHeight - this.el.scrollTop - this.el.clientHeight < 90;
@@ -860,7 +860,9 @@ function toolKindTitle(kind) {
         node.incomplete = !!m.incomplete;
         if(node.painted!==node.target)this.dirty.add(node);
         if(m.role==="user")voiceBubble(node,m);
-        if (m.role !== "assistant" || display === "instant" || this.reduced) {
+        // settle: an opened (restored) chat paints finished replies at once —
+        // re-typing every old answer made switching chats slow and jumpy.
+        if (m.role !== "assistant" || display === "instant" || this.reduced || (settle && !m.incomplete)) {
           if (node.painted !== node.target) {
             prose(node.body, node.target);
             node.painted = node.target;
