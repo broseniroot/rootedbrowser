@@ -254,16 +254,28 @@
     // R5 Script: three columns as a full content view.
     studio(root) {
       const side = h("aside", { class: "vw-side" });
+      // The sidebar button really folds the navigation to icons (remembered).
+      const collapseBtn = h("button", { type: "button", class: "vw-collapse", html: ICON.collapse, title: "Свернуть панель", "aria-label": "Свернуть панель", "aria-expanded": "true" });
       const searchBtn = h("button", { type: "button", class: "vw-search", onclick: () => $("historyOpen")?.click() }, h("span", { html: ICON.search }), h("span", { text: "Поиск" }), h("kbd", { text: "Ctrl K" }));
       const nav = h("nav", { class: "vw-nav" }, h("button", { type: "button", class: "vw-nav-current", "aria-current": "page", html: ICON.chat + "<span>ИИ-чат</span>" }));
       const nav2 = h("nav", { class: "vw-nav" });
       const user = h("div", { class: "vw-user" }, h("span", { class: "vw-avatar", text: initial() }), h("span", {}, h("strong", { text: displayName() || "Вы" }), h("small", { text: "Этот компьютер" })));
-      side.append(h("div", { class: "vw-side-top" }, brand("ROOTED"), h("span", { class: "vw-collapse", html: ICON.collapse, "aria-hidden": "true" })), searchBtn, nav, h("p", { class: "vw-label", text: "Настройки и помощь" }), nav2, h("div", { class: "vw-grow" }), user);
+      side.append(h("div", { class: "vw-side-top" }, brand("ROOTED"), collapseBtn), searchBtn, nav, h("p", { class: "vw-label", text: "Настройки и помощь" }), nav2, h("div", { class: "vw-grow" }), user);
       const main = mainColumn();
       const bar = h("header", { class: "vw-bar" }, h("h1", { class: "vw-title", text: "ИИ-чат" }), h("div", { class: "vw-bar-r" }));
       const right = h("aside", { class: "vw-right" }, h("header", {}, h("strong", {}, "Диалоги ", h("span", { class: "vw-count" })), slot("studioNew", "vw-inline")), h("div", { class: "vw-list" }));
       const shell = h("div", { class: "vw-app" }, side, h("div", { class: "vw-center" }, bar, h("div", { class: "vw-split" }, main.el, right)));
       root.append(shell);
+      const fold = (on, save) => {
+        shell.classList.toggle("vw-collapsed", on);
+        collapseBtn.setAttribute("aria-expanded", String(!on));
+        const label = on ? "Развернуть панель" : "Свернуть панель";
+        collapseBtn.title = label; collapseBtn.setAttribute("aria-label", label);
+        if (save) try { localStorage.setItem("rooted.ai.studioCollapsed", on ? "1" : "0"); } catch {}
+      };
+      let folded = false; try { folded = localStorage.getItem("rooted.ai.studioCollapsed") === "1"; } catch {}
+      fold(folded, false);
+      collapseBtn.addEventListener("click", () => fold(!shell.classList.contains("vw-collapsed"), true));
       common(main);
       item("historyOpen", nav, "Диалоги"); item("chatDataOpen", nav, "Данные и память"); item("newChat", nav, "Новый чат");
       item("agentOptions", nav2, "Настройки агента"); item("configOpen", nav2, "Подключения ИИ"); item("personalizeToggle", nav2); item("tempChatToggle", nav2);
@@ -390,6 +402,7 @@
     document.body.classList.add("vw-on", "vw-" + VIEWS[style].mode);
     document.body.dataset.vw = style;
     BUILD[style](root);
+    contextPlacement();
     // leftovers of the base chrome: header shell, menu button, resize handle, studio columns
     for (const sel of [".ai-head", "#chatResize", "#studioNav", "#studioSide"]) { const el = document.querySelector(sel); if (el && el.parentNode !== stash && !root.contains(el)) place(el, stash); }
     const w = $("welcome");
@@ -403,13 +416,36 @@
     }
   }
   // Appear animation in the view's own style; native code moves the window.
+  // Short on purpose: a long fade over a window that is already shown (overlay)
+  // or already moving (card) read as lag.
   function motion(e) {
     const d = e.detail;
     if (!root || d?.type !== "panelMotion" || !d.active) return;
+    const dur = Math.max(160, Math.min(420, Number(d.duration) || 300));
+    root.style.setProperty("--vw-dur", dur + "ms");
+    root.style.setProperty("--vw-out-dur", Math.round(Math.min(220, dur * .55)) + "ms");
     root.classList.remove("vw-in", "vw-out");
     void root.offsetWidth;
     root.classList.add(d.show ? "vw-in" : "vw-out");
-    root.style.setProperty("--vw-dur", Math.max(120, Math.min(900, Number(d.duration) || 260)) + "ms");
+  }
+  // The context popover opens above its meter and stays inside the chat column.
+  function placeContext() {
+    const meter = $("contextMeter"), pop = $("contextPopover");
+    if (!root || !meter || !pop) return;
+    const wrap = meter.parentElement, area = (root.querySelector(".vw-main") || root).getBoundingClientRect(), at = wrap.getBoundingClientRect();
+    const width = Math.max(220, Math.min(300, area.width - 24));
+    const left = Math.max(area.left + 12, Math.min(at.left, area.right - 12 - width));
+    pop.style.setProperty("--vw-cp-w", width + "px");
+    pop.style.setProperty("--vw-cp-x", Math.round(left - at.left) + "px");
+  }
+  function contextPlacement() {
+    const wrap = $("contextMeter")?.parentElement;
+    if (!wrap) return;
+    for (const type of ["pointerenter", "focusin", "click"]) wrap.addEventListener(type, placeContext, true);
+    listeners.push(() => {
+      for (const type of ["pointerenter", "focusin", "click"]) wrap.removeEventListener(type, placeContext, true);
+      $("contextPopover")?.style.removeProperty("--vw-cp-w"); $("contextPopover")?.style.removeProperty("--vw-cp-x");
+    });
   }
   function start() {
     apply(document.documentElement.dataset.aiStyle || "base");

@@ -120,3 +120,129 @@ body.vw-on:has(#voiceBar:not([hidden])) .vw-voice{display:flex}
 body.vw-float{--vw-in-anim:vw-settle}
 /* An empty chat has nothing to jump to: no «↓» over the quick actions. */
 body.vw-on.vw-empty .chat-jump{visibility:hidden}
+/* ---- 8.9.10.1: base controls drawn in the view's own style -----------------
+   Every base component (clarification, model picker, lists, menus, dialogs,
+   tool calls, thinking) reads these tokens, so it follows the open view. */
+html[data-ai-style=glass] body.vw-on,html[data-ai-style=paper] body.vw-on,html[data-ai-style=studio] body.vw-on,html[data-ai-style=editorial] body.vw-on{color-scheme:light}
+html[data-ai-style=cosmos] body.vw-on,html[data-ai-style=graphite] body.vw-on,html[data-ai-style=neon] body.vw-on{color-scheme:dark}
+body.vw-on{--vw-r:14px;--vw-r-sm:10px;--vw-card:color-mix(in srgb,var(--vw-text) 4%,transparent);--raised:color-mix(in srgb,var(--vw-text) 7%,transparent);--subtle:var(--vw-card);--hover:var(--vw-hover);--chip-bg:var(--vw-card);--accent-ink:var(--vw-accent-ink,#fff);--accent-soft:color-mix(in srgb,var(--vw-accent) 13%,transparent);--danger-soft:color-mix(in srgb,var(--danger,#e5484d) 14%,transparent);--rooted-radius:var(--vw-r-sm);--font:var(--vw-font,"Segoe UI",system-ui,sans-serif)}
+html[data-ai-style=glass] body.vw-on{--vw-r:18px;--vw-r-sm:12px;--vw-card:#ffffff9c}
+html[data-ai-style=cosmos] body.vw-on{--vw-r:16px;--vw-r-sm:11px;--vw-card:#ffffff0b}
+html[data-ai-style=studio] body.vw-on{--vw-r:14px;--vw-r-sm:10px;--vw-card:#ffffff}
+html[data-ai-style=paper] body.vw-on{--vw-r:14px;--vw-r-sm:10px;--vw-card:#f7f7fa}
+html[data-ai-style=graphite] body.vw-on{--vw-r:14px;--vw-r-sm:10px;--vw-card:#ffffff0a}
+html[data-ai-style=neon] body.vw-on{--vw-r:20px;--vw-r-sm:14px;--vw-card:#ffffff0a}
+html[data-ai-style=editorial] body.vw-on{--vw-r:18px;--vw-r-sm:12px;--vw-card:#ffffff8c}
+/* buttons inside chat content (clarification options, cards, followups) */
+body.vw-on .clarification{margin:4px 0 8px;border:1px solid var(--vw-line);border-left:3px solid var(--vw-accent);border-radius:var(--vw-r-sm);background:var(--vw-card);color:var(--vw-text)}
+body.vw-on .clarification button,body.vw-on #recovery button,body.vw-on #messageQueue button{border:1px solid var(--vw-line);border-radius:calc(var(--vw-r-sm) - 2px);background:var(--vw-panel);color:var(--vw-text);font:13px/1.3 var(--font);cursor:pointer}
+body.vw-on .clarification button:hover,body.vw-on #recovery button:hover{background:var(--vw-hover);border-color:color-mix(in srgb,var(--vw-accent) 40%,var(--vw-line))}
+/* dropdowns (rooted-select): text first, check second — never truncated */
+body.ai-shell .rooted-select-option{grid-template-columns:minmax(0,1fr) 16px}
+body.ai-shell .rooted-select-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.vw-on .rooted-select-pop{border-color:var(--vw-line);border-radius:var(--vw-r-sm);background:var(--vw-pop-bg,var(--vw-panel));color:var(--vw-text);font-family:var(--font);box-shadow:0 18px 44px -16px rgb(0 0 0/.42),0 2px 8px rgb(0 0 0/.1)}
+body.vw-on .rooted-select-option{color:var(--vw-text);border-radius:calc(var(--vw-r-sm) - 3px);font-size:13px;min-height:34px}
+body.vw-on .rooted-select-option:hover,body.vw-on .rooted-select-option.active{background:var(--vw-hover)}
+body.vw-on .rooted-select-option.selected{background:color-mix(in srgb,var(--vw-accent) 12%,transparent)}
+/* model picker: opaque, view colours, letter badge + name, temp-chat switch */
+body.vw-on .model-popover,body.vw-on .effort-popover{background:var(--vw-pop-bg,var(--vw-panel));border:1px solid var(--vw-line);border-radius:var(--vw-r);color:var(--vw-text);font-family:var(--font);box-shadow:0 24px 60px -22px rgb(0 0 0/.5),0 2px 10px rgb(0 0 0/.08);backdrop-filter:blur(24px) saturate(150%)}
+body.vw-on .model-popover .picker-heading small{color:var(--vw-accent)}
+body.vw-on .model-popover .picker-heading>span{color:var(--vw-muted)}
+body.vw-on .model-popover .model-search{background:var(--vw-card);border:1px solid var(--vw-line);border-radius:var(--vw-r-sm);color:var(--vw-text)}
+body.vw-on .model-popover .model-search:focus{border-color:var(--vw-accent);outline:0;box-shadow:0 0 0 3px color-mix(in srgb,var(--vw-accent) 18%,transparent)}
+body.vw-on .picker-providers{border-right:1px solid var(--vw-line)}
+body.vw-on .picker-provider,body.vw-on .picker-model{border:0;border-radius:calc(var(--vw-r-sm) - 2px);color:var(--vw-text);font-family:var(--font)}
+body.vw-on .picker-model small{color:var(--vw-muted)}
+body.vw-on .picker-provider:hover,body.vw-on .picker-model:hover{background:var(--vw-hover)}
+body.vw-on .picker-provider[aria-pressed=true],body.vw-on .picker-model[aria-pressed=true]{background:color-mix(in srgb,var(--vw-accent) 12%,transparent);box-shadow:none}
+body.ai-shell .picker-provider>.provider-letter{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:7px;background:hsl(var(--prov-h,250) 70% 55%/.16);color:hsl(var(--prov-h,250) 60% 50%);font:700 11px/1 var(--font);overflow:visible}
+body.ai-shell .picker-provider>.provider-letter+span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.ai-shell .picker-provider>span:last-child{flex:none;color:var(--muted)}
+body.ai-shell .picker-temp{display:flex;align-items:center;gap:10px;flex:none;width:100%;min-height:38px;margin:0;padding:8px 14px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--text);font:12px/1.3 var(--font);text-align:left;cursor:pointer}
+body.ai-shell .picker-temp>span{flex:1}
+body.ai-shell .picker-temp:hover{background:var(--hover,var(--raised))}
+body.vw-on .manage-models{border-top:1px solid var(--vw-line);color:var(--vw-accent);font-family:var(--font)}
+body.vw-on .effort-popover button{border-radius:calc(var(--vw-r-sm) - 2px);color:var(--vw-text);font-family:var(--font)}
+body.vw-on .effort-popover button:hover{background:var(--vw-hover)}
+/* context popover: above the meter, inside the view (ai-views.js clamps x) */
+body.vw-on #contextPopover{left:var(--vw-cp-x,0px);right:auto;bottom:calc(100% + 10px);width:var(--vw-cp-w,290px);border:1px solid var(--vw-line);border-radius:var(--vw-r-sm);background:var(--vw-pop-bg,var(--vw-panel));color:var(--vw-text);font-family:var(--font);box-shadow:0 18px 44px -16px rgb(0 0 0/.42)}
+body.vw-on #contextPopover .context-bar{margin:0;padding:4px 0 8px;border:0;border-bottom:1px solid var(--vw-line);border-radius:0;background:transparent}
+body.vw-on #contextPopover .context-tag{display:none}
+body.vw-on #contextPopover .context-toggle{width:26px;height:26px;min-width:26px;border-color:var(--vw-line);border-radius:8px;color:var(--vw-muted);font-size:15px}
+body.ai-shell .context-usage{margin:0 0 8px;font-size:12px;line-height:1.4;color:var(--muted)}
+body.ai-shell .context-usage b{color:var(--text);font-weight:600}
+/* «↓» to the latest message: a small chip that does not cover the text */
+body.vw-on .chat-jump-button{width:30px;height:30px;border:1px solid var(--vw-line);background:var(--vw-pop-bg,var(--vw-panel));color:var(--vw-text);box-shadow:0 8px 20px -10px rgb(0 0 0/.45)}
+body.vw-on .chat-jump.visible .chat-jump-button{transform:translateY(calc(-100% - 6px))}
+/* tool calls, steps and thinking: one clean timeline in every view */
+body.vw-on #conversation{font-family:var(--font)}
+body.vw-on .activity-turn{margin:0 0 14px;color:var(--vw-muted)}
+body.vw-on .activity-turn>summary{display:inline-flex;align-items:center;gap:8px;min-height:30px;padding:4px 12px 4px 10px;border:1px solid var(--vw-line);border-radius:999px;background:var(--vw-card);font:12px/1.3 var(--font);color:var(--vw-muted)}
+body.vw-on .activity-turn>summary:before{font-size:15px;line-height:1}
+body.vw-on .activity-turn>summary:hover{color:var(--vw-text)}
+body.vw-on .activity-content{margin:8px 0 0 12px;padding:0 0 0 14px;border-left:1.5px solid var(--vw-line)}
+body.vw-on .task-group{min-width:0;max-width:100%;margin:6px 0 12px;border:0;border-radius:0;background:transparent;overflow:visible;color:var(--vw-muted)}
+body.vw-on .task-group>summary{display:flex;align-items:center;gap:8px;min-width:0;min-height:26px;padding:2px 0;font:12px/1.4 var(--font);list-style:none}
+body.vw-on .task-group>summary:before{flex:none;width:12px;font-size:14px;line-height:1;text-align:center;transition:transform .16s}
+body.vw-on .task-group>summary::-webkit-details-marker{display:none}
+body.vw-on .task-heading{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--vw-text);font-weight:600}
+body.vw-on .task-count{flex:none;padding:1px 8px;border-radius:999px;background:var(--vw-card);color:var(--vw-muted);font-size:11px;opacity:1}
+body.vw-on .tool-row,body.vw-on .activity-content .tool-row{min-width:0;max-width:100%;margin:4px 0 0 20px;padding:0;border:1px solid var(--vw-line);border-radius:var(--vw-r-sm);background:var(--vw-card);overflow:hidden}
+body.vw-on .tool-row:last-child{margin-bottom:0}
+body.vw-on .tool-row>summary,body.vw-on .activity-content .tool-row>summary{display:flex;align-items:center;gap:10px;min-width:0;min-height:38px;padding:6px 10px;border:0;border-radius:0;background:transparent;color:var(--vw-text);font:12.5px/1.4 var(--font);white-space:nowrap;list-style:none}
+body.vw-on .tool-row>summary::-webkit-details-marker{display:none}
+body.vw-on .tool-row>summary:hover{background:var(--vw-hover)}
+body.vw-on .tool-icon{width:24px;height:24px;border:0;border-radius:7px;background:color-mix(in srgb,var(--vw-accent) 14%,transparent);color:var(--vw-accent)}
+body.vw-on .tool-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.vw-on .tool-row .tool-meta,body.vw-on .tool-row .tool-state{flex:none;font:500 11px/1 var(--font);letter-spacing:0;color:var(--vw-muted);font-variant-numeric:tabular-nums}
+body.vw-on .tool-row.running,body.vw-on .activity-content .tool-row.running{border-color:color-mix(in srgb,var(--vw-accent) 45%,var(--vw-line))}
+body.vw-on .tool-row.running>summary,body.vw-on .activity-content .tool-row.running>summary{background:color-mix(in srgb,var(--vw-accent) 8%,transparent);color:var(--vw-text)}
+body.vw-on .tool-row[open]>summary{border-bottom:1px solid var(--vw-line)}
+body.vw-on .tool-row>:not(summary){font-size:12px;color:var(--vw-muted)}
+body.vw-on .model-thinking{margin:2px 0 8px;padding:0;border:0;color:var(--vw-muted)}
+body.vw-on .model-thinking>summary{display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:3px 12px 3px 9px;border:1px solid var(--vw-line);border-radius:999px;background:var(--vw-card);font:12px/1.3 var(--font);color:var(--vw-muted)}
+body.vw-on .model-thinking>summary:hover{color:var(--vw-text)}
+body.vw-on .model-thinking .thinking-content{margin:8px 0 0 4px;padding:2px 0 2px 12px;border-left:1.5px solid var(--vw-line);font-size:12.5px;color:var(--vw-muted)}
+body.vw-on .is-thinking .model-thinking>summary{color:var(--vw-accent);border-color:color-mix(in srgb,var(--vw-accent) 40%,var(--vw-line))}
+body.vw-on .message.assistant>header{gap:6px;margin-bottom:6px;font:600 12px/1.4 var(--font);color:var(--vw-muted)}
+/* one model name per turn: repeated names between steps read as noise */
+body.vw-on .task-group+.message.assistant>header,body.vw-on .message.assistant+.message.assistant>header,body.vw-on .activity-turn+.message.assistant>header{display:none}
+body.vw-on .message.event header{font:600 11px/1.4 var(--font);letter-spacing:.04em;color:var(--vw-accent)}
+body.vw-on .message-actions button,body.vw-on .message-action{border-radius:calc(var(--vw-r-sm) - 3px);color:var(--vw-muted)}
+body.vw-on .message-action:hover{background:var(--vw-hover);color:var(--vw-text)}
+/* history drawer and dialogs in the view's colours */
+body.vw-on .chat-drawer{background:var(--vw-pop-bg,var(--vw-panel));font-family:var(--font)}
+body.vw-on dialog{border:1px solid var(--vw-line);border-radius:var(--vw-r);background:var(--vw-pop-bg,var(--vw-panel));color:var(--vw-text);font-family:var(--font)}
+body.vw-on dialog input,body.vw-on dialog textarea,body.vw-on .chat-drawer input{border:1px solid var(--vw-line);border-radius:var(--vw-r-sm);background:var(--vw-card);color:var(--vw-text)}
+body.vw-on #attachMenu,body.vw-on #mentionMenu,body.vw-on #skillsMenu{border-radius:var(--vw-r-sm);font-family:var(--font);box-shadow:0 18px 44px -16px rgb(0 0 0/.42)}
+body.vw-on #attachMenu button:hover,body.vw-on #mentionMenu [role=option]:hover{background:var(--vw-hover)}
+/* «Графит»: the switch in the bar already shows personalisation */
+html[data-ai-style=graphite] body.vw-on #personalBadge{display:none!important}
+body.vw-on .vw-bar-l{min-width:0}
+body.vw-on .vw-title-btn{min-width:0}
+body.vw-on .vw-title-btn>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* «Студия»: the sidebar button really collapses the left navigation */
+body.vw-on .vw-collapse{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer}
+body.vw-on .vw-collapse:hover{background:var(--vw-hover)}
+html[data-ai-style=studio] body.vw-on .vw-side{transition:width .22s cubic-bezier(.2,.8,.2,1),padding .22s}
+html[data-ai-style=studio] body.vw-on .vw-app.vw-collapsed .vw-side{width:64px;padding-inline:12px;overflow:hidden}
+html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-side-top{flex-direction:column;gap:10px}
+html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-brand strong,html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-side .vw-label,html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-side .vw-item>span,html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-side .vw-switch,html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-search>span:not(:first-child),html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-search kbd,html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-nav-current span,html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-user>span:not(.vw-avatar){display:none}
+html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-side .vw-item,html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-search,html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-nav-current{justify-content:center;padding-inline:0}
+/* open/close: the whole view (backdrop included) fades and settles, short and
+   clean; overlay windows appear at once, so the page does the motion */
+@keyframes vw-ov-in{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:none}}
+@keyframes vw-ov-out{to{opacity:0;transform:scale(.99)}}
+@keyframes vw-aura-in{from{opacity:0}to{opacity:1}}
+body.vw-overlay #vwRoot.vw-in .vw-app{animation:vw-ov-in var(--vw-dur,300ms) cubic-bezier(.2,.8,.2,1) both}
+body.vw-overlay #vwRoot.vw-in .vw-aura,body.vw-overlay #vwRoot.vw-in:before{animation:vw-aura-in calc(var(--vw-dur,300ms) * .8) ease-out both}
+body.vw-overlay #vwRoot.vw-out{animation:vw-ov-out var(--vw-out-dur,180ms) ease-in both}
+body.vw-overlay #vwRoot.vw-out .vw-app{animation:none}
+body.vw-float #vwRoot.vw-out .vw-app{animation:none}
+/* a step that only thought (no text) has no empty bubble */
+body.vw-on .message.assistant>.reply:empty{display:none}
+/* «Спросить» about a call floats over the row on hover — it no longer eats
+   the title's width while hidden */
+body.vw-on .tool-row>summary{position:relative}
+body.vw-on .tool-row .tool-ask{position:absolute;right:8px;top:50%;height:24px;margin:0;padding:0 10px;border:1px solid var(--vw-line);border-radius:999px;background:var(--vw-pop-bg,var(--vw-panel));color:var(--vw-text);font:12px/1 var(--font);opacity:0;pointer-events:none;transform:translateY(-50%);transition:opacity .14s}
+body.vw-on .tool-row>summary:hover .tool-ask,body.vw-on .tool-row>summary:focus-within .tool-ask{opacity:1;pointer-events:auto}
