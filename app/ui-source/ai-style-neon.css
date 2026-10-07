@@ -60,3 +60,137 @@ html[data-ai-style=neon] body.vw-on #quickActions{gap:8px}
 html[data-ai-style=neon] body.vw-on #quickActions button{min-height:94px;padding:12px 14px}
 html[data-ai-style=neon] body.vw-on #quickActions small{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 @media (max-height:700px){html[data-ai-style=neon] body.vw-on .vw-big{font-size:23px}html[data-ai-style=neon] body.vw-on #quickActions button{min-height:80px}}
+
+/* ── 8.9.10.1 · Неон: base parts drawn from R12 Ronas IT ──
+   R12 vocabulary: the four-point star avatar, «●●●» typing next to it, dark
+   rounded answer bubbles with icon actions inside, «Tell me more about it,
+   please» gradient pills, the «History» list (star in a circle, title, grey
+   line, ›), outlined black cards with ↗, the outlined search pill. */
+html[data-ai-style=neon] body.vw-on{--r12-ink:#f5f2f7;--r12-soft:#a49ca9;--r12-faint:#6f6874;--r12-line:#ffffff24;--r12-card:#1d1c20;--r12-grad:linear-gradient(110deg,#ac1ed6,#e0369a);--r12-star:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1.5c.6 5.4 3.6 9.3 10.5 10.5-6.9 1.2-9.9 5.1-10.5 10.5C11.4 17.1 8.4 13.2 1.5 12 8.4 10.8 11.4 6.9 12 1.5z'/%3E%3C/svg%3E")}
+html[data-ai-style=neon] body.vw-on .message.assistant>header,html[data-ai-style=neon] body.vw-on .message.user>header{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=neon] body.vw-on .message-action{width:30px;height:30px;padding:0;justify-content:center;border:0;border-radius:50%;background:transparent;color:var(--r12-soft)}
+html[data-ai-style=neon] body.vw-on .message-action>span{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=neon] body.vw-on .message-action svg{width:16px;height:16px}
+html[data-ai-style=neon] body.vw-on .message-action:hover{background:#ffffff14;color:var(--r12-ink)}
+
+/* activity: the star + «●●●» while working; a History row when done */
+html[data-ai-style=neon] body.vw-on .activity-turn{margin:4px 0 12px}
+html[data-ai-style=neon] body.vw-on .activity-turn>summary{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 6px 0 0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--r12-ink);font:500 13.5px/1.3 var(--vw-font)}
+html[data-ai-style=neon] body.vw-on .activity-turn>summary::before{content:"";width:30px;height:30px;flex:none;border:0;border-radius:50%;background:#ffffff12;box-shadow:inset 0 0 0 1px var(--r12-line);-webkit-mask:none}
+html[data-ai-style=neon] body.vw-on .activity-turn>summary .turn-label{position:relative;padding-left:0}
+html[data-ai-style=neon] body.vw-on .activity-turn>summary::after{content:"";width:16px;height:16px;margin-left:auto;border:0;background:var(--r12-soft);-webkit-mask:var(--ico-chev) center/16px no-repeat;transform:none;transition:transform .18s}
+html[data-ai-style=neon] body.vw-on .activity-turn[open]>summary::after{transform:rotate(90deg)}
+html[data-ai-style=neon] body.vw-on .activity-turn>summary{position:relative}
+html[data-ai-style=neon] body.vw-on .activity-turn>summary .step-live{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=neon] body.vw-on .activity-turn>summary>.turn-label::before{content:"";position:absolute;left:-35px;top:50%;width:16px;height:16px;margin-top:-8px;background:var(--r12-grad);-webkit-mask:var(--r12-star) center/16px no-repeat}
+html[data-ai-style=neon] body.vw-on .activity-turn:not([data-state=done])>summary .turn-label::after{content:"";display:inline-block;width:22px;height:6px;margin-left:10px;vertical-align:middle;background:radial-gradient(circle,#e0369a 2.6px,transparent 3px) 0 0/8px 6px repeat-x;animation:r12-dots 1s steps(3) infinite}
+@keyframes r12-dots{0%{width:6px}100%{width:24px}}
+html[data-ai-style=neon] body.vw-on .activity-content{margin:6px 0 0;padding:6px;border:1px solid var(--r12-line);border-radius:22px;background:var(--r12-card)}
+/* steps: History rows */
+html[data-ai-style=neon] body.vw-on .task-group{margin:2px 0}
+html[data-ai-style=neon] body.vw-on .task-group>summary{min-height:30px;padding:4px 12px;gap:8px;font:600 13px/1.3 var(--vw-font);color:var(--r12-ink)}
+html[data-ai-style=neon] body.vw-on .task-group>summary:before{content:none}
+html[data-ai-style=neon] body.vw-on .task-group .task-heading{flex:1}
+html[data-ai-style=neon] body.vw-on .task-group .task-count{padding:0;border:0;background:transparent;color:var(--r12-soft);font:400 11.5px/1 var(--vw-font)}
+html[data-ai-style=neon] body.vw-on .tool-row,html[data-ai-style=neon] body.vw-on .activity-content .tool-row{margin:0;border:0;border-radius:16px;background:transparent}
+html[data-ai-style=neon] body.vw-on .tool-row>summary,html[data-ai-style=neon] body.vw-on .activity-content .tool-row>summary{min-height:44px;padding:4px 12px;gap:12px;font:500 13px/1.3 var(--vw-font);color:var(--r12-ink)}
+html[data-ai-style=neon] body.vw-on .tool-row>summary:hover{background:#ffffff0d}
+html[data-ai-style=neon] body.vw-on .tool-row .tool-icon{width:28px;height:28px;flex:none;border:0;border-radius:50%;background:#ffffff12;color:#e0369a}
+html[data-ai-style=neon] body.vw-on .tool-row .tool-icon svg{width:14px;height:14px}
+html[data-ai-style=neon] body.vw-on .tool-row .tool-meta{color:var(--r12-soft);font-weight:400}
+html[data-ai-style=neon] body.vw-on .tool-row .tool-state{border:0;background:transparent;color:#e0369a}
+html[data-ai-style=neon] body.vw-on .tool-row.running>summary{background:#ffffff0d}
+html[data-ai-style=neon] body.vw-on .tool-row .tool-ask{border:0;background:var(--r12-grad);color:#fff}
+html[data-ai-style=neon] body.vw-on .activity-content .message.assistant .reply{background:transparent!important;padding:4px 12px!important;color:var(--r12-soft);font-size:13px}
+/* thinking: the star and the three dots */
+html[data-ai-style=neon] body.vw-on .model-thinking>summary{min-height:26px;padding:0;gap:10px;border:0;background:transparent;font:400 13px/1.3 var(--vw-font);color:var(--r12-soft)}
+html[data-ai-style=neon] body.vw-on .model-thinking .thinking-icon{width:14px;height:14px;border:0;transform:none;background:var(--r12-grad);-webkit-mask:var(--r12-star) center/14px no-repeat}
+html[data-ai-style=neon] body.vw-on .is-thinking .model-thinking>summary::after{content:"";width:22px;height:6px;background:radial-gradient(circle,#e0369a 2.6px,transparent 3px) 0 0/8px 6px repeat-x;animation:r12-dots 1s steps(3) infinite}
+html[data-ai-style=neon] body.vw-on .model-thinking .thinking-content{border-left:1px solid var(--r12-line);color:var(--r12-soft)}
+
+/* clarification: a dark answer bubble, choices as gradient pills */
+html[data-ai-style=neon] body.vw-on .clarification{position:relative;margin:0 0 10px;padding:14px 16px 14px 52px;border:0;border-radius:22px;background:var(--r12-card);box-shadow:none}
+html[data-ai-style=neon] body.vw-on .clarification::before{content:"";position:absolute;left:14px;top:14px;width:28px;height:28px;border-radius:50%;background:#ffffff12}
+html[data-ai-style=neon] body.vw-on .clarification::after{content:"";position:absolute;left:20px;top:20px;width:16px;height:16px;background:var(--r12-grad);-webkit-mask:var(--r12-star) center/16px no-repeat}
+html[data-ai-style=neon] body.vw-on .clarification #waitingLabel{display:block;font:400 11.5px/1.3 var(--vw-font);color:var(--r12-soft)}
+html[data-ai-style=neon] body.vw-on .clarification #waitingLabel::before{content:none}
+html[data-ai-style=neon] body.vw-on .clarification #waitingQuestion{margin:4px 0 12px;font:400 14px/1.5 var(--vw-font);color:var(--r12-ink)}
+html[data-ai-style=neon] body.vw-on .clarification #waitingChoices{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-left:-36px}
+html[data-ai-style=neon] body.vw-on .clarification #waitingChoices button{min-height:34px;padding:0 16px;border:0;border-radius:999px;background:var(--r12-grad);color:#fff;font:500 13px/1 var(--vw-font);box-shadow:0 8px 20px -10px #e0369a}
+html[data-ai-style=neon] body.vw-on .clarification #waitingChoices button:hover{filter:brightness(1.12)}
+html[data-ai-style=neon] body.vw-on .clarification>small{display:block;margin-top:10px;color:var(--r12-faint);font-size:11.5px}
+
+/* plan: the outlined black «AI text writer ↗» card */
+html[data-ai-style=neon] body.vw-on .task-plan .plan-card{border:1px solid var(--r12-line);border-radius:22px;background:#000;box-shadow:none}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-card>summary{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto 22px;grid-template-rows:auto auto;align-items:end;gap:6px 10px;padding:14px 16px 16px!important}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-ring{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-title{grid-row:1/3}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-title b{font:600 15px/1.25 var(--vw-font);color:var(--r12-ink)}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-title small{font:400 12px/1.4 var(--vw-font);color:var(--r12-soft)!important}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-count{padding:0;border:0;background:transparent;color:var(--r12-soft);font:400 12px/1 var(--vw-font);letter-spacing:0}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-chevron{width:18px;height:18px;border:0;background:var(--r12-ink);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M7 17 17 7M8 7h9v9'/%3E%3C/svg%3E") center/16px no-repeat;transform:none!important}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-chevron::before,html[data-ai-style=neon] body.vw-on .task-plan .plan-chevron::after{content:none}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-bar{left:16px;right:16px;bottom:7px;height:3px;border-radius:3px;background:#ffffff14}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-bar:before{background:var(--r12-grad)}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-steps{padding:0 16px 14px}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-step{color:var(--r12-soft);font-size:13px}
+html[data-ai-style=neon] body.vw-on .task-plan .plan-step[data-status=running]{color:var(--r12-ink)}
+
+/* access: outlined pill like the search field */
+html[data-ai-style=neon] body.vw-on #composer .rooted-select-trigger{min-width:0!important;height:30px;padding:0 12px;gap:7px;border:1px solid var(--r12-line);border-radius:999px;background:transparent;color:var(--r12-ink);font:400 12.5px/1 var(--vw-font)}
+html[data-ai-style=neon] body.vw-on #composer .rooted-select-trigger::before{content:"";width:14px;height:14px;flex:none;background:var(--r12-grad);-webkit-mask:var(--ico-shield) center/14px no-repeat}
+
+/* menus: a dark rounded sheet with History-style rows */
+html[data-ai-style=neon] body.vw-on .rooted-select-pop,html[data-ai-style=neon] body.vw-on .effort-popover,html[data-ai-style=neon] body.vw-on .attachment-actions,html[data-ai-style=neon] body.vw-on .model-popover,html[data-ai-style=neon] body.vw-on .vw-pop{padding:8px;border:1px solid var(--r12-line);border-radius:24px;background:#141316f7;backdrop-filter:blur(20px);box-shadow:0 24px 60px -20px #000,0 0 40px -20px #e0369a66}
+html[data-ai-style=neon] body.vw-on .rooted-select-option,html[data-ai-style=neon] body.vw-on .effort-popover button,html[data-ai-style=neon] body.vw-on .attachment-actions button{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:0 12px 0 8px;border:0;border-radius:16px;background:transparent;color:var(--r12-ink);font:500 13.5px/1.3 var(--vw-font);justify-content:flex-start}
+html[data-ai-style=neon] body.vw-on .rooted-select-option:hover,html[data-ai-style=neon] body.vw-on .rooted-select-option.active,html[data-ai-style=neon] body.vw-on .effort-popover button:hover,html[data-ai-style=neon] body.vw-on .attachment-actions button:hover{background:#ffffff0f}
+html[data-ai-style=neon] body.vw-on .rooted-select-option.selected,html[data-ai-style=neon] body.vw-on .effort-popover button[aria-checked=true]{background:#ffffff0f}
+html[data-ai-style=neon] body.vw-on .rooted-select-text{flex:1}
+html[data-ai-style=neon] body.vw-on .rooted-select-check{color:#e0369a}
+html[data-ai-style=neon] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option::before,html[data-ai-style=neon] body.vw-on .attachment-actions button::before{content:"";width:28px;height:28px;flex:none;border-radius:50%;background:var(--i) center/14px no-repeat,#ffffff12}
+html[data-ai-style=neon] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option.selected::before{background-color:transparent;background-image:var(--i),var(--r12-grad)}
+html[data-ai-style=neon] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="0"]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z'/%3E%3C/svg%3E")}
+html[data-ai-style=neon] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="1"]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01'/%3E%3C/svg%3E")}
+html[data-ai-style=neon] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="2"]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E")}
+html[data-ai-style=neon] body.vw-on #attachImage{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-4.5-4.5L5 21'/%3E%3C/svg%3E")}
+html[data-ai-style=neon] body.vw-on #attachScreenshot{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E")}
+html[data-ai-style=neon] body.vw-on #attachSelection{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h10M4 18h7'/%3E%3C/svg%3E")}
+html[data-ai-style=neon] body.vw-on #attachMenu .vw-glyph{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=neon] body.vw-on .attachment-actions{min-width:210px}
+html[data-ai-style=neon] body.vw-on .effort-popover>p{margin:6px 12px;color:var(--r12-soft);font:600 13px/1.3 var(--vw-font);text-transform:none;letter-spacing:0}
+html[data-ai-style=neon] body.vw-on .vw-pop .vw-item{min-height:42px;border-radius:16px;color:var(--r12-ink)}
+html[data-ai-style=neon] body.vw-on .vw-pop .vw-item:hover{background:#ffffff0f}
+
+/* model picker: outlined search pill, then a «History» list — star avatar, name, grey line, › */
+html[data-ai-style=neon] body.vw-on .model-popover{--picker-layout:tree;--picker-width:330;--picker-align:start;display:flex;flex-direction:column;max-height:min(480px,calc(100vh - 120px))}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-heading{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=neon] body.vw-on .model-popover .model-search{flex:none;width:100%;height:40px;margin:2px 0 8px;padding:0 14px 0 38px;border:1px solid var(--r12-line);border-radius:999px;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a49ca9' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 14px 50%/15px no-repeat;box-shadow:none;color:var(--r12-ink);font:400 13.5px/1 var(--vw-font)}
+html[data-ai-style=neon] body.vw-on .model-popover .model-search:focus{border-color:#e0369a88}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-columns{display:block;flex:1;min-height:0;overflow:auto;border:0}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-providers{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-models{display:flex;flex-direction:column;gap:0;padding:0;border:0;overflow:visible}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-folder,html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-model{display:flex;flex-direction:row;align-items:center;gap:12px;width:100%;min-height:46px;margin:0;padding:0 12px 0 8px;border:0;border-radius:16px;background:transparent;color:var(--r12-ink);font:500 13.5px/1.3 var(--vw-font);text-align:left;box-shadow:none}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-folder{min-height:32px;padding-left:12px;font:600 14px/1.3 var(--vw-font)}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-folder small{color:var(--r12-soft);font:400 12px/1 var(--vw-font)}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-folder small::after{content:" · все"}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-folder:hover{background:transparent}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-model{display:grid;grid-template-columns:30px minmax(0,1fr) 14px;grid-template-rows:auto auto;column-gap:12px;row-gap:1px;align-items:center;padding:5px 12px 5px 8px}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-model::before{content:"";grid-row:1/3;width:30px;height:30px;border-radius:50%;background:var(--r12-star) center/15px no-repeat,#ffffff12;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%23ac1ed6'/%3E%3Cstop offset='1' stop-color='%23e0369a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23g)' d='M12 1.5c.6 5.4 3.6 9.3 10.5 10.5-6.9 1.2-9.9 5.1-10.5 10.5C11.4 17.1 8.4 13.2 1.5 12 8.4 10.8 11.4 6.9 12 1.5z'/%3E%3C/svg%3E")}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-model::after{content:"";grid-column:3;grid-row:1/3;width:14px;height:14px;background:var(--r12-soft);-webkit-mask:var(--ico-chev) center/14px no-repeat}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-model .picker-model-name{grid-column:2;color:inherit;font:inherit;min-width:0}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-model small{grid-column:2;color:var(--r12-soft);font:400 11.5px/1.3 var(--vw-font)}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-auto small{position:static;width:auto;height:auto;clip-path:none;overflow:visible}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-model:hover{background:#ffffff0f}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-model[aria-pressed=true]{background:#ffffff0f}
+html[data-ai-style=neon] body.vw-on .model-popover.picker-tree .picker-model[aria-pressed=true]::before{background:var(--r12-star) center/15px no-repeat,var(--r12-grad);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M12 1.5c.6 5.4 3.6 9.3 10.5 10.5-6.9 1.2-9.9 5.1-10.5 10.5C11.4 17.1 8.4 13.2 1.5 12 8.4 10.8 11.4 6.9 12 1.5z'/%3E%3C/svg%3E"),var(--r12-grad)}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-models>p{margin:8px 12px;color:var(--r12-faint);font-size:13px}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-temp,html[data-ai-style=neon] body.vw-on .model-popover .manage-models{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;min-height:42px;margin:0;padding:0 12px;border:0;border-radius:16px;background:transparent;color:var(--r12-ink);font:500 13.5px/1.3 var(--vw-font);text-align:left}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-temp{margin-top:9px}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-temp::after{content:"";position:absolute;left:12px;right:12px;top:-5px;height:1px;background:var(--r12-line)}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-temp>span{flex:1}
+html[data-ai-style=neon] body.vw-on .model-popover .manage-models{justify-content:center;min-height:40px;margin-top:4px;border-radius:999px;background:#fff;color:#000;font-weight:600}
+html[data-ai-style=neon] body.vw-on .model-popover .manage-models>span{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=neon] body.vw-on .model-popover .picker-temp:hover{background:#ffffff0f}
+html[data-ai-style=neon] body.vw-on .model-popover .manage-models:hover{background:#f1e6f6}
+html[data-ai-style=neon] body.vw-on #composer .rooted-select-trigger{height:28px;padding:0 9px;gap:5px;font-size:12px}
+html[data-ai-style=neon] body.vw-on #composer .rooted-select-trigger::before{width:12px;height:12px;-webkit-mask-size:12px}

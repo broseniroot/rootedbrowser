@@ -447,7 +447,22 @@
       $("contextPopover")?.style.removeProperty("--vw-cp-w"); $("contextPopover")?.style.removeProperty("--vw-cp-x");
     });
   }
+  // Base menu labels start with a text glyph («▣ Снимок»); wrap it so a view can
+  // replace it with its own icon. Harmless for «Базовый»: the span looks the same.
+  function wrapGlyphs() {
+    for (const b of document.querySelectorAll("#attachMenu button")) {
+      const t = b.firstChild;
+      if (t?.nodeType !== 3) continue;
+      const m = /^(\S)\s+/.exec(t.data);
+      if (!m || /[\p{L}\p{N}]/u.test(m[1])) continue;
+      const g = document.createElement("span");
+      g.className = "vw-glyph"; g.setAttribute("aria-hidden", "true"); g.textContent = m[0];
+      t.data = t.data.slice(m[0].length);
+      b.insertBefore(g, t);
+    }
+  }
   function start() {
+    wrapGlyphs();
     apply(document.documentElement.dataset.aiStyle || "base");
     addEventListener("rooted-preferences", (e) => apply(e.detail?.aiChatStyle || document.documentElement.dataset.aiStyle));
     addEventListener("rooted-native", motion);

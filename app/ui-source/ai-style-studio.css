@@ -76,3 +76,146 @@ html[data-ai-style=studio] body.vw-on .vw-fab .ai-orb i:first-child{background:r
 html[data-ai-style=studio] body.vw-on .message.user{background:#f1f4fa;border:0;border-radius:16px 16px 4px 16px}
 @media (max-width:1100px){html[data-ai-style=studio] body.vw-on .vw-right{width:220px}html[data-ai-style=studio] body.vw-on .vw-side{width:220px}}
 @media (max-width:860px){html[data-ai-style=studio] body.vw-on #quickActions{grid-template-columns:1fr}}
+
+/* ── 8.9.10.1 · Студия: base parts drawn from R5 Script ──
+   R5 vocabulary: user prompt as an outlined white pill next to an avatar, the
+   answer in a grey card with numbered circle badges and a «👍 | 👎 … Copy | Share»
+   footer, the outlined «⟳ Regenerate» button, the composer with a grey tool strip
+   «Attach | Voice Message | Browse Prompts … 0/3,000», «Projects» cards (bold
+   title, grey line, round check), sidebar rows with the selected one as a white
+   card and a blue square icon, «Settings & Help» section labels. */
+html[data-ai-style=studio] body.vw-on{--r5-ink:#0b0d14;--r5-soft:#5c6070;--r5-faint:#8b8f9c;--r5-line:#e3e5ec;--r5-grey:#f5f6f8;--r5-blue:#0a84ff;--r5-sel:#fff}
+html[data-ai-style=studio] body.vw-on .message.assistant>header{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=studio] body.vw-on .message.user>header{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* user: outlined white pill */
+html[data-ai-style=studio] body.vw-on .message.user{padding:10px 16px;border:1px solid var(--r5-line);border-radius:12px;background:#fff;color:var(--r5-ink);box-shadow:none;font-size:14px}
+/* answer: the grey card */
+html[data-ai-style=studio] body.vw-on #conversation>.message.assistant>.reply:not(:empty){padding:14px 16px;border-radius:16px;background:var(--r5-grey);color:var(--r5-ink);font-size:14px;line-height:1.7}
+html[data-ai-style=studio] body.vw-on #conversation>.message.assistant .reply ol{counter-reset:r5;list-style:none;padding-left:0}
+html[data-ai-style=studio] body.vw-on #conversation>.message.assistant .reply ol>li{counter-increment:r5;position:relative;padding-left:34px;margin:6px 0}
+html[data-ai-style=studio] body.vw-on #conversation>.message.assistant .reply ol>li::before{content:counter(r5);position:absolute;left:0;top:1px;width:24px;height:24px;border:1px solid var(--r5-line);border-radius:50%;background:#fff;display:grid;place-items:center;font-size:12px;color:var(--r5-ink)}
+html[data-ai-style=studio] body.vw-on .message-actions{justify-content:flex-end;gap:0;margin-top:6px}
+html[data-ai-style=studio] body.vw-on .message-action{height:28px;padding:0 10px;gap:6px;border:0;border-radius:6px;background:transparent;color:var(--r5-ink);font:500 13px/1 var(--vw-font)}
+html[data-ai-style=studio] body.vw-on .message-action+.message-action{border-left:1px solid var(--r5-line);border-radius:0}
+html[data-ai-style=studio] body.vw-on .message-action svg{width:15px;height:15px}
+html[data-ai-style=studio] body.vw-on .message-action:hover{background:var(--r5-grey)}
+
+/* activity: the outlined «⟳ Regenerate» button — icon, then text */
+html[data-ai-style=studio] body.vw-on .activity-turn{margin:4px 0 14px}
+html[data-ai-style=studio] body.vw-on .activity-turn>summary{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border:1px solid var(--r5-line);border-radius:10px;background:#fff;box-shadow:0 1px 2px #0b0d140d;color:var(--r5-ink);font:500 13px/1 var(--vw-font)}
+html[data-ai-style=studio] body.vw-on .activity-turn>summary::before{content:"";width:16px;height:16px;flex:none;border:0;border-radius:0;background:var(--r5-ink);-webkit-mask:var(--ico-check) center/16px no-repeat;box-shadow:none}
+html[data-ai-style=studio] body.vw-on .activity-turn:not([data-state=done])>summary::before{background:var(--r5-blue);-webkit-mask-image:var(--ico-spin);animation:r5-spin 1s steps(8) infinite}
+@keyframes r5-spin{to{rotate:360deg}}
+html[data-ai-style=studio] body.vw-on .activity-turn>summary::after{content:"";width:14px;height:14px;margin:0;border:0;background:var(--r5-faint);-webkit-mask:var(--ico-chev) center/14px no-repeat;transform:rotate(90deg);transition:transform .18s}
+html[data-ai-style=studio] body.vw-on .activity-turn[open]>summary::after{transform:rotate(-90deg)}
+/* steps: the grey answer card with numbered circles */
+html[data-ai-style=studio] body.vw-on .activity-content{margin:10px 0 0;padding:14px 16px;border:0;border-radius:16px;background:var(--r5-grey);counter-reset:r5s}
+html[data-ai-style=studio] body.vw-on .task-group{margin:0 0 10px}
+html[data-ai-style=studio] body.vw-on .task-group:last-child{margin-bottom:0}
+html[data-ai-style=studio] body.vw-on .task-group>summary{gap:8px;font:600 13.5px/1.3 var(--vw-font);color:var(--r5-ink)}
+html[data-ai-style=studio] body.vw-on .task-group>summary:before{content:none}
+html[data-ai-style=studio] body.vw-on .task-group .task-heading{flex:1}
+html[data-ai-style=studio] body.vw-on .task-group .task-count{padding:3px 8px;border:0;border-radius:999px;background:linear-gradient(90deg,#3d8bff,#9360ff);color:#fff;font:600 10.5px/1.2 var(--vw-font)}
+html[data-ai-style=studio] body.vw-on .tool-row,html[data-ai-style=studio] body.vw-on .activity-content .tool-row{counter-increment:r5s;margin:6px 0 0;border:0;border-radius:8px;background:transparent}
+html[data-ai-style=studio] body.vw-on .tool-row>summary,html[data-ai-style=studio] body.vw-on .activity-content .tool-row>summary{min-height:30px;padding:2px 8px 2px 0;gap:10px;font:400 13.5px/1.4 var(--vw-font);color:var(--r5-ink)}
+html[data-ai-style=studio] body.vw-on .tool-row>summary:hover{background:#fff}
+html[data-ai-style=studio] body.vw-on .tool-row .tool-icon{width:24px;height:24px;flex:none;border:1px solid var(--r5-line);border-radius:50%;background:#fff;color:transparent;font:400 12px/22px var(--vw-font);text-align:center}
+html[data-ai-style=studio] body.vw-on .tool-row .tool-icon svg{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=studio] body.vw-on .tool-row .tool-icon::before{content:counter(r5s);color:var(--r5-ink)}
+html[data-ai-style=studio] body.vw-on .tool-row.running .tool-icon{border-color:var(--r5-blue)}
+html[data-ai-style=studio] body.vw-on .tool-row .tool-meta{color:var(--r5-faint);font-weight:400}
+html[data-ai-style=studio] body.vw-on .tool-row .tool-state{border:0;background:transparent;color:#16a34a}
+html[data-ai-style=studio] body.vw-on .tool-row.running>summary{background:transparent}
+html[data-ai-style=studio] body.vw-on .tool-row .tool-ask{border:1px solid var(--r5-line);background:#fff;color:var(--r5-ink);border-radius:8px}
+/* thinking: quiet grey line */
+html[data-ai-style=studio] body.vw-on .model-thinking>summary{min-height:24px;padding:0;gap:8px;border:0;background:transparent;font:400 13px/1.4 var(--vw-font);color:var(--r5-soft)}
+html[data-ai-style=studio] body.vw-on .model-thinking .thinking-icon{width:15px;height:15px;border:0;transform:none;background:var(--r5-blue);-webkit-mask:var(--ico-spark) center/15px no-repeat}
+html[data-ai-style=studio] body.vw-on .is-thinking .model-thinking .thinking-icon{animation:r5-blink 1.2s ease-in-out infinite}
+@keyframes r5-blink{50%{opacity:.3}}
+html[data-ai-style=studio] body.vw-on .model-thinking .thinking-content{border-left:1px solid var(--r5-line);color:var(--r5-soft)}
+
+/* clarification: the answer card — bold question, choices as the numbered list */
+html[data-ai-style=studio] body.vw-on .clarification{margin:0 0 10px;padding:14px 16px;border:0;border-radius:16px;background:var(--r5-grey);box-shadow:none;counter-reset:r5c}
+html[data-ai-style=studio] body.vw-on .clarification #waitingLabel{display:block;font:400 12.5px/1.4 var(--vw-font);color:var(--r5-soft)}
+html[data-ai-style=studio] body.vw-on .clarification #waitingLabel::before{content:none}
+html[data-ai-style=studio] body.vw-on .clarification #waitingQuestion{margin:4px 0 8px;font:600 14px/1.5 var(--vw-font);color:var(--r5-ink)}
+html[data-ai-style=studio] body.vw-on .clarification #waitingChoices{display:flex;flex-direction:column;gap:2px}
+html[data-ai-style=studio] body.vw-on .clarification #waitingChoices button{counter-increment:r5c;display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:2px 8px 2px 0;border:0;border-radius:8px;background:transparent;color:var(--r5-ink);font:400 14px/1.4 var(--vw-font);text-align:left;box-shadow:none}
+html[data-ai-style=studio] body.vw-on .clarification #waitingChoices button::before{content:counter(r5c);width:24px;height:24px;flex:none;border:1px solid var(--r5-line);border-radius:50%;background:#fff;display:grid;place-items:center;font-size:12px}
+html[data-ai-style=studio] body.vw-on .clarification #waitingChoices button:hover{background:#fff}
+html[data-ai-style=studio] body.vw-on .clarification #waitingChoices button:hover::before{border-color:var(--r5-blue);color:var(--r5-blue)}
+html[data-ai-style=studio] body.vw-on .clarification>small{display:block;margin-top:8px;color:var(--r5-faint);font-size:12px}
+
+/* plan: a «Projects» card — bold title, grey line, round check on the right */
+html[data-ai-style=studio] body.vw-on .task-plan .plan-card{border:1px solid var(--r5-line);border-radius:12px;background:#fff;box-shadow:none}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-card>summary{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto 20px auto;align-items:center;gap:10px;padding:12px 16px 14px!important}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-ring{order:3;width:20px;height:20px;border:0;background:conic-gradient(var(--r5-blue) var(--plan-progress,0%),var(--r5-line) 0);-webkit-mask:radial-gradient(circle,transparent 7.5px,#000 8px);mask:radial-gradient(circle,transparent 7.5px,#000 8px)}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-title{order:1}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-count{order:2}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-chevron{order:4}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-title b{font:600 14px/1.3 var(--vw-font);color:var(--r5-ink)}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-title small{font:400 13px/1.4 var(--vw-font);color:var(--r5-soft)!important}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-count{padding:0;border:0;background:transparent;color:var(--r5-faint);font:400 12.5px/1 var(--vw-font);letter-spacing:0}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-bar{left:16px;right:16px;bottom:6px;height:2px;background:var(--r5-line)}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-bar:before{background:var(--r5-blue)}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-steps{padding:0 16px 12px}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-step{color:var(--r5-soft);font-size:13px}
+html[data-ai-style=studio] body.vw-on .task-plan .plan-step[data-status=running]{color:var(--r5-ink)}
+
+/* access in the tool strip: «◎ Full access» with a bar before it */
+html[data-ai-style=studio] body.vw-on #composer .rooted-select-trigger{height:28px;padding:0 8px;gap:6px;border:0;border-radius:6px;background:transparent;color:var(--r5-ink);font:500 13px/1 var(--vw-font)}
+html[data-ai-style=studio] body.vw-on #composer .rooted-select-trigger::before{content:"";width:15px;height:15px;flex:none;background:currentColor;-webkit-mask:var(--ico-shield) center/15px no-repeat}
+html[data-ai-style=studio] body.vw-on #composer .rooted-select-trigger:hover{background:#fff}
+
+/* menus: the sidebar as a popover — icon rows, selected row = white card with a blue square */
+html[data-ai-style=studio] body.vw-on .rooted-select-pop,html[data-ai-style=studio] body.vw-on .effort-popover,html[data-ai-style=studio] body.vw-on .attachment-actions,html[data-ai-style=studio] body.vw-on .model-popover,html[data-ai-style=studio] body.vw-on .vw-pop{padding:8px;border:1px solid var(--r5-line);border-radius:14px;background:#f9fafc;box-shadow:0 20px 40px -20px #0b0d1440,0 2px 6px #0b0d140d}
+html[data-ai-style=studio] body.vw-on .rooted-select-option,html[data-ai-style=studio] body.vw-on .effort-popover button,html[data-ai-style=studio] body.vw-on .attachment-actions button{display:flex;align-items:center;gap:12px;width:100%;min-height:38px;padding:0 10px;border:0;border-radius:10px;background:transparent;color:var(--r5-ink);font:400 14px/1.3 var(--vw-font);justify-content:flex-start}
+html[data-ai-style=studio] body.vw-on .rooted-select-option:hover,html[data-ai-style=studio] body.vw-on .rooted-select-option.active,html[data-ai-style=studio] body.vw-on .effort-popover button:hover,html[data-ai-style=studio] body.vw-on .attachment-actions button:hover{background:#eef0f4}
+html[data-ai-style=studio] body.vw-on .rooted-select-option.selected,html[data-ai-style=studio] body.vw-on .effort-popover button[aria-checked=true]{background:#fff;box-shadow:0 1px 3px #0b0d1414;font-weight:500}
+html[data-ai-style=studio] body.vw-on .rooted-select-text{flex:1}
+html[data-ai-style=studio] body.vw-on .rooted-select-check{color:var(--r5-blue)}
+html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option::before,html[data-ai-style=studio] body.vw-on .attachment-actions button::before{content:"";width:18px;height:18px;flex:none;background:var(--r5-soft);-webkit-mask:var(--i) center/18px no-repeat}
+html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option.selected::before{border-radius:5px;background:var(--r5-blue);-webkit-mask:none}
+html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="0"]{--i:var(--ico-shield)}
+html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="1"]{--i:var(--ico-help)}
+html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="2"]{--i:var(--ico-eye)}
+html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop::before{content:"Доступ";display:block;padding:6px 10px;color:var(--r5-faint);font:500 12.5px/1.3 var(--vw-font)}
+html[data-ai-style=studio] body.vw-on #attachImage{--i:var(--ico-image)}
+html[data-ai-style=studio] body.vw-on #attachScreenshot{--i:var(--ico-scan)}
+html[data-ai-style=studio] body.vw-on #attachSelection{--i:var(--ico-lines)}
+html[data-ai-style=studio] body.vw-on #attachMenu .vw-glyph{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=studio] body.vw-on .attachment-actions{min-width:210px}
+html[data-ai-style=studio] body.vw-on .effort-popover>p{margin:4px 10px 6px;color:var(--r5-faint);font:500 12.5px/1.3 var(--vw-font);text-transform:none;letter-spacing:0}
+
+/* model picker: «Search ⌘K» field, «Settings & Help»-style labels, sidebar rows */
+html[data-ai-style=studio] body.vw-on .model-popover{--picker-layout:tree;--picker-width:300;display:flex;flex-direction:column;max-height:min(520px,calc(100vh - 140px))}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-heading{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=studio] body.vw-on .model-popover .model-search{flex:none;width:100%;height:40px;margin:0 0 6px;padding:0 12px 0 38px;border:1px solid var(--r5-line);border-radius:10px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b0d14' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 12px 50%/16px no-repeat;box-shadow:none;color:var(--r5-ink);font:400 14px/1 var(--vw-font)}
+html[data-ai-style=studio] body.vw-on .model-popover .model-search:focus{border-color:var(--r5-blue);box-shadow:0 0 0 3px #0a84ff22}
+html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-columns{display:block;flex:1;min-height:0;overflow:auto;border:0}
+html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-providers{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-models{display:flex;flex-direction:column;gap:2px;padding:0;border:0;overflow:visible}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-folder,html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-model{display:flex;flex-direction:row;align-items:center;gap:12px;width:100%;min-height:38px;margin:0;padding:0 10px;border:0;border-radius:10px;background:transparent;color:var(--r5-ink);font:400 14px/1.3 var(--vw-font);text-align:left;box-shadow:none}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-folder{margin-top:6px;min-height:28px;color:var(--r5-faint);font-size:12.5px;font-weight:500}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-folder small{color:var(--r5-faint)}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-folder:hover{background:transparent;color:var(--r5-ink)}
+html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-auto::before,html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-leaf::before{content:"";width:18px;height:18px;flex:none;background:var(--r5-soft);-webkit-mask:var(--ico-cpu) center/18px no-repeat}
+html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-auto::before{-webkit-mask-image:var(--ico-spark)}
+html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-auto small{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-model-name{flex:1 1 auto;min-width:0;color:inherit;font:inherit}
+html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-model small{color:var(--r5-faint);font-size:11.5px}
+html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-model:hover{background:#eef0f4}
+html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-model[aria-pressed=true]{background:#fff;box-shadow:0 1px 3px #0b0d1414;font-weight:500}
+html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-model[aria-pressed=true]::before{border-radius:5px;background:var(--r5-blue);-webkit-mask:none}
+html[data-ai-style=studio] body.vw-on .model-popover.picker-tree .picker-auto[aria-pressed=true] small{position:static;width:auto;height:auto;clip-path:none;padding:2px 8px;border-radius:999px;background:linear-gradient(90deg,#3d8bff,#9360ff);color:#fff;font-size:10.5px}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-models>p{margin:8px 10px;color:var(--r5-faint);font-size:13px}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-temp,html[data-ai-style=studio] body.vw-on .model-popover .manage-models{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;min-height:38px;margin:0;padding:0 10px;border:0;border-radius:10px;background:transparent;color:var(--r5-ink);font:400 14px/1.3 var(--vw-font);text-align:left}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-temp{margin-top:9px}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-temp::after{content:"";position:absolute;left:10px;right:10px;top:-5px;height:1px;background:var(--r5-line)}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-temp>span{flex:1}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-temp::before,html[data-ai-style=studio] body.vw-on .model-popover .manage-models::before{content:"";width:18px;height:18px;flex:none;background:var(--r5-soft);-webkit-mask:var(--i) center/18px no-repeat}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-temp{--i:var(--ico-timer)}
+html[data-ai-style=studio] body.vw-on .model-popover .manage-models{--i:var(--ico-plug)}
+html[data-ai-style=studio] body.vw-on .model-popover .manage-models>span{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=studio] body.vw-on .model-popover .picker-temp:hover,html[data-ai-style=studio] body.vw-on .model-popover .manage-models:hover{background:#eef0f4}
+html[data-ai-style=studio] body.vw-on #composer .rooted-select-trigger{min-width:0!important}
