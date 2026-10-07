@@ -234,9 +234,10 @@ html[data-ai-style=studio] body.vw-on .vw-collapsed .vw-side .vw-item,html[data-
 @keyframes vw-ov-in{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:none}}
 @keyframes vw-ov-out{to{opacity:0;transform:scale(.99)}}
 @keyframes vw-aura-in{from{opacity:0}to{opacity:1}}
-body.vw-overlay #vwRoot.vw-in .vw-app{animation:vw-ov-in var(--vw-dur,300ms) cubic-bezier(.2,.8,.2,1) both}
-body.vw-overlay #vwRoot.vw-in .vw-aura,body.vw-overlay #vwRoot.vw-in:before{animation:vw-aura-in calc(var(--vw-dur,300ms) * .8) ease-out both}
-body.vw-overlay #vwRoot.vw-out{animation:vw-ov-out var(--vw-out-dur,180ms) ease-in both}
+/* 8.9.10.2: the overlay window itself rises (native, like «Неон»); no fade —
+   a fade inside an opaque window showed a flat surface over the page */
+body.vw-overlay #vwRoot.vw-in .vw-app{animation:vw-settle var(--vw-dur,300ms) cubic-bezier(.2,.8,.2,1) both}
+body.vw-overlay #vwRoot.vw-out{animation:none}
 body.vw-overlay #vwRoot.vw-out .vw-app{animation:none}
 body.vw-float #vwRoot.vw-out .vw-app{animation:none}
 /* a step that only thought (no text) has no empty bubble */

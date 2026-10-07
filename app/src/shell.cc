@@ -23,6 +23,8 @@ void RootedRefreshTaskbarIcon(HWND hwnd);
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
+#include <vector>
 #include <cstdio>
 #include <regex>
 #include <set>
@@ -1834,6 +1836,34 @@ void RootedShell::Init(HWND main_window) {
                                 nullptr)) NoteBrowserCreated();
 }
 
+// 8.9.10.2: rounded region of a floating AI card, visible rows only. Each row
+// is one rectangle inset by rooted::AICornerInset, so the four corners step
+// the same way and follow the CSS border-radius of the card (r = 0: a plain cut).
+static HRGN RootedRoundRegion(int w,int h,int r,int visible_h) {
+  if(w<=0||h<=0)return nullptr;
+  r=(std::max)(0,(std::min)(r,(std::min)(w,h)/2));
+  const int vh=(std::max)(0,(std::min)(visible_h,h));
+  std::vector<RECT> rows;
+  const auto add=[&](int y0,int y1,int inset){
+    if(y1<=y0)return;
+    if(!rows.empty()&&rows.back().left==inset&&rows.back().bottom==y0){rows.back().bottom=y1;return;}
+    rows.push_back(RECT{inset,y0,w-inset,y1});
+  };
+  int y=0;
+  for(;y<(std::min)(r,vh);++y)add(y,y+1,rooted::AICornerInset(r,y));
+  const int mid=(std::min)(vh,h-r);
+  if(mid>y){add(y,mid,0);y=mid;}
+  for(;y<vh;++y)add(y,y+1,rooted::AICornerInset(r,h-1-y));
+  if(rows.empty())return CreateRectRgn(0,0,0,0);
+  std::vector<char> data(sizeof(RGNDATAHEADER)+rows.size()*sizeof(RECT));
+  auto* rd=reinterpret_cast<RGNDATA*>(data.data());
+  rd->rdh.dwSize=sizeof(RGNDATAHEADER);rd->rdh.iType=RDH_RECTANGLES;
+  rd->rdh.nCount=static_cast<DWORD>(rows.size());rd->rdh.nRgnSize=static_cast<DWORD>(rows.size()*sizeof(RECT));
+  rd->rdh.rcBound=RECT{0,0,w,vh};
+  memcpy(rd->Buffer,rows.data(),rows.size()*sizeof(RECT));
+  return ExtCreateRegion(nullptr,static_cast<DWORD>(data.size()),rd);
+}
+
 void RootedShell::Layout() {
   if (!main_window_ || !::IsWindow(main_window_)) return;
   RECT rc; ::GetClientRect(main_window_, &rc);
@@ -1896,8 +1926,10 @@ void RootedShell::Layout() {
     const auto f=rooted::AIFloatRect(ai_layout,content_left,top,content_right,content_bottom,RootedUiDpi(main_window_),ai_progress);
     ai_rect={f.x,f.y,f.x+f.w,f.y+f.h};ai_visible_h=f.visible_h;ai_shown=show_ai&&ai_progress>0.0&&f.w>0&&f.visible_h>0;
   } else if(ai_layout.mode==rooted::kAIPanelOverlay) {
-    // Shown at once; the view plays its own appear animation (ai-views.js).
-    ai_rect={content_left,top,content_right,content_bottom};ai_shown=show_ai&&content_right>content_left&&content_bottom>top;
+    // 8.9.10.2: an opaque overlay shown at once hid the page in one frame and
+    // its CSS fade showed a flat surface — it now rises like the «Неон» card.
+    const auto f=rooted::AIOverlayRect(content_left,top,content_right,content_bottom,ai_progress);
+    ai_rect={f.x,f.y,f.x+f.w,f.y+f.h};ai_visible_h=f.visible_h;ai_shown=show_ai&&ai_progress>0.0&&f.w>0&&f.visible_h>0;
   }
   const int ai_w=(std::max)(0L,ai_rect.right-ai_rect.left),ai_h=(std::max)(0L,ai_rect.bottom-ai_rect.top);
   HDWP motion_batch=::BeginDeferWindowPos(2);
@@ -1917,13 +1949,12 @@ void RootedShell::Layout() {
     // needed when a right-side vertical tab strip sits beyond content_right.
     // §10: a floating card is a rounded region, cut at the content edge while
     // it rises; rebuilt only when its size changes, never with bRedraw=TRUE.
-    if(ai_layout.mode==rooted::kAIPanelFloat&&show_ai) {
-      const int radius=(std::max)(2,rooted::AIPanelPx(ai_layout.radius*2,RootedUiDpi(main_window_)));
+    if(ai_layout.mode!=rooted::kAIPanelDock&&show_ai) {
+      // 8.9.10.2: the card's own row-by-row region (RootedRoundRegion) instead of
+      // CreateRoundRectRgn — even stairs on all corners, matching the CSS radius.
+      const int radius=ai_layout.mode==rooted::kAIPanelFloat?(std::max)(1,rooted::AIPanelPx(ai_layout.radius,RootedUiDpi(main_window_))):0;
       if(ai_clip_width_!=ai_w||ai_clip_height_!=ai_visible_h||ai_clip_radius_!=radius||ai_clip_full_h_!=ai_h) {
-        HRGN region=CreateRoundRectRgn(0,0,ai_w+1,ai_h+1,radius,radius);
-        HRGN cut=CreateRectRgn(0,0,ai_w,ai_visible_h);
-        if(region&&cut)CombineRgn(region,region,cut,RGN_AND);
-        if(cut)DeleteObject(cut);
+        HRGN region=RootedRoundRegion(ai_w,ai_h,radius,ai_visible_h);
         if(region) {
           if(SetWindowRgn(ai_hwnd,region,FALSE)) {ai_clip_width_=ai_w;ai_clip_height_=ai_visible_h;ai_clip_radius_=radius;ai_clip_full_h_=ai_h;}
           else DeleteObject(region);
@@ -1932,7 +1963,7 @@ void RootedShell::Layout() {
     } else {
       const bool need_clip=show_ai&&ai_dock&&content_right<w;
       const int clip_w=need_clip?panel_w:-1,clip_h=need_clip?(std::max)(0,content_bottom-top):-1;
-      if(ai_clip_width_!=clip_w||ai_clip_height_!=clip_h||ai_clip_radius_!=0) {
+      if(ai_clip_width_!=clip_w||ai_clip_height_!=clip_h||ai_clip_radius_!=0||ai_clip_full_h_!=-1) {
         if(!need_clip) {
           if(SetWindowRgn(ai_hwnd,nullptr,FALSE)) {ai_clip_width_=-1;ai_clip_height_=-1;ai_clip_radius_=0;ai_clip_full_h_=-1;}
         } else if(HRGN region=CreateRectRgn(0,0,clip_w,clip_h)) {

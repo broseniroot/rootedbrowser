@@ -1,6 +1,6 @@
 /* «Неон» (R12 Ronas IT): tall black sheet with a magenta glow — avatar header, action cards, history, gradient bubbles, a live drop while you speak. */
 html[data-ai-style=neon] .ai-shell{--vw-bg:var(--rooted-ai-neon-bg,var(--rooted-ai-view-bg,#090607));--vw-panel:var(--rooted-ai-neon-panel,var(--rooted-ai-view-panel,#1a1718));--vw-pop-bg:var(--rooted-ai-neon-pop-bg,var(--rooted-ai-view-pop-bg,#1d1a1b));--vw-text:var(--rooted-ai-neon-text,var(--rooted-ai-view-text,#f6f1f4));--vw-muted:var(--rooted-ai-neon-muted,var(--rooted-ai-view-muted,#9c9297));--vw-line:var(--rooted-ai-neon-line,var(--rooted-ai-view-line,#ffffff1f));--vw-accent:var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#ac1ed6));--vw-hover:var(--rooted-ai-neon-hover,var(--rooted-ai-view-hover,#ffffff10));--vw-current:var(--rooted-ai-neon-current,var(--rooted-ai-view-current,#ffffff14));--vw-font:"Epilogue","Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-neon-text,var(--rooted-ai-view-text,#e3dbe0));--accent-chip:var(--vw-accent);--bg:var(--rooted-ai-neon-bg,var(--rooted-ai-view-bg,#090607));--orb-a:var(--rooted-ai-neon-orb-a,var(--rooted-ai-view-orb-a,#e0249a));--orb-b:var(--rooted-ai-neon-orb-b,var(--rooted-ai-view-orb-b,#ffb3e1));--orb-c:var(--rooted-ai-neon-orb-c,var(--rooted-ai-view-orb-c,#7a12c9));--orb-size:30px;--vw-accent-ink:var(--rooted-ai-neon-accent-ink,var(--rooted-ai-view-accent-ink,#fff));--vw-grad-a:var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#c51fd6));--vw-grad-b:var(--rooted-ai-neon-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#e0249a))));color-scheme:dark}
-html[data-ai-style=neon] body.vw-on #vwRoot{background:radial-gradient(120% 46% at 30% -6%,#c51fa0 0,#6a1474 30%,transparent 62%),var(--vw-bg);border-radius:36px;overflow:hidden;border:1px solid #ffffff1a;box-sizing:border-box}
+html[data-ai-style=neon] body.vw-on #vwRoot{background:radial-gradient(120% 46% at 30% -6%,#c51fa0 0,#6a1474 30%,transparent 62%),var(--vw-bg);border-radius:18px;overflow:hidden;border:1px solid #ffffff1a;box-sizing:border-box}
 html[data-ai-style=neon] body.vw-on:not(.vw-empty) #vwRoot{background:radial-gradient(90% 22% at 50% -4%,#7a1a6e 0,transparent 70%),var(--vw-bg)}
 html[data-ai-style=neon] body.vw-on .vw-main{padding:0}
 html[data-ai-style=neon] body.vw-on .vw-bar{display:flex;align-items:center;gap:8px;height:64px;flex:none;padding:6px 12px 0 10px}
@@ -194,3 +194,9 @@ html[data-ai-style=neon] body.vw-on .model-popover .picker-temp:hover{background
 html[data-ai-style=neon] body.vw-on .model-popover .manage-models:hover{background:#f1e6f6}
 html[data-ai-style=neon] body.vw-on #composer .rooted-select-trigger{height:28px;padding:0 9px;gap:5px;font-size:12px}
 html[data-ai-style=neon] body.vw-on #composer .rooted-select-trigger::before{width:12px;height:12px;-webkit-mask-size:12px}
+
+/* 8.9.10.2 · corners: the window region (ai_panel_geometry.h) has no anti-aliasing.
+   Same radius as the region; the pixels between the region stair and the CSS
+   curve take the rim colour, so the stair reads as part of the 1px edge. */
+html[data-ai-style=neon] body.vw-on.vw-float{background:color-mix(in srgb,var(--vw-bg),#fff 10%)}
+html[data-ai-style=neon] body.vw-on.vw-float #vwRoot{border-color:color-mix(in srgb,var(--vw-bg),#fff 10%)}

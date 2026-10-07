@@ -70,7 +70,16 @@ class AiStyles(unittest.TestCase):
         self.assertIn("'ai-views.js'", build)
         shell = read("src/shell.cc")
         self.assertIn("AIPanelLayoutFor(RootedStorage::Setting(\"aiChatStyle\"))", shell)
-        self.assertIn("CreateRoundRectRgn(0,0,ai_w+1,ai_h+1,radius,radius)", shell)
+        # 8.9.10.2: own row-by-row region (even stairs), overlays rise as a sheet
+        self.assertIn("RootedRoundRegion(ai_w,ai_h,radius,ai_visible_h)", shell)
+        self.assertIn("rooted::AIOverlayRect(content_left,top,content_right,content_bottom,ai_progress)", shell)
+        self.assertNotIn("CreateRoundRectRgn(0,0,ai_w+1,ai_h+1", shell)
+        # the CSS card radius equals the native region radius
+        for s in ["paper", "graphite", "neon", "editorial"]:
+            r = re.search(r'style == "' + s + r'"[^;]*return \{kAIPanelFloat, \d+, \d+, (\d+),', geo)
+            self.assertTrue(r, s)
+            css = read("ui-source/ai-style-" + s + ".css")
+            self.assertRegex(css, r"html\[data-ai-style=" + s + r"\] body\.vw-on #vwRoot\{[^}]*border-radius:" + r.group(1) + "px", s)
         # the views move existing controls; they never create a second send/prompt
         for i in ["prompt", "send", "composer", "conversation", "closeAI"]:
             self.assertNotIn('id: "' + i + '"', views)
