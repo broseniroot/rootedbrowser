@@ -21,10 +21,13 @@ struct AIPanelLayout {
 inline AIPanelLayout AIPanelLayoutFor(const std::string& style) {
   // 8.9.10.1: every card rises from below the content edge like «Неон» — the
   // old 28 px lift popped the card in at full size and read as a glitch.
-  if (style == "paper" || style == "graphite") return {kAIPanelFloat, 400, 640, 22, 16, true};
-  if (style == "neon") return {kAIPanelFloat, 390, 720, 36, 16, true};
-  if (style == "editorial") return {kAIPanelFloat, 380, 680, 30, 16, true};
-  if (style == "glass" || style == "cosmos" || style == "studio") return {kAIPanelOverlay, 0, 0, 0, 0, false};
+  // 8.9.10.2: small radii — a window region has no anti-aliasing, so a big
+  // radius shows a long stair; the CSS card uses the same radius (ai-style-*.css).
+  // Overlays rise over the page as a full-height sheet instead of popping in.
+  if (style == "paper" || style == "graphite") return {kAIPanelFloat, 400, 640, 14, 16, true};
+  if (style == "neon") return {kAIPanelFloat, 390, 720, 18, 16, true};
+  if (style == "editorial") return {kAIPanelFloat, 380, 680, 16, 16, true};
+  if (style == "glass" || style == "cosmos" || style == "studio") return {kAIPanelOverlay, 0, 0, 0, 0, true};
   return {};
 }
 // Floating card in client pixels of the main window. progress 0..1 is the
@@ -42,5 +45,26 @@ inline AIPanelRect AIFloatRect(const AIPanelLayout& l, int left, int top, int ri
   r.y = bottom - m - r.h + static_cast<int>(std::lround((1.0 - p) * rise));
   r.visible_h = (std::max)(0, (std::min)(r.h, bottom - r.y));
   return r;
+}
+// Overlay: the whole content area, rising from below its bottom edge.
+inline AIPanelRect AIOverlayRect(int left, int top, int right, int bottom, double progress) {
+  AIPanelRect r;
+  const double p = (std::max)(0.0, (std::min)(1.0, progress));
+  r.w = (std::max)(0, right - left);
+  r.h = (std::max)(0, bottom - top);
+  r.x = left;
+  r.y = top + static_cast<int>(std::lround((1.0 - p) * r.h));
+  r.visible_h = (std::max)(0, (std::min)(r.h, bottom - r.y));
+  return r;
+}
+// Rounded window region, row by row: a pixel belongs to the card when its
+// centre lies inside the corner circle. Symmetric on all four corners (GDI's
+// CreateRoundRectRgn is off by a pixel on the right/bottom and steps unevenly).
+// Returns how many pixels row `row` (0 = outermost) is inset at radius r.
+inline int AICornerInset(int r, int row) {
+  if (r <= 0 || row < 0 || row >= r) return 0;
+  const double dy = r - (row + 0.5);
+  const double inset = r - std::sqrt((std::max)(0.0, static_cast<double>(r) * r - dy * dy)) - 0.5;
+  return (std::max)(0, static_cast<int>(std::ceil(inset - 1e-9)));
 }
 }  // namespace rooted
