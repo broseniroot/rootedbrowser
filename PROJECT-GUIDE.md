@@ -40,12 +40,13 @@ ROOTED — браузер для **Windows 10/11 x64** на **CEF 144.0.34** (Ch
 | **ИИ-разработчик** (Linux-песочница, без Windows) | правит код, пересобирает UI, гоняет тесты, заливает через ветку `stage/<что>` и PR со squash в `feature/media-codecs`, сверяет файлы по blob sha, записывает сделанное и замечания в `docs/PROJECT-STATUS.md` |
 
 Правила:
-1. **Источник правды — ветка `main` на GitHub** (`psisa398-ai/rootedbrowser`; до 2026-10-04 — `londoroblyat/rootedbrowser`, см. `docs/PROJECT-STATUS.md` §0). Работа идёт в рабочих ветках (тестовая — исправления и фичи, ветка кодеков — H.264/AAC), в `main` — через PR после проверки владельцем; какие ветки есть и как их сливать — [`docs/BRANCHES.md`](docs/BRANCHES.md). Архивы «полного проекта» и `newdesign/*.zip` от прежних работников больше не используются (см. архив).
+1. **Источник правды — ветка `main` на GitHub** (`psisa398-ai/rootedbrowser`; до 2026-10-04 — `londoroblyat/rootedbrowser`, старый адрес перенаправляет). Работа идёт в тестовой ветке `feature/media-codecs` (она же ветка кодеков), в `main` — через PR после проверки владельцем; какие ветки есть и как их сливать — [`docs/BRANCHES.md`](docs/BRANCHES.md). Архивы «полного проекта» и `newdesign/*.zip` от прежних работников больше не используются (см. архив).
 2. **C++ в песочнице не компилируется и не запускается.** Впервые его собирает CI на Windows (`installer.yml`), живое поведение проверяет владелец. В отчётах это всегда пишется явно.
-3. Замечания владельца → запись в `docs/PROJECT-STATUS.md` §0 (подробно — `docs/feedback/<версия>/`, скриншоты рядом) → исправления **только по команде владельца** → тесты → `stage/<что>` → PR → squash в `feature/media-codecs` → сверка blob sha → запись в `docs/PROJECT-STATUS.md`.
-4. После любой правки `app/ui-source/` запускать `build.py`. Сгенерированные файлы коммитятся вместе с исходниками.
-5. Новые фичи с API (команды агента, методы модулей) — через контракт `app/api/rooted-api.source.json`. `build.py` сам проверяет и генерирует каталог, справку и заголовки.
-6. Всё, что узнаёт ИИ о браузере, берётся из `app/docs/browser-help.source.json`. Фичу обновлять вместе со справкой, иначе ИИ в чате ответит «не знаю».
+3. Каждая сборка для владельца — с поднятой версией в `app/src/version.h` (установщик обновляет только на версию выше).
+4. Замечания владельца → запись в `docs/PROJECT-STATUS.md` §0 (подробно — `docs/feedback/<версия>/`, скриншоты рядом) → исправления **только по команде владельца** → тесты → `stage/<что>` → PR → squash в `feature/media-codecs` → сверка blob sha → запись в `docs/PROJECT-STATUS.md`.
+5. После любой правки `app/ui-source/` запускать `build.py`. Сгенерированные файлы коммитятся вместе с исходниками.
+6. Новые фичи с API (команды агента, методы модулей) — через контракт `app/api/rooted-api.source.json`. `build.py` сам проверяет и генерирует каталог, справку и заголовки.
+7. Всё, что узнаёт ИИ о браузере, берётся из `app/docs/browser-help.source.json`. Фичу обновлять вместе со справкой, иначе ИИ в чате ответит «не знаю».
 
 ---
 
@@ -76,11 +77,11 @@ python app/tests/run_revision_checks.py --group offline  # все *.py и *.mjs 
 python app/tests/run_revision_checks.py --group browser  # *_browser.mjs + phase6_visual_qa в Chromium
 ```
 
-- Ожидаемо сейчас (8.9.9.9, песочница 2026-10-06): давние падения офлайн-группы — `bugs_r8955_offline`, `import_cookies_offline`, `import_metadata_offline`, `installer_iss_offline`, `installer_stage1_offline`, `password_registration_offline`; остальное зелёное. Подробная таблица — `docs/PROJECT-STATUS.md` §4.
+- Сейчас (8.9.9.9, песочница 2026-10-06) в офлайн-группе падают 6 тестов: `bugs_r8955_offline`, `import_cookies_offline`, `import_metadata_offline`, `installer_iss_offline`, `installer_stage1_offline`, `password_registration_offline`. **`bugs_r8955_offline`, `installer_iss_offline`, `installer_stage1_offline` не записаны в `known_failures.txt`, поэтому группа красная** — их нужно обновить или записать с причиной. Подробно — `docs/PROJECT-STATUS.md` §4.
 - `known_failures.txt` — устаревшие тесты. Они запускаются и попадают в отчёт, но группу валит только **новое** падение. Строку убирать, как только тест обновлён.
 - Если падают `generated_resources_offline` / `regression_api_contract` / `run_api_checks`, значит, не перезапущен `build.py`.
-- Главные проверки текущей ревизии: `app/tests/bugs_r8955_offline.py` (по пунктам баг-репорта и хотфиксам) и `app/tests/installer_stage1_offline.py`.
-- CI: `.github/workflows/checks.yml` на каждый пуш в `main` гоняет build.py (проверка, что generated-файлы закоммичены) и все три группы.
+- Проверки последних версий: `app/tests/bugs_r8999_offline.py` (пункты `BUGS-8.9.9.8.md`), `app/tests/ai_styles_offline.py` (виды ИИ-чата). Для каждого нового баг-репорта — свой `bugs_<версия>_offline.py`.
+- CI: `.github/workflows/checks.yml` на пуш в `main` и на любой pull request гоняет build.py (проверка, что generated-файлы закоммичены) и все три группы. Сборка `rooted.exe` и установщика — `installer.yml` (Windows).
 - Результаты прогонов пишутся в `app/verification/` (в git не нужны).
 
 Что тесты **не** покрывают: компиляцию C++, Win32/CEF-поведение (окна, DWM, панель задач, реестр), живые ИИ-провайдеры, MCP-серверы, импорт из реальных браузеров. Это проверяется на Windows вручную, список — в `docs/PROJECT-STATUS.md` §5.
@@ -100,10 +101,13 @@ python app/tests/run_revision_checks.py --group browser  # *_browser.mjs + phase
 │   ├── AI-CHAT-STYLES-PLAN.md, SYSTEM-PAGES-REDESIGN-PLAN.md, *-PLAN.md, *-ANALYSIS.md ← планы и разборы по темам
 │   ├── BUGS-8.9.9.8.md     ← прошлый баг-репорт (закрыт в 8.9.9.9)
 │   ├── feedback/<версия>/  ← замечания владельца по сборке + скриншоты (.svg с картинкой внутри)
-│   └── archive/            ← «было, но не актуально»
+│   ├── archive/            ← «было, но не актуально» (в т.ч. записи по версиям 8.9.6.0–8.9.9.8)
+│   └── reports/, revisions/, notes/, drafts/ ← старьё r8933–r8955 (на него ссылаются комментарии в коде и тестах; не опираться)
 ├── reports/                ← старые баг-репорты r8949–r8955 и отчёт исправлений (закрыты)
-├── tools/                  ← make_icons.py, stage_installer.py, installer_paths.py, installer-runtime.json
-├── .github/workflows/      ← CI
+├── installer/              ← установщик Inno Setup: rooted.iss, code/*.pas, lang/, tests/
+├── tools/                  ← build_installer.ps1, stage_installer.py, installer_paths.py, installer-runtime.json, make_icons.py, patch_history.py;
+│                             ci/ (шаги CI), codec/ (кодеки), stt/ (распознавание речи), windows/ (PowerShell-утилиты)
+├── .github/workflows/      ← CI: checks.yml, installer.yml
 └── app/                    ← весь браузер
     ├── CMakeLists.txt  rooted.rc  rooted.manifest  rooted.ico (исходный рисунок лого)
     ├── icons/              ← rooted-logo.ico.b64 (кастомный логотип текстом)
@@ -111,6 +115,7 @@ python app/tests/run_revision_checks.py --group browser  # *_browser.mjs + phase
     ├── ui-source/          ← исходники интерфейса — ПРАВИТЬ ЗДЕСЬ (§7)
     ├── ui/                 ← сгенерированный интерфейс (build.py), в git; руками не править
     ├── mcp/                ← свои MCP-серверы (steam-mcp.mjs, zcode-mcp.mjs)
+    ├── stt/                ← rooted_stt.exe (whisper.cpp) — локальная расшифровка голосового ввода
     ├── transfer-extension/ ← расширение переноса cookies/паролей для Chrome/Edge/Яндекса
     ├── api/                ← контракт API: rooted-api.source.json (правится) → catalog + lock (генерируются)
     ├── docs/               ← справочники Module/Automation/Design API, browser-help, JSON-схемы, примеры тем
