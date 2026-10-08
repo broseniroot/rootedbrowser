@@ -143,7 +143,7 @@ class BandAnalyzer {
   static constexpr double kRelease = 0.2;     // dB per frame (~6 dB/s at 30 frames/s)
   static constexpr double kGate = -90.0;      // loudest band below → silence
 
-  // OWNER-REQUESTS-8.9.10.6 §4: overall loudness for «Учитывать громкость».
+  // OWNER-REQUESTS-8.9.10.6 §4: overall loudness — the bars always follow it.
   // RMS of the whole window, −50…−6 dBFS → 0..1, attack ~50 ms / release
   // ~300 ms at ~30 frames/s. The bands above keep their AGC («form»); app.js
   // scales the height by this level («size») only when the user asks for it.

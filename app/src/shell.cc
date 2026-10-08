@@ -3036,18 +3036,13 @@ void RootedShell::SendTabsState() {
   json += RootedAudioVizFadeId(RootedStorage::Setting("audioVizFade"));
   json += "\",\"audioVizFadeStrength\":";
   json += RootedAudioVizFadeStrength(RootedStorage::Setting("audioVizFadeStrength"));
-  // OWNER-REQUESTS-8.9.10.6 §3/§4: "" / -1 = not set by the user (theme decides).
+  // OWNER-REQUESTS-8.9.10.6 §3: "" = not set by the user (theme decides).
   json += ",\"audioVizRound\":\"";
   json += RootedAudioVizRoundId(RootedStorage::Setting("audioVizRound"));
-  json += "\",\"audioVizVolume\":";
-  const std::string viz_volume = RootedAudioVizVolume(RootedStorage::Setting("audioVizVolume"));
-  json += viz_volume.empty() ? "-1" : viz_volume;
-  const bool win_volume = RootedStorage::Setting("audioVizWinVolume") != "0";
-  json += ",\"audioVizWinVolume\":";
-  json += win_volume ? "true" : "false";
-  json += "}";
+  json += "\"}";
   PushEvent(json);
-  RootedAudioVisualizerUseWindowsVolume(audio_viz && win_volume);
+  // The bars always follow the loudness, the Windows volume included (no setting).
+  RootedAudioVisualizerUseWindowsVolume(audio_viz);
   // Tab mode: only the active, audible tab runs its page analyser. Calling
   // __rootedVizTap(1) again is a no-op, and it re-arms after a reload.
   int64_t tap = 0;

@@ -41,10 +41,8 @@ window.__rootedEvent = function (json) {
     state.audioVizOrder = ["inner", "outer", "ltr", "rtl", "center"].includes(ev.audioVizOrder) ? ev.audioVizOrder : "inner";
     state.audioVizFade = ["out", "in", "none", "mid", "ends", "level"].includes(ev.audioVizFade) ? ev.audioVizFade : "out";
     state.audioVizFadeStrength = Number.isFinite(ev.audioVizFadeStrength) ? Math.max(0, Math.min(100, ev.audioVizFadeStrength)) : 70;
-    // "" / null = not set by the user: the theme (--rooted-audio-viz-round / -volume) decides.
+    // "" = not set by the user: the theme (--rooted-audio-viz-round) decides.
     state.audioVizRound = ["none", "top", "both"].includes(ev.audioVizRound) ? ev.audioVizRound : "";
-    state.audioVizVolume = Number.isFinite(ev.audioVizVolume) && ev.audioVizVolume >= 0 ? Math.min(100, ev.audioVizVolume) : null;
-    state.audioVizWinVolume = ev.audioVizWinVolume !== false;
     if (state.audioVizScope === "tab") { const a = state.tabs.find((t) => t.id === state.active); if (!a || !a.audible || a.muted) window.RootedAudioViz?.frame([]); }
     for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id)) closingTabIds.delete(id);
     scheduleRender();
@@ -799,7 +797,7 @@ window.RootedAudioViz=(()=>{
  const canvases=[mk('audio-viz-left'),mk('audio-viz-right')],single=mk('audio-viz-single'),all=[...canvases,single];
  const ID=/^[a-z0-9][a-z0-9_-]{0,31}$/,PLACEMENTS=['sides','left','right','under','behind'];
  let target=[],levels=[],lastFrame=0,raf=0,cfgAt=0,cfgSig='',layoutSig='',level=1,win=1;
- let cfg={style:'',color:'#7ee0b0',placement:'sides',width:180,gap:8,height:0,opacity:1,step:4,bar:2,round:'',radius:3,volume:null};
+ let cfg={style:'',color:'#7ee0b0',placement:'sides',width:180,gap:8,height:0,opacity:1,step:4,bar:2,round:'',radius:3};
  const custom=new Map(),subs=new Set();
  const enabled=()=>state.audioViz!==false&&tabMotion()&&!verticalTabs();
  const num=(cs,name,def,lo,hi)=>{const v=parseFloat(cs.getPropertyValue(name));return Number.isFinite(v)?Math.max(lo,Math.min(hi,v)):def;};
@@ -811,7 +809,7 @@ window.RootedAudioViz=(()=>{
   cfg={style:str(cs,'--rooted-audio-viz-style').toLowerCase(),color:str(cs,'--rooted-audio-viz-color')||accent,placement:PLACEMENTS.includes(placement)?placement:'sides',
    width:num(cs,'--rooted-audio-viz-width',180,24,600),gap:num(cs,'--rooted-audio-viz-gap',8,0,64),height:num(cs,'--rooted-audio-viz-height',0,0,96),
    opacity:num(cs,'--rooted-audio-viz-opacity',placement==='behind'?.22:1,0,1),step:num(cs,'--rooted-audio-viz-step',4,1,32),bar:num(cs,'--rooted-audio-viz-bar',2,1,32),
-   round:['none','top','both'].includes(str(cs,'--rooted-audio-viz-round'))?str(cs,'--rooted-audio-viz-round'):'',radius:num(cs,'--rooted-audio-viz-radius',3,0,32),volume:num(cs,'--rooted-audio-viz-volume',null,0,100)};
+   round:['none','top','both'].includes(str(cs,'--rooted-audio-viz-round'))?str(cs,'--rooted-audio-viz-round'):'',radius:num(cs,'--rooted-audio-viz-radius',3,0,32)};
   for(const c of all){const own=getComputedStyle(c);c._color=str(own,'--rooted-audio-viz-color')||cfg.color;c._alpha=num(own,'--rooted-audio-viz-opacity',cfg.opacity,0,1);}
   const sig=[cfg.placement,cfg.width,cfg.gap,cfg.height].join('|');if(sig!==cfgSig){cfgSig=sig;return true;}return false;
  }
@@ -842,12 +840,10 @@ window.RootedAudioViz=(()=>{
  const vizOrder=()=>state.audioVizOrder||'inner',vizFade=()=>state.audioVizFade||'out',vizStrength=()=>Number.isFinite(state.audioVizFadeStrength)?state.audioVizFadeStrength/100:.7;
  // «Скругление» (audioVizRound) of «Полоски»/«Столбики»: user setting > theme > none.
  const vizRound=()=>state.audioVizRound||cfg.round||'none';
- // «Учитывать громкость» (audioVizVolume, 0..1): user setting > theme > 0 (the old look).
- const vizVolume=()=>(Number.isFinite(state.audioVizVolume)?state.audioVizVolume:Number.isFinite(cfg.volume)?cfg.volume:0)/100;
  // Loudness 0..1 of the frame: level from audio_visualizer.cc / the page analyser × Windows volume.
- const vizLevel=()=>Math.max(0,Math.min(1,level*(state.audioVizWinVolume!==false?win:1)));
- // Height = form (per-band AGC) × size: 1 − s + s × L, L floored at 28 % so quiet sound keeps moving.
- const vizSize=()=>{const s=vizVolume();return s?1-s+s*Math.max(.28,vizLevel()):1;};
+ const vizLevel=()=>Math.max(0,Math.min(1,level*win));
+ // Height = form (per-band AGC) × loudness, floored at 28 % so quiet sound keeps moving. Always on.
+ const vizSize=()=>Math.max(.28,vizLevel());
  // A bar with the current rounding: radius = min(w/2, h/2, --rooted-audio-viz-radius (3 px) × dpr).
  // mode top = only the upper end («Полоски» grow from the centre: their upper end), both = capsules.
  function barRect(g,x,y,w,h,mode,dpr){
@@ -918,7 +914,7 @@ window.RootedAudioViz=(()=>{
   const s=custom.get(id);
   if(!s){(BUILTIN[id]||BUILTIN.bars)(g,W,H,side,dpr,color);return;}
   try{s.draw(g,{width:W,height:H,dpr,side:side===0?'left':'right',levels:levels.slice(),bands:target.slice(),color,time,at:(k,count)=>at(k,count,side),fade:(k,count)=>fadeT(k,count,side),alpha:(k,count)=>fadeA(k,count,side),fadeStrength:Math.round(vizStrength()*100),order:vizOrder(),fadeMode:vizFade(),fullHeight:fullHeight(),step:cfg.step,bar:cfg.bar,placement:cfg.placement,
-   round:vizRound(),radius:cfg.radius,drawBar:(x,y,w,h)=>barRect(g,x,y,w,h,'',dpr),roundRect:(x,y,w,h,mode)=>barRect(g,x,y,w,h,['none','top','both'].includes(mode)?mode:vizRound(),dpr),level:vizLevel(),volumeWeight:vizVolume()});s.errors=0;}
+   round:vizRound(),radius:cfg.radius,drawBar:(x,y,w,h)=>barRect(g,x,y,w,h,'',dpr),roundRect:(x,y,w,h,mode)=>barRect(g,x,y,w,h,['none','top','both'].includes(mode)?mode:vizRound(),dpr)});s.errors=0;}
   catch(e){console.warn('RootedAudioViz style "'+id+'" failed',e);if(++s.errors>=3){custom.delete(id);publish();}}
  }
  function draw(now){
@@ -932,7 +928,7 @@ window.RootedAudioViz=(()=>{
    for(const [side,hw] of halves){g.save();if(c===single){const x0=side===0?0:W-hw;g.beginPath();g.rect(x0,0,hw,H);g.clip();g.translate(x0,0);}
     g.globalAlpha=c._alpha??cfg.opacity;g.fillStyle=g.strokeStyle=c._color||cfg.color;paint(g,hw,H,side,dpr,c._color||cfg.color,id,now);g.restore();}}
   for(const c of all)c.classList.toggle('live',alive);
-  if(subs.size){const info={bands:target.slice(),levels:levels.slice(),time:now,live:alive,style:id,level:vizLevel(),volumeWeight:vizVolume()};for(const fn of subs){try{fn(info);}catch(e){console.warn('RootedAudioViz subscriber failed',e);subs.delete(fn);}}}
+  if(subs.size){const info={bands:target.slice(),levels:levels.slice(),time:now,live:alive,style:id};for(const fn of subs){try{fn(info);}catch(e){console.warn('RootedAudioViz subscriber failed',e);subs.delete(fn);}}}
   if(alive||!stale)raf=requestAnimationFrame(draw);else{levels=[];target=[];}
  }
  {const ro=new ResizeObserver(()=>place());ro.observe(bar);ro.observe(wrap);}addEventListener('resize',()=>place(),{passive:true});
@@ -941,8 +937,8 @@ window.RootedAudioViz=(()=>{
   // meta: the audioViz event ({level, win}); frames without them keep the full size.
   frame(bands,meta){
    level=Number.isFinite(meta?.level)?Math.max(0,Math.min(1,meta.level)):1;win=Number.isFinite(meta?.win)?Math.max(0,Math.min(1,meta.win)):1;
-   // Windows volume 0 / muted while «Учитывать громкость» is on: the bars fade out like on silence.
-   if(Array.isArray(bands)&&bands.length&&vizVolume()>0&&state.audioVizWinVolume!==false&&win<=.001)bands=[];
+   // Windows volume 0 / muted: the bars fade out like on silence.
+   if(Array.isArray(bands)&&bands.length&&win<=.001)bands=[];
    if(!enabled()||!Array.isArray(bands)){target=[];if(!raf&&levels.length)raf=requestAnimationFrame(draw);return;}
    if(!levels.length)place();
    target=bands.slice(0,128).map(v=>Math.max(0,Math.min(1,+v||0)));lastFrame=performance.now();if(!bands.length)lastFrame=0;
@@ -960,7 +956,7 @@ window.RootedAudioViz=(()=>{
   unregisterStyle(id){const ok=custom.delete(String(id||'').toLowerCase());if(ok)publish();return ok;},
   styles(){return[...Object.keys(BUILTIN).filter(id=>!custom.has(id)).map(id=>({id,label:LABELS[id],builtin:true})),...[...custom].map(([id,s])=>({id,label:s.label,builtin:false,replaces:!!BUILTIN[id]}))];},
   subscribe(fn){if(typeof fn!=='function')throw new TypeError('subscribe(fn)');subs.add(fn);return()=>subs.delete(fn);},
-  config(){return{...cfg,style:styleId(),setting:state.audioVizStyle||'bars',scope:state.audioVizScope||'browser',order:vizOrder(),fade:vizFade(),fadeStrength:Math.round(vizStrength()*100),round:vizRound(),radius:cfg.radius,volume:Math.round(vizVolume()*100),windowsVolume:state.audioVizWinVolume!==false,fullHeight:fullHeight(),enabled:enabled()};},
+  config(){return{...cfg,style:styleId(),setting:state.audioVizStyle||'bars',scope:state.audioVizScope||'browser',order:vizOrder(),fade:vizFade(),fadeStrength:Math.round(vizStrength()*100),round:vizRound(),radius:cfg.radius,fullHeight:fullHeight(),enabled:enabled()};},
   refresh(){place();}
  });
 })();
