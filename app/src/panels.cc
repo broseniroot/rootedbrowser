@@ -323,7 +323,7 @@ void RootedRevealClip(HWND hwnd,double p,bool at_rest,int dpi,int cache[4],int r
   const auto geo=RootedDesignCurrentGeometry();
   const int x=vertical||geo.tabs_position!="left"?w-rw:0,y=!vertical&&geo.tabs_position=="bottom"?h-rh:0;
   if(cache[0]==x&&cache[1]==y&&cache[2]==rw&&cache[3]==rh)return;
-  HRGN region=radius>0?RootedRoundRegion(rw,rh,radius,rh):::CreateRectRgn(0,0,rw,rh);
+  HRGN region=radius>0?RootedRoundRegion(rw,rh,radius,rh): ::CreateRectRgn(0,0,rw,rh);
   if(!region)return;
   if(x||y)::OffsetRgn(region,x,y);
   if(::SetWindowRgn(hwnd,region,TRUE)){cache[0]=x;cache[1]=y;cache[2]=rw;cache[3]=rh;}
