@@ -298,26 +298,34 @@ void RootedShell::ToolbarMotion(PanelKind kind,bool show){
   if(!show&&!a.active){a.progress=0.0;RootedHideToolbarPopup(hwnd);return;}
   if(a.active)SetTimer(main_window_,0x5251,16,nullptr);
 }
-// 8.9.10.5: one reveal for every chrome dropdown (menu, downloads, shields).
-// The window keeps its full size; a rectangular region grows from the corner
-// next to the toolbar button. At rest (fully open) the region is removed.
+HRGN RootedRoundRegion(int w,int h,int r,int visible_h);  // shell.cc (AI card corners)
+constexpr int kRootedPopupRadiusCss=12;  // menu / downloads / shields corners (CSS px)
+// 8.9.10.5: one reveal for every chrome dropdown (menu, downloads, shields,
+// session strip). The window keeps its full size; a region grows from the
+// corner next to the toolbar button (|vertical|: from the top edge, full width).
+// 8.9.10.6 (owner): the region has the AI card's row-by-row rounded corners
+// (RootedRoundRegion), also at rest, so the page and its wallpaper end exactly
+// at the rounded edge — before, the square window showed outside the CSS
+// corners. radius 0 = square; at rest a square region is removed.
 // |cache| holds the last x/y/w/h so an unchanged region is not set again.
-void RootedRevealClip(HWND hwnd,double p,bool at_rest,int dpi,int cache[4]){
+void RootedRevealClip(HWND hwnd,double p,bool at_rest,int dpi,int cache[4],int radius_css,bool vertical){
   if(!hwnd||!::IsWindow(hwnd))return;
   p=(std::max)(0.0,(std::min)(1.0,p));
-  if(at_rest&&p>=1.0){
+  RECT cr{};::GetClientRect(hwnd,&cr);
+  const int w=(std::max)(1,static_cast<int>(cr.right)),h=(std::max)(1,static_cast<int>(cr.bottom));
+  const int radius=radius_css>0?(std::max)(1,::MulDiv(radius_css,dpi,96)):0;
+  if(at_rest&&p>=1.0&&radius==0){
     if(cache[2]!=-1&&::SetWindowRgn(hwnd,nullptr,TRUE))cache[0]=cache[1]=cache[2]=cache[3]=-1;
     return;
   }
-  RECT cr{};::GetClientRect(hwnd,&cr);
-  const int w=(std::max)(1,static_cast<int>(cr.right)),h=(std::max)(1,static_cast<int>(cr.bottom));
-  const int minw=(std::min)(w,(std::max)(8,::MulDiv(22,dpi,96))),minh=(std::min)(h,(std::max)(8,::MulDiv(16,dpi,96)));
+  const int minw=vertical?w:(std::min)(w,(std::max)(8,::MulDiv(22,dpi,96))),minh=(std::min)(h,(std::max)(vertical?1:8,::MulDiv(vertical?1:16,dpi,96)));
   const int rw=minw+static_cast<int>(std::lround((w-minw)*p)),rh=minh+static_cast<int>(std::lround((h-minh)*p));
   const auto geo=RootedDesignCurrentGeometry();
-  const int x=geo.tabs_position=="left"?0:w-rw,y=geo.tabs_position=="bottom"?h-rh:0;
+  const int x=vertical||geo.tabs_position!="left"?w-rw:0,y=!vertical&&geo.tabs_position=="bottom"?h-rh:0;
   if(cache[0]==x&&cache[1]==y&&cache[2]==rw&&cache[3]==rh)return;
-  HRGN region=::CreateRectRgn(x,y,x+rw,y+rh);
+  HRGN region=radius>0?RootedRoundRegion(rw,rh,radius,rh):::CreateRectRgn(0,0,rw,rh);
   if(!region)return;
+  if(x||y)::OffsetRgn(region,x,y);
   if(::SetWindowRgn(hwnd,region,TRUE)){cache[0]=x;cache[1]=y;cache[2]=rw;cache[3]=rh;}
   else ::DeleteObject(region);
 }
@@ -330,7 +338,7 @@ void RootedShell::ApplyToolbarClip(PanelKind kind){
   auto browser=kind==PanelKind::Downloads?downloads_browser_:shields_browser_;
   if(!browser)return;
   auto& a=toolbar_anim_[kind==PanelKind::Downloads?0:1];
-  RootedRevealClip(browser->GetHost()->GetWindowHandle(),a.progress,!a.active,RootedUiDpi(main_window_),a.clip);
+  RootedRevealClip(browser->GetHost()->GetWindowHandle(),a.progress,!a.active,RootedUiDpi(main_window_),a.clip,kRootedPopupRadiusCss,false);
 }
 void RootedShell::TickToolbarMotion(){
   bool any=false;const ULONGLONG now=GetTickCount64();

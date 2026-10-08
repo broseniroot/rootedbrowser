@@ -59,7 +59,8 @@ int RootedShell::g_pendingImports = 0;
 void RootedPopupWindowInfo(CefWindowInfo& wi,HWND owner,const CefRect& client,bool visible);  // panels.cc
 void RootedPopupRound(HWND hwnd);
 void RootedPopupPlace(HWND owner,HWND hwnd,const CefRect& client);
-void RootedRevealClip(HWND hwnd,double p,bool at_rest,int dpi,int cache[4]);
+void RootedRevealClip(HWND hwnd,double p,bool at_rest,int dpi,int cache[4],int radius_css,bool vertical);
+constexpr int kRootedPopupRadiusCss=12;  // keep equal to panels.cc
 double RootedRevealEase(double t,bool opening);
 
 namespace {
@@ -1665,42 +1666,50 @@ void RootedShell::PositionSessionWindow(){
   // Уход (Восстановить / Не нужно / Esc): окно сворачивается к своему верхнему
   // краю, а полоса в странице прижата к низу окна (common.css banner-out) —
   // она уезжает вверх под край и гаснет. Открытие не меняется.
-  int height=r.height;
-  if(session_motion_to_<=0&&session_motion_progress_<1.0)
-    height=(std::max)(1,static_cast<int>(std::lround(r.height*(std::max)(0.0,session_motion_progress_))));
-  ::SetWindowPos(hwnd,nullptr,r.x,r.y,r.width,height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+  // 8.9.10.6 (owner): like the other chrome popups the window keeps its full
+  // size and the reveal is a window region growing from its top edge
+  // (RootedRevealClip, vertical). No per-frame resize, no content reflow.
+  ::SetWindowPos(hwnd,nullptr,r.x,r.y,r.width,r.height,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
 }
 void RootedShell::BeginSessionMotion(bool show){
   if(!session_browser_||!session_ready_)return;
   // r8955: a docked bar does not dim the page, so no sessionShade events.
-  session_motion_from_=session_motion_progress_;session_motion_to_=show?1.0:0.0;
-  session_motion_duration_=show?340:240;session_motion_started_=GetTickCount64();
-  session_motion_active_=MotionDelay()>0;session_visible_=show;
-  // BUGS-r8954: окно всегда прямоугольное, без региона (см. шапку файла).
+  // 8.9.10.6: same reveal, curves and default duration as menu / downloads.
+  session_motion_duration_=220;
+  auto design=RootedDesignDocument();
+  auto scopes=design?design->GetDictionary("scopes"):nullptr;
+  auto scope=scopes?scopes->GetDictionary("session"):nullptr;
+  auto motion=scope?scope->GetDictionary("panelMotion"):nullptr;
+  if(motion){
+    if(motion->HasKey("duration"))session_motion_duration_=(std::max)(0,(std::min)(3000,motion->GetInt("duration")));
+    if(motion->GetString("mode")=="none")session_motion_duration_=0;
+  }
+  if(MotionDelay()==0)session_motion_duration_=0;
+  session_motion_from_=session_motion_progress_;session_motion_to_=show?1.0:0.0;session_motion_started_=GetTickCount64();
+  session_motion_active_=session_motion_duration_>0;session_visible_=show;
+  PushEventTo(session_browser_,show?"{\"type\":\"panelMotion\",\"show\":true,\"owner\":\"native\"}":"{\"type\":\"panelMotion\",\"show\":false,\"owner\":\"native\"}");
+  HWND hwnd=session_browser_->GetHost()->GetWindowHandle();
   if(!session_motion_active_){
     session_motion_progress_=session_motion_to_;KillTimer(main_window_,0x524F);PositionSessionWindow();
+    RootedRevealClip(hwnd,session_motion_progress_,true,RootedUiDpi(main_window_),session_clip_,0,true);
     if(show)Layout();
-    ::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),show?SW_SHOWNOACTIVATE:SW_HIDE);return;
+    ::ShowWindow(hwnd,show?SW_SHOWNOACTIVATE:SW_HIDE);return;
   }
   PositionSessionWindow();
-  if(show){Layout();::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_SHOWNOACTIVATE);}
-  SetTimer(main_window_,0x524F,8,nullptr);
-  PushEventTo(session_browser_,show?"{\"type\":\"panelMotion\",\"show\":true}":"{\"type\":\"panelMotion\",\"show\":false}");
+  RootedRevealClip(hwnd,session_motion_progress_,false,RootedUiDpi(main_window_),session_clip_,0,true);  // clip before showing
+  if(show){Layout();::ShowWindow(hwnd,SW_SHOWNOACTIVATE);}
+  SetTimer(main_window_,0x524F,16,nullptr);
 }
 void RootedShell::TickSessionMotion(){
-  if(!session_motion_active_)return;
+  if(!session_motion_active_||!session_browser_)return;
   const double span=(std::max)(.001,std::abs(session_motion_to_-session_motion_from_));
-  const ULONGLONG now=GetTickCount64();double t=now<session_motion_started_?0.0:(now-session_motion_started_)/((double)session_motion_duration_*span);
+  const ULONGLONG now=GetTickCount64();double t=now<session_motion_started_?0.0:(now-session_motion_started_)/((double)(std::max)(1,session_motion_duration_)*span);
   t=(std::max)(0.0,(std::min)(1.0,t));
-  const bool opening=session_motion_to_>session_motion_from_;
-  // Opening decelerates (ease-out cubic), closing accelerates back under the
-  // toolbar (ease-in cubic). No overshoot for a docked bar.
-  const double e=opening?(1.0-std::pow(1.0-t,3.0)):(t*t*t);
-  session_motion_progress_=session_motion_from_+(session_motion_to_-session_motion_from_)*e;
-  PositionSessionWindow();
-  // BUGS-r8954: в покое окно тоже прямоугольное — никакого региона.
-  if(t>=1){session_motion_progress_=session_motion_to_;session_motion_active_=false;KillTimer(main_window_,0x524F);PositionSessionWindow();}
-  if(!session_motion_active_&&session_motion_to_<=0&&session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
+  session_motion_progress_=session_motion_from_+(session_motion_to_-session_motion_from_)*RootedRevealEase(t,session_motion_to_>session_motion_from_);
+  HWND hwnd=session_browser_->GetHost()->GetWindowHandle();
+  if(t>=1){session_motion_progress_=session_motion_to_;session_motion_active_=false;KillTimer(main_window_,0x524F);}
+  RootedRevealClip(hwnd,session_motion_progress_,!session_motion_active_,RootedUiDpi(main_window_),session_clip_,0,true);
+  if(!session_motion_active_&&session_motion_to_<=0)::ShowWindow(hwnd,SW_HIDE);
 }
 void RootedShell::ShowSessionPrompt() {
   if(closing_||pending_session_.empty())return;session_visible_=true;
@@ -1708,7 +1717,7 @@ void RootedShell::ShowSessionPrompt() {
   if(session_creating_)return;session_creating_=true;const CefRect rect=SessionRect();CefWindowInfo wi;RootedPopupWindowInfo(wi,main_window_,rect,false);CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("session");std::string url="rooted://app/session.html?count="+std::to_string(pending_session_.size())+"&hosts="+SessionHostsParam(pending_session_);if(CefBrowserHost::CreateBrowser(wi,new SessionClient(this),url,bs,nullptr,nullptr))NoteBrowserCreated();
 }
 void RootedShell::HideSessionPrompt(){if(!session_browser_)return;session_visible_=false;RootedRequestDevToolsLayout(this);BeginSessionMotion(false);FocusContent();}
-void RootedShell::AttachSession(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}session_browser_=browser;session_creating_=false;session_ready_=false;RootedPopupRound(browser->GetHost()->GetWindowHandle());::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
+void RootedShell::AttachSession(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}session_browser_=browser;session_creating_=false;session_ready_=false;session_clip_[0]=session_clip_[1]=session_clip_[2]=session_clip_[3]=-1;RootedPopupRound(browser->GetHost()->GetWindowHandle());::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
 
 void RootedShell::OnSessionClosed(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
@@ -1716,7 +1725,7 @@ void RootedShell::OnSessionClosed(CefRefPtr<CefBrowser> browser) {
     ui_router_->OnBeforeClose(browser);
   }
   session_browser_ = nullptr;
-  session_visible_=false;session_ready_=false;session_motion_active_=false;RootedRequestDevToolsLayout(this);
+  session_visible_=false;session_ready_=false;session_motion_active_=false;session_clip_[0]=session_clip_[1]=session_clip_[2]=session_clip_[3]=-1;RootedRequestDevToolsLayout(this);
   NoteBrowserClosed();
 }
 
@@ -1841,7 +1850,7 @@ void RootedShell::Init(HWND main_window) {
 // 8.9.10.2: rounded region of a floating AI card, visible rows only. Each row
 // is one rectangle inset by rooted::AICornerInset, so the four corners step
 // the same way and follow the CSS border-radius of the card (r = 0: a plain cut).
-static HRGN RootedRoundRegion(int w,int h,int r,int visible_h) {
+HRGN RootedRoundRegion(int w,int h,int r,int visible_h) {
   if(w<=0||h<=0)return nullptr;
   r=(std::max)(0,(std::min)(r,(std::min)(w,h)/2));
   const int vh=(std::max)(0,(std::min)(visible_h,h));
@@ -1986,8 +1995,12 @@ void RootedShell::Layout() {
   if(session_browser_&&(session_visible_||session_motion_active_)){
     auto hwnd=session_browser_->GetHost()->GetWindowHandle();PositionSessionWindow();
     StackSessionWindow();
-    // BUGS-r8954 DO-NOT: никакого SetWindowRgn/региона на session HWND ни в
-    // каком состоянии. Окно прямоугольное, углы прямые (док-панель r8955).
+    // 8.9.10.6: wallpaper offset (as for the menu) and the reveal region.
+    { const CefRect sr=SessionRect(); set_surface_geometry(session_browser_,sr.x,sr.y); }
+    RootedRevealClip(hwnd,session_motion_progress_,!session_motion_active_,RootedUiDpi(main_window_),session_clip_,0,true);
+    // BUGS-r8954 (пересмотрено 8.9.10.6 по просьбе владельца): регион есть
+    // только во время выезда/ухода (прямоугольный, от верхнего края); в покое
+    // он снят — окно прямоугольное, углы прямые (док-панель r8955).
     ::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (downloads_browser_ && downloads_visible_) {
@@ -2007,7 +2020,7 @@ void RootedShell::Layout() {
     // continuous photo/video background could not line up with the window.
     set_surface_geometry(menu_browser_,r.x,r.y);
     // 8.9.10.5 (owner): the same native reveal as downloads/shields (panels.cc RootedRevealClip).
-    RootedRevealClip(hwnd,menu_motion_progress_,!menu_motion_active_,RootedUiDpi(main_window_),menu_clip_);::ShowWindow(hwnd,menu_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
+    RootedRevealClip(hwnd,menu_motion_progress_,!menu_motion_active_,RootedUiDpi(main_window_),menu_clip_,kRootedPopupRadiusCss,false);::ShowWindow(hwnd,menu_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(menu_browser_)::ShowWindow(menu_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (overlay_browser_ && overlay_visible_) {
     RootedPopupPlace(main_window_,overlay_browser_->GetHost()->GetWindowHandle(),CenteredRect(460,overlay_height_css_));
@@ -2149,7 +2162,7 @@ void RootedShell::TickMenuMotion(){
     Layout();return;
   }
   // Only the region moves between frames (no full Layout per tick).
-  RootedRevealClip(hwnd,menu_motion_progress_,false,RootedUiDpi(main_window_),menu_clip_);
+  RootedRevealClip(hwnd,menu_motion_progress_,false,RootedUiDpi(main_window_),menu_clip_,kRootedPopupRadiusCss,false);
 }
 void RootedShell::ShowMenu(){if(closing_)return;menu_visible_=true;if(menu_browser_){BeginMenuMotion(true);menu_browser_->GetHost()->SetFocus(true);return;}if(menu_creating_)return;menu_creating_=true;const CefRect rect=MenuRect();CefWindowInfo wi;wi.SetAsChild(main_window_,rect);wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("menu");if(CefBrowserHost::CreateBrowser(wi,new MenuClient(this),"rooted://app/menu.html",bs,nullptr,nullptr))NoteBrowserCreated();}
 void RootedShell::MenuToggle(){if(menu_visible_)HideMenu();else ShowMenu();}

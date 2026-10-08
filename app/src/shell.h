@@ -803,7 +803,8 @@ class RootedShell {
   // BUGS-r8954 DO-NOT: никакого региона/флага на session HWND (см. shell.cc).
   double session_motion_progress_=0.0,session_motion_from_=0.0,session_motion_to_=0.0;
   ULONGLONG session_motion_started_=0;
-  int session_motion_duration_=560;
+  int session_motion_duration_=220;
+  int session_clip_[4]{-1,-1,-1,-1};  // 8.9.10.6: reveal region cache
   int64_t session_placeholder_tab_id_=0;
   CefRefPtr<CefBrowser> menu_browser_;
   bool menu_visible_=false,menu_ready_=false,menu_motion_active_=false;
