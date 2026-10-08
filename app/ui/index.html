@@ -857,6 +857,9 @@
       animation?.cancel?.(); animation = null;
       const body = document.body;
       body.classList.remove("closing", "panel-boot-closed");
+      // 8.9.10.4: in the browser the native window region owns open/close
+      // (panels.cc ToolbarMotion), so the content stays fully painted.
+      if (state?.owner === "native") { body.classList.remove("toolbar-popup-hidden"); return Promise.resolve(); }
       if (!show) { body.classList.add("toolbar-popup-hidden"); return Promise.resolve(); }
       body.classList.remove("toolbar-popup-hidden");
       if (!motionAllowed()) return Promise.resolve();
@@ -931,7 +934,7 @@
     if (e.detail?.type === "panelMotion") motion(!!e.detail.show, e.detail);
     if (e.detail?.type === "toolbarMotion") {
       const {show,serial}=e.detail;
-      motion(!!show).then(()=>{if(!show)R.send({cmd:"toolbarMotionDone",serial});});
+      motion(!!show,e.detail).then(()=>{if(!show)R.send({cmd:"toolbarMotionDone",serial});});
     }
     if (e.detail?.type === "sessionShade") sessionShade(!!e.detail.show);
   });
