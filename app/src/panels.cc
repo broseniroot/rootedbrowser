@@ -427,6 +427,19 @@ std::map<int,std::string> g_download_reasons;
 DownloadClient* DownloadClient::Get(){static CefRefPtr<DownloadClient>* instance=new CefRefPtr<DownloadClient>(new DownloadClient());return instance->get();}
 bool DownloadClient::OnBeforeDownload(CefRefPtr<CefBrowser> browser,CefRefPtr<CefDownloadItem> item,const CefString& name,CefRefPtr<CefBeforeDownloadCallback> cb){
   CEF_REQUIRE_UI_THREAD();const std::string url=item->GetOriginalUrl().ToString();
+  // 8.9.10.1 (owner 2026-10-06): after «Пауза»/«Продолжить» or a network change
+  // (VPN on/off) Chromium determines the target path again and calls
+  // OnBeforeDownload a second time for the SAME item. It used to be taken for a
+  // new download: a new row, a new «name (N)» and ids[] re-pointed, so the old
+  // row froze on «Нет ответа». A known item keeps its row, path and file.
+  if(auto known=ids.find(item->GetId());known!=ids.end()){
+    const int id=known->second;auto old=paths.find(id);
+    if(old!=paths.end()&&!old->second.empty()){
+      if(browser)sources[id]=browser->GetIdentifier();
+      g_download_moved[id]={item->GetReceivedBytes(),DownloadNowMs()};
+      cb->Continue(old->second,false);return true;
+    }
+  }
   // «Повторить» from scratch (Restart): same row, same file, no dialog.
   int id=0;std::filesystem::path path;std::error_code ec;
   auto again=restarts_.find(url);
