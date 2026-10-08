@@ -852,6 +852,18 @@
       target.classList.toggle("panel-closing", !!state.active && !show);
       return Promise.resolve();
     }
+    if (motionScope() === "downloadsPopup" || motionScope() === "shieldsPopup") {
+      // 8.9.10.3: see common.css body.toolbar-popup-hidden.
+      animation?.cancel?.(); animation = null;
+      const body = document.body;
+      body.classList.remove("closing", "panel-boot-closed");
+      if (!show) { body.classList.add("toolbar-popup-hidden"); return Promise.resolve(); }
+      body.classList.remove("toolbar-popup-hidden");
+      if (!motionAllowed()) return Promise.resolve();
+      const parts = [...body.children].filter((n) => n.id !== "rooted-design-background" && !/^(SCRIPT|STYLE|TEMPLATE)$/.test(n.tagName));
+      const runs = parts.map((n) => n.animate([{ opacity: 0, transform: "translate3d(0,-6px,0)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(.22,1,.36,1)" }));
+      return Promise.all(runs.map((a) => a.finished)).then(() => {}).catch(() => {});
+    }
     const markDirection = () => { target.classList.add("panel-moving"); target.classList.toggle("panel-opening", show); target.classList.toggle("panel-closing", !show); };
     const clearDirection = () => { target.classList.remove("panel-moving", "panel-opening", "panel-closing"); };
     if (animation && animation.playState !== "finished" && animation.playState !== "idle" && animation.__rootedShow !== show) {
