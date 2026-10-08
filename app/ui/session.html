@@ -1522,7 +1522,7 @@ kbd.search-shortcut{margin-left:auto;padding:1px 6px;border:1px solid var(--line
 @view-transition{navigation:auto}
 @media (prefers-reduced-motion:reduce){@view-transition{navigation:none}}
 .sidebar{view-transition-name:rooted-sidebar}
-.page-main{view-transition-name:rooted-page}
+html.vt-capture .page-main{view-transition-name:rooted-page}
 html.vt-glide .nav-link[aria-current="page"] .nav-glow{view-transition-name:rooted-nav-glow}
 ::view-transition-old(root),::view-transition-new(root){animation:none}
 ::view-transition-group(rooted-sidebar){animation:none}
@@ -2278,7 +2278,7 @@ html[data-ui="v2"] .rooted-choice>button:disabled:not([aria-checked="true"]){opa
 html[data-ui="v2"] .appearance-control{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
 
 /* ---------- Чекбоксы как в Untitled UI ---------- */
-html[data-ui="v2"] .page-main input[type="checkbox"]:not(.rooted-select-native){appearance:none;flex:none;width:18px;height:18px;margin:0;border:1px solid var(--control-line);border-radius:5px;background:var(--bg);display:inline-grid;place-items:center;transition:background-color var(--v2-fast) var(--v2-ease),border-color var(--v2-fast) var(--v2-ease)}
+html[data-ui="v2"] .page-main input[type="checkbox"]:not(.rooted-select-native){appearance:none;flex:none;width:18px;height:18px;min-width:18px;min-height:18px;margin:0;padding:0;box-sizing:border-box;border:1px solid var(--control-line);border-radius:5px;background:var(--bg);display:inline-grid;place-items:center;transition:background-color var(--v2-fast) var(--v2-ease),border-color var(--v2-fast) var(--v2-ease)}
 html[data-ui="v2"] .page-main input[type="checkbox"]:checked{background:var(--accent);border-color:var(--accent)}
 html[data-ui="v2"] .page-main input[type="checkbox"]:checked:after{content:"";width:9px;height:5px;margin-top:-2px;border:2px solid var(--accent-ink);border-top:0;border-right:0;transform:rotate(-45deg)}
 html[data-ui="v2"] .page-main input[type="checkbox"]:focus-visible{outline:0;box-shadow:var(--v2-ring)}
@@ -3488,6 +3488,15 @@ html[data-ui="v2"] .date-field .rooted-select{min-width:170px}
       target.classList.toggle("panel-closing", !!state.active && !show);
       return Promise.resolve();
     }
+    if (motionScope() === "menu" && state?.owner === "native") {
+      // 8.9.10.5 (owner): the menu window is revealed natively like downloads /
+      // shields (shell.cc RootedRevealClip); the page itself stays still.
+      animation?.cancel?.(); animation = null;
+      target.style.willChange = ""; target.style.animation = "";
+      document.body.classList.remove("closing", "panel-boot-closed");
+      target.classList.remove("panel-moving", "panel-opening", "panel-closing");
+      return Promise.resolve();
+    }
     if (motionScope() === "downloadsPopup" || motionScope() === "shieldsPopup") {
       // 8.9.10.3: see common.css body.toolbar-popup-hidden.
       animation?.cancel?.(); animation = null;
@@ -3564,6 +3573,18 @@ html[data-ui="v2"] .date-field .rooted-select{min-width:170px}
   R.getPreferences = () => ({ ...prefs });
   R.refreshPreferences = refresh;
   R.panelMotion = motion;
+  // 8.9.10.5: a view-transition-name on .page-main makes it a backdrop root, so
+  // «Размывать фон под панелями» blurred only the sidebar (its own name is on
+  // itself) and none of the cards inside the page. The names are now set only
+  // while a section-switch transition captures/animates (common.css html.vt-capture).
+  addEventListener("pageswap", (e) => { if (e.viewTransition) document.documentElement.classList.add("vt-capture"); });
+  addEventListener("pagereveal", (e) => {
+    const html = document.documentElement;
+    if (!e.viewTransition) { html.classList.remove("vt-capture"); return; }
+    html.classList.add("vt-capture");
+    e.viewTransition.finished.finally(() => html.classList.remove("vt-capture"));
+  });
+  addEventListener("pageshow", (e) => { if (e.persisted) document.documentElement.classList.remove("vt-capture"); });
   apply(prefs);
   addEventListener("rooted-native", (e) => {
     if (e.detail?.type === "settingsChanged") refresh();
