@@ -357,6 +357,19 @@ function toolKindTitle(kind) {
     while(cursor){const next=cursor.nextSibling;cursor.remove();cursor=next;}
     el._blocks=signatures;
   }
+  // 8.9.10.1 (owner notes 8.9.9.9 §2): «Thinking» text reveals smoothly too.
+  // Only the appended part is wrapped (word spans fade in, CSS .w-in); the
+  // same setting and reduced motion apply. A finished block becomes plain text.
+  function fillThinking(box,live){
+    const body=box.lastChild,text=box._text||"";if(!box.open||!body)return;
+    const had=body._thinkingText;
+    if(had===text)return;
+    if(!live||motionOff()||!smoothWords()||had===undefined||!text.startsWith(had)){body.textContent=text;body._thinkingText=text;return;}
+    const parts=text.slice(had.length).split(/(\s+)/),f=document.createDocumentFragment();
+    for(const part of parts){if(!part)continue;if(/^\s+$/.test(part)){f.append(part);continue;}
+      const w=document.createElement("span");w.className="w-in";w.textContent=part;f.append(w);}
+    body.append(f);body._thinkingText=text;
+  }
   const jobs=new Map();let worker=null,workerFailed=false,serial=0;
   function fallback(el,text,done){
     const run=()=>{if(el._proseWanted!==text)return;applyHTML(el,md.render(text));done?.();};
@@ -441,16 +454,29 @@ function toolKindTitle(kind) {
   const toolGlyphs={memory:'M4 4h16v16H4zM8 4v16M11 8h5M11 12h5',read:'M3 5h18v14H3zM7 9h10M7 13h6',act:'m9 3 9 10-5 1-2 5z',ask:'M5 4h14v12H9l-4 4zM9 8h6M9 12h3'};
   function glyph(name){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');p.setAttribute('d',toolGlyphs[name.startsWith('memory')?'memory':name==='askUser'?'ask':['click','fill','select','navigate','openTab','removeElement','setStyles'].includes(name)?'act':'read']);svg.append(p);return svg;}
   function toolHeading(row,name,records){
-    const last=records.at(-1),pending=records.some(m=>m.pending),failed=records.some(m=>m.error),sum=row.querySelector('summary');
+    const last=records.at(-1),pending=records.some(m=>m.pending),failed=records.some(m=>m.error||closeTabRefusedAll(m)),sum=row.querySelector('summary');
     row.classList.toggle('failed',failed);sum.replaceChildren();
     const icon=document.createElement('span'),title=document.createElement('span'),meta=document.createElement('span'),state=document.createElement('span');
     icon.className='tool-icon';icon.append(glyph(name));title.className='tool-title';title.textContent=names[name]||name;
     const arg=argumentsLabel(name,last?.args);sum.title=(names[name]||name)+(arg?' · '+arg:'');
-    meta.className='tool-meta';meta.textContent=pending?'В работе':failed?'Ошибка':duration(last?.durationMs||0);state.className='tool-state';state.setAttribute('aria-label',pending?'Выполняется':failed?'Ошибка':'Завершено');
+    meta.className='tool-meta';meta.textContent=pending?'В работе':failed?(records.some(m=>m.error)?'Ошибка':'Не закрыто'):duration(last?.durationMs||0);state.className='tool-state';state.setAttribute('aria-label',pending?'Выполняется':failed?'Ошибка':'Завершено');
     // v6.6 drill-down: quote this single call into the composer without expanding it.
     const ask=document.createElement('button');ask.type='button';ask.className='tool-ask';ask.textContent='Спросить';ask.title='Спросить про этот вызов';ask.setAttribute('aria-label','Спросить про вызов: '+(names[name]||name));
     ask.onclick=e=>{e.preventDefault();e.stopPropagation();row.dispatchEvent(new CustomEvent('rooted-ask-tool',{bubbles:true,detail:{name,title:names[name]||name,records:row.records?.length?row.records:records}}));};
     sum.append(icon,title,meta,state,ask);
+  }
+  // 8.9.10.1 (owner notes 8.9.9.9 §4): closeTab refusals are shown as refusals
+  // with the reason, never as «Результат получен».
+  const CLOSE_REASONS=[[/^missing/,'вкладки уже нет'],[/^not opened by the agent/,'вкладку открыли вы, а не агент; закрыть можно по вашей прямой просьбе'],[/^opened by another chat/,'вкладку открыла задача другого чата; закрыть можно по вашей прямой просьбе'],[/^opened by another task/,'вкладка другой задачи (подагента)'],[/handoff/,'вкладка передана вам: агент её не закрывает'],[/marked keep/,'вкладка отмечена «оставить»'],[/modified locally/,'на странице есть ваши изменения'],[/agent acted/,'на вкладке заполненная форма, корзина или результат']];
+  function closeReason(r){const t=String(r||'');for(const [re,ru] of CLOSE_REASONS)if(re.test(t))return ru;return t||'причина не указана';}
+  function closeTabRefusedAll(m){const d=m&&m.name==='closeTab'&&!m.pending&&!m.error&&m.data;return !!d&&typeof d==='object'&&!(d.closed||[]).length&&((d.refused||[]).length+(d.kept||[]).length)>0;}
+  function closeTabSummary(d){
+    const out=[],closed=d.closed||[],refused=d.refused||[],kept=d.kept||[];
+    if(closed.length)out.push((closed.length===1?'Закрыта вкладка ':'Закрыты вкладки ')+closed.join(', ')+'.');
+    for(const x of refused)out.push('Вкладка '+x.tabId+' не закрыта: '+closeReason(x.reason)+'.');
+    for(const x of kept)out.push('Вкладка '+x.tabId+' оставлена открытой: '+closeReason(x.reason)+'.');
+    if(!out.length)out.push(d.note==='This task has no open agent tabs'?'У задачи нет открытых вкладок.':'Ни одна вкладка не закрыта.');
+    return out;
   }
   function friendlyTool(m){
     const box=document.createElement('div');box.className='tool-friendly';const a=m.args||{},d=m.data||{};
@@ -460,7 +486,8 @@ function toolKindTitle(kind) {
     if(m.error){line(cut(d.error?.message||d.error||d.message||'Не удалось завершить действие.'));}
     else {
       const confirmations={memoryWrite:'Заметка сохранена в памяти диалога.',memoryRead:'Получено содержимое заметки.',memoryList:'Доступные файлы памяти.',askUser:'Ответ получен. Задача может продолжаться.',click:'Инструмент нажатия завершён.',fill:'Инструмент ввода завершён.',navigate:'Переход запрошен.',openTab:'Новая вкладка открыта; загрузка может продолжаться.',screenshot:'Получен снимок страницы.',scroll:'Прокрутка выполнена.',plan:'План задачи обновлён.'};
-      line(confirmations[m.name]||(typeof d==='string'?'Получен ответ инструмента.':'Результат получен.'));
+      if(m.name==='closeTab'&&d&&typeof d==='object'){for(const t of closeTabSummary(d))line(t,closeTabRefusedAll(m)?'result-refused':'');}
+      else line(confirmations[m.name]||(typeof d==='string'?'Получен ответ инструмента.':'Результат получен.'));
     }
     const dl=document.createElement('dl'),field=(label,value)=>{if(value===undefined||value===null||value==='')return;const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=cut(value,300);dl.append(dt,dd);};
     if(a.name)field('Файл',a.name);if(a.url||d.url)field('Адрес',a.url||d.url);if(a.selector)field('Элемент',a.selector);else if(a.id!==undefined)field('Элемент','№ '+a.id);
@@ -474,9 +501,9 @@ function toolKindTitle(kind) {
     const plan=a.steps||a.items||d.plan;
     if(m.name==='plan'&&Array.isArray(plan)){const list=document.createElement('ul');list.className='timeline-checklist';for(const item of plan.slice(0,40)){const li=document.createElement('li');li.textContent=(["done","completed"].includes(item.status)?'✓ ':'○ ')+cut(item.text||item.title||item.step||item,180);list.append(li);}box.append(list);}
     else if(Array.isArray(d.files)){const list=document.createElement('ul');for(const f of d.files.slice(0,8)){const li=document.createElement('li');li.textContent=cut(typeof f==='string'?f:f.name||f.filename||'Файл',120)+(Number.isFinite(f.bytes)?' · '+f.bytes.toLocaleString('ru-RU')+' байт':'');list.append(li);}box.append(list);}
-    let text=typeof d==='string'?d:d.text||d.content||d.answer||d.note;
+    let text=typeof d==='string'?d:d.text||d.content||d.answer||(m.name==='closeTab'?'':d.note);
     if(typeof text==='string'&&text&&!m.error&&m.name!=='askUser')line(cut(text,900),'result-text');
-    if(!m.error&&!text&&!dl.childNodes.length&&m.name!=='plan')line('Технические данные доступны ниже.','result-text');
+    if(!m.error&&!text&&!dl.childNodes.length&&m.name!=='plan'&&m.name!=='closeTab')line('Технические данные доступны ниже.','result-text');
     if(m.image&&/^image\/(png|jpeg|webp)$/.test(m.mime||'')){const img=document.createElement('img');img.className='shot';img.alt='Результат: снимок страницы';img.src='data:'+m.mime+';base64,'+m.image;img.tabIndex=0;img.title='Открыть в полном размере';box.append(img);}
     return box;
   }
@@ -710,8 +737,8 @@ function toolKindTitle(kind) {
         const labelNode=box.querySelector(".thinking-label")||box.firstChild;
         if(labelNode.textContent!==label)labelNode.textContent=label;
         box._text=m.reasoningText||"Провайдер пока не передал открытый текст thinking.";
-        const fill=()=>{if(box.open&&box.lastChild.textContent!==box._text)box.lastChild.textContent=box._text;};
-        box.ontoggle=fill;fill();
+        const live=!!m.incomplete&&!!m.reasoningText;
+        box.ontoggle=()=>fillThinking(box,false);fillThinking(box,live);
       }
       if(node.painted!==node.target)this.dirty.add(node);
       this.animate();
@@ -838,8 +865,8 @@ function toolKindTitle(kind) {
           (box.querySelector(".thinking-label")||box.firstChild).textContent=m.thinking?"Thinking":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
           // Only provider-supplied visible text. Encrypted/redacted reasoning never enters the UI.
           box._text=m.reasoningText||"Провайдер пока не передал открытый текст thinking.";
-          box.ontoggle=()=>{if(box.open)box.lastChild.textContent=box._text;};
-          if(box.open)box.lastChild.textContent=box._text;
+          box.ontoggle=()=>fillThinking(box,false);
+          fillThinking(box,!!m.incomplete&&!!m.reasoningText);
         }
         // §23: the compaction note belongs to the running turn. As a top-level
         // node it split the turn into two «Работаю» rows (15 → 3 calls).
