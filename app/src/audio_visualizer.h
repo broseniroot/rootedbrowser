@@ -5,7 +5,7 @@
 // only listens to the browser's process tree: playback itself is untouched
 // (unlike CefAudioHandler, which diverts the stream). Called on the UI thread.
 void RootedAudioVisualizerSetActive(bool active);
-// «С учётом громкости Windows» (OWNER-REQUESTS-8.9.10.6 §4). The loopback is
+// Windows volume (OWNER-REQUESTS-8.9.10.6 §4, always on). The loopback is
 // taken before the Windows mixer, so the mixer slider of ROOTED and the
 // master volume / mute of the output device are read separately.
 // Enabled: the monitor may run (UI thread). Off → RootedAudioWindowsVolume() = 1.
