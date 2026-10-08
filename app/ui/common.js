@@ -834,6 +834,9 @@
     // staggers its contents in (CSS on body.banner-in). On close the window
     // shrinks to its top edge and body.banner-out pins the bar to the bottom,
     // so it slides up under the edge and fades.
+    // 8.9.10.6: in the browser the strip is revealed natively (window region
+    // from the top edge, shell.cc BeginSessionMotion) — the page stays still.
+    if (document.body?.classList.contains("session-banner") && state?.owner === "native") { document.body.classList.remove("banner-in", "banner-out", "closing", "panel-boot-closed"); return Promise.resolve(); }
     if (document.body?.classList.contains("session-banner")) { document.body.classList.toggle("banner-in", !!show); document.body.classList.toggle("banner-out", !show); return Promise.resolve(); }
     const target = document.querySelector(".popup-body") || document.body;
     if (!target) return Promise.resolve();
