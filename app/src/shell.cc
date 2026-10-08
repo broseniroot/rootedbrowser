@@ -59,6 +59,8 @@ int RootedShell::g_pendingImports = 0;
 void RootedPopupWindowInfo(CefWindowInfo& wi,HWND owner,const CefRect& client,bool visible);  // panels.cc
 void RootedPopupRound(HWND hwnd);
 void RootedPopupPlace(HWND owner,HWND hwnd,const CefRect& client);
+void RootedRevealClip(HWND hwnd,double p,bool at_rest,int dpi,int cache[4]);
+double RootedRevealEase(double t,bool opening);
 
 namespace {
 
@@ -2004,7 +2006,8 @@ void RootedShell::Layout() {
     // 8.9.9.9 E2: the menu is a small child window; without its offset the
     // continuous photo/video background could not line up with the window.
     set_surface_geometry(menu_browser_,r.x,r.y);
-    const double p=(std::max)(0.0,(std::min)(1.0,menu_motion_progress_));const int minw=(std::max)(8,::MulDiv(22,RootedUiDpi(main_window_),96));const int minh=(std::max)(8,::MulDiv(16,RootedUiDpi(main_window_),96));const int rw=minw+static_cast<int>((r.width-minw)*p);const int rh=minh+static_cast<int>((r.height-minh)*p);HRGN region=CreateRoundRectRgn(r.width-rw,0,r.width+1,rh+1,(std::max)(4,static_cast<int>(16*p)),(std::max)(4,static_cast<int>(16*p)));SetWindowRgn(hwnd,region,TRUE);::ShowWindow(hwnd,menu_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
+    // 8.9.10.5 (owner): the same native reveal as downloads/shields (panels.cc RootedRevealClip).
+    RootedRevealClip(hwnd,menu_motion_progress_,!menu_motion_active_,RootedUiDpi(main_window_),menu_clip_);::ShowWindow(hwnd,menu_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
   }else if(menu_browser_)::ShowWindow(menu_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (overlay_browser_ && overlay_visible_) {
     RootedPopupPlace(main_window_,overlay_browser_->GetHost()->GetWindowHandle(),CenteredRect(460,overlay_height_css_));
@@ -2119,7 +2122,7 @@ CefRect RootedShell::MenuRect() const {
 
 void RootedShell::BeginMenuMotion(bool show){
   if(!menu_browser_||!menu_ready_)return;
-  menu_motion_duration_=240;
+  menu_motion_duration_=220;
   auto design=RootedDesignDocument();
   auto scopes=design?design->GetDictionary("scopes"):nullptr;
   auto menu=scopes?scopes->GetDictionary("menu"):nullptr;
@@ -2130,16 +2133,29 @@ void RootedShell::BeginMenuMotion(bool show){
   }
   if(MotionDelay()==0)menu_motion_duration_=0;
   menu_motion_from_=menu_motion_progress_;menu_motion_to_=show?1.0:0.0;menu_motion_started_=GetTickCount64();menu_motion_active_=menu_motion_duration_>0;menu_visible_=show;
-  PushEventTo(menu_browser_,show?"{\"type\":\"panelMotion\",\"show\":true}":"{\"type\":\"panelMotion\",\"show\":false}");
+  PushEventTo(menu_browser_,show?"{\"type\":\"panelMotion\",\"show\":true,\"owner\":\"native\"}":"{\"type\":\"panelMotion\",\"show\":false,\"owner\":\"native\"}");
   if(!menu_motion_active_){menu_motion_progress_=menu_motion_to_;KillTimer(main_window_,0x524E);Layout();return;}
   SetTimer(main_window_,0x524E,16,nullptr);Layout();
 }
-void RootedShell::TickMenuMotion(){if(!menu_motion_active_)return;double distance=(std::max)(.001,std::abs(menu_motion_to_-menu_motion_from_));double t=(GetTickCount64()-menu_motion_started_)/(static_cast<double>((std::max)(1,menu_motion_duration_))*distance);t=(std::max)(0.0,(std::min)(1.0,t));double e=t*t*(3.0-2.0*t);menu_motion_progress_=menu_motion_from_+(menu_motion_to_-menu_motion_from_)*e;if(t>=1){menu_motion_progress_=menu_motion_to_;menu_motion_active_=false;KillTimer(main_window_,0x524E);if(menu_motion_to_<=0&&menu_browser_)::ShowWindow(menu_browser_->GetHost()->GetWindowHandle(),SW_HIDE);}Layout();}
+void RootedShell::TickMenuMotion(){
+  if(!menu_motion_active_)return;
+  const double distance=(std::max)(.001,std::abs(menu_motion_to_-menu_motion_from_));
+  const double t=(std::max)(0.0,(std::min)(1.0,(GetTickCount64()-menu_motion_started_)/(static_cast<double>((std::max)(1,menu_motion_duration_))*distance)));
+  menu_motion_progress_=menu_motion_from_+(menu_motion_to_-menu_motion_from_)*RootedRevealEase(t,menu_motion_to_>menu_motion_from_);
+  HWND hwnd=menu_browser_?menu_browser_->GetHost()->GetWindowHandle():nullptr;
+  if(t>=1){
+    menu_motion_progress_=menu_motion_to_;menu_motion_active_=false;KillTimer(main_window_,0x524E);
+    if(menu_motion_to_<=0&&hwnd)::ShowWindow(hwnd,SW_HIDE);
+    Layout();return;
+  }
+  // Only the region moves between frames (no full Layout per tick).
+  RootedRevealClip(hwnd,menu_motion_progress_,false,RootedUiDpi(main_window_),menu_clip_);
+}
 void RootedShell::ShowMenu(){if(closing_)return;menu_visible_=true;if(menu_browser_){BeginMenuMotion(true);menu_browser_->GetHost()->SetFocus(true);return;}if(menu_creating_)return;menu_creating_=true;const CefRect rect=MenuRect();CefWindowInfo wi;wi.SetAsChild(main_window_,rect);wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;wi.style&=~WS_VISIBLE;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("menu");if(CefBrowserHost::CreateBrowser(wi,new MenuClient(this),"rooted://app/menu.html",bs,nullptr,nullptr))NoteBrowserCreated();}
 void RootedShell::MenuToggle(){if(menu_visible_)HideMenu();else ShowMenu();}
 void RootedShell::FinishHideMenu(RootedShell* s,int serial){if(s&&!s->menu_visible_)s->BeginMenuMotion(false);}
 void RootedShell::HideMenu(){if(menu_browser_&&(menu_visible_||menu_motion_active_)){menu_visible_=false;RootedRequestDevToolsLayout(this);BeginMenuMotion(false);FocusContent();}}
-void RootedShell::AttachMenu(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}menu_browser_=browser;menu_creating_=false;menu_ready_=false;::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
+void RootedShell::AttachMenu(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}menu_browser_=browser;menu_creating_=false;menu_ready_=false;menu_clip_[0]=menu_clip_[1]=menu_clip_[2]=menu_clip_[3]=-1;::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
 void RootedShell::PopupReady(CefRefPtr<CefBrowser> browser,const std::string& page){
   if(page=="downloadsPopup"&&downloads_browser_&&browser->IsSame(downloads_browser_)){downloads_ready_=true;Layout();ToolbarMotion(PanelKind::Downloads,downloads_visible_);return;}
   if(page=="shieldsPopup"&&shields_browser_&&browser->IsSame(shields_browser_)){shields_ready_=true;Layout();ToolbarMotion(PanelKind::Shields,shields_visible_);return;}
@@ -2150,7 +2166,7 @@ void RootedShell::OnMenuClosed(CefRefPtr<CefBrowser> browser) {
   if (ui_router_) {
     ui_router_->OnBeforeClose(browser);
   }
-  menu_browser_=nullptr;menu_visible_=false;menu_ready_=false;menu_motion_active_=false;RootedRequestDevToolsLayout(this);
+  menu_browser_=nullptr;menu_visible_=false;menu_ready_=false;menu_motion_active_=false;menu_clip_[0]=menu_clip_[1]=menu_clip_[2]=menu_clip_[3]=-1;RootedRequestDevToolsLayout(this);
   NoteBrowserClosed();
   FocusContent();
 }

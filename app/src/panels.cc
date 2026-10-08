@@ -298,27 +298,39 @@ void RootedShell::ToolbarMotion(PanelKind kind,bool show){
   if(!show&&!a.active){a.progress=0.0;RootedHideToolbarPopup(hwnd);return;}
   if(a.active)SetTimer(main_window_,0x5251,16,nullptr);
 }
-void RootedShell::ApplyToolbarClip(PanelKind kind){
-  auto browser=kind==PanelKind::Downloads?downloads_browser_:shields_browser_;
-  if(!browser)return;
-  HWND hwnd=browser->GetHost()->GetWindowHandle();
-  auto& a=toolbar_anim_[kind==PanelKind::Downloads?0:1];
-  const double p=(std::max)(0.0,(std::min)(1.0,a.progress));
-  if(!a.active&&p>=1.0){
-    if(a.clip_w!=-1&&::SetWindowRgn(hwnd,nullptr,TRUE)){a.clip_x=a.clip_y=a.clip_w=a.clip_h=-1;}
+// 8.9.10.5: one reveal for every chrome dropdown (menu, downloads, shields).
+// The window keeps its full size; a rectangular region grows from the corner
+// next to the toolbar button. At rest (fully open) the region is removed.
+// |cache| holds the last x/y/w/h so an unchanged region is not set again.
+void RootedRevealClip(HWND hwnd,double p,bool at_rest,int dpi,int cache[4]){
+  if(!hwnd||!::IsWindow(hwnd))return;
+  p=(std::max)(0.0,(std::min)(1.0,p));
+  if(at_rest&&p>=1.0){
+    if(cache[2]!=-1&&::SetWindowRgn(hwnd,nullptr,TRUE))cache[0]=cache[1]=cache[2]=cache[3]=-1;
     return;
   }
   RECT cr{};::GetClientRect(hwnd,&cr);
-  const int w=(std::max)(1L,cr.right),h=(std::max)(1L,cr.bottom),dpi=RootedUiDpi(main_window_);
+  const int w=(std::max)(1,static_cast<int>(cr.right)),h=(std::max)(1,static_cast<int>(cr.bottom));
   const int minw=(std::min)(w,(std::max)(8,::MulDiv(22,dpi,96))),minh=(std::min)(h,(std::max)(8,::MulDiv(16,dpi,96)));
   const int rw=minw+static_cast<int>(std::lround((w-minw)*p)),rh=minh+static_cast<int>(std::lround((h-minh)*p));
   const auto geo=RootedDesignCurrentGeometry();
   const int x=geo.tabs_position=="left"?0:w-rw,y=geo.tabs_position=="bottom"?h-rh:0;
-  if(a.clip_x==x&&a.clip_y==y&&a.clip_w==rw&&a.clip_h==rh)return;
+  if(cache[0]==x&&cache[1]==y&&cache[2]==rw&&cache[3]==rh)return;
   HRGN region=::CreateRectRgn(x,y,x+rw,y+rh);
   if(!region)return;
-  if(::SetWindowRgn(hwnd,region,TRUE)){a.clip_x=x;a.clip_y=y;a.clip_w=rw;a.clip_h=rh;}
+  if(::SetWindowRgn(hwnd,region,TRUE)){cache[0]=x;cache[1]=y;cache[2]=rw;cache[3]=rh;}
   else ::DeleteObject(region);
+}
+// Open: fast start, soft landing. Close: soft start, fast finish into the button.
+double RootedRevealEase(double t,bool opening){
+  t=(std::max)(0.0,(std::min)(1.0,t));
+  return opening?1.0-std::pow(1.0-t,3.0):t*t*t;
+}
+void RootedShell::ApplyToolbarClip(PanelKind kind){
+  auto browser=kind==PanelKind::Downloads?downloads_browser_:shields_browser_;
+  if(!browser)return;
+  auto& a=toolbar_anim_[kind==PanelKind::Downloads?0:1];
+  RootedRevealClip(browser->GetHost()->GetWindowHandle(),a.progress,!a.active,RootedUiDpi(main_window_),a.clip);
 }
 void RootedShell::TickToolbarMotion(){
   bool any=false;const ULONGLONG now=GetTickCount64();
@@ -330,8 +342,7 @@ void RootedShell::TickToolbarMotion(){
     const double distance=(std::max)(.001,std::abs(a.to-a.from));
     double t=(now-a.started)/(static_cast<double>((std::max)(1,a.duration))*distance);
     t=(std::max)(0.0,(std::min)(1.0,t));
-    const bool opening=a.to>a.from;
-    const double e=opening?1.0-std::pow(1.0-t,3.0):t*t*t;
+    const double e=RootedRevealEase(t,a.to>a.from);
     a.progress=a.from+(a.to-a.from)*e;
     if(t>=1.0){
       a.progress=a.to;a.active=false;
