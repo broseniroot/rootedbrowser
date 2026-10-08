@@ -852,6 +852,18 @@
       target.classList.toggle("panel-closing", !!state.active && !show);
       return Promise.resolve();
     }
+    if (motionScope() === "downloadsPopup" || motionScope() === "shieldsPopup") {
+      // 8.9.10.3: see common.css body.toolbar-popup-hidden.
+      animation?.cancel?.(); animation = null;
+      const body = document.body;
+      body.classList.remove("closing", "panel-boot-closed");
+      if (!show) { body.classList.add("toolbar-popup-hidden"); return Promise.resolve(); }
+      body.classList.remove("toolbar-popup-hidden");
+      if (!motionAllowed()) return Promise.resolve();
+      const parts = [...body.children].filter((n) => n.id !== "rooted-design-background" && !/^(SCRIPT|STYLE|TEMPLATE)$/.test(n.tagName));
+      const runs = parts.map((n) => n.animate([{ opacity: 0, transform: "translate3d(0,-6px,0)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(.22,1,.36,1)" }));
+      return Promise.all(runs.map((a) => a.finished)).then(() => {}).catch(() => {});
+    }
     const markDirection = () => { target.classList.add("panel-moving"); target.classList.toggle("panel-opening", show); target.classList.toggle("panel-closing", !show); };
     const clearDirection = () => { target.classList.remove("panel-moving", "panel-opening", "panel-closing"); };
     if (animation && animation.playState !== "finished" && animation.playState !== "idle" && animation.__rootedShow !== show) {
@@ -2293,8 +2305,8 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
   const SURFACE_GROUPS = Object.freeze({
     sidebar: [["body:not(.chrome) .sidebar", "--surface"], ["body:not(.chrome) .sidebar-card", "--bg"]],
     cards: [
-      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised,.shields-hero,.p6-note:not(.warning),.import-result,.import-setup-note)", "--surface"],
-      ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field,.shields-counts>div,.import-counts div,.button:not(.primary):not(.danger))", "--bg"],
+      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised,.shields-hero,.p6-note,.import-result,.import-setup-note,.design-hero,.design-profile-bar,.hotkey-table,.pm-card,.password-manager button:not(.pm-primary),.password-manager input)", "--surface"],
+      ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field,.shields-counts>div,.import-counts div,.button:not(.primary):not(.danger),.hotkey-capture,.preset,.design-navigation,.pm-site-icon,.page-main :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not(.pm-search),textarea))", "--bg"],
       // 8.9.10.1: restore-session strip (OWNER-NOTES 8.9.9.9 §5).
       ["body[data-page=\"session\"]", "--surface"],
       ["body[data-page=\"menu\"] .popup-body", "--dialog"],
