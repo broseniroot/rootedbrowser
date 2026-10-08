@@ -1069,6 +1069,15 @@
       target.classList.toggle("panel-closing", !!state.active && !show);
       return Promise.resolve();
     }
+    if (motionScope() === "menu" && state?.owner === "native") {
+      // 8.9.10.5 (owner): the menu window is revealed natively like downloads /
+      // shields (shell.cc RootedRevealClip); the page itself stays still.
+      animation?.cancel?.(); animation = null;
+      target.style.willChange = ""; target.style.animation = "";
+      document.body.classList.remove("closing", "panel-boot-closed");
+      target.classList.remove("panel-moving", "panel-opening", "panel-closing");
+      return Promise.resolve();
+    }
     if (motionScope() === "downloadsPopup" || motionScope() === "shieldsPopup") {
       // 8.9.10.3: see common.css body.toolbar-popup-hidden.
       animation?.cancel?.(); animation = null;
@@ -1145,6 +1154,18 @@
   R.getPreferences = () => ({ ...prefs });
   R.refreshPreferences = refresh;
   R.panelMotion = motion;
+  // 8.9.10.5: a view-transition-name on .page-main makes it a backdrop root, so
+  // «Размывать фон под панелями» blurred only the sidebar (its own name is on
+  // itself) and none of the cards inside the page. The names are now set only
+  // while a section-switch transition captures/animates (common.css html.vt-capture).
+  addEventListener("pageswap", (e) => { if (e.viewTransition) document.documentElement.classList.add("vt-capture"); });
+  addEventListener("pagereveal", (e) => {
+    const html = document.documentElement;
+    if (!e.viewTransition) { html.classList.remove("vt-capture"); return; }
+    html.classList.add("vt-capture");
+    e.viewTransition.finished.finally(() => html.classList.remove("vt-capture"));
+  });
+  addEventListener("pageshow", (e) => { if (e.persisted) document.documentElement.classList.remove("vt-capture"); });
   apply(prefs);
   addEventListener("rooted-native", (e) => {
     if (e.detail?.type === "settingsChanged") refresh();
