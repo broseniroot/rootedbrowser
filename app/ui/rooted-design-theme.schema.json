@@ -269,6 +269,31 @@
         "video": {
           "type": "string",
           "maxLength": 6291456
+        },
+        "chrome": {
+          "enum": [
+            "always",
+            "service",
+            "never"
+          ]
+        },
+        "chromeService": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rooted": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": "boolean"
+            },
+            "pdf": {
+              "type": "boolean"
+            },
+            "viewSource": {
+              "type": "boolean"
+            }
+          }
         }
       }
     },

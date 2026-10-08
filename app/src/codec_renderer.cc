@@ -21,7 +21,7 @@ constexpr size_t kMaxSessionsPerContext = 8;  // the browser allows 4 per tab
 
 struct Config {
   bool loaded = false;
-  std::string sites, caps;
+  std::string sites, exclude, caps;
 };
 Config& GetConfig() {
   static Config config;
@@ -30,6 +30,7 @@ Config& GetConfig() {
     auto command = CefCommandLine::GetGlobalCommandLine();
     if (command) {
       config.sites = command->GetSwitchValue("rooted-codec-sites").ToString();
+      config.exclude = command->GetSwitchValue("rooted-codec-exclude").ToString();
       config.caps = command->GetSwitchValue("rooted-codec-caps").ToString();
     }
   }
@@ -227,6 +228,7 @@ void RootedCodecContextCreated(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame
   CefRefPtr<CodecHandler> handler = new CodecHandler(id);
   auto native = CefV8Value::CreateObject(nullptr, nullptr);
   native->SetValue("sites", CefV8Value::CreateString(config.sites), V8_PROPERTY_ATTRIBUTE_NONE);
+  native->SetValue("exclude", CefV8Value::CreateString(config.exclude), V8_PROPERTY_ATTRIBUTE_NONE);
   native->SetValue("caps", CefV8Value::CreateString(config.caps), V8_PROPERTY_ATTRIBUTE_NONE);
   for (const char* fn : {"open", "append", "reset", "eos", "close", "selfTest"})
     native->SetValue(fn, CefV8Value::CreateFunction(fn, handler), V8_PROPERTY_ATTRIBUTE_NONE);

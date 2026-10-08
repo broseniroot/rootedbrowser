@@ -141,9 +141,18 @@ bool FeatureEnabled() { return RootedStorage::Setting("codecCompat") != "0"; }
 // Settings «Аппаратное декодирование» (codecGpu, default on): read at every
 // host start, so it applies once the host restarts (idle stop / ROOTED restart).
 bool GpuDecodeEnabled() { return RootedStorage::Setting("codecGpu") != "0"; }
+// «Автоматически на всех сайтах» (codecAuto, default on): "*" for the shim,
+// which then works on every site except ExcludeSetting().
+bool AutoSites() { return RootedStorage::Setting("codecAuto") != "0"; }
 std::string SitesSetting() {
+  if (AutoSites()) return "*";
   const std::string value = RootedStorage::Setting("codecSites");
   return value.empty() ? std::string(kRootedCodecDefaultSites) : value;
+}
+std::string ExcludeSetting() {
+  const std::string value = RootedStorage::Setting("codecExclude");
+  if (value == "none") return std::string();
+  return value.empty() || !RootedCodecValidExclude(value) ? std::string(kRootedCodecDefaultExclude) : value;
 }
 
 std::string Lower(std::string s) {
@@ -762,6 +771,10 @@ bool RootedCodecValidSites(const std::string& value) {
   return value.empty() || ValidList(value, 64, &ValidSite);
 }
 
+bool RootedCodecValidExclude(const std::string& value) {
+  return value == "none" || ValidList(value, 64, &ValidSite);
+}
+
 bool RootedCodecValidCaps(const std::string& value) {
   return value == "none" || ValidList(value, 5, &ValidCap);
 }
@@ -782,6 +795,7 @@ void RootedCodecPrepareChildCommand(CefRefPtr<CefCommandLine> command) {
   if (caps == "none") return;
   if (caps.empty() || !RootedCodecValidCaps(caps)) caps = kProvisionalCaps;
   command->AppendSwitchWithValue("rooted-codec-sites", SitesSetting());
+  if (AutoSites()) command->AppendSwitchWithValue("rooted-codec-exclude", ExcludeSetting());
   command->AppendSwitchWithValue("rooted-codec-caps", caps);
 }
 
