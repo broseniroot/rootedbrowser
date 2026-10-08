@@ -6,6 +6,7 @@
 #include "include/cef_parser.h"
 #include "include/cef_urlrequest.h"
 #include <dwmapi.h>
+HRGN RootedRoundRegion(int w,int h,int r,int visible_h);  // shell.cc: AI card / popup corners
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -42,6 +43,8 @@ struct State {
   rooted::OmniboxBounds bounds;
   HWND host=nullptr;  // owned top-level window: DWM rounds it with anti-aliasing
   bool rounded=false;  // DWM accepted the round-corner preference (Windows 11)
+  // 8.9.10.6: what Position() last applied, so a motion tick touches only the region.
+  int host_x=-1,host_y=-1,host_w=-1,host_h=-1,child_offset=-1,region_top=-1,region_h=-1;
 };
 std::map<RootedShell*,std::shared_ptr<State>> states;
 // The suggestion card used to be a child HWND clipped by a rounded
@@ -87,18 +90,41 @@ void Position(const std::shared_ptr<State>& s){
   // window height changes on each tick: no Chromium viewport resize and no
   // gray backing trail. Opening upwards reveals from the bottom edge (next to
   // the address field), so the view is shifted up inside the host.
+  // 8.9.10.6 (owner: «лагающая анимация»): the host used to be resized and
+  // moved on every 16 ms tick, so DWM re-composed a top-level window and the
+  // CEF view was shifted inside it each frame. Now, like the menu / downloads
+  // popups, the host is sized once per motion (the larger of start and end)
+  // and only a window region grows / shrinks; the rows stay still. At rest the
+  // region is removed and the host is exactly the visible card, so Windows 11
+  // rounds it with anti-aliasing again (the region uses the same radius).
   const int visible=std::clamp(static_cast<int>(std::lround(s->height)),0,b.height);
-  const int offset=s->up?b.height-visible:0;
-  SetWindowPos(child,nullptr,0,-offset,b.width,b.height,SWP_NOACTIVATE|SWP_NOZORDER);
+  const bool moving=std::abs(s->height-s->to)>0.5;
+  int host_h=moving?std::clamp(static_cast<int>(std::lround((std::max)(s->from,s->to))),1,b.height):visible;
+  host_h=(std::max)(host_h,visible);
+  const int offset=s->up?b.height-host_h:0;
+  if(s->child_offset!=offset||s->host_w!=b.width){SetWindowPos(child,nullptr,0,-offset,b.width,b.height,SWP_NOACTIVATE|SWP_NOZORDER);s->child_offset=offset;}
   if(visible>0&&s->measured&&!s->shell->IsFullscreen()&&!IsIconic(owner)){
     POINT origin{b.x,b.y+offset};ClientToScreen(owner,&origin);
     ShowWindow(child,SW_SHOWNOACTIVATE);
-    SetWindowPos(s->host,HWND_TOP,origin.x,origin.y,b.width,visible,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+    const int top=moving&&s->up?host_h-visible:0,rh=moving?visible:-1;
+    if(s->region_top!=top||s->region_h!=rh){
+      if(!moving){if(SetWindowRgn(s->host,nullptr,TRUE)){s->region_top=top;s->region_h=rh;}}
+      else{
+        const int radius=s->rounded?MulDiv(8,dpi,96):0;
+        HRGN region=radius>0?RootedRoundRegion(b.width,visible,radius,visible):CreateRectRgn(0,0,b.width,visible);
+        if(region){if(top)OffsetRgn(region,0,top);if(SetWindowRgn(s->host,region,TRUE)){s->region_top=top;s->region_h=rh;}else DeleteObject(region);}
+      }
+    }
+    if(s->host_x!=origin.x||s->host_y!=origin.y||s->host_w!=b.width||s->host_h!=host_h||!IsWindowVisible(s->host)){
+      SetWindowPos(s->host,HWND_TOP,origin.x,origin.y,b.width,host_h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+      s->host_x=origin.x;s->host_y=origin.y;s->host_w=b.width;s->host_h=host_h;
+    }
   }else{
     // A pick by mouse may have activated the host; hand activation back to
     // the browser window before the host disappears.
     if(GetActiveWindow()==s->host&&IsWindowVisible(owner))SetActiveWindow(owner);
     ShowWindow(s->host,SW_HIDE);
+    s->host_x=s->host_y=s->host_w=s->host_h=-1;
   }
 }
 void Animate(const std::shared_ptr<State>& s,double target,bool immediate=false){
