@@ -626,6 +626,9 @@ class RootedShell {
 
   // Commands from content tabs (keyboard shortcuts):
   int64_t ActiveId() const { return active_id_; }
+  // OWNER-REQUESTS-8.9.10.6 §2 «Фон в области вкладок»: kind of the active tab —
+  // "rooted" | "error" | "pdf" | "viewSource" | "web" (by the committed URL).
+  std::string ActivePageKind() const;
   CefRefPtr<CefBrowser> ActiveBrowser();
   // Ф4: Shields needs the URL of the tab the panel is talking about.
   std::string ActiveTabUrl() const;

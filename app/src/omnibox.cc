@@ -33,6 +33,7 @@ struct State {
   bool closed=false,creating=false,page_ready=false,visible=false,measured=false,opening=false,closing=false;
   int model_id=0,network_id=0,anchor_x=0,anchor_bottom=0,anchor_top=0,anchor_width=320;
   bool up=false;
+  std::string page_kind_sent;  // «Фон в области вкладок»: last kind written to the card
   int duration=180,radius=12,motion=180;
   int64_t tab_id=0,pending_tab=0;
   CefRefPtr<CefDictionaryValue> pending;
@@ -250,6 +251,7 @@ bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefP
     if(command=="omniboxReady"){s->page_ready=true;
       // The card follows the window corners: DWM-rounded on Windows 11, square before.
       if(s->rounded&&frame)frame->ExecuteJavaScript("document.documentElement.dataset.windowRound='1'",kPage,0);
+      s->page_kind_sent.clear();RootedOmniboxPageKind(shell,shell->ActivePageKind());
       DeliverModel(s);}
     else if(command=="omniboxMeasure"){
       if(s->visible&&d->GetInt("model")==s->model_id){
@@ -304,4 +306,9 @@ void RootedOmniboxHide(RootedShell* shell,bool immediate){auto s=Find(shell);if(
 void RootedOmniboxLayout(RootedShell* shell){auto s=Find(shell);if(!s||s->closed)return;if(shell->IsFullscreen()){RootedOmniboxHide(shell);return;}if(s->visible||s->height>0)Position(s);}
 void RootedOmniboxTick(RootedShell* shell){auto s=Find(shell);if(!s||s->closed)return;const double t=(GetTickCount64()-s->started)/static_cast<double>(std::max(1,s->motion));s->height=s->from+(s->to-s->from)*rooted::OmniboxEaseDirected(t,s->opening);if(t>=1){s->height=s->to;s->closing=false;KillTimer(shell->NativeWindow(),kMotionTimer);if(s->height==0&&s->popup)shell->PushEventTo(s->popup,"{\"type\":\"omniboxHidden\"}");}Position(s);}
 void RootedOmniboxShutdown(RootedShell* shell){auto s=Find(shell);if(!s)return;s->closed=true;KillTimer(shell->NativeWindow(),kMotionTimer);CancelNetwork(s);s->cache.clear();if(s->popup)s->popup->GetHost()->CloseBrowser(true);else DestroyHost(s);states.erase(shell);}
+void RootedOmniboxPageKind(RootedShell* shell,const std::string& kind){
+  auto s=Find(shell);if(!s||s->closed||!s->popup||!s->page_ready||!s->popup->GetMainFrame()||s->page_kind_sent==kind)return;
+  s->page_kind_sent=kind;
+  s->popup->GetMainFrame()->ExecuteJavaScript("try{document.documentElement.dataset.rootedPageKind='"+kind+"'}catch(e){}",kPage,0);
+}
 void RootedOmniboxSettingsChanged(RootedShell* shell,const std::string& e){auto s=Find(shell);if(!s)return;CancelNetwork(s);s->cache.clear();if(s->popup)shell->PushEventTo(s->popup,e);}

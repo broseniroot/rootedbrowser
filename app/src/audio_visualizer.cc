@@ -6,6 +6,9 @@
 #include <audioclient.h>
 #include <mmdeviceapi.h>
 #include <audioclientactivationparams.h>
+#include <audiopolicy.h>
+#include <endpointvolume.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <atomic>
@@ -140,10 +143,24 @@ class BandAnalyzer {
   static constexpr double kRelease = 0.2;     // dB per frame (~6 dB/s at 30 frames/s)
   static constexpr double kGate = -90.0;      // loudest band below → silence
 
+  // OWNER-REQUESTS-8.9.10.6 §4: overall loudness for «Учитывать громкость».
+  // RMS of the whole window, −50…−6 dBFS → 0..1, attack ~50 ms / release
+  // ~300 ms at ~30 frames/s. The bands above keep their AGC («form»); app.js
+  // scales the height by this level («size») only when the user asks for it.
+  static constexpr double kLevelFloorDb = -50.0;
+  static constexpr double kLevelTopDb = -6.0;
+  static constexpr double kLevelAttack = 0.48;   // 1 − e^(−33/50)
+  static constexpr double kLevelRelease = 0.10;  // 1 − e^(−33/300)
+
   // Empty when silent.
   std::string Json(const std::vector<float>& ring, size_t head) {
     double db[kBands];
     const double loudest = Analyze(ring, head, db);
+    double sum = 0.0;
+    for (float sample : ring) sum += static_cast<double>(sample) * sample;
+    const double rms_db = 10.0 * std::log10(sum / static_cast<double>(ring.size()) + 1e-14);
+    const double goal = (std::min)(1.0, (std::max)(0.0, (rms_db - kLevelFloorDb) / (kLevelTopDb - kLevelFloorDb)));
+    level_ += (goal - level_) * (goal > level_ ? kLevelAttack : kLevelRelease);
     if (loudest < kGate) {
       ref_ = (std::max)(kRefMin, ref_ - kRelease);
       return std::string();
@@ -159,7 +176,10 @@ class BandAnalyzer {
       std::snprintf(buffer, sizeof(buffer), "%s%.2f", band ? "," : "", value);
       json += buffer;
     }
-    json += "]}";
+    char tail[64];
+    std::snprintf(tail, sizeof(tail), "],\"level\":%.2f,\"win\":%.2f}", level_,
+                  static_cast<double>(RootedAudioWindowsVolume()));
+    json += tail;
     return audible ? json : std::string();
   }
 
@@ -191,9 +211,188 @@ class BandAnalyzer {
 
  private:
   double ref_ = kRefMin;  // first sound attacks instantly
+  double level_ = 0.0;
 };
 
 void DeliverFrame(const std::string& json) { RootedShell::BroadcastAudioViz(json); }
+
+// ---- «С учётом громкости Windows» (OWNER-REQUESTS-8.9.10.6 §4) ----
+// Process loopback hears ROOTED before the Windows mixer: the mixer slider of
+// ROOTED (its audio sessions: the browser and its child processes, e.g. the
+// audio service) and the device master volume / mute are read here, on an own
+// MTA thread. The thread runs only while frames ask for the value and stops
+// ~5 s after the last request. Default device changes rebuild the objects at
+// once (IMMNotificationClient), plus every 2 s for new audio sessions. Any
+// failure leaves the multiplier at 1 — the visualizer then looks as before.
+std::atomic<bool> g_volume_enabled{true};
+std::atomic<bool> g_volume_running{false};
+std::atomic<ULONGLONG> g_volume_asked{0};
+std::atomic<float> g_volume{1.0f};
+
+class DeviceWatcher final : public IMMNotificationClient {
+ public:
+  explicit DeviceWatcher(HANDLE wake) : wake_(wake) {}
+  bool TakeChanged() { return changed_.exchange(false); }
+
+  STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
+    if (!out) return E_POINTER;
+    if (riid == __uuidof(IUnknown) || riid == __uuidof(IMMNotificationClient)) {
+      *out = static_cast<IMMNotificationClient*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *out = nullptr;
+    return E_NOINTERFACE;
+  }
+  STDMETHODIMP_(ULONG) AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refs_)); }
+  STDMETHODIMP_(ULONG) Release() override {
+    const LONG left = InterlockedDecrement(&refs_);
+    if (left == 0) delete this;
+    return static_cast<ULONG>(left);
+  }
+  STDMETHODIMP OnDefaultDeviceChanged(EDataFlow flow, ERole, LPCWSTR) override {
+    if (flow == eRender || flow == eAll) Changed();
+    return S_OK;
+  }
+  STDMETHODIMP OnDeviceStateChanged(LPCWSTR, DWORD) override { Changed(); return S_OK; }
+  STDMETHODIMP OnDeviceAdded(LPCWSTR) override { return S_OK; }
+  STDMETHODIMP OnDeviceRemoved(LPCWSTR) override { Changed(); return S_OK; }
+  STDMETHODIMP OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
+
+ private:
+  ~DeviceWatcher() = default;
+  void Changed() {
+    changed_.store(true);
+    if (wake_) SetEvent(wake_);
+  }
+  LONG refs_ = 1;
+  HANDLE wake_ = nullptr;
+  std::atomic<bool> changed_{false};
+};
+
+// The browser process and its direct children (CEF's audio service plays the sound).
+std::vector<DWORD> RootedProcessIds() {
+  std::vector<DWORD> ids{GetCurrentProcessId()};
+  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) return ids;
+  PROCESSENTRY32W entry{};
+  entry.dwSize = sizeof(entry);
+  for (BOOL ok = Process32FirstW(snapshot, &entry); ok; ok = Process32NextW(snapshot, &entry))
+    if (entry.th32ParentProcessID == ids[0]) ids.push_back(entry.th32ProcessID);
+  CloseHandle(snapshot);
+  return ids;
+}
+
+void CollectSessions(IAudioSessionManager2* manager, std::vector<ISimpleAudioVolume*>* out) {
+  IAudioSessionEnumerator* sessions = nullptr;
+  if (FAILED(manager->GetSessionEnumerator(&sessions)) || !sessions) return;
+  const std::vector<DWORD> ids = RootedProcessIds();
+  int count = 0;
+  if (FAILED(sessions->GetCount(&count))) count = 0;
+  for (int i = 0; i < count && out->size() < 16; ++i) {
+    IAudioSessionControl* control = nullptr;
+    if (FAILED(sessions->GetSession(i, &control)) || !control) continue;
+    IAudioSessionControl2* control2 = nullptr;
+    DWORD pid = 0;
+    AudioSessionState state = AudioSessionStateExpired;
+    if (SUCCEEDED(control->QueryInterface(__uuidof(IAudioSessionControl2), reinterpret_cast<void**>(&control2))) && control2) {
+      if (FAILED(control2->GetProcessId(&pid))) pid = 0;
+      if (FAILED(control2->GetState(&state))) state = AudioSessionStateExpired;
+      control2->Release();
+    }
+    const bool ours = pid && state != AudioSessionStateExpired && std::find(ids.begin(), ids.end(), pid) != ids.end();
+    ISimpleAudioVolume* volume = nullptr;
+    if (ours && SUCCEEDED(control->QueryInterface(__uuidof(ISimpleAudioVolume), reinterpret_cast<void**>(&volume))) && volume)
+      out->push_back(volume);
+    control->Release();
+  }
+  sessions->Release();
+}
+
+bool VolumeWanted() {
+  const ULONGLONG asked = g_volume_asked.load();
+  const ULONGLONG now = GetTickCount64();
+  return g_volume_enabled.load() && (now < asked || now - asked < 5000);
+}
+
+void VolumeLoop(HANDLE wake) {
+  const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  if (SUCCEEDED(com)) {
+    IMMDeviceEnumerator* enumerator = nullptr;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
+                                reinterpret_cast<void**>(&enumerator))))
+      enumerator = nullptr;
+    DeviceWatcher* watcher = enumerator ? new DeviceWatcher(wake) : nullptr;
+    if (watcher && FAILED(enumerator->RegisterEndpointNotificationCallback(watcher))) {
+      watcher->Release();
+      watcher = nullptr;
+    }
+    IAudioEndpointVolume* endpoint = nullptr;
+    std::vector<ISimpleAudioVolume*> ours;
+    auto drop = [&] {
+      if (endpoint) endpoint->Release();
+      endpoint = nullptr;
+      for (auto* v : ours) v->Release();
+      ours.clear();
+    };
+    ULONGLONG rebuilt = 0;
+    while (VolumeWanted()) {
+      if (!enumerator) {  // no audio API: stay at 1 until nobody asks
+        g_volume.store(1.0f);
+        WaitForSingleObject(wake, 250);
+        continue;
+      }
+      const ULONGLONG now = GetTickCount64();
+      const bool changed = watcher && watcher->TakeChanged();
+      if (!rebuilt || changed || now - rebuilt >= 2000) {
+        drop();
+        rebuilt = now;
+        IMMDevice* device = nullptr;
+        if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)) && device) {
+          if (FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&endpoint))))
+            endpoint = nullptr;
+          IAudioSessionManager2* manager = nullptr;
+          if (SUCCEEDED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&manager))) && manager) {
+            CollectSessions(manager, &ours);
+            manager->Release();
+          }
+          device->Release();
+        }
+      }
+      float master = 1.0f;
+      if (endpoint) {
+        float value = 1.0f;
+        BOOL mute = FALSE;
+        if (SUCCEEDED(endpoint->GetMasterVolumeLevelScalar(&value)) && value >= 0.0f) master = (std::min)(1.0f, value);
+        if (SUCCEEDED(endpoint->GetMute(&mute)) && mute) master = 0.0f;
+      }
+      // Several ROOTED sessions (rare): the loudest one is what the user hears.
+      float session = 1.0f;
+      bool any = false;
+      for (auto* v : ours) {
+        float value = 1.0f;
+        BOOL mute = FALSE;
+        if (FAILED(v->GetMasterVolume(&value)) || !(value >= 0.0f)) continue;
+        if (SUCCEEDED(v->GetMute(&mute)) && mute) value = 0.0f;
+        session = any ? (std::max)(session, value) : value;
+        any = true;
+      }
+      g_volume.store((std::min)(1.0f, master * (std::min)(1.0f, session)));
+      WaitForSingleObject(wake, 250);
+    }
+    drop();
+    if (watcher) {
+      enumerator->UnregisterEndpointNotificationCallback(watcher);
+      watcher->Release();
+    }
+    if (enumerator) enumerator->Release();
+    CoUninitialize();
+  } else {
+    while (VolumeWanted()) WaitForSingleObject(wake, 250);
+  }
+  g_volume.store(1.0f);
+  g_volume_running.store(false);
+}
 
 void CaptureWith(IAudioClient* client, const std::atomic<bool>& stop) {
   WAVEFORMATEX format{};
@@ -279,6 +478,31 @@ void CaptureLoop(std::shared_ptr<std::atomic<bool>> stop) {
 }
 
 }  // namespace
+
+void RootedAudioVisualizerUseWindowsVolume(bool enabled) {
+  g_volume_enabled.store(enabled);
+  if (!enabled) g_volume.store(1.0f);
+}
+
+float RootedAudioWindowsVolume() {
+  if (!g_volume_enabled.load()) return 1.0f;
+  g_volume_asked.store(GetTickCount64());
+  if (!g_volume_running.exchange(true)) {
+    // One wake event for the process lifetime (the monitor may restart).
+    static HANDLE wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!wake) {
+      g_volume_running.store(false);
+      return 1.0f;
+    }
+    try {
+      std::thread(VolumeLoop, wake).detach();
+    } catch (...) {
+      g_volume_running.store(false);
+      return 1.0f;
+    }
+  }
+  return g_volume.load();
+}
 
 void RootedAudioVisualizerSetActive(bool active) {
   std::lock_guard<std::mutex> lock(g_mutex);

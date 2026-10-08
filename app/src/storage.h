@@ -34,6 +34,22 @@ inline std::string RootedAudioVizFadeStrength(const std::string& v) {
   }
   return n <= 100 ? std::to_string(n) : std::string("70");
 }
+// «Скругление» of «Полоски»/«Столбики» (OWNER-REQUESTS-8.9.10.6 §3):
+// none/top/both; "" = not set by the user (theme --rooted-audio-viz-round, else none).
+inline std::string RootedAudioVizRoundId(const std::string& v) {
+  return (v == "none" || v == "top" || v == "both") ? v : std::string();
+}
+// «Учитывать громкость», 0…100 % (§4); "" = not set (theme
+// --rooted-audio-viz-volume, else 0 = the old look). Canonical decimal or "".
+inline std::string RootedAudioVizVolume(const std::string& v) {
+  if (v.empty() || v.size() > 3) return std::string();
+  int n = 0;
+  for (char c : v) {
+    if (c < '0' || c > '9') return std::string();
+    n = n * 10 + (c - '0');
+  }
+  return n <= 100 ? std::to_string(n) : std::string();
+}
 inline std::string RootedLastTabCloseMode(const std::string& v) {
   return (v == "close" || v == "keep") ? v : std::string("confirm");
 }
