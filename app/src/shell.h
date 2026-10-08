@@ -626,6 +626,9 @@ class RootedShell {
 
   // Commands from content tabs (keyboard shortcuts):
   int64_t ActiveId() const { return active_id_; }
+  // OWNER-REQUESTS-8.9.10.6 §2 «Фон в области вкладок»: kind of the active tab —
+  // "rooted" | "error" | "pdf" | "viewSource" | "web" (by the committed URL).
+  std::string ActivePageKind() const;
   CefRefPtr<CefBrowser> ActiveBrowser();
   // Ф4: Shields needs the URL of the tab the panel is talking about.
   std::string ActiveTabUrl() const;
@@ -691,6 +694,9 @@ class RootedShell {
   // V6.7 — щиты открываются такой же дочерней панелью, как загрузки.
   void ToggleShields(); void HideShields();
   void ToolbarMotion(PanelKind kind,bool show);
+  // 8.9.10.4: native reveal of the downloads/shields popups (like the menu).
+  void TickToolbarMotion();
+  void ApplyToolbarClip(PanelKind kind);
   bool ShieldsVisible() const { return shields_visible_; }
   CefRect DownloadsRect() const;
   CefRect ShieldsRect() const;
@@ -720,6 +726,8 @@ class RootedShell {
   CefRefPtr<CefBrowser> ai_browser_, downloads_browser_, shields_browser_;
   bool ai_ready_=false,downloads_ready_=false,shields_ready_=false;
   int toolbar_motion_serial_=0;
+  struct ToolbarAnim{double progress=0.0,from=0.0,to=0.0;ULONGLONG started=0;int duration=220;bool active=false;int clip[4]{-1,-1,-1,-1};};
+  ToolbarAnim toolbar_anim_[2];  // [0] downloads, [1] shields
   std::vector<std::string> pending_ai_events_;
   int ai_width_=410;
   int ai_motion_serial_=0,menu_motion_serial_=0;
@@ -798,13 +806,15 @@ class RootedShell {
   // BUGS-r8954 DO-NOT: никакого региона/флага на session HWND (см. shell.cc).
   double session_motion_progress_=0.0,session_motion_from_=0.0,session_motion_to_=0.0;
   ULONGLONG session_motion_started_=0;
-  int session_motion_duration_=560;
+  int session_motion_duration_=220;
+  int session_clip_[4]{-1,-1,-1,-1};  // 8.9.10.6: reveal region cache
   int64_t session_placeholder_tab_id_=0;
   CefRefPtr<CefBrowser> menu_browser_;
   bool menu_visible_=false,menu_ready_=false,menu_motion_active_=false;
   double menu_motion_progress_=0.0,menu_motion_from_=0.0,menu_motion_to_=0.0;
   ULONGLONG menu_motion_started_=0;
-  int menu_motion_duration_=240;
+  int menu_motion_duration_=220;
+  int menu_clip_[4]{-1,-1,-1,-1};  // 8.9.10.5: reveal region cache (RootedRevealClip)
   // Parked (hidden) tab browsers. CEF 144 crashes when destroying browsers
   // mid-session, so closed tabs are parked and reused for new tabs instead.
   std::vector<CefRefPtr<CefBrowser>> browser_pool_;

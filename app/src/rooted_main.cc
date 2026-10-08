@@ -430,7 +430,8 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
       if(wparam==0x524D&&shell){shell->TickAIMotion();return 0;}
       if(wparam==0x524E&&shell){shell->TickMenuMotion();return 0;}
       if(wparam==0x524F&&shell){shell->TickSessionMotion();return 0;}
-      if(wparam==0x5250&&shell){RootedOmniboxTick(shell);return 0;}break;
+      if(wparam==0x5250&&shell){RootedOmniboxTick(shell);return 0;}
+      if(wparam==0x5251&&shell){shell->TickToolbarMotion();return 0;}break;
     case WM_ACTIVATE:
       if(shell){if(LOWORD(wparam)==WA_INACTIVE){
         // A click on a suggestion activates the omnibox host window (owned
@@ -445,7 +446,7 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
         return 0;  // quit happens when the last window closes
       }
       break;
-    case WM_DESTROY:{KillTimer(hwnd,0x524C);KillTimer(hwnd,0x524D);KillTimer(hwnd,0x524E);KillTimer(hwnd,0x524F);auto icon=(HICON)RemovePropW(hwnd,L"RootedDynamicIcon");if(icon)DestroyIcon(icon);auto iconSm=(HICON)RemovePropW(hwnd,L"RootedDynamicIconSm");if(iconSm)DestroyIcon(iconSm);RootedRemoveNotification(hwnd);RemovePropW(hwnd,L"RootedExiting");break;}
+    case WM_DESTROY:{KillTimer(hwnd,0x524C);KillTimer(hwnd,0x524D);KillTimer(hwnd,0x524E);KillTimer(hwnd,0x524F);KillTimer(hwnd,0x5251);auto icon=(HICON)RemovePropW(hwnd,L"RootedDynamicIcon");if(icon)DestroyIcon(icon);auto iconSm=(HICON)RemovePropW(hwnd,L"RootedDynamicIconSm");if(iconSm)DestroyIcon(iconSm);RootedRemoveNotification(hwnd);RemovePropW(hwnd,L"RootedExiting");break;}
   }
   return ::DefWindowProcW(hwnd, msg, wparam, lparam);
 }

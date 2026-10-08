@@ -85,3 +85,8 @@ html[data-motion=none] .subagent-tasks *,html[data-motion=none] .settings-conten
 html:has(>body.session-banner){background:var(--surface)}
 body[data-page=session].session-banner{background:var(--surface)}
 body.session-banner .session-bar{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 8%,var(--surface)),var(--surface) 46%);border:0;border-radius:0;box-shadow:inset 0 1px color-mix(in srgb,var(--text) 5%,transparent)}
+/* 8.9.10.6: the strip ignored «Панели поверх фона»: its opaque surface
+   gradient covered the see-through body (design-api.js surfaces). With a
+   custom background only the accent tint stays; the body carries the
+   surface colour at the chosen opacity. */
+html[data-rooted-background]:not([data-rooted-background="default"]) body.session-banner .session-bar{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 8%,transparent),transparent 46%)!important}

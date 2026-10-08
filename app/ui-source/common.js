@@ -834,6 +834,9 @@
     // staggers its contents in (CSS on body.banner-in). On close the window
     // shrinks to its top edge and body.banner-out pins the bar to the bottom,
     // so it slides up under the edge and fades.
+    // 8.9.10.6: in the browser the strip is revealed natively (window region
+    // from the top edge, shell.cc BeginSessionMotion) — the page stays still.
+    if (document.body?.classList.contains("session-banner") && state?.owner === "native") { document.body.classList.remove("banner-in", "banner-out", "closing", "panel-boot-closed"); return Promise.resolve(); }
     if (document.body?.classList.contains("session-banner")) { document.body.classList.toggle("banner-in", !!show); document.body.classList.toggle("banner-out", !show); return Promise.resolve(); }
     const target = document.querySelector(".popup-body") || document.body;
     if (!target) return Promise.resolve();
@@ -851,6 +854,30 @@
       target.classList.toggle("panel-opening", !!state.active && show);
       target.classList.toggle("panel-closing", !!state.active && !show);
       return Promise.resolve();
+    }
+    if (motionScope() === "menu" && state?.owner === "native") {
+      // 8.9.10.5 (owner): the menu window is revealed natively like downloads /
+      // shields (shell.cc RootedRevealClip); the page itself stays still.
+      animation?.cancel?.(); animation = null;
+      target.style.willChange = ""; target.style.animation = "";
+      document.body.classList.remove("closing", "panel-boot-closed");
+      target.classList.remove("panel-moving", "panel-opening", "panel-closing");
+      return Promise.resolve();
+    }
+    if (motionScope() === "downloadsPopup" || motionScope() === "shieldsPopup") {
+      // 8.9.10.3: see common.css body.toolbar-popup-hidden.
+      animation?.cancel?.(); animation = null;
+      const body = document.body;
+      body.classList.remove("closing", "panel-boot-closed");
+      // 8.9.10.4: in the browser the native window region owns open/close
+      // (panels.cc ToolbarMotion), so the content stays fully painted.
+      if (state?.owner === "native") { body.classList.remove("toolbar-popup-hidden"); return Promise.resolve(); }
+      if (!show) { body.classList.add("toolbar-popup-hidden"); return Promise.resolve(); }
+      body.classList.remove("toolbar-popup-hidden");
+      if (!motionAllowed()) return Promise.resolve();
+      const parts = [...body.children].filter((n) => n.id !== "rooted-design-background" && !/^(SCRIPT|STYLE|TEMPLATE)$/.test(n.tagName));
+      const runs = parts.map((n) => n.animate([{ opacity: 0, transform: "translate3d(0,-6px,0)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(.22,1,.36,1)" }));
+      return Promise.all(runs.map((a) => a.finished)).then(() => {}).catch(() => {});
     }
     const markDirection = () => { target.classList.add("panel-moving"); target.classList.toggle("panel-opening", show); target.classList.toggle("panel-closing", !show); };
     const clearDirection = () => { target.classList.remove("panel-moving", "panel-opening", "panel-closing"); };
@@ -913,13 +940,25 @@
   R.getPreferences = () => ({ ...prefs });
   R.refreshPreferences = refresh;
   R.panelMotion = motion;
+  // 8.9.10.5: a view-transition-name on .page-main makes it a backdrop root, so
+  // «Размывать фон под панелями» blurred only the sidebar (its own name is on
+  // itself) and none of the cards inside the page. The names are now set only
+  // while a section-switch transition captures/animates (common.css html.vt-capture).
+  addEventListener("pageswap", (e) => { if (e.viewTransition) document.documentElement.classList.add("vt-capture"); });
+  addEventListener("pagereveal", (e) => {
+    const html = document.documentElement;
+    if (!e.viewTransition) { html.classList.remove("vt-capture"); return; }
+    html.classList.add("vt-capture");
+    e.viewTransition.finished.finally(() => html.classList.remove("vt-capture"));
+  });
+  addEventListener("pageshow", (e) => { if (e.persisted) document.documentElement.classList.remove("vt-capture"); });
   apply(prefs);
   addEventListener("rooted-native", (e) => {
     if (e.detail?.type === "settingsChanged") refresh();
     if (e.detail?.type === "panelMotion") motion(!!e.detail.show, e.detail);
     if (e.detail?.type === "toolbarMotion") {
       const {show,serial}=e.detail;
-      motion(!!show).then(()=>{if(!show)R.send({cmd:"toolbarMotionDone",serial});});
+      motion(!!show,e.detail).then(()=>{if(!show)R.send({cmd:"toolbarMotionDone",serial});});
     }
     if (e.detail?.type === "sessionShade") sessionShade(!!e.detail.show);
   });
