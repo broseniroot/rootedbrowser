@@ -943,6 +943,9 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
                                CefRefPtr<Callback> callback) {
   CEF_REQUIRE_UI_THREAD();
   if(frame&&frame->IsMain()&&!RootedTrustedPage(frame->GetURL().ToString())){auto value=CefParseJSON(request,JSON_PARSER_RFC);auto d=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;if(d&&d->GetString("cmd")=="moduleMediaReport")return RootedModuleV2MediaReport(shell_,browser,d,callback);if(d&&d->GetString("cmd")=="audioVizBands")return shell_->OnPageAudioViz(browser,d,callback);if(d&&d->GetString("cmd")=="modulePageEvent")return RootedModuleExtPageEvent(shell_,browser,d,callback);callback->Failure(-3,"forbidden");return true;}
+  // Embedded http(s) frames: only their «audible» flag (module_api_v2.cc
+  // InjectFrameAudio), nothing else.
+  if(frame&&!frame->IsMain()&&!RootedTrustedPage(frame->GetURL().ToString())){auto value=CefParseJSON(request,JSON_PARSER_RFC);auto d=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;if(d&&d->GetString("cmd")=="frameAudio"&&d->GetType("audible")==VTYPE_BOOL){const int64_t tab=shell_->TabIdForBrowser(browser);if(tab)shell_->OnFrameAudio(tab,frame->GetIdentifier().ToString(),d->GetBool("audible"));callback->Success("{}");return true;}callback->Failure(-3,"forbidden");return true;}
   // Security gate: window.cefQuery() is injected into EVERY renderer context
   // (RootedApp::OnContextCreated has no scheme filter), so without this check
   // any web page could drive the shell — close tabs/windows, navigate, spawn
@@ -2662,9 +2665,31 @@ void RootedShell::ToggleTabAudio(int64_t id) {
   host->SetAudioMuted(muted);it->muted=muted;SendTabsState();
 }
 
+// Tab «audible» = the main-frame media report OR any embedded frame that
+// reported sound. Frames that are gone (removed, navigated away with the
+// page) are dropped on every report; the main-frame script reports every 2 s.
 void RootedShell::OnAudioState(int64_t id,bool audible) {
   CEF_REQUIRE_UI_THREAD();
-  TabIt it=Find(id);if(it==tabs_.end()||it->audible==audible)return;
+  TabIt it=Find(id);if(it==tabs_.end())return;
+  it->page_audible=audible;
+  UpdateTabAudible(it);
+}
+
+void RootedShell::OnFrameAudio(int64_t id,const std::string& frame_id,bool audible) {
+  CEF_REQUIRE_UI_THREAD();
+  TabIt it=Find(id);if(it==tabs_.end()||frame_id.empty())return;
+  if(!audible)it->audible_frames.erase(frame_id);
+  else if(it->audible_frames.size()<64)it->audible_frames.insert(frame_id);
+  UpdateTabAudible(it);
+}
+
+void RootedShell::UpdateTabAudible(TabIt it) {
+  for(auto f=it->audible_frames.begin();f!=it->audible_frames.end();){
+    auto frame=it->browser?it->browser->GetFrameByIdentifier(*f):nullptr;
+    if(!frame||!frame->IsValid())f=it->audible_frames.erase(f);else ++f;
+  }
+  const bool audible=it->page_audible||!it->audible_frames.empty();
+  if(it->audible==audible)return;
   it->audible=audible;
   if(it->browser)it->muted=it->browser->GetHost()->IsAudioMuted();
   SendTabsState();
