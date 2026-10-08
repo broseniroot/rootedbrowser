@@ -1294,7 +1294,10 @@ body.session-banner.banner-out .session-bar{position:fixed;left:0;right:0;bottom
 html[data-motion=none] body.session-banner.banner-in .session-bar>*{animation:none}
 @media(prefers-reduced-motion:reduce){body.session-banner.banner-out .session-bar{animation:none}}
 html[data-motion=none] body.session-banner.banner-out .session-bar{animation:none}
-body[data-page="menu"],body[data-page="downloadsPopup"],body[data-page="shieldsPopup"]{border-radius:16px!important;overflow:hidden!important;background:var(--bg)!important}
+/* 8.9.10.3: the ☰ menu is a square child window like the other toolbar popups
+   (8.9.9.4). With a 16px body radius its corners showed the wallpaper layer
+   (position:fixed escapes the rounded overflow clip) — «фото по углам». */
+body[data-page="menu"],body[data-page="downloadsPopup"],body[data-page="shieldsPopup"]{border-radius:0!important;overflow:hidden!important;background:var(--bg)!important}
 body[data-page="menu"] .popup-body,body[data-page="downloadsPopup"]>*,body[data-page="shieldsPopup"]>*{overflow-clip-margin:0}
 body[data-page="menu"] #rooted-design-background,body[data-page="downloadsPopup"] #rooted-design-background,body[data-page="shieldsPopup"] #rooted-design-background,body[data-page="confirm"] #rooted-design-background,body[data-page="session"] #rooted-design-background{border-radius:inherit;overflow:hidden}
 .appearance-control{display:flex;flex-direction:column;gap:6px;min-width:220px}.appearance-control small{color:var(--muted);line-height:1.35}
@@ -1668,6 +1671,11 @@ html.rooted-design-boot *,html.rooted-design-boot *::before,html.rooted-design-b
 /* 8.9.10.2: a click into a text field drew the generic 2px keyboard outline
    on top of the field's own accent border + glow (common.css .page-main input:focus). */
 .page-main :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea,select,.select):focus-visible{outline:none}
+/* 8.9.10.3: toolbar popups (downloads/shields) are opaque child windows. Fading
+   the whole <body> exposed the solid window backing for the length of the
+   animation («пустой прямоугольник на долю секунды»). Now the window hides at
+   once and only the content (not the wallpaper) fades in on open (common.js). */
+body.toolbar-popup-hidden>:not(#rooted-design-background){opacity:0}
 
 /* V6.1 notifications: same palette and geometry as the rest of Settings. */
 .notification-settings{padding:0}.notify-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin:0 0 20px}.notify-intro h3{font-size:22px;font-weight:550;line-height:1.35;letter-spacing:-.025em;margin:0 0 8px}.notify-intro p{font-size:14px;line-height:1.65;margin:0;color:var(--muted);max-width:520px}.notify-private{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;white-space:nowrap;padding:6px 8px;flex:none}
@@ -3480,6 +3488,18 @@ html[data-ui="v2"] .date-field .rooted-select{min-width:170px}
       target.classList.toggle("panel-closing", !!state.active && !show);
       return Promise.resolve();
     }
+    if (motionScope() === "downloadsPopup" || motionScope() === "shieldsPopup") {
+      // 8.9.10.3: see common.css body.toolbar-popup-hidden.
+      animation?.cancel?.(); animation = null;
+      const body = document.body;
+      body.classList.remove("closing", "panel-boot-closed");
+      if (!show) { body.classList.add("toolbar-popup-hidden"); return Promise.resolve(); }
+      body.classList.remove("toolbar-popup-hidden");
+      if (!motionAllowed()) return Promise.resolve();
+      const parts = [...body.children].filter((n) => n.id !== "rooted-design-background" && !/^(SCRIPT|STYLE|TEMPLATE)$/.test(n.tagName));
+      const runs = parts.map((n) => n.animate([{ opacity: 0, transform: "translate3d(0,-6px,0)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(.22,1,.36,1)" }));
+      return Promise.all(runs.map((a) => a.finished)).then(() => {}).catch(() => {});
+    }
     const markDirection = () => { target.classList.add("panel-moving"); target.classList.toggle("panel-opening", show); target.classList.toggle("panel-closing", !show); };
     const clearDirection = () => { target.classList.remove("panel-moving", "panel-opening", "panel-closing"); };
     if (animation && animation.playState !== "finished" && animation.playState !== "idle" && animation.__rootedShow !== show) {
@@ -4921,8 +4941,8 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
   const SURFACE_GROUPS = Object.freeze({
     sidebar: [["body:not(.chrome) .sidebar", "--surface"], ["body:not(.chrome) .sidebar-card", "--bg"]],
     cards: [
-      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised,.shields-hero,.p6-note:not(.warning),.import-result,.import-setup-note)", "--surface"],
-      ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field,.shields-counts>div,.import-counts div,.button:not(.primary):not(.danger))", "--bg"],
+      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised,.shields-hero,.p6-note,.import-result,.import-setup-note,.design-hero,.design-profile-bar,.hotkey-table,.pm-card,.password-manager button:not(.pm-primary),.password-manager input)", "--surface"],
+      ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field,.shields-counts>div,.import-counts div,.button:not(.primary):not(.danger),.hotkey-capture,.preset,.design-navigation,.pm-site-icon,.page-main :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not(.pm-search),textarea))", "--bg"],
       // 8.9.10.1: restore-session strip (OWNER-NOTES 8.9.9.9 §5).
       ["body[data-page=\"session\"]", "--surface"],
       ["body[data-page=\"menu\"] .popup-body", "--dialog"],
