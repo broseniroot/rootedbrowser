@@ -1991,10 +1991,12 @@ void RootedShell::Layout() {
   if (downloads_browser_ && downloads_visible_) {
     RootedPopupPlace(main_window_,downloads_browser_->GetHost()->GetWindowHandle(),DownloadsRect());
     { const CefRect pr=DownloadsRect(); set_surface_geometry(downloads_browser_,pr.x,pr.y); }
+    ApplyToolbarClip(PanelKind::Downloads);
   }
   if (shields_browser_ && shields_visible_) {
     RootedPopupPlace(main_window_,shields_browser_->GetHost()->GetWindowHandle(),ShieldsRect());
     { const CefRect pr=ShieldsRect(); set_surface_geometry(shields_browser_,pr.x,pr.y); }
+    ApplyToolbarClip(PanelKind::Shields);
   }
   RootedOmniboxLayout(this);
   if(menu_browser_&&(menu_visible_||menu_motion_active_)){

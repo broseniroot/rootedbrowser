@@ -259,29 +259,96 @@ void RootedShell::ToggleShields() {
   else NoteBrowserCreated();
 }
 void RootedShell::HideShields(){if(!shields_visible_)return;shields_visible_=false;RootedRequestDevToolsLayout(this);ToolbarMotion(PanelKind::Shields,false);}
+// 8.9.10.4 (owner): the downloads / shields popups open and close natively,
+// like the menu: the child window keeps its full size (no reflow) and a
+// rectangular window region grows from the toolbar button corner on open
+// (ease-out) and shrinks back into it on close (ease-in); the window is hidden
+// only when the region has collapsed. Before, the page faded its own content
+// and the window vanished in one frame. The region is plain rectangles (no
+// arcs, BUGS-r8955 §1) and is removed at rest, so the open popup is unchanged.
 void RootedShell::ToolbarMotion(PanelKind kind,bool show){
   auto browser=kind==PanelKind::Downloads?downloads_browser_:shields_browser_;
   const bool ready=kind==PanelKind::Downloads?downloads_ready_:shields_ready_;
   if(!browser||!ready)return;
   HWND hwnd=browser->GetHost()->GetWindowHandle();
+  auto& a=toolbar_anim_[kind==PanelKind::Downloads?0:1];
   const int serial=++toolbar_motion_serial_;
   ::SetPropW(hwnd,L"RootedToolbarMotion",reinterpret_cast<HANDLE>(static_cast<INT_PTR>(serial)));
-  if(show){::RemovePropW(hwnd,L"RootedToolbarClosing");::ShowWindow(hwnd,SW_SHOWNOACTIVATE);}
-  else ::SetPropW(hwnd,L"RootedToolbarClosing",reinterpret_cast<HANDLE>(1));
-  auto event=CefDictionaryValue::Create();event->SetString("type","toolbarMotion");event->SetBool("show",show);event->SetInt("serial",serial);PushEventTo(browser,Json(event));
-  // Renderer acknowledges the finished exit. The bounded fallback handles a crashed renderer.
-  if(!show)CefPostDelayedTask(TID_UI,base::BindOnce([](CefRefPtr<CefBrowser> b,int token){
-    if(!b||!b->IsValid())return;auto hwnd=b->GetHost()->GetWindowHandle();
-    if(reinterpret_cast<INT_PTR>(::GetPropW(hwnd,L"RootedToolbarMotion"))==token)RootedHideToolbarPopup(hwnd);
-  },browser,serial),3100);
+  int duration=220;
+  auto design=RootedDesignDocument();
+  auto scopes=design?design->GetDictionary("scopes"):nullptr;
+  auto scope=scopes?scopes->GetDictionary(kind==PanelKind::Downloads?"downloadsPopup":"shieldsPopup"):nullptr;
+  auto motion=scope?scope->GetDictionary("panelMotion"):nullptr;
+  if(motion){
+    if(motion->HasKey("duration"))duration=(std::max)(0,(std::min)(3000,motion->GetInt("duration")));
+    if(motion->GetString("mode")=="none")duration=0;
+  }
+  if(MotionDelay()==0)duration=0;
+  a.duration=duration;a.from=a.progress;a.to=show?1.0:0.0;a.started=GetTickCount64();
+  a.active=duration>0&&std::abs(a.to-a.from)>0.001;
+  if(show){
+    ::RemovePropW(hwnd,L"RootedToolbarClosing");
+    if(!a.active)a.progress=1.0;
+    ApplyToolbarClip(kind);  // clip before the window becomes visible
+    ::ShowWindow(hwnd,SW_SHOWNOACTIVATE);
+  } else {
+    ::SetPropW(hwnd,L"RootedToolbarClosing",reinterpret_cast<HANDLE>(1));
+  }
+  auto event=CefDictionaryValue::Create();event->SetString("type","toolbarMotion");event->SetBool("show",show);event->SetInt("serial",serial);event->SetString("owner","native");PushEventTo(browser,Json(event));
+  if(!show&&!a.active){a.progress=0.0;RootedHideToolbarPopup(hwnd);return;}
+  if(a.active)SetTimer(main_window_,0x5251,16,nullptr);
+}
+void RootedShell::ApplyToolbarClip(PanelKind kind){
+  auto browser=kind==PanelKind::Downloads?downloads_browser_:shields_browser_;
+  if(!browser)return;
+  HWND hwnd=browser->GetHost()->GetWindowHandle();
+  auto& a=toolbar_anim_[kind==PanelKind::Downloads?0:1];
+  const double p=(std::max)(0.0,(std::min)(1.0,a.progress));
+  if(!a.active&&p>=1.0){
+    if(a.clip_w!=-1&&::SetWindowRgn(hwnd,nullptr,TRUE)){a.clip_x=a.clip_y=a.clip_w=a.clip_h=-1;}
+    return;
+  }
+  RECT cr{};::GetClientRect(hwnd,&cr);
+  const int w=(std::max)(1L,cr.right),h=(std::max)(1L,cr.bottom),dpi=RootedUiDpi(main_window_);
+  const int minw=(std::min)(w,(std::max)(8,::MulDiv(22,dpi,96))),minh=(std::min)(h,(std::max)(8,::MulDiv(16,dpi,96)));
+  const int rw=minw+static_cast<int>(std::lround((w-minw)*p)),rh=minh+static_cast<int>(std::lround((h-minh)*p));
+  const auto geo=RootedDesignCurrentGeometry();
+  const int x=geo.tabs_position=="left"?0:w-rw,y=geo.tabs_position=="bottom"?h-rh:0;
+  if(a.clip_x==x&&a.clip_y==y&&a.clip_w==rw&&a.clip_h==rh)return;
+  HRGN region=::CreateRectRgn(x,y,x+rw,y+rh);
+  if(!region)return;
+  if(::SetWindowRgn(hwnd,region,TRUE)){a.clip_x=x;a.clip_y=y;a.clip_w=rw;a.clip_h=rh;}
+  else ::DeleteObject(region);
+}
+void RootedShell::TickToolbarMotion(){
+  bool any=false;const ULONGLONG now=GetTickCount64();
+  for(int i=0;i<2;++i){
+    auto& a=toolbar_anim_[i];if(!a.active)continue;
+    const PanelKind kind=i==0?PanelKind::Downloads:PanelKind::Shields;
+    auto browser=i==0?downloads_browser_:shields_browser_;
+    if(!browser){a.active=false;continue;}
+    const double distance=(std::max)(.001,std::abs(a.to-a.from));
+    double t=(now-a.started)/(static_cast<double>((std::max)(1,a.duration))*distance);
+    t=(std::max)(0.0,(std::min)(1.0,t));
+    const bool opening=a.to>a.from;
+    const double e=opening?1.0-std::pow(1.0-t,3.0):t*t*t;
+    a.progress=a.from+(a.to-a.from)*e;
+    if(t>=1.0){
+      a.progress=a.to;a.active=false;
+      if(a.to<=0.0){RootedHideToolbarPopup(browser->GetHost()->GetWindowHandle());continue;}
+    }
+    ApplyToolbarClip(kind);
+    if(a.active)any=true;
+  }
+  if(!any)KillTimer(main_window_,0x5251);
 }
 void RootedShell::AttachPanel(CefRefPtr<CefBrowser> b,PanelKind kind){
   if(closing_){b->GetHost()->CloseBrowser(true);return;}
   bool visible=false;
   switch(kind){
     case PanelKind::Ai:ai_browser_=b;ai_creating_=false;ai_clip_width_=-1;ai_clip_height_=-1;visible=ai_visible_;break;
-    case PanelKind::Downloads:downloads_browser_=b;downloads_creating_=false;downloads_ready_=false;break;
-    case PanelKind::Shields:shields_browser_=b;shields_creating_=false;shields_ready_=false;break;
+    case PanelKind::Downloads:downloads_browser_=b;downloads_creating_=false;downloads_ready_=false;toolbar_anim_[0]=ToolbarAnim{};break;
+    case PanelKind::Shields:shields_browser_=b;shields_creating_=false;shields_ready_=false;toolbar_anim_[1]=ToolbarAnim{};break;
   }
   if(kind!=PanelKind::Ai)RootedPopupRound(b->GetHost()->GetWindowHandle());
   ::ShowWindow(b->GetHost()->GetWindowHandle(),visible?(kind==PanelKind::Ai?SW_SHOW:SW_SHOWNOACTIVATE):SW_HIDE);if(kind==PanelKind::Ai&&visible)BeginAIMotion(true);else Layout();
@@ -290,8 +357,8 @@ void RootedShell::ClosePanel(CefRefPtr<CefBrowser> b,PanelKind kind){
   if(ui_router_)ui_router_->OnBeforeClose(b);
   switch(kind){
     case PanelKind::Ai:AiCancel(this);ai_ready_=false;ai_browser_=nullptr;ai_visible_=false;break;
-    case PanelKind::Downloads:downloads_browser_=nullptr;downloads_visible_=false;RootedRequestDevToolsLayout(this);break;
-    case PanelKind::Shields:shields_browser_=nullptr;shields_visible_=false;RootedRequestDevToolsLayout(this);break;
+    case PanelKind::Downloads:downloads_browser_=nullptr;downloads_visible_=false;toolbar_anim_[0]=ToolbarAnim{};RootedRequestDevToolsLayout(this);break;
+    case PanelKind::Shields:shields_browser_=nullptr;shields_visible_=false;toolbar_anim_[1]=ToolbarAnim{};RootedRequestDevToolsLayout(this);break;
   }
   NoteBrowserClosed();
 }
@@ -334,8 +401,7 @@ bool RootedShell::HandlePanelCommand(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame>
   if(cmd=="toolbarMotionDone"){
     const bool downloads=downloads_browser_&&b->IsSame(downloads_browser_),shields=shields_browser_&&b->IsSame(shields_browser_);
     if(!downloads&&!shields){cb->Failure(-3,"Not a toolbar popup");return true;}
-    HWND hwnd=b->GetHost()->GetWindowHandle();
-    if(!(downloads?downloads_visible_:shields_visible_)&&reinterpret_cast<INT_PTR>(::GetPropW(hwnd,L"RootedToolbarMotion"))==d->GetInt("serial"))RootedHideToolbarPopup(hwnd);
+    // 8.9.10.4: the native region motion owns the hide (TickToolbarMotion).
     cb->Success("{}");return true;
   }
   if(cmd=="aiCompose"){
