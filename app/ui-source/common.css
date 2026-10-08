@@ -1675,3 +1675,9 @@ html.rooted-design-boot *,html.rooted-design-boot *::before,html.rooted-design-b
    animation («пустой прямоугольник на долю секунды»). Now the window hides at
    once and only the content (not the wallpaper) fades in on open (common.js). */
 body.toolbar-popup-hidden>:not(#rooted-design-background){opacity:0}
+
+/* 8.9.10.6 (owner): the menu card had a 16px CSS radius inside a square
+   window, so the wallpaper (a square layer of the window) showed outside its
+   corners. The window itself is now rounded by its region (shell.cc
+   RootedRevealClip, AI-card corners), so the card fills it edge to edge. */
+body[data-page="menu"] .popup-body{border-radius:0!important;box-shadow:none!important}
