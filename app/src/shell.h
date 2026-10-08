@@ -6,6 +6,7 @@
 #include <memory>
 #include <list>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include <deque>
@@ -609,6 +610,8 @@ class RootedShell {
   void OpenDownload(int id);
   void OnFavicon(int64_t id, std::string icon_url);
   void OnAudioState(int64_t id, bool audible);
+  // Embedded frame sound (cefQuery «frameAudio» from a non-main frame).
+  void OnFrameAudio(int64_t id, const std::string& frame_id, bool audible);
   void SaveSession();
   static std::vector<std::string> LoadSavedSession();
   static void SetSessionPath(std::wstring path);
@@ -772,13 +775,16 @@ class RootedShell {
     bool loading = false;
     bool can_back = false;
     bool can_forward = false;
-    bool audible = false;
+    bool audible = false;          // page_audible || audible_frames
+    bool page_audible = false;     // main-frame media report
+    std::set<std::string> audible_frames;  // embedded frames with sound
     bool muted = false;
     uint64_t created_at = 0;  // GetTickCount64 at CreateBrowser time
   };
 
   using TabIt = std::list<Tab>::iterator;
   TabIt Find(int64_t id);
+  void UpdateTabAudible(TabIt it);
   // Design-aware chrome geometry. ToolbarH() is zero for vertical chrome;
   // ChromeRect() then occupies the configured left/right sidebar.
   int ToolbarH() const;
