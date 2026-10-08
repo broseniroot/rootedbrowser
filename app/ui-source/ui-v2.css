@@ -520,9 +520,14 @@ html[data-ui="v2"] .preset .preset-tags{display:block;white-space:nowrap;overflo
 html[data-ui="v2"] .preset-grid button,html[data-ui="v2"] .preset-card{border-radius:12px}
 
 /* ---------- Пароли ---------- */
-html[data-ui="v2"] body[data-page="passwords"] .pm-site{min-height:64px;padding:12px 24px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent}
-html[data-ui="v2"] body[data-page="passwords"] .pm-site:hover{background:color-mix(in srgb,var(--raised) 45%,transparent)}
+html[data-ui="v2"] body[data-page="passwords"] .pm-list{gap:8px}
+html[data-ui="v2"] body[data-page="passwords"] .pm-site{min-height:64px;padding:12px 24px;border:1px solid var(--line);border-radius:var(--rooted-radius,12px);background:var(--surface);box-shadow:var(--v2-shadow-xs)}
+html[data-ui="v2"] body[data-page="passwords"] .pm-site:hover{border-color:var(--control-line);background:color-mix(in srgb,var(--raised) 45%,var(--surface))}
 html[data-ui="v2"] body[data-page="passwords"] .pm-site-icon{display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+
+/* ---------- Дизайн → Фон в области вкладок (8.9.10.7) ---------- */
+html[data-ui="v2"] .tabs-area-background-kinds{display:flex;flex-wrap:wrap;gap:6px 16px;flex-basis:100%;margin-top:4px}
+html[data-ui="v2"] .tabs-area-background-kinds input:disabled+*,html[data-ui="v2"] .tabs-area-background-kinds label:has(input:disabled){opacity:.55}
 
 /* ---------- Подключения ИИ в общем каркасе ---------- */
 html[data-ui="v2"] .providers-page{min-height:0}

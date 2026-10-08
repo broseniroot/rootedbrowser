@@ -1391,7 +1391,16 @@ bool RootedShell::OnPageAudioViz(CefRefPtr<CefBrowser> browser, CefRefPtr<CefDic
     std::snprintf(buffer, sizeof(buffer), "%s%.2f", i ? "," : "", v);
     json += buffer;
   }
-  json += "]}";
+  // §4: overall loudness of the page (element volume included) and the
+  // Windows volume (mixer slider of ROOTED × device master, mute → 0).
+  double level = request->GetType("level") == VTYPE_INT ? request->GetInt("level")
+               : request->GetType("level") == VTYPE_DOUBLE ? request->GetDouble("level") : 1.0;
+  if (!(level >= 0.0)) level = 0.0;
+  if (level > 1.0) level = 1.0;
+  char tail[64];
+  std::snprintf(tail, sizeof(tail), "],\"level\":%.2f,\"win\":%.2f}", level,
+                static_cast<double>(RootedAudioWindowsVolume()));
+  json += tail;
   page_viz_tab_ = id;
   page_viz_time_ = ::GetTickCount64();
   if (main_window_ && !::IsIconic(main_window_)) PushEvent(json);
@@ -1912,12 +1921,14 @@ void RootedShell::Layout() {
     if(b)::ShowWindow(b->GetHost()->GetWindowHandle(),visible&&!fullscreen?SW_SHOWNOACTIVATE:SW_HIDE);
   if (ui_browser_) ::SetWindowPos(ui_browser_->GetHost()->GetWindowHandle(), nullptr,
       chrome.x,chrome.y,fullscreen?0:chrome.width,fullscreen?0:chrome.height,SWP_NOZORDER|SWP_NOACTIVATE);
+  // §2 «Фон в области вкладок»: every chrome-area surface learns the active page kind.
+  const std::string page_kind = ActivePageKind();
   auto set_surface_geometry = [&](CefRefPtr<CefBrowser> browser, int x, int y) {
     if (!browser || !browser->GetMainFrame() || !browser->GetMainFrame()->IsValid()) return;
     const UINT dpi = RootedUiDpi(main_window_);
     const int css_w = ::MulDiv(w, 96, dpi), css_h = ::MulDiv(h, 96, dpi);
     const int css_x = ::MulDiv(x, 96, dpi), css_y = ::MulDiv(y, 96, dpi);
-    const std::string js = "try{const s=document.documentElement.style;s.setProperty('--rooted-window-width','" + std::to_string(css_w) + "px');s.setProperty('--rooted-window-height','" + std::to_string(css_h) + "px');s.setProperty('--rooted-surface-x','" + std::to_string(css_x) + "px');s.setProperty('--rooted-surface-y','" + std::to_string(css_y) + "px')}catch(e){}";
+    const std::string js = "try{const s=document.documentElement.style;s.setProperty('--rooted-window-width','" + std::to_string(css_w) + "px');s.setProperty('--rooted-window-height','" + std::to_string(css_h) + "px');s.setProperty('--rooted-surface-x','" + std::to_string(css_x) + "px');s.setProperty('--rooted-surface-y','" + std::to_string(css_y) + "px');document.documentElement.dataset.rootedPageKind='" + page_kind + "'}catch(e){}";
     browser->GetMainFrame()->ExecuteJavaScript(js, "rooted://app/layout", 0);
   };
   set_surface_geometry(ui_browser_, chrome.x, chrome.y);
@@ -2014,6 +2025,7 @@ void RootedShell::Layout() {
     ApplyToolbarClip(PanelKind::Shields);
   }
   RootedOmniboxLayout(this);
+  RootedOmniboxPageKind(this, page_kind);
   if(menu_browser_&&(menu_visible_||menu_motion_active_)){
     auto r=MenuRect();auto hwnd=menu_browser_->GetHost()->GetWindowHandle();::SetWindowPos(hwnd,HWND_TOP,r.x,r.y,r.width,r.height,SWP_NOACTIVATE);
     // 8.9.9.9 E2: the menu is a small child window; without its offset the
@@ -2939,6 +2951,26 @@ void RootedShell::OnLoading(int64_t id, bool loading, bool can_back,
   SendTabsState();
 }
 
+std::string RootedShell::ActivePageKind() const {
+  const Tab* tab = nullptr;
+  for (const auto& t : tabs_) if (t.id == active_id_) { tab = &t; break; }
+  if (!tab) return "rooted";  // window start: the new tab page
+  const std::string& url = tab->url;
+  // tab.url changes when the navigation commits (address change), so the top
+  // strip switches with the page, not when a load merely starts.
+  if (tab->error_code != 0 || url.rfind("chrome-error:", 0) == 0 || url.rfind("chrome://network-error", 0) == 0) return "error";
+  if (url.rfind("view-source:", 0) == 0) return "viewSource";
+  if (url.empty() || url.rfind("rooted://", 0) == 0) return "rooted";
+  std::string lower = url.substr(0, (std::min)(url.size(), static_cast<size_t>(2048)));
+  for (auto& c : lower) c = static_cast<char>(::tolower(static_cast<unsigned char>(c)));
+  if (lower.rfind("data:application/pdf", 0) == 0) return "pdf";
+  // PDF by the URL path (CEF does not report the MIME type of the main document here).
+  const size_t end = lower.find_first_of("?#");
+  const std::string path = lower.substr(0, end);
+  if (path.size() > 4 && path.compare(path.size() - 4, 4, ".pdf") == 0) return "pdf";
+  return "web";
+}
+
 RootedShell::TabIt RootedShell::Find(int64_t id) {
   for (auto it = tabs_.begin(); it != tabs_.end(); ++it) {
     if (it->id == id) {
@@ -3004,8 +3036,18 @@ void RootedShell::SendTabsState() {
   json += RootedAudioVizFadeId(RootedStorage::Setting("audioVizFade"));
   json += "\",\"audioVizFadeStrength\":";
   json += RootedAudioVizFadeStrength(RootedStorage::Setting("audioVizFadeStrength"));
+  // OWNER-REQUESTS-8.9.10.6 §3/§4: "" / -1 = not set by the user (theme decides).
+  json += ",\"audioVizRound\":\"";
+  json += RootedAudioVizRoundId(RootedStorage::Setting("audioVizRound"));
+  json += "\",\"audioVizVolume\":";
+  const std::string viz_volume = RootedAudioVizVolume(RootedStorage::Setting("audioVizVolume"));
+  json += viz_volume.empty() ? "-1" : viz_volume;
+  const bool win_volume = RootedStorage::Setting("audioVizWinVolume") != "0";
+  json += ",\"audioVizWinVolume\":";
+  json += win_volume ? "true" : "false";
   json += "}";
   PushEvent(json);
+  RootedAudioVisualizerUseWindowsVolume(audio_viz && win_volume);
   // Tab mode: only the active, audible tab runs its page analyser. Calling
   // __rootedVizTap(1) again is a no-op, and it re-arms after a reload.
   int64_t tap = 0;

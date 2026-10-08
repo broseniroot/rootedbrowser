@@ -99,6 +99,23 @@
     draft.scopes ||= {}; draft.scopes[backgroundRegion] ||= {};
     return (draft.scopes[backgroundRegion].background ||= clone(draft.background));
   }
+  // OWNER-REQUESTS-8.9.10.6 §2: «Фон в области вкладок» — global draft.background.chrome /
+  // chromeService (not the split region): defaults are removed, like normalize() does.
+  const TABS_AREA_KINDS = ["rooted", "error", "pdf", "viewSource"];
+  function renderTabsAreaBackground() {
+    const bg = draft.background || {}, mode = ["service", "never"].includes(bg.chrome) ? bg.chrome : "always";
+    $("tabsAreaBackground").value = mode;
+    for (const box of document.querySelectorAll("[data-tabs-area-kind]")) {
+      box.checked = bg.chromeService?.[box.dataset.tabsAreaKind] !== false;
+      box.disabled = mode !== "service";
+    }
+  }
+  function setTabsAreaBackground() {
+    const bg = draft.background, mode = $("tabsAreaBackground").value, off = [];
+    if (mode === "service" || mode === "never") bg.chrome = mode; else delete bg.chrome;
+    for (const box of document.querySelectorAll("[data-tabs-area-kind]")) if (!box.checked) off.push(box.dataset.tabsAreaKind);
+    if (off.length) bg.chromeService = Object.fromEntries(TABS_AREA_KINDS.map((kind) => [kind, !off.includes(kind)])); else delete bg.chromeService;
+  }
   function setBackgroundMode(mode) {
     draft.scopes ||= {};
     if (mode === "split") {
@@ -542,6 +559,7 @@
     $("internalBackgroundColor").value = internalColor; $("internalBackgroundColorPicker").value = /^#[0-9a-f]{6}$/i.test(internalColor) ? internalColor : "#131916";
     $("internalBackgroundColor").disabled = $("internalBackgroundColorPicker").disabled = internalMode !== "color";
     renderSurfaceBackground(); renderErrorDesign();
+    renderTabsAreaBackground();
     const b = currentBackground(); $("backgroundType").value = b.type; $("backgroundColor").value = b.color; setColorPair($("backgroundColor"), $("backgroundColorPicker"), b.color, "#131916");
     $("backgroundGradient").value = b.gradient; $("backgroundGradientMode").value = b.gradientMode; $("gradientType").value = b.gradientSpec.type; $("gradientAngle").value = b.gradientSpec.angle; $("gradientPosition").value = b.gradientSpec.position;
     const mediaUrl=b.type==="video"?b.video:b.image;$("backgroundImage").value = (mediaUrl||"").startsWith("data:") ? "" : (mediaUrl||""); buildGradientStops(); syncGradientControls();
@@ -597,6 +615,8 @@
     bind("baseTheme", "appearance.theme", (e) => draft.appearance.theme = e.value);
     bind("baseAccent", "appearance.accent", (e) => draft.appearance.accent = e.value);
     $("backgroundMode").onchange = () => change("background.mode", () => setBackgroundMode($("backgroundMode").value), true);
+    $("tabsAreaBackground").onchange = () => change("background.chrome", setTabsAreaBackground, true);
+    for (const box of document.querySelectorAll("[data-tabs-area-kind]")) box.onchange = () => change("background.chromeService", setTabsAreaBackground);
     $("internalBackgroundMode").onchange = () => change("background.internal.mode", () => setInternalBackgroundMode($("internalBackgroundMode").value), true);
     $("internalBackgroundColor").onchange = () => change("background.internal.color", () => { setInternalBackgroundMode("color"); draft.scopes.internal.background.color = $("internalBackgroundColor").value.trim() || "#131916"; }, true);
     $("internalBackgroundColorPicker").oninput = () => change("background.internal.color", () => { setInternalBackgroundMode("color"); draft.scopes.internal.background.color = $("internalBackgroundColorPicker").value; }, true);
