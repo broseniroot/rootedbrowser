@@ -1262,7 +1262,9 @@ body[data-page="confirm"]{border-radius:16px;overflow:hidden;background:transpar
    него нет ни одного скругления: верх примыкает к тулбару, бока — к краям
    окна, поэтому «углы фоном» (BUGS-r8953 §3) невозможны по построению. */
 body[data-page="session"]{margin:0;padding:0;min-height:100vh;box-sizing:border-box;border-radius:0;overflow:hidden;isolation:isolate;background:var(--surface);border-bottom:1px solid var(--line);font:13px/1.4 var(--font);color:var(--text)}
-body[data-page="session"] #rooted-design-background{display:none!important}
+/* 8.9.10.1 (OWNER-NOTES 8.9.9.9 §5): фон оформления больше не прячется —
+   с фото/видео/градиентом панель прозрачная, как остальные попапы;
+   плотность задаёт «Панели поверх фона» (surfaces.cards, design-api.js). */
 .session-bar{display:flex;align-items:center;gap:14px;height:100vh;padding:0 12px 0 16px;box-sizing:border-box;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 7%,transparent),transparent 42%)}
 .session-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:11px;color:var(--accent);background:var(--accent-chip)}
 .session-icon [data-icon]{width:18px;height:18px}

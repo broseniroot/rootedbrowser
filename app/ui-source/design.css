@@ -126,3 +126,18 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
 .design-page input[type=range]:disabled{cursor:default;opacity:.5}
 
 /* Hotfix 5: preset tags (layout/media) */.preset-tags{font-size:11px;color:var(--muted);line-height:1.2}.preset .preset-swatch{background-size:cover}
+
+/* 8.9.10.1 (owner notes 8.9.9.9 §3): «Стандартная страница Chromium» — the
+   preview shows a Chromium error page, not a dimmed ROOTED screen. */
+.error-design-preview.chromium-mode{background:#fff!important;color:#202124}
+.error-design-preview.chromium-mode>.background-preview-layer,.error-design-preview.chromium-mode>#errorPreviewVideo{display:none!important}
+html[data-theme="dark"] .error-design-preview.chromium-mode{background:#202124!important;color:#e8eaed}
+.error-design-preview-chromium{position:relative;z-index:2;width:min(560px,calc(100% - 48px));display:grid;justify-items:start;gap:10px;padding:28px 0;text-align:left;font-family:"Segoe UI",Arial,sans-serif}
+.error-design-preview-chromium[hidden]{display:none}
+.error-design-preview-chromium .chromium-error-icon{width:56px;height:56px;margin-bottom:8px;border-radius:6px;background:linear-gradient(currentColor,currentColor) 18px 14px/20px 3px no-repeat,linear-gradient(currentColor,currentColor) 18px 22px/20px 3px no-repeat;border:3px solid currentColor;opacity:.55}
+.error-design-preview-chromium strong{font-size:24px;font-weight:400;line-height:1.25}
+.error-design-preview-chromium p{margin:0;font-size:14px;opacity:.8}
+.error-design-preview-chromium code{font:12px/1.4 Consolas,monospace;opacity:.6}
+.error-design-preview-chromium b{margin-top:12px;padding:8px 16px;border-radius:4px;background:#1a73e8;color:#fff;font-weight:500;font-size:13px}
+html[data-theme="dark"] .error-design-preview-chromium b{background:#8ab4f8;color:#202124}
+.error-design-preview-chromium small{margin-top:14px;font-size:11px;opacity:.55}
