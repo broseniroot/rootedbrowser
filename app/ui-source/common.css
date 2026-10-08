@@ -1521,7 +1521,7 @@ kbd.search-shortcut{margin-left:auto;padding:1px 6px;border:1px solid var(--line
 @view-transition{navigation:auto}
 @media (prefers-reduced-motion:reduce){@view-transition{navigation:none}}
 .sidebar{view-transition-name:rooted-sidebar}
-.page-main{view-transition-name:rooted-page}
+html.vt-capture .page-main{view-transition-name:rooted-page}
 html.vt-glide .nav-link[aria-current="page"] .nav-glow{view-transition-name:rooted-nav-glow}
 ::view-transition-old(root),::view-transition-new(root){animation:none}
 ::view-transition-group(rooted-sidebar){animation:none}
