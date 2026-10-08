@@ -356,7 +356,7 @@
     if($("aiVoiceRemove"))$("aiVoiceRemove").onclick=async()=>{if(!(await R.confirm({title:"Удалить модель распознавания?",text:"Её можно скачать снова в любой момент.",accept:"Удалить"})))return;try{await R.json({cmd:"aiVoiceRemove",model:$("aiVoiceModel").value});}catch(e){R.toast(e.message);}voiceStatus();};
     if($("uiScale"))$("uiScale").onchange=()=>R.query({cmd:"setSetting",k:"uiScale",v:$("uiScale").value}).then(()=>R.toast("Масштаб интерфейса: "+($("uiScale").value==="auto"?"как в Windows":$("uiScale").value+" %"))).catch(e=>R.toast(e.message));
     errorPages.onchange=()=>R.query({cmd:"setSetting",k:"errorPages",v:errorPages.value}).catch(e=>R.toast(e.message));
-    for(const key of ['displayName','motion']) $(key).onchange=async()=>{try{await R.query({cmd:'setSetting',k:key,v:$(key).value.trim()});await R.refreshPreferences();$('personalStatus').textContent='Сохранено';}catch(e){$('personalStatus').textContent=e.message;}};
+    for(const key of ['displayName','motion']) $(key).onchange=async()=>{try{await R.query({cmd:'setSetting',k:key,v:$(key).value.trim()});await R.refreshPreferences();const ps=$('personalStatus');ps.textContent='Сохранено';clearTimeout(ps._t);ps._t=setTimeout(()=>{ps.textContent='';},1800);}catch(e){$('personalStatus').textContent=e.message;}};
     search.onchange = async () => {
       const next = search.value,
         old = model.search;
