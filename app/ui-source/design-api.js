@@ -497,7 +497,7 @@
   const SURFACE_GROUPS = Object.freeze({
     sidebar: [["body:not(.chrome) .sidebar", "--surface"], ["body:not(.chrome) .sidebar-card", "--bg"]],
     cards: [
-      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised,.panel,.p6-note:not(.warning),.status,.import-result,.import-setup-note)", "--surface"],
+      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised,.shields-hero,.p6-note:not(.warning),.import-result,.import-setup-note)", "--surface"],
       ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field,.shields-counts>div,.import-counts div,.button:not(.primary):not(.danger))", "--bg"],
       // 8.9.10.1: restore-session strip (OWNER-NOTES 8.9.9.9 §5).
       ["body[data-page=\"session\"]", "--surface"],

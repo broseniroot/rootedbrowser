@@ -1663,3 +1663,7 @@ html:not([data-keyboard-focus]) :focus-visible:not(input,textarea,select,[conten
 
 /* 8.9.9.8: the first native design is applied without colour transitions (design-api.js). */
 html.rooted-design-boot *,html.rooted-design-boot *::before,html.rooted-design-boot *::after{transition:none!important}
+
+/* 8.9.10.2: a click into a text field drew the generic 2px keyboard outline
+   on top of the field's own accent border + glow (common.css .page-main input:focus). */
+.page-main :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea,select,.select):focus-visible{outline:none}
