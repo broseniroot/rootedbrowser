@@ -624,8 +624,24 @@ await RootedDesign.deleteProfile(store.profiles[0].id);
 | `blur` | `0…40` px |
 | `brightness` | `20…180` % |
 | `overlay` | `0…90` % чёрного |
+| `chrome` | `always` (по умолчанию), `service`, `never` — фон в области вкладок (8.9.10.7) |
+| `chromeService` | `{rooted, error, pdf, viewSource}`: `false` — без фона для этого вида страниц при `chrome: "service"` |
 
 Runtime создаёт общий слой `#rooted-design-background` внутри каждой поддерживаемой внутренней страницы. Он находится над canvas-фоном и под контентом, поэтому тема видна на `newtab` и остальных внутренних поверхностях, а не только в `index.html`. Фон никогда не внедряется в открытые сайты.
+
+### Фон в области вкладок (8.9.10.7)
+
+`chrome` управляет фоном в верхней полосе (вкладки, адресная строка, панель инструментов) и в том, что из неё открывается: меню, всплывающие окна загрузок и Shields, подсказки адресной строки, полоса сессии. Остальные внутренние страницы не затрагиваются.
+
+- `always` — как раньше: фон есть всегда.
+- `service` — фон только когда активна служебная страница; виды задаются в `chromeService`: `rooted` (страницы `rooted://`, новая вкладка), `error` (экраны ошибок), `pdf`, `viewSource`. На обычных сайтах фона нет.
+- `never` — в области вкладок фона нет никогда.
+
+Вид активной вкладки оболочка пишет в `<html data-rooted-page-kind="web|rooted|error|pdf|viewSource">`; когда фон выключен, runtime ставит `data-rooted-chrome-bg="off"`, слой `#rooted-design-background` плавно (180 мс) скрывается, а под ним остаётся цвет темы `--bg`. Значения по умолчанию в нормализованной теме опускаются, поэтому старые темы и экспорт не меняются.
+
+```json
+"background": { "type": "image", "image": "data:image/webp;base64,...", "chrome": "service", "chromeService": { "rooted": true, "error": false, "pdf": true, "viewSource": true } }
+```
 
 ---
 

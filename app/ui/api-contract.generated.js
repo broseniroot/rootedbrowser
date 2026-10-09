@@ -2,7 +2,7 @@
 (function(root) {
   "use strict";
   const contract = {
-  "apiRevision": "api-a2bf8feaa96b65fdd3c6",
+  "apiRevision": "api-f9de1092ed9e65124ace",
   "aiTools": [
     {
       "name": "askUser",

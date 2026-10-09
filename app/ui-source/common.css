@@ -1262,7 +1262,9 @@ body[data-page="confirm"]{border-radius:16px;overflow:hidden;background:transpar
    него нет ни одного скругления: верх примыкает к тулбару, бока — к краям
    окна, поэтому «углы фоном» (BUGS-r8953 §3) невозможны по построению. */
 body[data-page="session"]{margin:0;padding:0;min-height:100vh;box-sizing:border-box;border-radius:0;overflow:hidden;isolation:isolate;background:var(--surface);border-bottom:1px solid var(--line);font:13px/1.4 var(--font);color:var(--text)}
-body[data-page="session"] #rooted-design-background{display:none!important}
+/* 8.9.10.1 (OWNER-NOTES 8.9.9.9 §5): фон оформления больше не прячется —
+   с фото/видео/градиентом панель прозрачная, как остальные попапы;
+   плотность задаёт «Панели поверх фона» (surfaces.cards, design-api.js). */
 .session-bar{display:flex;align-items:center;gap:14px;height:100vh;padding:0 12px 0 16px;box-sizing:border-box;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 7%,transparent),transparent 42%)}
 .session-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:11px;color:var(--accent);background:var(--accent-chip)}
 .session-icon [data-icon]{width:18px;height:18px}
@@ -1291,7 +1293,10 @@ body.session-banner.banner-out .session-bar{position:fixed;left:0;right:0;bottom
 html[data-motion=none] body.session-banner.banner-in .session-bar>*{animation:none}
 @media(prefers-reduced-motion:reduce){body.session-banner.banner-out .session-bar{animation:none}}
 html[data-motion=none] body.session-banner.banner-out .session-bar{animation:none}
-body[data-page="menu"],body[data-page="downloadsPopup"],body[data-page="shieldsPopup"]{border-radius:16px!important;overflow:hidden!important;background:var(--bg)!important}
+/* 8.9.10.3: the ☰ menu is a square child window like the other toolbar popups
+   (8.9.9.4). With a 16px body radius its corners showed the wallpaper layer
+   (position:fixed escapes the rounded overflow clip) — «фото по углам». */
+body[data-page="menu"],body[data-page="downloadsPopup"],body[data-page="shieldsPopup"]{border-radius:0!important;overflow:hidden!important;background:var(--bg)!important}
 body[data-page="menu"] .popup-body,body[data-page="downloadsPopup"]>*,body[data-page="shieldsPopup"]>*{overflow-clip-margin:0}
 body[data-page="menu"] #rooted-design-background,body[data-page="downloadsPopup"] #rooted-design-background,body[data-page="shieldsPopup"] #rooted-design-background,body[data-page="confirm"] #rooted-design-background,body[data-page="session"] #rooted-design-background{border-radius:inherit;overflow:hidden}
 .appearance-control{display:flex;flex-direction:column;gap:6px;min-width:220px}.appearance-control small{color:var(--muted);line-height:1.35}
@@ -1307,7 +1312,7 @@ body.panel-boot-closed[data-page="menu"] .popup-body{opacity:0;transform:transla
    window, so a photo/video/gradient background never showed (other popups
    are transparent over it). Same as them now; «Панели поверх фона» can
    make it denser (surfaces.cards). */
-html[data-rooted-background]:not([data-rooted-background="default"]) body[data-page="menu"] .popup-body{background:color-mix(in srgb,var(--dialog) var(--rooted-menu-alpha,0%),transparent)}body.session-sheet{border-radius:16px;box-shadow:none;background:var(--dialog)}body.panel-boot-closed[data-page="session"] .popup-body{opacity:0}body[data-page="session"] .popup-body{transform-origin:top center;will-change:opacity;padding:18px 20px}body[data-page="session"] .popup-head{align-items:center}body[data-page="session"] .popup-copy h1{font-size:19px;margin-bottom:6px}body[data-page="session"] .popup-copy p{line-height:1.5}body[data-page="session"] .dialog-actions{padding-top:16px;margin-top:auto}body[data-page="session"] .dialog-actions .button{min-height:42px}
+html[data-rooted-background]:not([data-rooted-background="default"]):not([data-rooted-chrome-bg="off"]) body[data-page="menu"] .popup-body{background:color-mix(in srgb,var(--dialog) var(--rooted-menu-alpha,0%),transparent)}body.session-sheet{border-radius:16px;box-shadow:none;background:var(--dialog)}body.panel-boot-closed[data-page="session"] .popup-body{opacity:0}body[data-page="session"] .popup-body{transform-origin:top center;will-change:opacity;padding:18px 20px}body[data-page="session"] .popup-head{align-items:center}body[data-page="session"] .popup-copy h1{font-size:19px;margin-bottom:6px}body[data-page="session"] .popup-copy p{line-height:1.5}body[data-page="session"] .dialog-actions{padding-top:16px;margin-top:auto}body[data-page="session"] .dialog-actions .button{min-height:42px}
 
 
 /* Round 8.9.2.3: minimal error workspace; inherited media remains visible. */
@@ -1516,7 +1521,7 @@ kbd.search-shortcut{margin-left:auto;padding:1px 6px;border:1px solid var(--line
 @view-transition{navigation:auto}
 @media (prefers-reduced-motion:reduce){@view-transition{navigation:none}}
 .sidebar{view-transition-name:rooted-sidebar}
-.page-main{view-transition-name:rooted-page}
+html.vt-capture .page-main{view-transition-name:rooted-page}
 html.vt-glide .nav-link[aria-current="page"] .nav-glow{view-transition-name:rooted-nav-glow}
 ::view-transition-old(root),::view-transition-new(root){animation:none}
 ::view-transition-group(rooted-sidebar){animation:none}
@@ -1661,3 +1666,18 @@ html:not([data-keyboard-focus]) :focus-visible:not(input,textarea,select,[conten
 
 /* 8.9.9.8: the first native design is applied without colour transitions (design-api.js). */
 html.rooted-design-boot *,html.rooted-design-boot *::before,html.rooted-design-boot *::after{transition:none!important}
+
+/* 8.9.10.2: a click into a text field drew the generic 2px keyboard outline
+   on top of the field's own accent border + glow (common.css .page-main input:focus). */
+.page-main :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea,select,.select):focus-visible{outline:none}
+/* 8.9.10.3: toolbar popups (downloads/shields) are opaque child windows. Fading
+   the whole <body> exposed the solid window backing for the length of the
+   animation («пустой прямоугольник на долю секунды»). Now the window hides at
+   once and only the content (not the wallpaper) fades in on open (common.js). */
+body.toolbar-popup-hidden>:not(#rooted-design-background){opacity:0}
+
+/* 8.9.10.6 (owner): the menu card had a 16px CSS radius inside a square
+   window, so the wallpaper (a square layer of the window) showed outside its
+   corners. The window itself is now rounded by its region (shell.cc
+   RootedRevealClip, AI-card corners), so the card fills it edge to edge. */
+body[data-page="menu"] .popup-body{border-radius:0!important;box-shadow:none!important}

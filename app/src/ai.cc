@@ -358,28 +358,40 @@ void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> c
     const bool force=a->GetBool("force");
     std::vector<int> ids;
     if(a->GetString("scope")=="task")for(auto& [id,t]:agentTabs)if(TaskOwnsTab(t,state.chatId,taskKey))ids.push_back(id);
-    if(auto list=a->GetList("tabIds"))for(size_t i=0;i<list->GetSize()&&i<100;++i)ids.push_back(list->GetInt(i));
-    if(a->HasKey("tabId"))ids.push_back(a->GetInt("tabId"));
+    std::set<int> explicitIds;
+    if(auto list=a->GetList("tabIds"))for(size_t i=0;i<list->GetSize()&&i<100;++i){ids.push_back(list->GetInt(i));explicitIds.insert(list->GetInt(i));}
+    if(a->HasKey("tabId")){ids.push_back(a->GetInt("tabId"));explicitIds.insert(a->GetInt("tabId"));}
     std::sort(ids.begin(),ids.end());ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
     if(ids.empty()){
       if(a->GetString("scope")=="task"){auto out=CefDictionaryValue::Create();out->SetList("closed",CefListValue::Create());out->SetList("kept",CefListValue::Create());out->SetList("refused",CefListValue::Create());out->SetString("note","This task has no open agent tabs");cb->Success(J(out));return;}
       cb->Failure(-2,"Pass tabId, tabIds or scope:\"task\"");return;
     }
     if(run->cancel){cb->Failure(-1,"Cancelled");return;}
-    auto closed=CefListValue::Create(),refused=CefListValue::Create(),kept=CefListValue::Create();int nc=0,nr=0,nk=0;std::vector<int> closing;
+    auto closed=CefListValue::Create(),refused=CefListValue::Create(),kept=CefListValue::Create();int nc=0,nr=0,nk=0;std::vector<int> closing,foreign;
     for(int id:ids){
       auto o=RootedShell::OwnerForTab(id);auto it=agentTabs.find(id);
-      std::string why=!o?"missing or already closed":it==agentTabs.end()?"not opened by the agent: ask the user to close it":it->second.chat!=state.chatId?"opened by another chat's task":!TaskOwnsTab(it->second,state.chatId,taskKey)&&taskKey!=state.chatId?"opened by another task (subagent)":"";
+      // 8.9.10.1 (owner notes 8.9.9.9 §4): a direct user request («закрой
+      // вкладку 5») = explicit tabId/tabIds + force:true. Then a user tab or a
+      // tab of another chat is closed too (Ask first still asks, Read only is
+      // refused above). Without force the old rule stays: own tabs only.
+      const bool asked=force&&explicitIds.count(id);
+      std::string why=!o?"missing or already closed":asked?"":it==agentTabs.end()?"not opened by the agent: closed only on the user's direct request (pass force:true with this tabId)":it->second.chat!=state.chatId?"opened by another chat's task: closed only on the user's direct request (pass force:true with this tabId)":!TaskOwnsTab(it->second,state.chatId,taskKey)&&taskKey!=state.chatId?"opened by another task (subagent)":"";
       if(!why.empty()){auto x=CefDictionaryValue::Create();x->SetInt("tabId",id);x->SetString("reason",why);refused->SetDictionary(nr++,x);if(!o)agentTabs.erase(id);continue;}
+      if(asked&&(it==agentTabs.end()||it->second.chat!=state.chatId)){foreign.push_back(id);closing.push_back(id);continue;}
       const std::string keep=force?std::string():KeepReason(it->second);
       if(!keep.empty()){auto x=CefDictionaryValue::Create();x->SetInt("tabId",id);x->SetString("mark",keep);x->SetString("reason",keep=="handoff"?"user handoff tab: never closed automatically":keep=="keep"?"marked keep":keep=="local"?"page modified locally for the user":"agent acted here (form/cart/result)");kept->SetDictionary(nk++,x);continue;}
       closing.push_back(id);
     }
-    if(!closing.empty()&&state.mode=="confirm"&&!Confirm(s,preconfirmed,"ИИ хочет закрыть открытые им вкладки: "+std::to_string(closing.size()),L"ROOTED — закрыть вкладки",0)){cb->Failure(-3,"User denied action");return;}
+    if(!closing.empty()&&state.mode=="confirm"){
+      std::string text=foreign.empty()?"ИИ хочет закрыть открытые им вкладки: "+std::to_string(closing.size()):"ИИ хочет закрыть вкладки по вашей просьбе: "+std::to_string(closing.size())+" (из них не открытых этим чатом: "+std::to_string(foreign.size())+")";
+      if(!Confirm(s,preconfirmed,text,L"ROOTED — закрыть вкладки",0)){cb->Failure(-3,"User denied action");return;}
+    }
     for(int id:closing){auto o=RootedShell::OwnerForTab(id);if(o)o->CloseTab(id);agentTabs.erase(id);closed->SetInt(nc++,id);}
     int remaining=0;for(auto& [id,t]:agentTabs)if(TaskOwnsTab(t,state.chatId,taskKey))++remaining;
     auto out=CefDictionaryValue::Create();out->SetList("closed",closed);out->SetList("kept",kept);out->SetList("refused",refused);out->SetInt("remainingTaskTabs",remaining);
-    if(nk)out->SetString("note","Kept tabs stay open for the user; list them in the final answer. Pass force:true only when the user asked to close them.");
+    if(nr&&!nc)out->SetString("note","Nothing was closed. Tell the user plainly which tabs were NOT closed and why; never report this as success.");
+    else if(nk)out->SetString("note","Kept tabs stay open for the user; list them in the final answer. Pass force:true only when the user asked to close them.");
+    else if(nr)out->SetString("note","Some tabs were not closed (see refused); tell the user which and why.");
     cb->Success(J(out));return;
   }
   if(op=="keepTab"){

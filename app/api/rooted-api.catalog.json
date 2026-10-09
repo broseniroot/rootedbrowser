@@ -40,7 +40,7 @@
       "meaning": "Authentication missing or invalid"
     }
   ],
-  "apiRevision": "api-a2bf8feaa96b65fdd3c6",
+  "apiRevision": "api-f9de1092ed9e65124ace",
   "permissions": [
     "tabs",
     "nav",
