@@ -57,7 +57,7 @@
    `level` (по громкости: тихие колонки бледнее), `none`.
    `audioVizFadeStrength` — «Сила затухания», 0…100 (по умолчанию 70 = прежний вид полосок):
    множитель яркости колонки `1 − сила × fade`; 100 — до полной прозрачности.
-   Кнопка «Сбросить визуализацию» возвращает: вкл., «Полоски», «Во всём браузере», `inner`, `out`, 70.
+   Кнопка «Сбросить визуализацию» возвращает: вкл., «Полоски», «Во всём браузере», `inner`, `out`, 70, скругление из темы, «Учитывать громкость» вкл.
    Проверка значений — `RootedAudioVizOrderId` / `RootedAudioVizFadeId` /
    `RootedAudioVizFadeStrength` (`storage.h`).
 
@@ -77,7 +77,7 @@
 | `app/src/audio_visualizer.cc/.h` | WASAPI loopback, БПФ, 24 полосы |
 | `app/src/shell.cc/.h` | рассылка кадров, режим вкладки, настройки в событии `tabs` |
 | `app/src/module_api_v2.cc` | анализатор страницы `__rootedVizTap` |
-| `app/src/storage.cc/.h` | настройки `audioVisualizer`, `audioVizStyle`, `audioVizScope`, `audioVizOrder`, `audioVizFade`, `audioVizFadeStrength` |
+| `app/src/storage.cc/.h` | настройки `audioVisualizer`, `audioVizStyle`, `audioVizScope`, `audioVizOrder`, `audioVizFade`, `audioVizFadeStrength`, `audioVizRound`, `audioVizVolume` |
 | `app/src/design_catalog.inc`, `app/ui-source/design-api.js` | элементы `chrome.audioViz*` |
 | `app/ui-source/app.js` | `window.RootedAudioViz`: раскладка, стили, API |
 | `app/ui-source/chrome.css` | базовые стили canvas'ов (появление/исчезание) |
@@ -152,13 +152,18 @@
 **Скругление.** `top` скругляет верхний конец (у «Полосок», растущих от центра, — верхний), `both` — оба конца (капсулы).
 Радиус = min(ширина/2, высота/2, `--rooted-audio-viz-radius` × dpr). Свои стили рисуют то же самое через `info.drawBar` / `info.roundRect`.
 
-**Громкость — всегда, без настроек.** Форма (уровни частот после АРУ по полосам) остаётся прежней, меняется только размер:
+**Громкость — настройка «Учитывать громкость»** (`audioVizVolume`, 8.9.10.9; `"1"` по умолчанию, `"0"` — выкл.).
+Включено: форма (уровни частот после АРУ по полосам) остаётся прежней, меняется только размер:
 высота × max(0,28; L), где L — громкость кадра 0..1. Порог 28 % — чтобы тихий звук не замирал.
 L считает `audio_visualizer.cc` (RMS сигнала, −50…−6 dBFS, быстрая атака / плавный спад) и передаёт в событии `audioViz`
 полем `level`; в режиме «вкладка» — анализатор страницы (`__rootedVizTap`, RMS × громкость играющих `<audio>/<video>`).
 Громкость Windows (`win`, 0..1) — громкость устройства вывода по умолчанию (`IAudioEndpointVolume`) × громкость сессий
 процессов ROOTED в микшере (`ISimpleAudioVolume`); при выключенном звуке устройства или сессии визуализация гаснет как на тишине.
 Монитор работает в отдельном потоке, пока приходят кадры, и сам останавливается через 5 с без них.
+
+Выключено (`audioVizVolume=0`): высота полосок от громкости не зависит (множитель 1, как до 8.9.10.7), монитор громкости Windows
+не запускается (`RootedAudioVisualizerUseWindowsVolume(false)` в `shell.cc`), выключенный звук Windows визуализацию не гасит.
+Значение приходит на страницу хрома в событии `tabs` полем `audioVizVolume` (true/false).
 
 ## Пример модуля
 

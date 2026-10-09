@@ -43,6 +43,8 @@ window.__rootedEvent = function (json) {
     state.audioVizFadeStrength = Number.isFinite(ev.audioVizFadeStrength) ? Math.max(0, Math.min(100, ev.audioVizFadeStrength)) : 70;
     // "" = not set by the user: the theme (--rooted-audio-viz-round) decides.
     state.audioVizRound = ["none", "top", "both"].includes(ev.audioVizRound) ? ev.audioVizRound : "";
+    // 8.9.10.9: «Учитывать громкость» — off = the height ignores loudness (as before 8.9.10.7).
+    state.audioVizVolume = ev.audioVizVolume !== false;
     if (state.audioVizScope === "tab") { const a = state.tabs.find((t) => t.id === state.active); if (!a || !a.audible || a.muted) window.RootedAudioViz?.frame([]); }
     for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id)) closingTabIds.delete(id);
     scheduleRender();
@@ -842,8 +844,9 @@ window.RootedAudioViz=(()=>{
  const vizRound=()=>state.audioVizRound||cfg.round||'none';
  // Loudness 0..1 of the frame: level from audio_visualizer.cc / the page analyser × Windows volume.
  const vizLevel=()=>Math.max(0,Math.min(1,level*win));
- // Height = form (per-band AGC) × loudness, floored at 28 % so quiet sound keeps moving. Always on.
- const vizSize=()=>Math.max(.28,vizLevel());
+ // Height = form (per-band AGC) × loudness, floored at 28 % so quiet sound keeps moving.
+ // «Учитывать громкость» off (audioVizVolume): full height, only the form (as before 8.9.10.7).
+ const vizSize=()=>state.audioVizVolume===false?1:Math.max(.28,vizLevel());
  // A bar with the current rounding: radius = min(w/2, h/2, --rooted-audio-viz-radius (3 px) × dpr).
  // mode top = only the upper end («Полоски» grow from the centre: their upper end), both = capsules.
  function barRect(g,x,y,w,h,mode,dpr){
@@ -938,7 +941,7 @@ window.RootedAudioViz=(()=>{
   frame(bands,meta){
    level=Number.isFinite(meta?.level)?Math.max(0,Math.min(1,meta.level)):1;win=Number.isFinite(meta?.win)?Math.max(0,Math.min(1,meta.win)):1;
    // Windows volume 0 / muted: the bars fade out like on silence.
-   if(Array.isArray(bands)&&bands.length&&win<=.001)bands=[];
+   if(Array.isArray(bands)&&bands.length&&win<=.001&&state.audioVizVolume!==false)bands=[];
    if(!enabled()||!Array.isArray(bands)){target=[];if(!raf&&levels.length)raf=requestAnimationFrame(draw);return;}
    if(!levels.length)place();
    target=bands.slice(0,128).map(v=>Math.max(0,Math.min(1,+v||0)));lastFrame=performance.now();if(!bands.length)lastFrame=0;
