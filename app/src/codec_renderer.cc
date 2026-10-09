@@ -17,7 +17,7 @@ namespace ipc = rooted_codec_ipc;
 
 
 constexpr size_t kMaxPendingPerContext = 32;
-constexpr size_t kMaxSessionsPerContext = 8;  // the browser allows 4 per tab
+constexpr size_t kMaxSessionsPerContext = 8;  // the browser allows 8 per tab (all frames)
 
 struct Config {
   bool loaded = false;
