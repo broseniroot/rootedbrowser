@@ -341,7 +341,7 @@
       hero().append(heroBox); place($("aiGreeting"), heroBox);
       heroBox.append(h("p", { class: "vw-ask", text: "Чем могу помочь?" }));
       place($("quickActions"), heroBox);
-      composerRows({ rows: ["input", "tools"], place: { input: ["prompt", "stopAndSend", "send"], tools: [".attachment-menu-wrap", "modelChip", "effortChip", ".context-meter-wrap", modeWrap(), "voiceRecord"] } });
+      composerRows({ rows: ["input", "tools"], place: { input: ["prompt", "voiceRecord", "stopAndSend", "send"], tools: [".attachment-menu-wrap", "modelChip", "effortChip", ".context-meter-wrap", modeWrap()] } });
     },
   };
   function tool(id, title, text, icon, action) {
@@ -369,7 +369,11 @@
     hero().append(heroBox); place($("aiOrb"), heroBox.querySelector("[data-slot=orb]")); place($("aiGreeting"), heroBox);
     heroBox.append(h("p", { class: "vw-sub", text: "Спросите о странице, вкладках или файлах. Ответ — документом, с источниками." }));
     place($("quickActions"), heroBox);
-    composerRows({ rows: ["input", "tools", "meta"], place: { input: ["prompt"], tools: [".attachment-menu-wrap", "modelChip", "effortChip", "voiceRecord", "stopAndSend", "send"], meta: [".context-meter-wrap", modeWrap()] } });
+    // 8.9.10.9: one tools row (the context ring and «Full access» used to sit
+    // in their own row under the input and pushed the quick actions out).
+    // Voice and send sit at the right of the input, so the tools row has room
+    // for the model, effort, context ring and «Full access» in one line.
+    composerRows({ rows: ["input", "tools"], place: { input: ["prompt", "voiceRecord", "stopAndSend", "send"], tools: [".attachment-menu-wrap", "modelChip", "effortChip", ".context-meter-wrap", modeWrap()] } });
     main.el.append(h("p", { class: "vw-foot", text: "ROOTED AI может ошибаться. Проверяйте важное." }));
   }
 
@@ -385,6 +389,10 @@
     restore();
     root?.remove(); stash?.remove(); root = stash = null;
     for (const r of document.querySelectorAll("#composer > .vw-row")) r.remove();
+    // 8.9.10.9: the view's hero (greeting box, «Чем помочь сегодня?», search
+    // tile, history list…) lives inside #welcome, not in root — remove it too,
+    // otherwise every view visited before leaves its hero in «Базовый».
+    for (const n of document.querySelectorAll("#welcome > .vw-hero")) n.remove();
     document.body.classList.remove("vw-on", "vw-float", "vw-overlay", "vw-empty");
     delete document.body.dataset.vw;
   }
