@@ -3064,10 +3064,15 @@ void RootedShell::SendTabsState() {
   // OWNER-REQUESTS-8.9.10.6 §3: "" = not set by the user (theme decides).
   json += ",\"audioVizRound\":\"";
   json += RootedAudioVizRoundId(RootedStorage::Setting("audioVizRound"));
-  json += "\"}";
+  // 8.9.10.9 · «Учитывать громкость» (owner notes 2026-10-08 #10): default on.
+  const bool viz_volume = RootedStorage::Setting("audioVizVolume") != "0";
+  json += "\",\"audioVizVolume\":";
+  json += viz_volume ? "true" : "false";
+  json += "}";
   PushEvent(json);
-  // The bars always follow the loudness, the Windows volume included (no setting).
-  RootedAudioVisualizerUseWindowsVolume(audio_viz);
+  // The bars follow the loudness (Windows volume included) unless the user
+  // switched «Учитывать громкость» off; then the volume monitor stays idle.
+  RootedAudioVisualizerUseWindowsVolume(audio_viz && viz_volume);
   // Tab mode: only the active, audible tab runs its page analyser. Calling
   // __rootedVizTap(1) again is a no-op, and it re-arms after a reload.
   int64_t tap = 0;
