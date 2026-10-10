@@ -170,6 +170,8 @@ void RootedRefreshTaskbarIcon(HWND hwnd) {
 #include "rooted_app.h"
 #include "shell.h"
 #include "session_osr.h"
+#include "osr_surface.h"
+#include "osr_crt.h"
 #include "omnibox.h"
 #include "ai.h"
 #include "devtools.h"
@@ -562,7 +564,11 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // 8.9.10.12: the session-restore strip renders off-screen (session_osr.cc).
   // Must be decided before CefInitialize; %LOCALAPPDATA%\Rooted\session-osr-off
   // turns it off (windowed strip, as in 8.9.10.11).
-  settings.windowless_rendering_enabled = RootedSessionOsrDecide(GetRootedDataDir());
+  // 8.9.10.13 (OSR-PLAN stage 0): any windowless surface (session strip,
+  // popups, omnibox) needs OSR; both deciders read their kill switches once.
+  const bool session_osr = RootedSessionOsrDecide(GetRootedDataDir());
+  const bool popup_osr = RootedOsrDecide(GetRootedDataDir());
+  settings.windowless_rendering_enabled = session_osr || popup_osr;
 
   if (!CefInitialize(main_args, settings, app.get(), nullptr)) {
     RootedFinishProcessLifecycle();
@@ -612,6 +618,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   RootedModulesStartHost();
 
   CefRunMessageLoop();
+  RootedCrtWait();  // 8.9.10.13: let the close CRT finish (≤ 1 s)
 
   // The host needs the private WS until it has acknowledged shutdown.
   RootedModulesShutdown();

@@ -16,7 +16,9 @@ bool g_osr_enabled = false;
 
 bool RootedSessionOsrDecide(const std::wstring& data_dir) {
   std::error_code ec;
-  g_osr_enabled = !std::filesystem::exists(std::filesystem::path(data_dir) / L"session-osr-off", ec);
+  // 8.9.10.13: the common kill switch osr-off also turns the strip windowed.
+  g_osr_enabled = !std::filesystem::exists(std::filesystem::path(data_dir) / L"session-osr-off", ec) &&
+                  !std::filesystem::exists(std::filesystem::path(data_dir) / L"osr-off", ec);
   return g_osr_enabled;
 }
 bool RootedSessionOsrEnabled() { return g_osr_enabled; }

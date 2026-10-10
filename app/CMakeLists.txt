@@ -75,6 +75,11 @@ add_executable(rooted WIN32
   src/design.h
   src/panels.cc
   src/session_osr.cc
+  src/osr_motion.cc
+  src/osr_surface.cc
+  src/osr_popup.cc
+  src/osr_ai.cc
+  src/osr_crt.cc
   src/session_osr.h
   src/shields.cc
   src/shields.h

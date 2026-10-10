@@ -5,6 +5,9 @@ let renderFrame = 0;
 const closingTabIds = new Set();
 function scheduleRender() { if (!renderFrame) renderFrame = requestAnimationFrame(() => { renderFrame = 0; render(); }); }
 const cmd = (o) => window.RootedUI.send(o);
+// 8.9.10.13 (OSR-PLAN stage 1): the native genie/fold flows into the button
+// that opened the popup; its rect (CSS px of the chrome page) rides along.
+const anchorOf = (id) => { try { const r = document.getElementById(id)?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : undefined; } catch { return undefined; } };
 
 window.__rootedEvent = function (json) {
   let ev;
@@ -526,10 +529,10 @@ $("star").onclick = () => {
 };
 
 /* window caption buttons + draggable strip */
-$("menubtn").onclick = () => cmd({ cmd: "menuToggle" });
+$("menubtn").onclick = () => cmd({ cmd: "menuToggle", anchor: anchorOf("menubtn") });
 $("minbtn").onclick = () => cmd({ cmd: "minimize" });
 $("maxbtn").onclick = () => cmd({ cmd: "maxOrRestore" });
-$("closebtn").onclick = () => cmd({ cmd: "closeWindow" });
+$("closebtn").onclick = () => cmd({ cmd: "closeWindow", anchor: anchorOf("closebtn") });
 
 $("tabstrip").addEventListener("mousedown", (e) => {
   if (e.button !== 0) return;
@@ -576,7 +579,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-$("downloadsbtn").onclick = () => cmd({cmd:"downloadsToggle"});
+$("downloadsbtn").onclick = () => cmd({cmd:"downloadsToggle",anchor:anchorOf("downloadsbtn")});
 // Ф4 / V6.7 — блокировщик раскрывает меню сайта под кнопкой (как в Brave), а не
 // уводит на отдельную вкладку. Полная страница остаётся: Ctrl/Shift-клик,
 // средняя кнопка или ссылка «Все настройки блокировщика» в самом меню.
@@ -587,7 +590,7 @@ function openShieldsPage() {
 }
 $("shieldsbtn").onclick = (e) => {
   if (e && (e.ctrlKey || e.metaKey || e.shiftKey)) { openShieldsPage(); return; }
-  cmd({cmd:"shieldsToggle"});
+  cmd({cmd:"shieldsToggle",anchor:anchorOf("shieldsbtn")});
 };
 $("shieldsbtn").onauxclick = (e) => {
   if (e && e.button === 1) { e.preventDefault(); openShieldsPage(); }
@@ -629,7 +632,7 @@ setInterval(refreshShields, 4000);
 addEventListener("rooted-native", (e) => {
   if (e.detail && e.detail.type === "shieldsChanged") refreshShields();
 });
-$("aibtn").onclick = () => cmd({cmd:"aiToggle"});
+$("aibtn").onclick = () => cmd({cmd:"aiToggle",anchor:anchorOf("aibtn")});
 cmd({ cmd: "ready" });
 
 addEventListener("rooted-native",e=>{if(e.detail?.type!=="aiUnread")return;const b=document.getElementById("aibtn");if(!b)return;const n=Number(e.detail.count)||0;b.dataset.unread=n?String(n):"";b.setAttribute("aria-label",n?"ИИ: новых ответов "+n:"ИИ-помощник");b.title=n?"Новых ответов: "+n:"ИИ-помощник (Ctrl+Shift+A)";});

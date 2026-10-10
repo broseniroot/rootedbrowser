@@ -7,6 +7,7 @@
 #include "mcp.h"
 #include "design.h"
 #include "storage.h"
+#include "ai_panel_geometry.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -63,7 +64,11 @@ std::string Json(CefRefPtr<CefDictionaryValue> d) { auto v=CefValue::Create(); v
 class PanelClient : public CefClient, public CefLifeSpanHandler, public CefKeyboardHandler, public CefPermissionHandler {
  public:
   using PanelKind = RootedShell::PanelKind;
-  PanelClient(RootedShell* s,PanelKind kind):s_(s),kind_(kind){}
+  // 8.9.10.13: osr != null -> off-screen downloads / shields card (osr_popup.cc).
+  PanelClient(RootedShell* s,PanelKind kind,CefRefPtr<RootedOsrSurface> osr=nullptr):s_(s),kind_(kind),osr_(osr){}
+  CefRefPtr<CefRenderHandler> GetRenderHandler() override {return osr_.get();}
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override {return osr_.get();}
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override {return osr_.get();}
   CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override {return this;}
   bool OnPreKeyEvent(CefRefPtr<CefBrowser>,const CefKeyEvent& e,CefEventHandle,bool*) override {return s_->HandleGlobalKey(e);}
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override {return this;}
@@ -89,6 +94,7 @@ class PanelClient : public CefClient, public CefLifeSpanHandler, public CefKeybo
   }
   bool DoClose(CefRefPtr<CefBrowser> b) override {
     if(b && b->IsPopup()) return false;
+    if(osr_) return false;  // windowless: no child HWND to destroy
     CefPostTask(TID_UI,base::BindOnce([](CefRefPtr<CefBrowser> browser){
       if(browser && browser->IsValid()){HWND child=browser->GetHost()->GetWindowHandle();
         if(child && ::IsWindow(child) && (::GetWindowLongPtrW(child,GWL_STYLE)&WS_CHILD))::DestroyWindow(child);}
@@ -97,7 +103,7 @@ class PanelClient : public CefClient, public CefLifeSpanHandler, public CefKeybo
   void OnBeforeClose(CefRefPtr<CefBrowser> b) override {if(b && b->IsPopup())return;s_->ClosePanel(b,kind_);}
   bool OnProcessMessageReceived(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame> f,CefProcessId p,CefRefPtr<CefProcessMessage> m) override {return s_->HandleUiMessage(b,f,p,m);}
  private:
-  RootedShell* s_; PanelKind kind_;
+  RootedShell* s_; PanelKind kind_; CefRefPtr<RootedOsrSurface> osr_;
   IMPLEMENT_REFCOUNTING(PanelClient);
 };
 class FavCallback : public CefDownloadImageCallback {
@@ -137,7 +143,7 @@ std::pair<std::string,int> AIMotionConfig() {
   auto panel=ai?ai->GetDictionary("panelMotion"):nullptr;
   std::string mode=panel?panel->GetString("mode").ToString():"inherit";
   if(mode.empty()||mode=="inherit")mode=RootedStorage::Setting("motion");
-  if(mode.empty())mode="macos";
+  if(mode.empty()||mode=="genie")mode="macos";  // 8.9.10.13: genie = old macos curve for the windowed fallback
   int duration=mode=="fade"?620:mode=="slide"?720:mode=="spring"?900:
       mode=="softScale"?820:mode=="drift"?900:mode=="elastic"?1050:980;
   if(panel&&panel->GetType("duration")==VTYPE_INT) duration=(std::max)(0,(std::min)(3000,panel->GetInt("duration")));
@@ -161,7 +167,79 @@ void RootedShell::SendAIMotionState() {
   event->SetBool("active",ai_motion_active_);event->SetInt("serial",ai_motion_serial_);
   event->SetInt("duration",ai_motion_duration_);PushEventTo(ai_browser_,Json(event));
 }
+std::string RootedShell::AiSnapKey() const{
+  // The cached snapshot is only reused for the same window size, scale, chat
+  // style, theme and design (else the old native motion runs once).
+  RECT rc{};if(main_window_)::GetClientRect(main_window_,&rc);
+  std::string design;if(auto design_doc=RootedDesignDocument())design=Json(design_doc);
+  return std::to_string(rc.right)+"x"+std::to_string(rc.bottom)+"@"+std::to_string(main_window_?RootedUiDpi(main_window_):96)+"|"+
+         RootedStorage::Setting("aiChatStyle")+"|"+RootedStorage::Setting("theme")+"|"+RootedStorage::Setting("accent")+"|"+std::to_string(ai_width_)+"|"+
+         std::to_string(std::hash<std::string>{}(design));
+}
+// 8.9.10.13 (OSR-PLAN stage 3): snapshot motion of the AI chat (osr_ai.cc).
+// false = run the native window motion below.
+bool RootedShell::BeginAISnapshotMotion(bool show){
+  if(!RootedOsrFeature("ai")||!ai_browser_||closing_||IsFullscreen()||!main_window_)return false;
+  const auto config=AIMotionConfig();
+  if(config.second<=0)return false;  // motion off: instant, as before
+  using rooted::osr::Effect;
+  Effect effect=Effect::kNone;
+  const std::string setting=RootedStorage::Setting("aiMotion");
+  auto root=RootedDesignDocument();auto scopes=root?root->GetDictionary("scopes"):nullptr;
+  auto ai=scopes?scopes->GetDictionary("ai"):nullptr;auto panel=ai?ai->GetDictionary("panelMotion"):nullptr;
+  int duration=-1;
+  if(panel&&panel->GetType("duration")==VTYPE_INT)duration=(std::max)(0,(std::min)(3000,panel->GetInt("duration")));
+  if(!rooted::osr::ParseAiMode(setting,&effect)&&!(panel&&panel->GetType("mode")==VTYPE_STRING&&rooted::osr::ParseAiMode(panel->GetString("mode"),&effect)))
+    effect=rooted::osr::AiAutoEffect(RootedStorage::Setting("aiChatStyle"));
+  if(effect==Effect::kNone||duration==0)return false;
+  rooted::osr::Timing timing=rooted::osr::AiTiming(effect);
+  if(duration>0&&timing.open_ms>0){timing.close_ms=(std::max)(1,::MulDiv(timing.close_ms,duration,timing.open_ms));timing.open_ms=duration;}
+  const bool dock=rooted::AIPanelLayoutFor(RootedStorage::Setting("aiChatStyle")).mode==rooted::kAIPanelDock;
+  const HWND main=main_window_;
+  const COLORREF ac=RootedCurrentColors().accent;
+  const uint32_t accent=0xFF000000u|(static_cast<uint32_t>(GetRValue(ac))<<16)|(static_cast<uint32_t>(GetGValue(ac))<<8)|GetBValue(ac);
+  const std::string key=AiSnapKey();
+  if(!show){
+    if(ai_motion_active_||ai_motion_progress_<1.0||!ai_rest_valid_)return false;
+    rooted::osr::Image shot;
+    if(!RootedOsrCapture(ai_browser_->GetHost()->GetWindowHandle(),false,&shot))return false;
+    const RECT card=ai_rest_rect_;
+    if(shot.w!=card.right-card.left||shot.h!=card.bottom-card.top)return false;
+    if(ai_rest_radius_>0){
+      // Float card: the window region rounds it; the snapshot gets the same AA corners.
+      const rooted::osr::Rect r{0,0,static_cast<double>(shot.w),static_cast<double>(shot.h)};
+      for(int y=0;y<shot.h;++y){uint32_t* row=shot.Row(y);if(y>=ai_rest_radius_&&y<shot.h-ai_rest_radius_)continue;
+        for(int x=0;x<shot.w;++x){const double c=rooted::osr::RoundRectCoverage(x,y,r,ai_rest_radius_);if(c>=1)continue;
+          const uint32_t p=row[x];auto ch=[&](int sh){return static_cast<uint32_t>(std::lround(((p>>sh)&255)*c))<<sh;};row[x]=ch(24)|ch(16)|ch(8)|ch(0);}}
+    }
+    if(!ai_stage_)ai_stage_=RootedAiStage::Create(main_window_);
+    if(!ai_stage_)return false;
+    ai_snap_image_=shot;ai_snap_rect_=card;ai_snap_key_=key;
+    // The live chat goes now; the page underneath takes its width back.
+    ++ai_motion_serial_;ai_motion_mode_=config.first;ai_motion_from_=ai_motion_to_=ai_motion_progress_=0.0;
+    ai_motion_active_=false;ai_motion_duration_=0;KillTimer(main_window_,0x524D);ai_snap_hold_=false;
+    SendAIMotionState();Layout();
+    ai_stage_->Play(effect,shot,card,PopupAnchorRect(kAnchorAi,CefRect(card.left,card.top,card.right-card.left,card.bottom-card.top)),dock,accent,false,timing.close_ms,nullptr);
+    RootedOsrLog(std::string("ai: close ")+rooted::osr::EffectId(effect));
+    return true;
+  }
+  if(ai_motion_active_||ai_motion_progress_>0.001||ai_snap_image_.Empty()||ai_snap_key_!=key)return false;
+  if(!ai_stage_)ai_stage_=RootedAiStage::Create(main_window_);
+  if(!ai_stage_)return false;
+  const RECT card=ai_snap_rect_;
+  // Final layout now (hidden under the stage); the live window appears at u=1.
+  ++ai_motion_serial_;ai_motion_mode_=config.first;ai_motion_from_=ai_motion_to_=ai_motion_progress_=1.0;
+  ai_motion_active_=false;ai_motion_duration_=0;KillTimer(main_window_,0x524D);ai_snap_hold_=true;
+  SendAIMotionState();Layout();
+  ai_stage_->Play(effect,ai_snap_image_,card,PopupAnchorRect(kAnchorAi,CefRect(card.left,card.top,card.right-card.left,card.bottom-card.top)),dock,accent,true,timing.open_ms,
+    [main](){auto it=g_shells.find(main);if(it==g_shells.end()||!it->second)return;auto s=it->second;s->ai_snap_hold_=false;s->Layout();
+      if(s->ai_browser_)::RedrawWindow(s->ai_browser_->GetHost()->GetWindowHandle(),nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);});
+  RootedOsrLog(std::string("ai: open ")+rooted::osr::EffectId(effect));
+  return true;
+}
 void RootedShell::BeginAIMotion(bool show) {
+  if(ai_stage_&&ai_stage_->Playing()){ai_stage_->Stop();if(ai_snap_hold_){ai_snap_hold_=false;Layout();}}
+  if(BeginAISnapshotMotion(show))return;
   const auto config=AIMotionConfig();++ai_motion_serial_;ai_motion_mode_=config.first;
   ai_motion_from_=ai_motion_progress_;ai_motion_to_=show?1.0:0.0;
   ai_motion_started_=GetTickCount64();
@@ -227,9 +305,11 @@ void RootedShell::ToggleDownloads() {
   downloads_visible_=true;RootedRequestDevToolsLayout(this);
   if(downloads_browser_){ToolbarMotion(PanelKind::Downloads,true);Layout();PushEventTo(downloads_browser_,"{\"type\":\"download\"}");return;}
   if(downloads_creating_)return;downloads_creating_=true;
-  CefWindowInfo wi;RootedPopupWindowInfo(wi,main_window_,DownloadsRect(),false);
-  CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("downloadsPopup");
-  if(!CefBrowserHost::CreateBrowser(wi,new PanelClient(this,PanelKind::Downloads),"rooted://app/downloads-popup.html",bs,nullptr,nullptr)){downloads_visible_=false;RootedRequestDevToolsLayout(this);downloads_creating_=false;}
+  CefWindowInfo wi;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("downloadsPopup");
+  downloads_osr_=RootedOsrPopup::Create(main_window_,RootedOsrPopup::Kind::kDownloads);  // 8.9.10.13
+  if(downloads_osr_){PlaceOsrPopup(downloads_osr_,DownloadsRect(),kAnchorDownloads);wi.SetAsWindowless(downloads_osr_->hwnd());wi.external_begin_frame_enabled=true;wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;bs.windowless_frame_rate=downloads_osr_->FrameRate();}
+  else RootedPopupWindowInfo(wi,main_window_,DownloadsRect(),false);
+  if(!CefBrowserHost::CreateBrowser(wi,new PanelClient(this,PanelKind::Downloads,downloads_osr_.get()),"rooted://app/downloads-popup.html",bs,nullptr,nullptr)){downloads_visible_=false;RootedRequestDevToolsLayout(this);downloads_creating_=false;if(downloads_osr_){downloads_osr_->Detach();downloads_osr_=nullptr;}}
   else NoteBrowserCreated();
 }
 void RootedShell::HideDownloads(){if(!downloads_visible_)return;downloads_visible_=false;RootedRequestDevToolsLayout(this);ToolbarMotion(PanelKind::Downloads,false);}
@@ -253,9 +333,11 @@ void RootedShell::ToggleShields() {
   shields_visible_=true;RootedRequestDevToolsLayout(this);
   if(shields_browser_){ToolbarMotion(PanelKind::Shields,true);Layout();PushEventTo(shields_browser_,"{\"type\":\"shieldsRefresh\"}");return;}
   if(shields_creating_)return;shields_creating_=true;
-  CefWindowInfo wi;RootedPopupWindowInfo(wi,main_window_,ShieldsRect(),false);
-  CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("shieldsPopup");
-  if(!CefBrowserHost::CreateBrowser(wi,new PanelClient(this,PanelKind::Shields),"rooted://app/shields-popup.html",bs,nullptr,nullptr)){shields_visible_=false;RootedRequestDevToolsLayout(this);shields_creating_=false;}
+  CefWindowInfo wi;CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("shieldsPopup");
+  shields_osr_=RootedOsrPopup::Create(main_window_,RootedOsrPopup::Kind::kShields);  // 8.9.10.13
+  if(shields_osr_){PlaceOsrPopup(shields_osr_,ShieldsRect(),kAnchorShields);wi.SetAsWindowless(shields_osr_->hwnd());wi.external_begin_frame_enabled=true;wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;bs.windowless_frame_rate=shields_osr_->FrameRate();}
+  else RootedPopupWindowInfo(wi,main_window_,ShieldsRect(),false);
+  if(!CefBrowserHost::CreateBrowser(wi,new PanelClient(this,PanelKind::Shields,shields_osr_.get()),"rooted://app/shields-popup.html",bs,nullptr,nullptr)){shields_visible_=false;RootedRequestDevToolsLayout(this);shields_creating_=false;if(shields_osr_){shields_osr_->Detach();shields_osr_=nullptr;}}
   else NoteBrowserCreated();
 }
 void RootedShell::HideShields(){if(!shields_visible_)return;shields_visible_=false;RootedRequestDevToolsLayout(this);ToolbarMotion(PanelKind::Shields,false);}
@@ -270,8 +352,20 @@ void RootedShell::ToolbarMotion(PanelKind kind,bool show){
   auto browser=kind==PanelKind::Downloads?downloads_browser_:shields_browser_;
   const bool ready=kind==PanelKind::Downloads?downloads_ready_:shields_ready_;
   if(!browser||!ready)return;
-  HWND hwnd=browser->GetHost()->GetWindowHandle();
   auto& a=toolbar_anim_[kind==PanelKind::Downloads?0:1];
+  if(auto osr=kind==PanelKind::Downloads?downloads_osr_:shields_osr_){
+    // 8.9.10.13 (OSR-PLAN stage 1): native genie/fold into the toolbar button.
+    const int serial=++toolbar_motion_serial_;
+    const char* scope=kind==PanelKind::Downloads?"downloadsPopup":"shieldsPopup";
+    rooted::osr::Timing timing;const auto effect=PopupEffect(scope,&timing);
+    a=ToolbarAnim{};a.progress=show?1.0:0.0;
+    auto event=CefDictionaryValue::Create();event->SetString("type","toolbarMotion");event->SetBool("show",show);event->SetInt("serial",serial);event->SetString("owner","native");event->SetBool("osr",true);PushEventTo(browser,Json(event));
+    if(show){const CefRect r=kind==PanelKind::Downloads?DownloadsRect():ShieldsRect();PlaceOsrPopup(osr,r,kind==PanelKind::Downloads?kAnchorDownloads:kAnchorShields);}
+    osr->Animate(show,effect,timing);
+    if(show)osr->Raise();
+    return;
+  }
+  HWND hwnd=browser->GetHost()->GetWindowHandle();
   const int serial=++toolbar_motion_serial_;
   ::SetPropW(hwnd,L"RootedToolbarMotion",reinterpret_cast<HANDLE>(static_cast<INT_PTR>(serial)));
   int duration=220;
@@ -369,6 +463,7 @@ void RootedShell::AttachPanel(CefRefPtr<CefBrowser> b,PanelKind kind){
     case PanelKind::Downloads:downloads_browser_=b;downloads_creating_=false;downloads_ready_=false;toolbar_anim_[0]=ToolbarAnim{};break;
     case PanelKind::Shields:shields_browser_=b;shields_creating_=false;shields_ready_=false;toolbar_anim_[1]=ToolbarAnim{};break;
   }
+  if(auto osr=kind==PanelKind::Downloads?downloads_osr_:kind==PanelKind::Shields?shields_osr_:nullptr){osr->Attach(b);Layout();return;}  // 8.9.10.13
   if(kind!=PanelKind::Ai)RootedPopupRound(b->GetHost()->GetWindowHandle());
   ::ShowWindow(b->GetHost()->GetWindowHandle(),visible?(kind==PanelKind::Ai?SW_SHOW:SW_SHOWNOACTIVATE):SW_HIDE);if(kind==PanelKind::Ai&&visible)BeginAIMotion(true);else Layout();
 }
@@ -376,8 +471,8 @@ void RootedShell::ClosePanel(CefRefPtr<CefBrowser> b,PanelKind kind){
   if(ui_router_)ui_router_->OnBeforeClose(b);
   switch(kind){
     case PanelKind::Ai:AiCancel(this);ai_ready_=false;ai_browser_=nullptr;ai_visible_=false;break;
-    case PanelKind::Downloads:downloads_browser_=nullptr;downloads_visible_=false;toolbar_anim_[0]=ToolbarAnim{};RootedRequestDevToolsLayout(this);break;
-    case PanelKind::Shields:shields_browser_=nullptr;shields_visible_=false;toolbar_anim_[1]=ToolbarAnim{};RootedRequestDevToolsLayout(this);break;
+    case PanelKind::Downloads:if(downloads_osr_){downloads_osr_->Detach();downloads_osr_=nullptr;}downloads_browser_=nullptr;downloads_visible_=false;toolbar_anim_[0]=ToolbarAnim{};RootedRequestDevToolsLayout(this);break;
+    case PanelKind::Shields:if(shields_osr_){shields_osr_->Detach();shields_osr_=nullptr;}shields_browser_=nullptr;shields_visible_=false;toolbar_anim_[1]=ToolbarAnim{};RootedRequestDevToolsLayout(this);break;
   }
   NoteBrowserClosed();
 }
@@ -435,14 +530,14 @@ bool RootedShell::HandlePanelCommand(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame>
     for(const auto& event:pending_ai_events_)AiEvent(event);pending_ai_events_.clear();
     auto ev=CefDictionaryValue::Create();ev->SetString("type","aiPrompt");ev->SetString("data",pending_ai_prompt_);AiEvent(Json(ev));pending_ai_prompt_.clear();cb->Success("{}");return true;
   }
-  if(cmd=="aiToggle"){ToggleAI();cb->Success("{}");return true;}
-  if(cmd=="downloadsToggle"){ToggleDownloads();cb->Success("{}");return true;}
+  if(cmd=="aiToggle"){NotePopupAnchor(kAnchorAi,d);ToggleAI();cb->Success("{}");return true;}
+  if(cmd=="downloadsToggle"){NotePopupAnchor(kAnchorDownloads,d);ToggleDownloads();cb->Success("{}");return true;}
   if(cmd=="downloadsClose"){HideDownloads();cb->Success("{}");return true;}
   if(cmd=="downloadControl"){if(DownloadControl(d->GetInt("id"),d->GetString("action")))cb->Success("{\"accepted\":true}");else cb->Failure(-2,"Загрузка уже завершена или действие недоступно.");return true;}
   // V6.7 — меню щитов. Панель ИИ не открывает и не закрывает UI юзера.
   if(cmd=="shieldsToggle"||cmd=="shieldsClose"||cmd=="shieldsChanged"){
     if(IsAI(b)){cb->Failure(-3,"Shields panel is user-only");return true;}
-    if(cmd=="shieldsToggle")ToggleShields();
+    if(cmd=="shieldsToggle"){NotePopupAnchor(kAnchorShields,d);ToggleShields();}
     else if(cmd=="shieldsClose")HideShields();
     else PushEventTo(ui_browser_,"{\"type\":\"shieldsChanged\"}");
     cb->Success("{}");return true;

@@ -4,6 +4,8 @@ body.omnibox-popup{margin:0;min-height:0;height:100vh;overflow:hidden;background
 /* The native window is the rounded shape (DWM, anti-aliased; 8px = DWMWCP_ROUND). The card matches it instead of being clipped by a 1-bit region. */
 body.omnibox-popup #suggestion-card{border-radius:0}
 html[data-window-round] body.omnibox-popup #suggestion-card{border-radius:8px}
+/* 8.9.10.13 (OSR-PLAN stage 2): off-screen card — the native compositor clips r8 and draws the shadow; nothing outside the card is painted. */
+html[data-osr]:has(body.omnibox-popup),html[data-osr] body.omnibox-popup{background:transparent}
 /* Нативное окно смыкает высоту, а карточка гаснет за тот же интервал:
    потеря фокуса читается одним сворачиванием, а не обрезанным кадром. */
 /* 8.9.10.6: the native region folds the card; rows no longer fade/slide (it lagged). */
