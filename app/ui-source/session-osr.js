@@ -9,18 +9,23 @@
 if(new URLSearchParams(location.search).get("osr")!=="1")return;
 const html=document.documentElement,bar=document.querySelector(".session-bar");if(!bar)return;
 html.dataset.osr="1";
+// 8.9.10.13: tabs at the bottom (?dir=up) — the orb rises out of the chrome
+// below: bar at top 56 of 132 units, glow room above, seam on the bottom edge.
+const up=new URLSearchParams(location.search).get("dir")==="up";if(up)html.dataset.dir="up";
 const css=`
 html[data-osr]{--u:calc(100vh / 132)}
 html[data-osr],html[data-osr] body,html[data-osr] body.session-banner,html[data-osr] body.session-sheet{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;margin:0;overflow:hidden}
 html[data-osr] #rooted-design-background{display:none!important}
 html[data-osr] .osr-stage{position:fixed;left:calc(var(--u) * 8);right:calc(var(--u) * 8);top:calc(var(--u) * 8);height:calc(var(--u) * 68);pointer-events:none}
 html[data-osr] .osr-stage.live{pointer-events:auto}
+html[data-osr][data-dir=up] .osr-stage{top:calc(var(--u) * 56)}
 html[data-osr] body.session-banner .session-bar{position:absolute!important;inset:0!important;height:auto!important;margin:0!important;border:0!important;border-radius:12px!important;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 8%,var(--surface)),var(--surface) 46%)!important;box-shadow:inset 0 1px color-mix(in srgb,var(--text) 5%,transparent)!important;animation:none!important;opacity:0;will-change:clip-path,opacity}
 html[data-osr] body.session-banner .session-bar>*{animation:none!important}
 html[data-osr] body.session-banner .session-icon{position:relative;z-index:2;will-change:transform,border-radius,opacity}
 html[data-osr] .session-copy,html[data-osr] .session-sites,html[data-osr] .session-actions{opacity:0;will-change:transform,opacity,filter}
 html[data-osr] .osr-glow{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,color-mix(in srgb,var(--accent) 40%,transparent) 0,color-mix(in srgb,var(--accent) 12%,transparent) 38%,transparent 68%);opacity:0;filter:blur(2px);will-change:transform,opacity}
 html[data-osr] .osr-seam{position:absolute;left:50%;top:calc(var(--u) * -8);width:140px;height:2px;margin-left:-70px;border-radius:2px;pointer-events:none;opacity:0;background:linear-gradient(90deg,transparent,var(--accent),transparent);filter:blur(.5px);will-change:transform,opacity}
+html[data-osr][data-dir=up] .osr-seam{top:calc(100% + var(--u) * 8 - 2px)}
 html[data-osr] .osr-rim{position:absolute;inset:0;border-radius:12px;pointer-events:none;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);opacity:0;will-change:clip-path,opacity}
 html[data-osr] .osr-sweep{position:absolute;inset:0;border-radius:12px;pointer-events:none;overflow:hidden;opacity:0;will-change:opacity}
 html[data-osr] .osr-sweep::before{content:"";position:absolute;top:0;bottom:0;left:var(--sx,50%);width:240px;margin-left:-120px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--accent) 22%,transparent),transparent)}`;
@@ -45,7 +50,7 @@ const ORB=46;let ua=0,ub=0,uc=0,run=null,raf=0;
 function render(){
   const W=stage.clientWidth,H=stage.clientHeight,cx=W/2,cy=H/2;
   const A=E.pop(ua),B=E.morph(ub),C1=E.soft(clamp(uc/.8)),C2=E.soft(clamp((uc-.2)/.8));
-  const orbScale=lerp(.18,1,A),drop=lerp(-34,0,E.soft(ua)),orbAlpha=E.fade(clamp(ua/.55));
+  const orbScale=lerp(.18,1,A),drop=lerp(up?34:-34,0,E.soft(ua)),orbAlpha=E.fade(clamp(ua/.55));
   const w=lerp(ORB,W,B),h=lerp(ORB,H,clamp(B*1.15)),r=lerp(ORB/2,12,clamp((B-.15)/.85));
   const sw=w*orbScale,sh=h*orbScale,sr=r*orbScale,top=cy-sh/2+drop,left=cx-sw/2;
   const clip=`inset(${top}px ${W-left-sw}px ${H-top-sh}px ${left}px round ${sr}px)`;

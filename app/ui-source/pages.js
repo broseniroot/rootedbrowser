@@ -315,7 +315,7 @@
           showBar: [false, 0, "0"].includes(s.showBar) ? "0" : "1",
         };
         aiSettingsApply(s);
-        $("displayName").value=s.displayName||"";if($("uiScale"))$("uiScale").value=["80","90","100","110","125","150","175","200"].includes(s.uiScale)?(s.uiScale==="100"?"auto":s.uiScale):"auto";$("motion").value=s.motion||"macos";errorPages.value=s.errorPages||"custom";
+        $("displayName").value=s.displayName||"";if($("uiScale"))$("uiScale").value=["80","90","100","110","125","150","175","200"].includes(s.uiScale)?(s.uiScale==="100"?"auto":s.uiScale):"auto";$("motion").value=["genie","fade","slide","none"].includes(s.motion)?s.motion:"genie";errorPages.value=s.errorPages||"custom";
         search.value = model.search;
         // Live completions are the default; only an explicit "0" means local-only.
         suggestions.value=s.searchSuggestions==='0'?'0':'1';
