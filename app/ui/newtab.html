@@ -963,10 +963,29 @@
       }
     }
     const logo = document.getElementById("aboutLogo");
-    if (logo)
-      logo.src =
-        window.__ROOTED_PREVIEW_LOGO__ ||
-        (native ? "rooted://app/logo-strip.png" : "logo-strip.png");
+    if (logo) {
+      let revision = 0;
+      const refreshLogo = () => {
+        if (native) {
+          // Use the same generated icon as the window/taskbar, not a stock PNG.
+          logo.src = "rooted://app/current-logo.ico?v=" + (++revision);
+        } else {
+          logo.src = window.__ROOTED_PREVIEW_LOGO__ || "logo-strip.png";
+        }
+      };
+      refreshLogo();
+      if (native) {
+        addEventListener("rooted-native", (e) => {
+          if (["settingsChanged", "download"].includes(e.detail?.type)) refreshLogo();
+        });
+        addEventListener("pageshow", (e) => { if (e.persisted) refreshLogo(); });
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") refreshLogo();
+        });
+        // The native time-of-day palette can change while settings stay open.
+        setInterval(() => { if (document.visibilityState === "visible") refreshLogo(); }, 60000);
+      }
+    }
   });
 })();
 
