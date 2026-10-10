@@ -186,6 +186,6 @@
     }
     else if(ev.type==='omniboxHover'&&open&&ev.model===model&&rows[ev.index]){selected=ev.index;locked=true;a11y();schedulePresent();}
     else if(ev.type==='omniboxDismiss'&&(ev.model===undefined||ev.model===model)){close(true,false);}
-    else if(ev.type==='omniboxUnavailable'){close(true,false);R.toast('Список подсказок не открылся. Enter по-прежнему работает.');}
+    else if(ev.type==='omniboxUnavailable'){close(true,false);R.toast('Список подсказок не открылся. Нажмите Enter, чтобы перейти по введённому адресу или выполнить поиск.');}
   }});
 })();

@@ -6,8 +6,14 @@
 #include "include/cef_parser.h"
 #include "include/cef_urlrequest.h"
 #include <dwmapi.h>
+HRGN RootedRoundRegion(int w,int h,int r,int visible_h);  // shell.cc: AI card / popup corners
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <deque>
 #include <memory>
 #include <map>
@@ -22,6 +28,37 @@ struct CacheEntry {std::string key,json;ULONGLONG at;};
 // and the press race each other. The dismissed model stays resolvable for this
 // long, which is far below any human double-click follow-up.
 constexpr ULONGLONG kChooseGraceMs=700;
+using MotionClock=std::chrono::steady_clock;
+// 8.9.10.11 (owner: «прозрачная хуйня» / рывки): the fold used to be driven by
+// SetTimer(16) and GetTickCount64, both quantised to the 15.6 ms system tick,
+// so frames landed 0/16/31 ms apart and every few frames one was dropped or
+// shown twice. The pacer waits for the DWM composition pass (vsync of the
+// monitor, 60/144 Hz alike) on its own thread and posts one WM_TIMER
+// (kMotionTimer) per frame to the browser window; progress is measured with
+// the QPC-backed steady clock. At most one tick is queued at a time, so a busy
+// UI thread skips frames instead of piling them up.
+struct Pacer {
+  std::mutex lock;
+  std::condition_variable wake;
+  bool active=false,quit=false;
+  std::atomic<bool> queued{false};
+  HWND owner=nullptr;
+  std::thread worker;
+  // The window state may die without RootedOmniboxShutdown (process exit):
+  // a joinable std::thread must never be destroyed, so stop it here as well.
+  ~Pacer(){{std::lock_guard<std::mutex> l(lock);quit=true;active=false;}wake.notify_one();if(worker.joinable())worker.join();}
+  void Run(){
+    for(;;){
+      {std::unique_lock<std::mutex> l(lock);wake.wait(l,[this]{return active||quit;});if(quit)return;}
+      const auto before=MotionClock::now();
+      if(FAILED(DwmFlush()))Sleep(15);  // composition off (or remote session): ~60 Hz fallback
+      // DwmFlush may return at once when nothing is being composed; never spin.
+      if(MotionClock::now()-before<std::chrono::milliseconds(3))Sleep(4);
+      bool post=false;{std::lock_guard<std::mutex> l(lock);post=active&&!quit;}
+      if(post&&!queued.exchange(true)&&!PostMessageW(owner,WM_TIMER,0x5250,0))queued=false;
+    }
+  }
+};
 struct State {
   RootedShell* shell=nullptr;
   CefRefPtr<CefBrowser> chrome,popup;
@@ -32,16 +69,22 @@ struct State {
   bool closed=false,creating=false,page_ready=false,visible=false,measured=false,opening=false,closing=false;
   int model_id=0,network_id=0,anchor_x=0,anchor_bottom=0,anchor_top=0,anchor_width=320;
   bool up=false;
+  std::string page_kind_sent;  // «Фон в области вкладок»: last kind written to the card
   int duration=180,radius=12,motion=180;
   int64_t tab_id=0,pending_tab=0;
   CefRefPtr<CefDictionaryValue> pending;
   int pending_id=0;
   ULONGLONG pending_at=0,gesture_at=0;
   double height=0,from=0,to=0;
-  ULONGLONG started=0;
+  MotionClock::time_point started{};
+  bool resizing=false;  // rows added/removed while open: short quiet follow
+  std::unique_ptr<Pacer> pacer;
+  bool timer_fallback=false;
   rooted::OmniboxBounds bounds;
   HWND host=nullptr;  // owned top-level window: DWM rounds it with anti-aliasing
   bool rounded=false;  // DWM accepted the round-corner preference (Windows 11)
+  // 8.9.10.6: what Position() last applied, so a motion tick touches only the region.
+  int host_x=-1,host_y=-1,host_w=-1,host_h=-1,child_offset=-1,region_top=-1,region_h=-1;
 };
 std::map<RootedShell*,std::shared_ptr<State>> states;
 // The suggestion card used to be a child HWND clipped by a rounded
@@ -52,6 +95,17 @@ std::map<RootedShell*,std::shared_ptr<State>> states;
 // which clips the fixed-size view; Chromium's viewport never changes.
 LRESULT CALLBACK HostProc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam){
   if(message==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
+  // 8.9.10.11: the host has no class brush, so any pixel the CEF child had not
+  // painted yet (first frame, region growing ahead of Chromium) stayed
+  // undefined - DWM showed it as a transparent / stale silhouette. Fill it with
+  // the card surface so an unpainted strip reads as the card itself.
+  if(message==WM_ERASEBKGND){
+    const unsigned argb=static_cast<unsigned>(RootedThemeSurfaceArgb());
+    HBRUSH brush=CreateSolidBrush(RGB((argb>>16)&255,(argb>>8)&255,argb&255));
+    RECT rc{};GetClientRect(hwnd,&rc);
+    if(brush){FillRect(reinterpret_cast<HDC>(wparam),&rc,brush);DeleteObject(brush);}
+    return 1;
+  }
   return DefWindowProcW(hwnd,message,wparam,lparam);
 }
 HWND CreateHost(HWND owner,bool* rounded){
@@ -60,6 +114,11 @@ HWND CreateHost(HWND owner,bool* rounded){
   HWND host=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,L"RootedOmniboxHost",L"",WS_POPUP|WS_CLIPCHILDREN,0,0,320,1,owner,nullptr,GetModuleHandleW(nullptr),nullptr);
   const DWORD round=2;  // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND, ignored before Windows 11
   *rounded=host&&SUCCEEDED(DwmSetWindowAttribute(host,33,&round,sizeof(round)));
+  // 8.9.10.11: DWM plays its own show/hide fade for top-level windows; with
+  // the region fold on top of it the card appeared as a half-transparent
+  // ghost before the rows and lingered after closing. The fold is our
+  // animation, so the system transition is switched off (DWMWA_TRANSITIONS_FORCEDISABLED).
+  if(host){BOOL off=TRUE;DwmSetWindowAttribute(host,3,&off,sizeof(off));}
   return host;
 }
 void DestroyHost(const std::shared_ptr<State>& s){if(s->host&&IsWindow(s->host))DestroyWindow(s->host);s->host=nullptr;}
@@ -87,28 +146,75 @@ void Position(const std::shared_ptr<State>& s){
   // window height changes on each tick: no Chromium viewport resize and no
   // gray backing trail. Opening upwards reveals from the bottom edge (next to
   // the address field), so the view is shifted up inside the host.
+  // 8.9.10.6 (owner: «лагающая анимация»): the host used to be resized and
+  // moved on every 16 ms tick, so DWM re-composed a top-level window and the
+  // CEF view was shifted inside it each frame. Now, like the menu / downloads
+  // popups, the host is sized once per motion (the larger of start and end)
+  // and only a window region grows / shrinks; the rows stay still. At rest the
+  // region is removed and the host is exactly the visible card, so Windows 11
+  // rounds it with anti-aliasing again (the region uses the same radius).
   const int visible=std::clamp(static_cast<int>(std::lround(s->height)),0,b.height);
-  const int offset=s->up?b.height-visible:0;
-  SetWindowPos(child,nullptr,0,-offset,b.width,b.height,SWP_NOACTIVATE|SWP_NOZORDER);
+  const bool moving=std::abs(s->height-s->to)>0.5;
+  int host_h=moving?std::clamp(static_cast<int>(std::lround((std::max)(s->from,s->to))),1,b.height):visible;
+  host_h=(std::max)(host_h,visible);
+  const int offset=s->up?b.height-host_h:0;
+  if(s->child_offset!=offset||s->host_w!=b.width){SetWindowPos(child,nullptr,0,-offset,b.width,b.height,SWP_NOACTIVATE|SWP_NOZORDER);s->child_offset=offset;}
   if(visible>0&&s->measured&&!s->shell->IsFullscreen()&&!IsIconic(owner)){
     POINT origin{b.x,b.y+offset};ClientToScreen(owner,&origin);
     ShowWindow(child,SW_SHOWNOACTIVATE);
-    SetWindowPos(s->host,HWND_TOP,origin.x,origin.y,b.width,visible,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+    const int top=moving&&s->up?host_h-visible:0,rh=moving?visible:-1;
+    if(s->region_top!=top||s->region_h!=rh){
+      if(!moving){if(SetWindowRgn(s->host,nullptr,TRUE)){s->region_top=top;s->region_h=rh;}}
+      else{
+        const int radius=s->rounded?MulDiv(8,dpi,96):0;
+        HRGN region=radius>0?RootedRoundRegion(b.width,visible,radius,visible):CreateRectRgn(0,0,b.width,visible);
+        if(region){if(top)OffsetRgn(region,0,top);if(SetWindowRgn(s->host,region,TRUE)){s->region_top=top;s->region_h=rh;}else DeleteObject(region);}
+      }
+    }
+    if(s->host_x!=origin.x||s->host_y!=origin.y||s->host_w!=b.width||s->host_h!=host_h||!IsWindowVisible(s->host)){
+      SetWindowPos(s->host,HWND_TOP,origin.x,origin.y,b.width,host_h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+      s->host_x=origin.x;s->host_y=origin.y;s->host_w=b.width;s->host_h=host_h;
+    }
   }else{
     // A pick by mouse may have activated the host; hand activation back to
     // the browser window before the host disappears.
     if(GetActiveWindow()==s->host&&IsWindowVisible(owner))SetActiveWindow(owner);
     ShowWindow(s->host,SW_HIDE);
+    s->host_x=s->host_y=s->host_w=s->host_h=-1;
   }
+}
+bool StartMotion(const std::shared_ptr<State>& s){
+  HWND owner=s->shell->NativeWindow();
+  if(!s->pacer&&!s->timer_fallback){
+    auto p=std::make_unique<Pacer>();p->owner=owner;
+    try{p->worker=std::thread([raw=p.get()]{raw->Run();});s->pacer=std::move(p);}catch(...){s->timer_fallback=true;}
+  }
+  if(s->pacer){{std::lock_guard<std::mutex> l(s->pacer->lock);s->pacer->active=true;}s->pacer->wake.notify_one();return true;}
+  return SetTimer(owner,kMotionTimer,16,nullptr)!=0;
+}
+void StopMotion(const std::shared_ptr<State>& s){
+  if(s->pacer){std::lock_guard<std::mutex> l(s->pacer->lock);s->pacer->active=false;}
+}
+void QuitPacer(const std::shared_ptr<State>& s){
+  s->pacer.reset();  // ~Pacer wakes and joins the worker
+}
+double MotionProgress(const std::shared_ptr<State>& s){
+  const double ms=std::chrono::duration<double,std::milli>(MotionClock::now()-s->started).count();
+  return ms/static_cast<double>(std::max(1,s->motion));
 }
 void Animate(const std::shared_ptr<State>& s,double target,bool immediate=false){
   // Opening unfolds a little slower than closing folds: same CSS duration, two
   // curves (see OmniboxMotionDuration / OmniboxEaseDirected).
-  s->opening=target>s->height;if(s->opening)s->closing=false;s->motion=rooted::OmniboxMotionDuration(s->duration,s->opening);
-  s->from=s->height;s->to=target;s->started=GetTickCount64();
+  // Typing that adds or drops rows while the card is open is a resize, not an
+  // entrance: shorter and softer, so the list follows the text without lag.
+  s->resizing=s->height>0.5&&target>0.5;
+  s->opening=target>s->height;if(s->opening)s->closing=false;
+  s->motion=s->resizing?rooted::OmniboxResizeDuration(s->duration):rooted::OmniboxMotionDuration(s->duration,s->opening);
+  s->from=s->height;s->to=target;s->started=MotionClock::now();
   BOOL system_motion=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&system_motion,0);
-  if(immediate||!system_motion||RootedStorage::Setting("motion")=="none"||s->motion==0||std::abs(target-s->height)<0.5||!SetTimer(s->shell->NativeWindow(),kMotionTimer,16,nullptr)){
-    s->height=target;if(s->height<=0.5)s->closing=false;KillTimer(s->shell->NativeWindow(),kMotionTimer);
+  if(immediate||!system_motion||RootedStorage::Setting("motion")=="none"||s->motion==0||std::abs(target-s->height)<0.5||!StartMotion(s)){
+    // from=target too: a frame the pacer had already queued must not replay the old motion.
+    s->height=target;s->from=target;if(s->height<=0.5)s->closing=false;KillTimer(s->shell->NativeWindow(),kMotionTimer);StopMotion(s);
   }
   Position(s);
 }
@@ -224,6 +330,7 @@ bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefP
     if(command=="omniboxReady"){s->page_ready=true;
       // The card follows the window corners: DWM-rounded on Windows 11, square before.
       if(s->rounded&&frame)frame->ExecuteJavaScript("document.documentElement.dataset.windowRound='1'",kPage,0);
+      s->page_kind_sent.clear();RootedOmniboxPageKind(shell,shell->ActivePageKind());
       DeliverModel(s);}
     else if(command=="omniboxMeasure"){
       if(s->visible&&d->GetInt("model")==s->model_id){
@@ -250,7 +357,12 @@ bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefP
   if(command=="omniboxSources"){
     auto v=CefParseJSON(RootedStorage::OmniboxSourcesJson(),JSON_PARSER_RFC);auto out=v->GetDictionary();
     out->SetString("engine",RootedStorage::Setting("search"));out->SetBool("online",rooted::OmniboxSuggestionsEnabled(RootedStorage::Setting("searchSuggestions")));
-    cb->Success(Json(out));return true;
+    cb->Success(Json(out));
+    // 8.9.10.11: the omnibox asks for its sources when it gets focus, before
+    // the first keystroke. Creating the suggestion view now means the very
+    // first card is already loaded and painted instead of opening empty.
+    EnsurePopup(s);
+    return true;
   }
   if(command=="omniboxRemote"){Remote(s,d,cb);return true;}
   if(command=="omniboxCancel"){CancelNetwork(s);cb->Success("{}");return true;}
@@ -276,6 +388,15 @@ bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefP
 }
 void RootedOmniboxHide(RootedShell* shell,bool immediate){auto s=Find(shell);if(s&&!s->closed&&(s->visible||s->height>0||s->network))Hide(s,immediate);}
 void RootedOmniboxLayout(RootedShell* shell){auto s=Find(shell);if(!s||s->closed)return;if(shell->IsFullscreen()){RootedOmniboxHide(shell);return;}if(s->visible||s->height>0)Position(s);}
-void RootedOmniboxTick(RootedShell* shell){auto s=Find(shell);if(!s||s->closed)return;const double t=(GetTickCount64()-s->started)/static_cast<double>(std::max(1,s->motion));s->height=s->from+(s->to-s->from)*rooted::OmniboxEaseDirected(t,s->opening);if(t>=1){s->height=s->to;s->closing=false;KillTimer(shell->NativeWindow(),kMotionTimer);if(s->height==0&&s->popup)shell->PushEventTo(s->popup,"{\"type\":\"omniboxHidden\"}");}Position(s);}
-void RootedOmniboxShutdown(RootedShell* shell){auto s=Find(shell);if(!s)return;s->closed=true;KillTimer(shell->NativeWindow(),kMotionTimer);CancelNetwork(s);s->cache.clear();if(s->popup)s->popup->GetHost()->CloseBrowser(true);else DestroyHost(s);states.erase(shell);}
+void RootedOmniboxTick(RootedShell* shell){auto s=Find(shell);if(!s||s->closed)return;if(s->pacer)s->pacer->queued=false;
+  if(std::abs(s->height-s->to)<0.01&&std::abs(s->from-s->to)<0.01){KillTimer(shell->NativeWindow(),kMotionTimer);StopMotion(s);return;}
+  const double t=MotionProgress(s);
+  s->height=s->from+(s->to-s->from)*(s->resizing?rooted::OmniboxEaseResize(t):rooted::OmniboxEaseDirected(t,s->opening));
+  if(t>=1){s->height=s->to;s->from=s->to;s->closing=false;KillTimer(shell->NativeWindow(),kMotionTimer);StopMotion(s);if(s->height==0&&s->popup)shell->PushEventTo(s->popup,"{\"type\":\"omniboxHidden\"}");}Position(s);}
+void RootedOmniboxShutdown(RootedShell* shell){auto s=Find(shell);if(!s)return;s->closed=true;KillTimer(shell->NativeWindow(),kMotionTimer);QuitPacer(s);CancelNetwork(s);s->cache.clear();if(s->popup)s->popup->GetHost()->CloseBrowser(true);else DestroyHost(s);states.erase(shell);}
+void RootedOmniboxPageKind(RootedShell* shell,const std::string& kind){
+  auto s=Find(shell);if(!s||s->closed||!s->popup||!s->page_ready||!s->popup->GetMainFrame()||s->page_kind_sent==kind)return;
+  s->page_kind_sent=kind;
+  s->popup->GetMainFrame()->ExecuteJavaScript("try{document.documentElement.dataset.rootedPageKind='"+kind+"'}catch(e){}",kPage,0);
+}
 void RootedOmniboxSettingsChanged(RootedShell* shell,const std::string& e){auto s=Find(shell);if(!s)return;CancelNetwork(s);s->cache.clear();if(s->popup)shell->PushEventTo(s->popup,e);}

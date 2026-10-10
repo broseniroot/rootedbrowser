@@ -6,9 +6,10 @@ body.omnibox-popup #suggestion-card{border-radius:0}
 html[data-window-round] body.omnibox-popup #suggestion-card{border-radius:8px}
 /* Нативное окно смыкает высоту, а карточка гаснет за тот же интервал:
    потеря фокуса читается одним сворачиванием, а не обрезанным кадром. */
-#suggestion-card.folding{opacity:0;transform:translateY(-5px) scale(.99);pointer-events:none;transition:opacity var(--rooted-fold-duration,140ms) var(--rooted-motion-easing,ease-in),transform var(--rooted-fold-duration,140ms) var(--rooted-motion-easing,ease-in)}
-#suggestion-card.opening .suggestion-row{animation:rooted-suggestion-in calc(var(--rooted-motion-duration,180ms) * 1.05) var(--rooted-motion-easing,ease-out) both;animation-delay:calc(var(--row,0) * 16ms)}
-#suggestion-card.opening #suggestion-footer{animation:rooted-suggestion-fade var(--rooted-motion-duration,180ms) var(--rooted-motion-easing,ease-out) both;animation-delay:50ms}
+/* 8.9.10.6: the native region folds the card; rows no longer fade/slide (it lagged). */
+#suggestion-card.folding{pointer-events:none}
+
+
 @keyframes rooted-suggestion-in{from{opacity:0;transform:translateY(-5px) scale(.985)}to{opacity:1;transform:none}}
 @keyframes rooted-suggestion-fade{from{opacity:0}to{opacity:1}}
 #suggestions{max-height:calc(100vh - 36px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}

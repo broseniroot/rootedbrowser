@@ -215,3 +215,30 @@ html[data-ai-style=cosmos] body.vw-on .model-popover .manage-models>span{positio
 html[data-ai-style=cosmos] body.vw-on .model-popover .picker-temp:hover,html[data-ai-style=cosmos] body.vw-on .model-popover .manage-models:hover{background:#1b1a1f}
 html[data-ai-style=cosmos] body.vw-on #attachMenuToggle{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;min-width:0}
 html[data-ai-style=cosmos] body.vw-on #composer .rooted-select-trigger{min-width:0!important}
+
+/* 8.9.10.9 · owner notes 2026-10-08 #5. A calm brand mark (a planet: ring and
+   core) instead of the spark; on short windows the hero, the composer and the
+   sidebar step down so nothing is cut at the bottom or on the right. */
+html[data-ai-style=cosmos] body.vw-on .vw-logo{display:grid;place-items:center;width:28px;height:28px;border:1.5px solid #ffffffb3;background:transparent;box-sizing:border-box}
+html[data-ai-style=cosmos] body.vw-on .vw-logo svg{width:0;height:0}
+html[data-ai-style=cosmos] body.vw-on .vw-logo::after{content:"";width:10px;height:10px;border-radius:50%;background:linear-gradient(140deg,#e7c8ff,#9a5cff)}
+html[data-ai-style=cosmos] body.vw-on .vw-side>*{flex-shrink:0}
+@media (max-height:760px){
+html[data-ai-style=cosmos] body.vw-on .vw-hero{gap:12px;padding:0 0 18px}
+html[data-ai-style=cosmos] body.vw-on .vw-orb{width:64px;height:64px}
+html[data-ai-style=cosmos] body.vw-on #aiGreeting{font-size:clamp(24px,2.4vw,32px)}
+html[data-ai-style=cosmos] body.vw-on.ai-shell #composer{padding:14px 16px 10px;gap:10px}
+html[data-ai-style=cosmos] body.vw-on .vw-side-top{padding-bottom:10px}
+html[data-ai-style=cosmos] body.vw-on .vw-side-card{margin-top:6px;padding:10px 12px 8px;gap:4px}
+}
+@media (max-height:640px){
+html[data-ai-style=cosmos] body.vw-on .vw-orb{width:48px;height:48px}
+html[data-ai-style=cosmos] body.vw-on .vw-hero{gap:8px;padding-bottom:10px}
+html[data-ai-style=cosmos] body.vw-on .vw-side-card p{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+@media (max-height:700px){
+html[data-ai-style=cosmos] body.vw-on .vw-tools{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=cosmos] body.vw-on .vw-side-card .vw-card-ic,html[data-ai-style=cosmos] body.vw-on .vw-side-card p{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=cosmos] body.vw-on .vw-side-card{flex-direction:row;justify-content:space-between;padding:8px 8px 8px 14px}
+html[data-ai-style=cosmos] body.vw-on .vw-side-card #configOpen{width:auto;min-height:32px;padding:0 12px}
+}

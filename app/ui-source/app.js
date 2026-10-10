@@ -26,7 +26,7 @@ window.__rootedEvent = function (json) {
     if(ev.cancelled||ev.detached){clearTabGesture(ctx);return;}
     ctx.native=false;finishTabGesture(false);return;
   }
-  if(ev.type==='audioViz'){window.RootedAudioViz?.frame(ev.bands);return;}
+  if(ev.type==='audioViz'){window.RootedAudioViz?.frame(ev.bands,ev);return;}
   console.log("rooted ev", ev.type, ev.tabs ? ev.tabs.length : "-");
   if (ev.type === "tabs") {
     state.active = ev.active;
@@ -41,6 +41,10 @@ window.__rootedEvent = function (json) {
     state.audioVizOrder = ["inner", "outer", "ltr", "rtl", "center"].includes(ev.audioVizOrder) ? ev.audioVizOrder : "inner";
     state.audioVizFade = ["out", "in", "none", "mid", "ends", "level"].includes(ev.audioVizFade) ? ev.audioVizFade : "out";
     state.audioVizFadeStrength = Number.isFinite(ev.audioVizFadeStrength) ? Math.max(0, Math.min(100, ev.audioVizFadeStrength)) : 70;
+    // "" = not set by the user: the theme (--rooted-audio-viz-round) decides.
+    state.audioVizRound = ["none", "top", "both"].includes(ev.audioVizRound) ? ev.audioVizRound : "";
+    // 8.9.10.9: «Учитывать громкость» — off = the height ignores loudness (as before 8.9.10.7).
+    state.audioVizVolume = ev.audioVizVolume !== false;
     if (state.audioVizScope === "tab") { const a = state.tabs.find((t) => t.id === state.active); if (!a || !a.audible || a.muted) window.RootedAudioViz?.frame([]); }
     for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id)) closingTabIds.delete(id);
     scheduleRender();
@@ -794,8 +798,8 @@ window.RootedAudioViz=(()=>{
  const mk=cls=>{const c=document.createElement('canvas');c.className='audio-viz '+cls;c.setAttribute('aria-hidden','true');c.hidden=true;bar.append(c);return c;};
  const canvases=[mk('audio-viz-left'),mk('audio-viz-right')],single=mk('audio-viz-single'),all=[...canvases,single];
  const ID=/^[a-z0-9][a-z0-9_-]{0,31}$/,PLACEMENTS=['sides','left','right','under','behind'];
- let target=[],levels=[],lastFrame=0,raf=0,cfgAt=0,cfgSig='',layoutSig='';
- let cfg={style:'',color:'#7ee0b0',placement:'sides',width:180,gap:8,height:0,opacity:1,step:4,bar:2};
+ let target=[],levels=[],lastFrame=0,raf=0,cfgAt=0,cfgSig='',layoutSig='',level=1,win=1;
+ let cfg={style:'',color:'#7ee0b0',placement:'sides',width:180,gap:8,height:0,opacity:1,step:4,bar:2,round:'',radius:3};
  const custom=new Map(),subs=new Set();
  const enabled=()=>state.audioViz!==false&&tabMotion()&&!verticalTabs();
  const num=(cs,name,def,lo,hi)=>{const v=parseFloat(cs.getPropertyValue(name));return Number.isFinite(v)?Math.max(lo,Math.min(hi,v)):def;};
@@ -806,7 +810,8 @@ window.RootedAudioViz=(()=>{
   const placement=str(cs,'--rooted-audio-viz-placement');
   cfg={style:str(cs,'--rooted-audio-viz-style').toLowerCase(),color:str(cs,'--rooted-audio-viz-color')||accent,placement:PLACEMENTS.includes(placement)?placement:'sides',
    width:num(cs,'--rooted-audio-viz-width',180,24,600),gap:num(cs,'--rooted-audio-viz-gap',8,0,64),height:num(cs,'--rooted-audio-viz-height',0,0,96),
-   opacity:num(cs,'--rooted-audio-viz-opacity',placement==='behind'?.22:1,0,1),step:num(cs,'--rooted-audio-viz-step',4,1,32),bar:num(cs,'--rooted-audio-viz-bar',2,1,32)};
+   opacity:num(cs,'--rooted-audio-viz-opacity',placement==='behind'?.22:1,0,1),step:num(cs,'--rooted-audio-viz-step',4,1,32),bar:num(cs,'--rooted-audio-viz-bar',2,1,32),
+   round:['none','top','both'].includes(str(cs,'--rooted-audio-viz-round'))?str(cs,'--rooted-audio-viz-round'):'',radius:num(cs,'--rooted-audio-viz-radius',3,0,32)};
   for(const c of all){const own=getComputedStyle(c);c._color=str(own,'--rooted-audio-viz-color')||cfg.color;c._alpha=num(own,'--rooted-audio-viz-opacity',cfg.opacity,0,1);}
   const sig=[cfg.placement,cfg.width,cfg.gap,cfg.height].join('|');if(sig!==cfgSig){cfgSig=sig;return true;}return false;
  }
@@ -835,6 +840,20 @@ window.RootedAudioViz=(()=>{
  }
  // Settings → «Порядок частот» / «Затухание» / «Сила затухания» (audioVizOrder / audioVizFade / audioVizFadeStrength).
  const vizOrder=()=>state.audioVizOrder||'inner',vizFade=()=>state.audioVizFade||'out',vizStrength=()=>Number.isFinite(state.audioVizFadeStrength)?state.audioVizFadeStrength/100:.7;
+ // «Скругление» (audioVizRound) of «Полоски»/«Столбики»: user setting > theme > none.
+ const vizRound=()=>state.audioVizRound||cfg.round||'none';
+ // Loudness 0..1 of the frame: level from audio_visualizer.cc / the page analyser × Windows volume.
+ const vizLevel=()=>Math.max(0,Math.min(1,level*win));
+ // Height = form (per-band AGC) × loudness, floored at 28 % so quiet sound keeps moving.
+ // «Учитывать громкость» off (audioVizVolume): full height, only the form (as before 8.9.10.7).
+ const vizSize=()=>state.audioVizVolume===false?1:Math.max(.28,vizLevel());
+ // A bar with the current rounding: radius = min(w/2, h/2, --rooted-audio-viz-radius (3 px) × dpr).
+ // mode top = only the upper end («Полоски» grow from the centre: their upper end), both = capsules.
+ function barRect(g,x,y,w,h,mode,dpr){
+  const m=mode||vizRound(),r=Math.max(0,Math.min(w/2,h/2,cfg.radius*(dpr||devicePixelRatio||1)));
+  if(m==='none'||r<.5||typeof g.roundRect!=='function'){g.fillRect(x,y,w,h);return;}
+  g.beginPath();g.roundRect(x,y,w,h,m==='both'?r:[r,r,0,0]);g.fill();
+ }
  // Both halves are drawn (sides / under / behind) — ltr/rtl then span the whole width.
  const twoSided=()=>cfg.placement!=='left'&&cfg.placement!=='right';
  // Spectrum position 0..1 (0 = lowest band) of column k (0 = next to the omnibox / centre) out of count on side 0 (left) / 1 (right).
@@ -873,10 +892,10 @@ window.RootedAudioViz=(()=>{
   for(let i=0;i<=n;i++)grad.addColorStop(i/n,rgba(color,fadeA(i,n,side)));return grad;};
  const BUILTIN={
   bars(g,W,H,side,dpr,color){const step=Math.max(1,Math.round(cfg.step*dpr)),bw=Math.max(1,Math.min(step,Math.round(cfg.bar*dpr))),count=Math.floor(W/step),a=g.globalAlpha;
-   for(let k=0;k<count;k++){const v=at(k,count,side),h=Math.max(bw,Math.round(v*H*.9)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*.6*fadeA(k,count,side);g.fillRect(x,Math.round((H-h)/2),bw,h);}},
+   for(let k=0;k<count;k++){const v=at(k,count,side),h=Math.max(bw,Math.round(v*H*.9)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*.6*fadeA(k,count,side);barRect(g,x,Math.round((H-h)/2),bw,h,'',dpr);}},
   // «Столбики»: classic spectrum columns growing up from the toolbar's bottom edge.
   columns(g,W,H,side,dpr,color){const step=Math.max(2,Math.round((cfg.step+1)*dpr)),bw=Math.max(1,Math.min(step-1,Math.round((cfg.bar+1)*dpr))),count=Math.floor(W/step),a=g.globalAlpha,base=Math.max(1,Math.round(dpr));
-   for(let k=0;k<count;k++){const v=at(k,count,side),h=Math.max(base,Math.round(v*H*.92)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*.7*fadeA(k,count,side);g.fillRect(x,H-h,bw,h);}},
+   for(let k=0;k<count;k++){const v=at(k,count,side),h=Math.max(base,Math.round(v*H*.92)),x=side===0?W-(k+1)*step:k*step;g.globalAlpha=a*.7*fadeA(k,count,side);barRect(g,x,H-h,bw,h,'',dpr);}},
   wave(g,W,H,side,dpr,color){const count=Math.max(8,Math.floor(W/(cfg.step*dpr))),mid=H/2,pts=[];
    for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count;pts.push([x,Math.max(dpr,at(k,count,side)*H*.45)]);}
    g.fillStyle=fade(g,W,side,color);g.globalAlpha*=.55;g.beginPath();g.moveTo(pts[0][0],mid);
@@ -897,13 +916,15 @@ window.RootedAudioViz=(()=>{
  function paint(g,W,H,side,dpr,color,id,time){
   const s=custom.get(id);
   if(!s){(BUILTIN[id]||BUILTIN.bars)(g,W,H,side,dpr,color);return;}
-  try{s.draw(g,{width:W,height:H,dpr,side:side===0?'left':'right',levels:levels.slice(),bands:target.slice(),color,time,at:(k,count)=>at(k,count,side),fade:(k,count)=>fadeT(k,count,side),alpha:(k,count)=>fadeA(k,count,side),fadeStrength:Math.round(vizStrength()*100),order:vizOrder(),fadeMode:vizFade(),fullHeight:fullHeight(),step:cfg.step,bar:cfg.bar,placement:cfg.placement});s.errors=0;}
+  try{s.draw(g,{width:W,height:H,dpr,side:side===0?'left':'right',levels:levels.slice(),bands:target.slice(),color,time,at:(k,count)=>at(k,count,side),fade:(k,count)=>fadeT(k,count,side),alpha:(k,count)=>fadeA(k,count,side),fadeStrength:Math.round(vizStrength()*100),order:vizOrder(),fadeMode:vizFade(),fullHeight:fullHeight(),step:cfg.step,bar:cfg.bar,placement:cfg.placement,
+   round:vizRound(),radius:cfg.radius,drawBar:(x,y,w,h)=>barRect(g,x,y,w,h,'',dpr),roundRect:(x,y,w,h,mode)=>barRect(g,x,y,w,h,['none','top','both'].includes(mode)?mode:vizRound(),dpr)});s.errors=0;}
   catch(e){console.warn('RootedAudioViz style "'+id+'" failed',e);if(++s.errors>=3){custom.delete(id);publish();}}
  }
  function draw(now){
   raf=0;const stale=now-lastFrame>250;let alive=false;
   if(now-cfgAt>300&&(readConfig(now)|measure()!==layoutSig))place();
-  for(let i=0;i<target.length;i++){const goal=stale?0:target[i]||0,cur=levels[i]||0;levels[i]=goal>cur?cur+(goal-cur)*.55:cur+(goal-cur)*.12;if(levels[i]>.01)alive=true;}
+  const size=vizSize();
+  for(let i=0;i<target.length;i++){const goal=stale?0:(target[i]||0)*size,cur=levels[i]||0;levels[i]=goal>cur?cur+(goal-cur)*.55:cur+(goal-cur)*.12;if(levels[i]>.01)alive=true;}
   const id=styleId(),dpr=devicePixelRatio||1;
   for(const c of all){if(c.hidden)continue;const g=c.getContext('2d'),W=c.width,H=c.height;g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);if(!levels.length)continue;
    const halves=c===single?[[0,Math.floor(W/2)],[1,Math.ceil(W/2)]]:[[c===canvases[0]?0:1,W]];
@@ -916,7 +937,11 @@ window.RootedAudioViz=(()=>{
  {const ro=new ResizeObserver(()=>place());ro.observe(bar);ro.observe(wrap);}addEventListener('resize',()=>place(),{passive:true});
  publish();
  return Object.freeze({
-  frame(bands){
+  // meta: the audioViz event ({level, win}); frames without them keep the full size.
+  frame(bands,meta){
+   level=Number.isFinite(meta?.level)?Math.max(0,Math.min(1,meta.level)):1;win=Number.isFinite(meta?.win)?Math.max(0,Math.min(1,meta.win)):1;
+   // Windows volume 0 / muted: the bars fade out like on silence.
+   if(Array.isArray(bands)&&bands.length&&win<=.001&&state.audioVizVolume!==false)bands=[];
    if(!enabled()||!Array.isArray(bands)){target=[];if(!raf&&levels.length)raf=requestAnimationFrame(draw);return;}
    if(!levels.length)place();
    target=bands.slice(0,128).map(v=>Math.max(0,Math.min(1,+v||0)));lastFrame=performance.now();if(!bands.length)lastFrame=0;
@@ -934,7 +959,7 @@ window.RootedAudioViz=(()=>{
   unregisterStyle(id){const ok=custom.delete(String(id||'').toLowerCase());if(ok)publish();return ok;},
   styles(){return[...Object.keys(BUILTIN).filter(id=>!custom.has(id)).map(id=>({id,label:LABELS[id],builtin:true})),...[...custom].map(([id,s])=>({id,label:s.label,builtin:false,replaces:!!BUILTIN[id]}))];},
   subscribe(fn){if(typeof fn!=='function')throw new TypeError('subscribe(fn)');subs.add(fn);return()=>subs.delete(fn);},
-  config(){return{...cfg,style:styleId(),setting:state.audioVizStyle||'bars',scope:state.audioVizScope||'browser',order:vizOrder(),fade:vizFade(),fadeStrength:Math.round(vizStrength()*100),fullHeight:fullHeight(),enabled:enabled()};},
+  config(){return{...cfg,style:styleId(),setting:state.audioVizStyle||'bars',scope:state.audioVizScope||'browser',order:vizOrder(),fade:vizFade(),fadeStrength:Math.round(vizStrength()*100),round:vizRound(),radius:cfg.radius,fullHeight:fullHeight(),enabled:enabled()};},
   refresh(){place();}
  });
 })();

@@ -746,10 +746,29 @@
       }
     }
     const logo = document.getElementById("aboutLogo");
-    if (logo)
-      logo.src =
-        window.__ROOTED_PREVIEW_LOGO__ ||
-        (native ? "rooted://app/logo-strip.png" : "logo-strip.png");
+    if (logo) {
+      let revision = 0;
+      const refreshLogo = () => {
+        if (native) {
+          // Use the same generated icon as the window/taskbar, not a stock PNG.
+          logo.src = "rooted://app/current-logo.ico?v=" + (++revision);
+        } else {
+          logo.src = window.__ROOTED_PREVIEW_LOGO__ || "logo-strip.png";
+        }
+      };
+      refreshLogo();
+      if (native) {
+        addEventListener("rooted-native", (e) => {
+          if (["settingsChanged", "download"].includes(e.detail?.type)) refreshLogo();
+        });
+        addEventListener("pageshow", (e) => { if (e.persisted) refreshLogo(); });
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") refreshLogo();
+        });
+        // The native time-of-day palette can change while settings stay open.
+        setInterval(() => { if (document.visibilityState === "visible") refreshLogo(); }, 60000);
+      }
+    }
   });
 })();
 
@@ -834,6 +853,9 @@
     // staggers its contents in (CSS on body.banner-in). On close the window
     // shrinks to its top edge and body.banner-out pins the bar to the bottom,
     // so it slides up under the edge and fades.
+    // 8.9.10.6: in the browser the strip is revealed natively (window region
+    // from the top edge, shell.cc BeginSessionMotion) — the page stays still.
+    if (document.body?.classList.contains("session-banner") && state?.owner === "native") { document.body.classList.remove("banner-in", "banner-out", "closing", "panel-boot-closed"); return Promise.resolve(); }
     if (document.body?.classList.contains("session-banner")) { document.body.classList.toggle("banner-in", !!show); document.body.classList.toggle("banner-out", !show); return Promise.resolve(); }
     const target = document.querySelector(".popup-body") || document.body;
     if (!target) return Promise.resolve();
@@ -851,6 +873,30 @@
       target.classList.toggle("panel-opening", !!state.active && show);
       target.classList.toggle("panel-closing", !!state.active && !show);
       return Promise.resolve();
+    }
+    if (motionScope() === "menu" && state?.owner === "native") {
+      // 8.9.10.5 (owner): the menu window is revealed natively like downloads /
+      // shields (shell.cc RootedRevealClip); the page itself stays still.
+      animation?.cancel?.(); animation = null;
+      target.style.willChange = ""; target.style.animation = "";
+      document.body.classList.remove("closing", "panel-boot-closed");
+      target.classList.remove("panel-moving", "panel-opening", "panel-closing");
+      return Promise.resolve();
+    }
+    if (motionScope() === "downloadsPopup" || motionScope() === "shieldsPopup") {
+      // 8.9.10.3: see common.css body.toolbar-popup-hidden.
+      animation?.cancel?.(); animation = null;
+      const body = document.body;
+      body.classList.remove("closing", "panel-boot-closed");
+      // 8.9.10.4: in the browser the native window region owns open/close
+      // (panels.cc ToolbarMotion), so the content stays fully painted.
+      if (state?.owner === "native") { body.classList.remove("toolbar-popup-hidden"); return Promise.resolve(); }
+      if (!show) { body.classList.add("toolbar-popup-hidden"); return Promise.resolve(); }
+      body.classList.remove("toolbar-popup-hidden");
+      if (!motionAllowed()) return Promise.resolve();
+      const parts = [...body.children].filter((n) => n.id !== "rooted-design-background" && !/^(SCRIPT|STYLE|TEMPLATE)$/.test(n.tagName));
+      const runs = parts.map((n) => n.animate([{ opacity: 0, transform: "translate3d(0,-6px,0)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(.22,1,.36,1)" }));
+      return Promise.all(runs.map((a) => a.finished)).then(() => {}).catch(() => {});
     }
     const markDirection = () => { target.classList.add("panel-moving"); target.classList.toggle("panel-opening", show); target.classList.toggle("panel-closing", !show); };
     const clearDirection = () => { target.classList.remove("panel-moving", "panel-opening", "panel-closing"); };
@@ -913,13 +959,25 @@
   R.getPreferences = () => ({ ...prefs });
   R.refreshPreferences = refresh;
   R.panelMotion = motion;
+  // 8.9.10.5: a view-transition-name on .page-main makes it a backdrop root, so
+  // «Размывать фон под панелями» blurred only the sidebar (its own name is on
+  // itself) and none of the cards inside the page. The names are now set only
+  // while a section-switch transition captures/animates (common.css html.vt-capture).
+  addEventListener("pageswap", (e) => { if (e.viewTransition) document.documentElement.classList.add("vt-capture"); });
+  addEventListener("pagereveal", (e) => {
+    const html = document.documentElement;
+    if (!e.viewTransition) { html.classList.remove("vt-capture"); return; }
+    html.classList.add("vt-capture");
+    e.viewTransition.finished.finally(() => html.classList.remove("vt-capture"));
+  });
+  addEventListener("pageshow", (e) => { if (e.persisted) document.documentElement.classList.remove("vt-capture"); });
   apply(prefs);
   addEventListener("rooted-native", (e) => {
     if (e.detail?.type === "settingsChanged") refresh();
     if (e.detail?.type === "panelMotion") motion(!!e.detail.show, e.detail);
     if (e.detail?.type === "toolbarMotion") {
       const {show,serial}=e.detail;
-      motion(!!show).then(()=>{if(!show)R.send({cmd:"toolbarMotionDone",serial});});
+      motion(!!show,e.detail).then(()=>{if(!show)R.send({cmd:"toolbarMotionDone",serial});});
     }
     if (e.detail?.type === "sessionShade") sessionShade(!!e.detail.show);
   });
@@ -2045,6 +2103,7 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
       image: cleanString(bg.image, MAX_IMAGE), video: cleanString(bg.video, MAX_VIDEO), fit: ["cover", "contain", "auto", "100% 100%"].includes(bg.fit) ? bg.fit : "cover",
       position: cleanString(bg.position || "center", 80), repeat: ["no-repeat", "repeat", "repeat-x", "repeat-y"].includes(bg.repeat) ? bg.repeat : "no-repeat",
       blur: clamp(bg.blur, 0, 40, 0), brightness: clamp(bg.brightness, 20, 180, 100), overlay: clamp(bg.overlay, 0, 90, 0), opacity: clamp(bg.opacity, 0, 100, 100),
+      ...chromeBackgroundFields(bg),
     };
     const type = ownObject(value.typography);
     value.typography = {
@@ -2195,6 +2254,40 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
     return { valid: errors.length === 0, errors, warnings, value: normalized };
   }
 
+  // OWNER-REQUESTS-8.9.10.6 §2: «Фон в области вкладок» — background.chrome
+  // "always" (default) | "service" | "never" and background.chromeService
+  // {rooted, error, pdf, viewSource} (false = no background for that kind).
+  // Defaults are omitted so existing themes and exports stay byte-identical.
+  const CHROME_BG_MODES = ["always", "service", "never"], CHROME_BG_KINDS = ["rooted", "error", "pdf", "viewSource"];
+  function chromeBackgroundFields(bg) {
+    const out = {}, mode = CHROME_BG_MODES.includes(bg.chrome) ? bg.chrome : "always", kinds = ownObject(bg.chromeService);
+    if (mode !== "always") out.chrome = mode;
+    const off = CHROME_BG_KINDS.filter((kind) => kinds[kind] === false);
+    if (off.length) out.chromeService = Object.fromEntries(CHROME_BG_KINDS.map((kind) => [kind, !off.includes(kind)]));
+    return out;
+  }
+  // The top strip and what opens from it (menu, downloads / shields popups,
+  // omnibox suggestions, session strip) follow the active tab: the shell writes
+  // its kind to <html data-rooted-page-kind="web|rooted|error|pdf|viewSource">.
+  const CHROME_BG_SCOPES = ["chrome", "menu", "session", "downloadsPopup", "shieldsPopup"];
+  function chromeBackgroundOff(scope) {
+    if (!CHROME_BG_SCOPES.includes(scope)) return false;
+    const bg = state.background || {}, mode = bg.chrome || "always";
+    if (mode === "never") return true;
+    if (mode !== "service") return false;
+    const kind = document.documentElement.dataset.rootedPageKind || "";
+    if (!kind) return false;  // not reported yet: keep today's look
+    return !CHROME_BG_KINDS.includes(kind) || bg.chromeService?.[kind] === false;
+  }
+  let chromeKindObserver = null;
+  function syncChromeBackground(scope) {
+    const root = document.documentElement;
+    if (chromeBackgroundOff(scope)) root.dataset.rootedChromeBg = "off"; else delete root.dataset.rootedChromeBg;
+    if (!chromeKindObserver && CHROME_BG_SCOPES.includes(scope) && typeof MutationObserver === "function") {
+      chromeKindObserver = new MutationObserver(() => syncChromeBackground(writtenScope));
+      chromeKindObserver.observe(root, { attributes: true, attributeFilter: ["data-rooted-page-kind"] });
+    }
+  }
   let writtenScope = "", bodyRetryScheduled = false;
   function detectScope() {
     const body = document.body, path = location.pathname;
@@ -2293,8 +2386,10 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
   const SURFACE_GROUPS = Object.freeze({
     sidebar: [["body:not(.chrome) .sidebar", "--surface"], ["body:not(.chrome) .sidebar-card", "--bg"]],
     cards: [
-      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised)", "--surface"],
-      ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field)", "--bg"],
+      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised,.shields-hero,.p6-note,.import-result,.import-setup-note,.design-hero,.design-profile-bar,.hotkey-table,.pm-card,.password-manager button:not(.pm-primary),.password-manager input)", "--surface"],
+      ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field,.shields-counts>div,.import-counts div,.button:not(.primary):not(.danger),.hotkey-capture,.preset,.design-navigation,.pm-site-icon,.page-main :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not(.pm-search):not(.search-field input),textarea))", "--bg"],
+      // 8.9.10.1: restore-session strip (OWNER-NOTES 8.9.9.9 §5).
+      ["body[data-page=\"session\"]", "--surface"],
       ["body[data-page=\"menu\"] .popup-body", "--dialog"],
     ],
     search: [["body:not(.chrome) .search", "--surface"], ["body:not(.chrome) .search-field", "--bg"], ["body.chrome #url-wrap", "--surface"]],
@@ -2303,7 +2398,7 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
   });
   function surfacesCss(value) {
     const s = value.surfaces || {}, base = Number.isFinite(s.opacity) ? s.opacity : 100, out = [];
-    const on = 'html[data-rooted-background]:not([data-rooted-background="default"])';
+    const on = 'html[data-rooted-background]:not([data-rooted-background="default"]):not([data-rooted-chrome-bg="off"])';
     for (const [group, rules] of Object.entries(SURFACE_GROUPS)) {
       const alpha = Number.isFinite(s[group]) ? s[group] : base;
       if (alpha >= 100 && !s.blur) continue;
@@ -2321,6 +2416,8 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
     const css = [], t = value.typography, m = value.metrics, s = value.shape, motion = value.motion;
     // Negative isolated layer keeps the backdrop behind surfaces without changing fixed/sticky/absolute controls.
     css.push('#rooted-design-background{position:fixed;inset:-42px;z-index:-1;pointer-events:none}html[data-rooted-background]:not([data-rooted-background="default"]) body{background:transparent!important;isolation:isolate}');
+    // §2 «Фон в области вкладок»: the layer fades out (180 ms), the theme colour stays under it.
+    css.push('#rooted-design-background{transition:opacity .18s ease}html[data-rooted-chrome-bg="off"] #rooted-design-background{opacity:0!important}html[data-rooted-design="v1"][data-rooted-chrome-bg="off"]{background-color:var(--bg)!important}html[data-motion=none] #rooted-design-background{transition:none}@media(prefers-reduced-motion:reduce){#rooted-design-background{transition:none}}');
     const fontRule = fontCss(t); if (fontRule) css.unshift(fontRule);
     if (motion.enabled) for (const [name, body] of Object.entries(motion.keyframes)) css.push(`@keyframes ${name}{${body}}`);
     const vars = {
@@ -2572,6 +2669,7 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
     root.dataset.rootedTabs = value.layout.tabsPosition;
     root.dataset.rootedDensity = value.density;
     root.dataset.rootedBackground = value.background.type;
+    syncChromeBackground(resolved.scope);
     let style = document.getElementById(STYLE_ID);
     if (!style) { style = document.createElement("style"); style.id = STYLE_ID; (document.head || root).append(style); }
     // The <body> re-apply usually compiles the same sheet as the head apply;

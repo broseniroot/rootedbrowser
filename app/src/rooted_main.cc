@@ -24,10 +24,20 @@
 #include <cwctype>
 #include <vector>
 #include <cmath>
+#include <mutex>
 
 
 HINSTANCE g_hInstance = nullptr;
 std::wstring g_rootedTaskIconPath;  // current custom logo .ico (jump list tasks reuse it)
+// IO-thread readers must not touch the UI-thread taskbar path directly.
+namespace {
+std::mutex g_rootedUiIconMutex;
+std::wstring g_rootedUiIconPath;
+}
+std::wstring RootedCurrentIconPath() {
+  std::lock_guard<std::mutex> lock(g_rootedUiIconMutex);
+  return g_rootedUiIconPath;
+}
 void RootedJumpListTouch();
 COLORREF RootedParseColor(const std::string& value,COLORREF fallback){if(value.size()!=7||value[0]!='#')return fallback;char*end=nullptr;long rgb=strtol(value.c_str()+1,&end,16);if(!end||*end)return fallback;return RGB((rgb>>16)&255,(rgb>>8)&255,rgb&255);}
 // Dynamic logo icon: multi-size .ico (16…256 px) rendered from the master
@@ -130,6 +140,10 @@ void RootedRefreshTaskbarIcon(HWND hwnd) {
   static std::vector<RootedIconFrame> frames;static COLORREF framesForeground=0,framesBackground=0;static bool framesReady=false;
   if(!framesReady||framesForeground!=foreground||framesBackground!=background){std::vector<RootedIconFrame> next;for(int size:kRootedIconSizes){std::string dib=RootedRenderIconFrame(size,foreground,background);if(!dib.empty())next.push_back({size,std::move(dib)});}if(next.empty())return;frames.swap(next);framesForeground=foreground;framesBackground=background;framesReady=true;}
   std::wstring pinnedIcon=RootedWriteDynamicIconFile(frames,foreground,background);const bool iconChanged=!pinnedIcon.empty()&&pinnedIcon!=g_rootedTaskIconPath;const std::wstring previousIconPath=g_rootedTaskIconPath;if(iconChanged){g_rootedTaskIconPath=pinnedIcon;RootedJumpListTouch();}
+  if (!pinnedIcon.empty()) {
+    std::lock_guard<std::mutex> lock(g_rootedUiIconMutex);
+    g_rootedUiIconPath = pinnedIcon;
+  }
   int bigSize=32,smallSize=16;RootedWindowIconSizes(hwnd,&bigSize,&smallSize);HICON icon=RootedIconFromFrames(frames,bigSize);if(!icon)return;HICON iconSm=RootedIconFromFrames(frames,smallSize);if(!iconSm)iconSm=CopyIcon(icon);
   auto previous=(HICON)GetPropW(hwnd,L"RootedDynamicIcon");auto previousSm=(HICON)GetPropW(hwnd,L"RootedDynamicIconSm");SendMessageW(hwnd,WM_SETICON,ICON_BIG,(LPARAM)icon);SendMessageW(hwnd,WM_SETICON,ICON_SMALL,(LPARAM)iconSm);
   static HICON classIcon=nullptr,classIconSm=nullptr;HICON classCopy=CopyIcon(icon);if(classCopy){SetClassLongPtrW(hwnd,GCLP_HICON,(LONG_PTR)classCopy);if(classIcon)DestroyIcon(classIcon);classIcon=classCopy;}HICON classCopySm=iconSm?CopyIcon(iconSm):nullptr;if(classCopySm){SetClassLongPtrW(hwnd,GCLP_HICONSM,(LONG_PTR)classCopySm);if(classIconSm)DestroyIcon(classIconSm);classIconSm=classCopySm;}
@@ -155,6 +169,7 @@ void RootedRefreshTaskbarIcon(HWND hwnd) {
 
 #include "rooted_app.h"
 #include "shell.h"
+#include "session_osr.h"
 #include "omnibox.h"
 #include "ai.h"
 #include "devtools.h"
@@ -430,7 +445,8 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
       if(wparam==0x524D&&shell){shell->TickAIMotion();return 0;}
       if(wparam==0x524E&&shell){shell->TickMenuMotion();return 0;}
       if(wparam==0x524F&&shell){shell->TickSessionMotion();return 0;}
-      if(wparam==0x5250&&shell){RootedOmniboxTick(shell);return 0;}break;
+      if(wparam==0x5250&&shell){RootedOmniboxTick(shell);return 0;}
+      if(wparam==0x5251&&shell){shell->TickToolbarMotion();return 0;}break;
     case WM_ACTIVATE:
       if(shell){if(LOWORD(wparam)==WA_INACTIVE){
         // A click on a suggestion activates the omnibox host window (owned
@@ -445,7 +461,7 @@ LRESULT CALLBACK RootedWndProc(HWND hwnd, UINT msg, WPARAM wparam,
         return 0;  // quit happens when the last window closes
       }
       break;
-    case WM_DESTROY:{KillTimer(hwnd,0x524C);KillTimer(hwnd,0x524D);KillTimer(hwnd,0x524E);KillTimer(hwnd,0x524F);auto icon=(HICON)RemovePropW(hwnd,L"RootedDynamicIcon");if(icon)DestroyIcon(icon);auto iconSm=(HICON)RemovePropW(hwnd,L"RootedDynamicIconSm");if(iconSm)DestroyIcon(iconSm);RootedRemoveNotification(hwnd);RemovePropW(hwnd,L"RootedExiting");break;}
+    case WM_DESTROY:{KillTimer(hwnd,0x524C);KillTimer(hwnd,0x524D);KillTimer(hwnd,0x524E);KillTimer(hwnd,0x524F);KillTimer(hwnd,0x5251);auto icon=(HICON)RemovePropW(hwnd,L"RootedDynamicIcon");if(icon)DestroyIcon(icon);auto iconSm=(HICON)RemovePropW(hwnd,L"RootedDynamicIconSm");if(iconSm)DestroyIcon(iconSm);RootedRemoveNotification(hwnd);RemovePropW(hwnd,L"RootedExiting");break;}
   }
   return ::DefWindowProcW(hwnd, msg, wparam, lparam);
 }
@@ -543,6 +559,10 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // applies (the default is opaque white). Storage is not loaded yet, so this
   // is the default dark surface; every browser still passes its themed colour.
   settings.background_color = RootedBootSurfaceFallback();
+  // 8.9.10.12: the session-restore strip renders off-screen (session_osr.cc).
+  // Must be decided before CefInitialize; %LOCALAPPDATA%\Rooted\session-osr-off
+  // turns it off (windowed strip, as in 8.9.10.11).
+  settings.windowless_rendering_enabled = RootedSessionOsrDecide(GetRootedDataDir());
 
   if (!CefInitialize(main_args, settings, app.get(), nullptr)) {
     RootedFinishProcessLifecycle();

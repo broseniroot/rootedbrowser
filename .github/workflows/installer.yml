@@ -13,6 +13,12 @@ on:
 permissions:
   contents: read
 
+# A newer commit on the same PR/branch cancels the run still in progress,
+# so a multi-commit push produces one useful run instead of a queue of them.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 env:
   CEF_DIST: cef_binary_144.0.34+g8fc21c8+chromium-144.0.7559.261_windows64_minimal
 

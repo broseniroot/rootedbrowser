@@ -6,10 +6,12 @@
 #include <memory>
 #include <list>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include <deque>
 #include "import_wizard.h"
+#include "session_osr.h"
 
 #include "include/cef_app.h"
 #include "include/base/cef_bind.h"
@@ -324,9 +326,13 @@ class ErrorOverlayClient : public CefClient, public CefLifeSpanHandler, public C
 // whether to reopen tabs from the previous run.
 class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFocusHandler {
  public:
-  explicit SessionClient(RootedShell* shell) : shell_(shell) {}
+  // 8.9.10.12: osr != null -> windowless strip (render/display handled by
+  // RootedSessionOsr); null -> the classic windowed strip.
+  explicit SessionClient(RootedShell* shell, CefRefPtr<RootedSessionOsr> osr = nullptr) : shell_(shell), osr_(osr) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefRenderHandler> GetRenderHandler() override { return osr_.get(); }
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
   ROOTED_UI_NO_NATIVE_POPUPS(shell_)
   CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   bool OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) override {
@@ -343,6 +349,7 @@ class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFoc
 
  private:
   RootedShell* shell_;
+  CefRefPtr<RootedSessionOsr> osr_;
 
   IMPLEMENT_REFCOUNTING(SessionClient);
   DISALLOW_COPY_AND_ASSIGN(SessionClient);
@@ -576,6 +583,13 @@ class RootedShell {
   // DPI-scaled rect of a centered card dialog (wCss x hCss in CSS px).
   CefRect CenteredRect(int w_css, int h_css) const;
   CefRect SessionRect() const;
+  // 8.9.10.12 OSR strip: window that currently hosts the strip (layered OSR
+  // child or the windowed browser HWND), its rect (strip + glow margins),
+  // and the end of the page-driven hide motion.
+  HWND SessionHwnd() const;
+  CefRect SessionOsrRect() const;
+  void FinishSessionHide(int serial);
+  bool SessionIsOsr() const { return session_osr_ != nullptr; }
   void NewPrivateWindow();  // same handoff, "private|" payload
   void NewWindow();  // spawns a second Rooted window via the WM_COPYDATA path
   void ShowDevTools(int inspectX=-1,int inspectY=-1);
@@ -609,6 +623,8 @@ class RootedShell {
   void OpenDownload(int id);
   void OnFavicon(int64_t id, std::string icon_url);
   void OnAudioState(int64_t id, bool audible);
+  // Embedded frame sound (cefQuery «frameAudio» from a non-main frame).
+  void OnFrameAudio(int64_t id, const std::string& frame_id, bool audible);
   void SaveSession();
   static std::vector<std::string> LoadSavedSession();
   static void SetSessionPath(std::wstring path);
@@ -626,6 +642,9 @@ class RootedShell {
 
   // Commands from content tabs (keyboard shortcuts):
   int64_t ActiveId() const { return active_id_; }
+  // OWNER-REQUESTS-8.9.10.6 §2 «Фон в области вкладок»: kind of the active tab —
+  // "rooted" | "error" | "pdf" | "viewSource" | "web" (by the committed URL).
+  std::string ActivePageKind() const;
   CefRefPtr<CefBrowser> ActiveBrowser();
   // Ф4: Shields needs the URL of the tab the panel is talking about.
   std::string ActiveTabUrl() const;
@@ -691,6 +710,9 @@ class RootedShell {
   // V6.7 — щиты открываются такой же дочерней панелью, как загрузки.
   void ToggleShields(); void HideShields();
   void ToolbarMotion(PanelKind kind,bool show);
+  // 8.9.10.4: native reveal of the downloads/shields popups (like the menu).
+  void TickToolbarMotion();
+  void ApplyToolbarClip(PanelKind kind);
   bool ShieldsVisible() const { return shields_visible_; }
   CefRect DownloadsRect() const;
   CefRect ShieldsRect() const;
@@ -720,6 +742,8 @@ class RootedShell {
   CefRefPtr<CefBrowser> ai_browser_, downloads_browser_, shields_browser_;
   bool ai_ready_=false,downloads_ready_=false,shields_ready_=false;
   int toolbar_motion_serial_=0;
+  struct ToolbarAnim{double progress=0.0,from=0.0,to=0.0;ULONGLONG started=0;int duration=220;bool active=false;int clip[4]{-1,-1,-1,-1};};
+  ToolbarAnim toolbar_anim_[2];  // [0] downloads, [1] shields
   std::vector<std::string> pending_ai_events_;
   int ai_width_=410;
   int ai_motion_serial_=0,menu_motion_serial_=0;
@@ -764,13 +788,16 @@ class RootedShell {
     bool loading = false;
     bool can_back = false;
     bool can_forward = false;
-    bool audible = false;
+    bool audible = false;          // page_audible || audible_frames
+    bool page_audible = false;     // main-frame media report
+    std::set<std::string> audible_frames;  // embedded frames with sound
     bool muted = false;
     uint64_t created_at = 0;  // GetTickCount64 at CreateBrowser time
   };
 
   using TabIt = std::list<Tab>::iterator;
   TabIt Find(int64_t id);
+  void UpdateTabAudible(TabIt it);
   // Design-aware chrome geometry. ToolbarH() is zero for vertical chrome;
   // ChromeRect() then occupies the configured left/right sidebar.
   int ToolbarH() const;
@@ -798,13 +825,17 @@ class RootedShell {
   // BUGS-r8954 DO-NOT: никакого региона/флага на session HWND (см. shell.cc).
   double session_motion_progress_=0.0,session_motion_from_=0.0,session_motion_to_=0.0;
   ULONGLONG session_motion_started_=0;
-  int session_motion_duration_=560;
+  int session_motion_duration_=220;
+  int session_clip_[4]{-1,-1,-1,-1};  // 8.9.10.6: reveal region cache
   int64_t session_placeholder_tab_id_=0;
+  CefRefPtr<RootedSessionOsr> session_osr_;  // 8.9.10.12, null = windowed strip
+  int session_hide_serial_=0;
   CefRefPtr<CefBrowser> menu_browser_;
   bool menu_visible_=false,menu_ready_=false,menu_motion_active_=false;
   double menu_motion_progress_=0.0,menu_motion_from_=0.0,menu_motion_to_=0.0;
   ULONGLONG menu_motion_started_=0;
-  int menu_motion_duration_=240;
+  int menu_motion_duration_=220;
+  int menu_clip_[4]{-1,-1,-1,-1};  // 8.9.10.5: reveal region cache (RootedRevealClip)
   // Parked (hidden) tab browsers. CEF 144 crashes when destroying browsers
   // mid-session, so closed tabs are parked and reused for new tabs instead.
   std::vector<CefRefPtr<CefBrowser>> browser_pool_;

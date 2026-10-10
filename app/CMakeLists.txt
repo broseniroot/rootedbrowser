@@ -74,6 +74,8 @@ add_executable(rooted WIN32
   src/design.cc
   src/design.h
   src/panels.cc
+  src/session_osr.cc
+  src/session_osr.h
   src/shields.cc
   src/shields.h
   src/filter/filter_engine.cc
