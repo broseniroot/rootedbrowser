@@ -1030,6 +1030,19 @@ body.vw-on .tool-row>summary:hover .tool-ask,body.vw-on .tool-row>summary:focus-
 
 /* 8.9.10.1 · shared line icons for the views' own menus (masks; colour = background) */
 body.vw-on{--ico-folder:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/%3E%3C/svg%3E");--ico-shield:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z'/%3E%3Cpath d='m8.5 12 2.5 2.5 4.5-5'/%3E%3C/svg%3E");--ico-help:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01'/%3E%3C/svg%3E");--ico-eye:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");--ico-spark:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z'/%3E%3C/svg%3E");--ico-timer:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='12' cy='13' r='8'/%3E%3Cpath d='M12 9v4l2.5 2M9 2h6'/%3E%3C/svg%3E");--ico-gear:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0'/%3E%3Ccircle cx='16' cy='6' r='2'/%3E%3Ccircle cx='10' cy='12' r='2'/%3E%3Ccircle cx='18' cy='18' r='2'/%3E%3C/svg%3E");--ico-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-4.5-4.5L5 21'/%3E%3C/svg%3E");--ico-scan:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");--ico-lines:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h10M4 18h7'/%3E%3C/svg%3E");--ico-search:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");--ico-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E");--ico-spin:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8'/%3E%3C/svg%3E");--ico-link:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'/%3E%3C/svg%3E");--ico-grid:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7'%3E%3Crect x='4' y='4' width='6.5' height='6.5' rx='2'/%3E%3Crect x='13.5' y='4' width='6.5' height='6.5' rx='2'/%3E%3Crect x='4' y='13.5' width='6.5' height='6.5' rx='2'/%3E%3Crect x='13.5' y='13.5' width='6.5' height='6.5' rx='2'/%3E%3C/svg%3E");--ico-plug:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4'/%3E%3C/svg%3E");--ico-check:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E");--ico-cpu:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4'/%3E%3C/svg%3E")}
+/* 8.9.10.9 · the tools row never runs past the composer edge (owner notes
+   2026-10-08: «Full access» clipped on the right in Космос / Неон / Журнал,
+   separate row in Бумага / Графит). Buttons keep their size; the model chip,
+   the effort chip and the access select shrink with an ellipsis instead. */
+html[data-ai-style] body.vw-on #composer .vw-row-tools{flex-wrap:nowrap;min-width:0;max-width:100%}
+html[data-ai-style] body.vw-on #composer .vw-row-tools>*{flex-shrink:0}
+html[data-ai-style] body.vw-on #composer .vw-row-tools>#modelChip{flex:0 1 auto;min-width:46px}
+html[data-ai-style] body.vw-on #composer .vw-row-tools>#effortChip{flex:0 1 auto;min-width:38px}
+html[data-ai-style] body.vw-on #composer .vw-row-tools>label{flex:0 1 auto;min-width:52px}
+html[data-ai-style] body.vw-on #composer .vw-row-tools>label>.rooted-select{display:flex;min-width:0;max-width:100%}
+html[data-ai-style] body.vw-on #composer .vw-row-tools>label .rooted-select-trigger{min-width:0;max-width:100%;overflow:hidden}
+html[data-ai-style] body.vw-on #composer .vw-row-tools .rooted-select-label,html[data-ai-style] body.vw-on #composer .vw-row-tools #effortLabel,html[data-ai-style] body.vw-on #composer .vw-row-tools #modelLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-ai-style] body.vw-on #composer .vw-row-tools>#effortChip,html[data-ai-style] body.vw-on #composer .vw-row-tools>#modelChip{overflow:hidden}
 
 /* ---- Вид ИИ-чата: Аврора (glass) ---- */
 /* «Аврора» (R7 Aetheris): pastel aura behind a frosted app — sidebar, centred orb, composer in the middle, recent chats. */
@@ -1281,6 +1294,25 @@ html[data-ai-style=glass] body.vw-on #attachSelection{--r7-ico:url("data:image/s
 html[data-ai-style=glass] body.vw-on .vw-pop{box-sizing:border-box;padding:8px}
 html[data-ai-style=glass] body.vw-on .vw-pop .vw-item{padding:0 10px;gap:10px}
 
+/* 8.9.10.9 · owner notes 2026-10-08 #4. The brand mark is a calm rounded
+   square with a ring instead of the gradient «egg»; on short windows the hero
+   steps down so the quick actions stay inside the window. */
+html[data-ai-style=glass] body.vw-on .vw-logo{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:linear-gradient(150deg,#9d8bff,#6aa8ff);box-shadow:0 4px 12px -6px #6d5bff}
+html[data-ai-style=glass] body.vw-on .vw-logo svg{width:0;height:0}
+html[data-ai-style=glass] body.vw-on .vw-logo::after{content:"";width:10px;height:10px;border:2px solid #fff;border-radius:50%}
+@media (max-height:760px){
+html[data-ai-style=glass] body.vw-on .vw-orb{width:84px;height:84px;margin-bottom:12px}
+html[data-ai-style=glass] body.vw-on .vw-hero{padding-bottom:14px}
+html[data-ai-style=glass] body.vw-on #aiGreeting{font-size:clamp(26px,2.8vw,34px)}
+html[data-ai-style=glass] body.vw-on .vw-sub{font-size:clamp(16px,1.5vw,20px)}
+html[data-ai-style=glass] body.vw-on.ai-shell #composer{padding:14px 16px 10px;gap:10px}
+}
+@media (max-height:640px){
+html[data-ai-style=glass] body.vw-on .vw-orb{width:64px;height:64px;margin-bottom:6px}
+html[data-ai-style=glass] body.vw-on #conversation{padding-top:4px;padding-bottom:10px}
+html[data-ai-style=glass] body.vw-on .vw-hero{gap:2px;padding-bottom:8px}
+}
+
 /* ---- Вид ИИ-чата: Космос (cosmos) ---- */
 /* «Космос» (R1 Zyricon): dark violet app over a dusk mountain backdrop — sidebar with workspaces, glowing orb, tool cards under the composer. */
 html[data-ai-style=cosmos] .ai-shell{--vw-bg:var(--rooted-ai-cosmos-bg,var(--rooted-ai-view-bg,#140c22));--vw-panel:var(--rooted-ai-cosmos-panel,var(--rooted-ai-view-panel,#1b1328e6));--vw-pop-bg:var(--rooted-ai-cosmos-pop-bg,var(--rooted-ai-view-pop-bg,#211830f7));--vw-text:var(--rooted-ai-cosmos-text,var(--rooted-ai-view-text,#f2ecff));--vw-muted:var(--rooted-ai-cosmos-muted,var(--rooted-ai-view-muted,#a99cc2));--vw-line:var(--rooted-ai-cosmos-line,var(--rooted-ai-view-line,#ffffff17));--vw-accent:var(--rooted-ai-cosmos-accent,var(--rooted-ai-view-accent,#a24cf0));--vw-hover:var(--rooted-ai-cosmos-hover,var(--rooted-ai-view-hover,#ffffff10));--vw-current:var(--rooted-ai-cosmos-current,var(--rooted-ai-view-current,#ffffff17));--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-cosmos-text,var(--rooted-ai-view-text,#ddd3f0));--accent-chip:color-mix(in srgb,var(--vw-accent) 20%,transparent);--bg:var(--rooted-ai-cosmos-bg,var(--rooted-ai-view-bg,#1a1127));--orb-a:var(--rooted-ai-cosmos-orb-a,var(--rooted-ai-view-orb-a,#8c3cff));--orb-b:var(--rooted-ai-cosmos-orb-b,var(--rooted-ai-view-orb-b,#e0b8ff));--orb-c:var(--rooted-ai-cosmos-orb-c,var(--rooted-ai-view-orb-c,#3c7bff));--orb-size:22px;--vw-accent-ink:var(--rooted-ai-cosmos-accent-ink,var(--rooted-ai-view-accent-ink,#fff));--vw-grad-a:var(--rooted-ai-cosmos-accent,var(--rooted-ai-view-accent,#c04dff));--vw-grad-b:var(--rooted-ai-cosmos-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-cosmos-accent,var(--rooted-ai-view-accent,#7b2cd9))));color-scheme:dark}
@@ -1499,6 +1531,33 @@ html[data-ai-style=cosmos] body.vw-on .model-popover .manage-models>span{positio
 html[data-ai-style=cosmos] body.vw-on .model-popover .picker-temp:hover,html[data-ai-style=cosmos] body.vw-on .model-popover .manage-models:hover{background:#1b1a1f}
 html[data-ai-style=cosmos] body.vw-on #attachMenuToggle{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;min-width:0}
 html[data-ai-style=cosmos] body.vw-on #composer .rooted-select-trigger{min-width:0!important}
+
+/* 8.9.10.9 · owner notes 2026-10-08 #5. A calm brand mark (a planet: ring and
+   core) instead of the spark; on short windows the hero, the composer and the
+   sidebar step down so nothing is cut at the bottom or on the right. */
+html[data-ai-style=cosmos] body.vw-on .vw-logo{display:grid;place-items:center;width:28px;height:28px;border:1.5px solid #ffffffb3;background:transparent;box-sizing:border-box}
+html[data-ai-style=cosmos] body.vw-on .vw-logo svg{width:0;height:0}
+html[data-ai-style=cosmos] body.vw-on .vw-logo::after{content:"";width:10px;height:10px;border-radius:50%;background:linear-gradient(140deg,#e7c8ff,#9a5cff)}
+html[data-ai-style=cosmos] body.vw-on .vw-side>*{flex-shrink:0}
+@media (max-height:760px){
+html[data-ai-style=cosmos] body.vw-on .vw-hero{gap:12px;padding:0 0 18px}
+html[data-ai-style=cosmos] body.vw-on .vw-orb{width:64px;height:64px}
+html[data-ai-style=cosmos] body.vw-on #aiGreeting{font-size:clamp(24px,2.4vw,32px)}
+html[data-ai-style=cosmos] body.vw-on.ai-shell #composer{padding:14px 16px 10px;gap:10px}
+html[data-ai-style=cosmos] body.vw-on .vw-side-top{padding-bottom:10px}
+html[data-ai-style=cosmos] body.vw-on .vw-side-card{margin-top:6px;padding:10px 12px 8px;gap:4px}
+}
+@media (max-height:640px){
+html[data-ai-style=cosmos] body.vw-on .vw-orb{width:48px;height:48px}
+html[data-ai-style=cosmos] body.vw-on .vw-hero{gap:8px;padding-bottom:10px}
+html[data-ai-style=cosmos] body.vw-on .vw-side-card p{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+@media (max-height:700px){
+html[data-ai-style=cosmos] body.vw-on .vw-tools{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=cosmos] body.vw-on .vw-side-card .vw-card-ic,html[data-ai-style=cosmos] body.vw-on .vw-side-card p{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-ai-style=cosmos] body.vw-on .vw-side-card{flex-direction:row;justify-content:space-between;padding:8px 8px 8px 14px}
+html[data-ai-style=cosmos] body.vw-on .vw-side-card #configOpen{width:auto;min-height:32px;padding:0 12px}
+}
 
 /* ---- Вид ИИ-чата: Бумага (paper) ---- */
 /* «Бумага» (R3 Golo light): floating white card — title with chat list, ⋯ menu, list of quick actions, composer card with model chip. */
@@ -1991,6 +2050,23 @@ html[data-ai-style=studio] body.vw-on .model-popover .manage-models>span{positio
 html[data-ai-style=studio] body.vw-on .model-popover .picker-temp:hover,html[data-ai-style=studio] body.vw-on .model-popover .manage-models:hover{background:#eef0f4}
 html[data-ai-style=studio] body.vw-on #composer .rooted-select-trigger{min-width:0!important}
 
+/* 8.9.10.9 · owner note 2026-10-08 #7: the left column fits without scrolling.
+   Its rows never squash (the search box used to shrink to a sliver), and on
+   short windows the whole column steps down a size. */
+html[data-ai-style=studio] body.vw-on .vw-side>*{flex-shrink:0}
+html[data-ai-style=studio] body.vw-on .vw-side>.vw-grow{flex:1 1 0;min-height:0}
+@media (max-height:820px){
+html[data-ai-style=studio] body.vw-on .vw-side{gap:2px;padding:14px 12px 12px}
+html[data-ai-style=studio] body.vw-on .vw-side-top{padding:0 6px 12px}
+html[data-ai-style=studio] body.vw-on .vw-search{height:36px;margin-bottom:10px;font-size:13px}
+html[data-ai-style=studio] body.vw-on .vw-nav{gap:2px}
+html[data-ai-style=studio] body.vw-on .vw-nav .vw-item,html[data-ai-style=studio] body.vw-on .vw-nav-current{min-height:36px;font-size:13px}
+html[data-ai-style=studio] body.vw-on .vw-label{margin:12px 12px 4px;font-size:12px}
+html[data-ai-style=studio] body.vw-on .vw-user{margin:0 -12px -12px;padding:10px 18px}
+html[data-ai-style=studio] body.vw-on .vw-avatar{width:32px;height:32px}
+html[data-ai-style=studio] body.vw-on .vw-bar{height:64px}
+}
+
 /* ---- Вид ИИ-чата: Неон (neon) ---- */
 /* «Неон» (R12 Ronas IT): tall black sheet with a magenta glow — avatar header, action cards, history, gradient bubbles, a live drop while you speak. */
 html[data-ai-style=neon] .ai-shell{--vw-bg:var(--rooted-ai-neon-bg,var(--rooted-ai-view-bg,#090607));--vw-panel:var(--rooted-ai-neon-panel,var(--rooted-ai-view-panel,#1a1718));--vw-pop-bg:var(--rooted-ai-neon-pop-bg,var(--rooted-ai-view-pop-bg,#1d1a1b));--vw-text:var(--rooted-ai-neon-text,var(--rooted-ai-view-text,#f6f1f4));--vw-muted:var(--rooted-ai-neon-muted,var(--rooted-ai-view-muted,#9c9297));--vw-line:var(--rooted-ai-neon-line,var(--rooted-ai-view-line,#ffffff1f));--vw-accent:var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#ac1ed6));--vw-hover:var(--rooted-ai-neon-hover,var(--rooted-ai-view-hover,#ffffff10));--vw-current:var(--rooted-ai-neon-current,var(--rooted-ai-view-current,#ffffff14));--vw-font:"Epilogue","Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-neon-text,var(--rooted-ai-view-text,#e3dbe0));--accent-chip:var(--vw-accent);--bg:var(--rooted-ai-neon-bg,var(--rooted-ai-view-bg,#090607));--orb-a:var(--rooted-ai-neon-orb-a,var(--rooted-ai-view-orb-a,#e0249a));--orb-b:var(--rooted-ai-neon-orb-b,var(--rooted-ai-view-orb-b,#ffb3e1));--orb-c:var(--rooted-ai-neon-orb-c,var(--rooted-ai-view-orb-c,#7a12c9));--orb-size:30px;--vw-accent-ink:var(--rooted-ai-neon-accent-ink,var(--rooted-ai-view-accent-ink,#fff));--vw-grad-a:var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#c51fd6));--vw-grad-b:var(--rooted-ai-neon-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#e0249a))));color-scheme:dark}
@@ -2027,7 +2103,7 @@ html[data-ai-style=neon] body.vw-on .vw-history .studio-chat:after{content:"›"
 html[data-ai-style=neon] body.vw-on .vw-composer,html[data-ai-style=neon] body.vw-on .vw-status{padding:0 14px}
 html[data-ai-style=neon] body.vw-on:not(.vw-empty) .vw-main>.vw-composer{--vw-pad-bottom:16px}
 html[data-ai-style=neon] body.vw-on.vw-empty .vw-main>.vw-composer{padding-bottom:16px}
-html[data-ai-style=neon] body.vw-on #composer .vw-row-tools{gap:4px;overflow-x:auto;scrollbar-width:none}
+html[data-ai-style=neon] body.vw-on #composer .vw-row-tools{gap:4px;overflow:visible}
 html[data-ai-style=neon] body.vw-on #composer #modelChip,html[data-ai-style=neon] body.vw-on #composer #effortChip{height:28px;border-color:#ffffff24;font-size:11px}
 html[data-ai-style=neon] body.vw-on #composer #modelChip{max-width:120px}
 html[data-ai-style=neon] body.vw-on #composer .vw-row-input{align-items:center;gap:4px;min-height:48px;padding:4px 5px 4px 18px;border:1px solid #ffffff2e;border-radius:999px;background:#1a1718}
@@ -2195,6 +2271,21 @@ html[data-ai-style=neon] body.vw-on #composer .rooted-select-trigger::before{wid
 html[data-ai-style=neon] body.vw-on.vw-float{background:color-mix(in srgb,var(--vw-bg),#fff 10%)}
 html[data-ai-style=neon] body.vw-on.vw-float #vwRoot{border-color:color-mix(in srgb,var(--vw-bg),#fff 10%)}
 
+/* 8.9.10.9 · short cards (150 % scaling, small windows): the hero gives way so
+   every quick action stays above the composer and nothing scrolls under it. */
+@media (max-height:600px){
+html[data-ai-style=neon] body.vw-on .vw-big{font-size:21px}
+html[data-ai-style=neon] body.vw-on .vw-search{height:36px}
+html[data-ai-style=neon] body.vw-on #quickActions button{min-height:72px;padding:10px 12px}
+}
+/* 8.9.10.9 · «Диалоги»: the new-chat bar is solid accent here (--accent-chip),
+   so its label and plus were accent-on-accent — invisible. White text. */
+html[data-ai-style=neon] body.vw-on .history-new{color:#fff;border-color:transparent;font-weight:600}
+html[data-ai-style=neon] body.vw-on .history-new:hover{border-color:#ffffff59;filter:brightness(1.08)}
+/* 8.9.10.9 · owner notes 2026-10-08 #5 (screenshot 07 shows this header): a calm
+   round mark next to «ROOTED AI» instead of the four-point gradient star. */
+html[data-ai-style=neon] body.vw-on .vw-who #aiOrb i:first-child{clip-path:none;border-radius:50%;background:conic-gradient(from 200deg,#ff3d6e,#ff2fb0,#7a12c9,#ff3d6e);-webkit-mask:radial-gradient(circle,#000 0 4px,transparent 4.5px 7.5px,#000 8px);mask:radial-gradient(circle,#000 0 4px,transparent 4.5px 7.5px,#000 8px)}
+
 /* ---- Вид ИИ-чата: Журнал (editorial) ---- */
 /* «Журнал» (R13 PostGeneric): matte frosted card — glass ribbon, serif greeting, white pill composer with a lavender send. */
 html[data-ai-style=editorial] .ai-shell{--vw-bg:var(--rooted-ai-editorial-bg,var(--rooted-ai-view-bg,#cfd7dc));--vw-panel:var(--rooted-ai-editorial-panel,var(--rooted-ai-view-panel,#eef1f0));--vw-pop-bg:var(--rooted-ai-editorial-pop-bg,var(--rooted-ai-view-pop-bg,#f3f5f4));--vw-text:var(--rooted-ai-editorial-text,var(--rooted-ai-view-text,#2c2a3a));--vw-muted:var(--rooted-ai-editorial-muted,var(--rooted-ai-view-muted,#6f7482));--vw-line:var(--rooted-ai-editorial-line,var(--rooted-ai-view-line,#2c2a3a1a));--vw-accent:var(--rooted-ai-editorial-accent,var(--rooted-ai-view-accent,#7d63d9));--vw-hover:var(--rooted-ai-editorial-hover,var(--rooted-ai-view-hover,#ffffff80));--vw-current:var(--rooted-ai-editorial-current,var(--rooted-ai-view-current,#ffffffa6));--vw-font:"Inter","Segoe UI",system-ui,sans-serif;--vw-serif:"Georgia","Times New Roman",serif;--text-soft:var(--rooted-ai-editorial-text,var(--rooted-ai-view-text,#3d3b4d));--accent-chip:#ffffffb3;--bg:var(--rooted-ai-editorial-bg,var(--rooted-ai-view-bg,#e3e7e5));--orb-a:var(--rooted-ai-editorial-orb-a,var(--rooted-ai-view-orb-a,#5a4fb8));--orb-b:var(--rooted-ai-editorial-orb-b,var(--rooted-ai-view-orb-b,#f3d4b8));--orb-c:var(--rooted-ai-editorial-orb-c,var(--rooted-ai-view-orb-c,#203070));--orb-size:22px;--vw-accent-ink:var(--rooted-ai-editorial-accent-ink,var(--rooted-ai-view-accent-ink,#2c1f6b));--vw-grad-a:var(--rooted-ai-editorial-accent,var(--rooted-ai-view-accent,#efe6ff));--vw-grad-b:var(--rooted-ai-editorial-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-editorial-accent,var(--rooted-ai-view-accent,#d9c9ff))));color-scheme:light}
@@ -2228,7 +2319,7 @@ html[data-ai-style=editorial] body.vw-on .vw-main>.vw-composer{padding-bottom:14
 html[data-ai-style=editorial] body.vw-on #composer .vw-row-input{align-items:center;min-height:56px;padding:6px 7px 6px 20px;border-radius:22px;background:#f4f6f5e6;box-shadow:0 16px 36px -24px #2c2a3a66}
 html[data-ai-style=editorial] body.vw-on.ai-shell #prompt{font-size:15px;max-height:120px}
 html[data-ai-style=editorial] body.vw-on.ai-shell #send{width:52px;height:38px;border-radius:19px;background:linear-gradient(135deg,var(--vw-grad-a),var(--vw-grad-b));color:var(--vw-accent-ink);font-size:17px;box-shadow:inset 0 1px 0 #fff,0 6px 16px -8px var(--vw-accent)}
-html[data-ai-style=editorial] body.vw-on #composer .vw-row-tools{gap:2px;padding:0 6px;overflow-x:auto;scrollbar-width:none}
+html[data-ai-style=editorial] body.vw-on #composer .vw-row-tools{gap:2px;padding:0 6px;overflow:visible}
 html[data-ai-style=editorial] body.vw-on #composer #modelChip,html[data-ai-style=editorial] body.vw-on #composer #effortChip{height:26px;border:0;background:#ffffff73;font-size:11px}
 html[data-ai-style=editorial] body.vw-on #composer #modelChip{max-width:120px}
 html[data-ai-style=editorial] body.vw-on #composer .vw-row-tools>#voiceRecord{margin-left:auto}
@@ -2371,3 +2462,21 @@ html[data-ai-style=editorial] body.vw-on .model-popover .picker-temp:hover{backg
    curve take the rim colour, so the stair reads as part of the 1px edge. */
 html[data-ai-style=editorial] body.vw-on.vw-float{background:#d3dce3}
 html[data-ai-style=editorial] body.vw-on.vw-float #vwRoot{border-color:#d3dce3}
+
+/* 8.9.10.9 · short cards (150 % scaling, small windows): the hero gives way so
+   every quick action stays above the composer and nothing scrolls under it. */
+@media (max-height:700px){
+html[data-ai-style=editorial] body.vw-on .vw-ribbon{width:180px;height:130px;margin-bottom:12px}
+html[data-ai-style=editorial] body.vw-on .vw-hero{padding-bottom:10px}
+html[data-ai-style=editorial] body.vw-on #aiGreeting{font-size:24px}
+html[data-ai-style=editorial] body.vw-on .vw-ask{margin:0 0 14px;font-size:21px}
+html[data-ai-style=editorial] body.vw-on #quickActions{gap:6px}
+html[data-ai-style=editorial] body.vw-on #quickActions button{padding:6px 13px}
+}
+@media (max-height:600px){
+html[data-ai-style=editorial] body.vw-on .vw-ribbon{width:140px;height:96px;margin-bottom:6px}
+html[data-ai-style=editorial] body.vw-on .vw-ribbon i{inset:10px 4px}
+html[data-ai-style=editorial] body.vw-on #conversation{padding-top:0}
+html[data-ai-style=editorial] body.vw-on #aiGreeting{font-size:22px}
+html[data-ai-style=editorial] body.vw-on .vw-ask{margin-bottom:10px;font-size:19px}
+}

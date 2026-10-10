@@ -33,7 +33,7 @@ html[data-ai-style=neon] body.vw-on .vw-history .studio-chat:after{content:"›"
 html[data-ai-style=neon] body.vw-on .vw-composer,html[data-ai-style=neon] body.vw-on .vw-status{padding:0 14px}
 html[data-ai-style=neon] body.vw-on:not(.vw-empty) .vw-main>.vw-composer{--vw-pad-bottom:16px}
 html[data-ai-style=neon] body.vw-on.vw-empty .vw-main>.vw-composer{padding-bottom:16px}
-html[data-ai-style=neon] body.vw-on #composer .vw-row-tools{gap:4px;overflow-x:auto;scrollbar-width:none}
+html[data-ai-style=neon] body.vw-on #composer .vw-row-tools{gap:4px;overflow:visible}
 html[data-ai-style=neon] body.vw-on #composer #modelChip,html[data-ai-style=neon] body.vw-on #composer #effortChip{height:28px;border-color:#ffffff24;font-size:11px}
 html[data-ai-style=neon] body.vw-on #composer #modelChip{max-width:120px}
 html[data-ai-style=neon] body.vw-on #composer .vw-row-input{align-items:center;gap:4px;min-height:48px;padding:4px 5px 4px 18px;border:1px solid #ffffff2e;border-radius:999px;background:#1a1718}
@@ -200,3 +200,18 @@ html[data-ai-style=neon] body.vw-on #composer .rooted-select-trigger::before{wid
    curve take the rim colour, so the stair reads as part of the 1px edge. */
 html[data-ai-style=neon] body.vw-on.vw-float{background:color-mix(in srgb,var(--vw-bg),#fff 10%)}
 html[data-ai-style=neon] body.vw-on.vw-float #vwRoot{border-color:color-mix(in srgb,var(--vw-bg),#fff 10%)}
+
+/* 8.9.10.9 · short cards (150 % scaling, small windows): the hero gives way so
+   every quick action stays above the composer and nothing scrolls under it. */
+@media (max-height:600px){
+html[data-ai-style=neon] body.vw-on .vw-big{font-size:21px}
+html[data-ai-style=neon] body.vw-on .vw-search{height:36px}
+html[data-ai-style=neon] body.vw-on #quickActions button{min-height:72px;padding:10px 12px}
+}
+/* 8.9.10.9 · «Диалоги»: the new-chat bar is solid accent here (--accent-chip),
+   so its label and plus were accent-on-accent — invisible. White text. */
+html[data-ai-style=neon] body.vw-on .history-new{color:#fff;border-color:transparent;font-weight:600}
+html[data-ai-style=neon] body.vw-on .history-new:hover{border-color:#ffffff59;filter:brightness(1.08)}
+/* 8.9.10.9 · owner notes 2026-10-08 #5 (screenshot 07 shows this header): a calm
+   round mark next to «ROOTED AI» instead of the four-point gradient star. */
+html[data-ai-style=neon] body.vw-on .vw-who #aiOrb i:first-child{clip-path:none;border-radius:50%;background:conic-gradient(from 200deg,#ff3d6e,#ff2fb0,#7a12c9,#ff3d6e);-webkit-mask:radial-gradient(circle,#000 0 4px,transparent 4.5px 7.5px,#000 8px);mask:radial-gradient(circle,#000 0 4px,transparent 4.5px 7.5px,#000 8px)}

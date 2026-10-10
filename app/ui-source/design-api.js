@@ -249,6 +249,7 @@
       image: cleanString(bg.image, MAX_IMAGE), video: cleanString(bg.video, MAX_VIDEO), fit: ["cover", "contain", "auto", "100% 100%"].includes(bg.fit) ? bg.fit : "cover",
       position: cleanString(bg.position || "center", 80), repeat: ["no-repeat", "repeat", "repeat-x", "repeat-y"].includes(bg.repeat) ? bg.repeat : "no-repeat",
       blur: clamp(bg.blur, 0, 40, 0), brightness: clamp(bg.brightness, 20, 180, 100), overlay: clamp(bg.overlay, 0, 90, 0), opacity: clamp(bg.opacity, 0, 100, 100),
+      ...chromeBackgroundFields(bg),
     };
     const type = ownObject(value.typography);
     value.typography = {
@@ -399,6 +400,40 @@
     return { valid: errors.length === 0, errors, warnings, value: normalized };
   }
 
+  // OWNER-REQUESTS-8.9.10.6 §2: «Фон в области вкладок» — background.chrome
+  // "always" (default) | "service" | "never" and background.chromeService
+  // {rooted, error, pdf, viewSource} (false = no background for that kind).
+  // Defaults are omitted so existing themes and exports stay byte-identical.
+  const CHROME_BG_MODES = ["always", "service", "never"], CHROME_BG_KINDS = ["rooted", "error", "pdf", "viewSource"];
+  function chromeBackgroundFields(bg) {
+    const out = {}, mode = CHROME_BG_MODES.includes(bg.chrome) ? bg.chrome : "always", kinds = ownObject(bg.chromeService);
+    if (mode !== "always") out.chrome = mode;
+    const off = CHROME_BG_KINDS.filter((kind) => kinds[kind] === false);
+    if (off.length) out.chromeService = Object.fromEntries(CHROME_BG_KINDS.map((kind) => [kind, !off.includes(kind)]));
+    return out;
+  }
+  // The top strip and what opens from it (menu, downloads / shields popups,
+  // omnibox suggestions, session strip) follow the active tab: the shell writes
+  // its kind to <html data-rooted-page-kind="web|rooted|error|pdf|viewSource">.
+  const CHROME_BG_SCOPES = ["chrome", "menu", "session", "downloadsPopup", "shieldsPopup"];
+  function chromeBackgroundOff(scope) {
+    if (!CHROME_BG_SCOPES.includes(scope)) return false;
+    const bg = state.background || {}, mode = bg.chrome || "always";
+    if (mode === "never") return true;
+    if (mode !== "service") return false;
+    const kind = document.documentElement.dataset.rootedPageKind || "";
+    if (!kind) return false;  // not reported yet: keep today's look
+    return !CHROME_BG_KINDS.includes(kind) || bg.chromeService?.[kind] === false;
+  }
+  let chromeKindObserver = null;
+  function syncChromeBackground(scope) {
+    const root = document.documentElement;
+    if (chromeBackgroundOff(scope)) root.dataset.rootedChromeBg = "off"; else delete root.dataset.rootedChromeBg;
+    if (!chromeKindObserver && CHROME_BG_SCOPES.includes(scope) && typeof MutationObserver === "function") {
+      chromeKindObserver = new MutationObserver(() => syncChromeBackground(writtenScope));
+      chromeKindObserver.observe(root, { attributes: true, attributeFilter: ["data-rooted-page-kind"] });
+    }
+  }
   let writtenScope = "", bodyRetryScheduled = false;
   function detectScope() {
     const body = document.body, path = location.pathname;
@@ -497,8 +532,10 @@
   const SURFACE_GROUPS = Object.freeze({
     sidebar: [["body:not(.chrome) .sidebar", "--surface"], ["body:not(.chrome) .sidebar-card", "--bg"]],
     cards: [
-      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised)", "--surface"],
-      ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field)", "--bg"],
+      ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised,.shields-hero,.p6-note,.import-result,.import-setup-note,.design-hero,.design-profile-bar,.hotkey-table,.pm-card,.password-manager button:not(.pm-primary),.password-manager input)", "--surface"],
+      ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field,.shields-counts>div,.import-counts div,.button:not(.primary):not(.danger),.hotkey-capture,.preset,.design-navigation,.pm-site-icon,.page-main :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not(.pm-search):not(.search-field input),textarea))", "--bg"],
+      // 8.9.10.1: restore-session strip (OWNER-NOTES 8.9.9.9 §5).
+      ["body[data-page=\"session\"]", "--surface"],
       ["body[data-page=\"menu\"] .popup-body", "--dialog"],
     ],
     search: [["body:not(.chrome) .search", "--surface"], ["body:not(.chrome) .search-field", "--bg"], ["body.chrome #url-wrap", "--surface"]],
@@ -507,7 +544,7 @@
   });
   function surfacesCss(value) {
     const s = value.surfaces || {}, base = Number.isFinite(s.opacity) ? s.opacity : 100, out = [];
-    const on = 'html[data-rooted-background]:not([data-rooted-background="default"])';
+    const on = 'html[data-rooted-background]:not([data-rooted-background="default"]):not([data-rooted-chrome-bg="off"])';
     for (const [group, rules] of Object.entries(SURFACE_GROUPS)) {
       const alpha = Number.isFinite(s[group]) ? s[group] : base;
       if (alpha >= 100 && !s.blur) continue;
@@ -525,6 +562,8 @@
     const css = [], t = value.typography, m = value.metrics, s = value.shape, motion = value.motion;
     // Negative isolated layer keeps the backdrop behind surfaces without changing fixed/sticky/absolute controls.
     css.push('#rooted-design-background{position:fixed;inset:-42px;z-index:-1;pointer-events:none}html[data-rooted-background]:not([data-rooted-background="default"]) body{background:transparent!important;isolation:isolate}');
+    // §2 «Фон в области вкладок»: the layer fades out (180 ms), the theme colour stays under it.
+    css.push('#rooted-design-background{transition:opacity .18s ease}html[data-rooted-chrome-bg="off"] #rooted-design-background{opacity:0!important}html[data-rooted-design="v1"][data-rooted-chrome-bg="off"]{background-color:var(--bg)!important}html[data-motion=none] #rooted-design-background{transition:none}@media(prefers-reduced-motion:reduce){#rooted-design-background{transition:none}}');
     const fontRule = fontCss(t); if (fontRule) css.unshift(fontRule);
     if (motion.enabled) for (const [name, body] of Object.entries(motion.keyframes)) css.push(`@keyframes ${name}{${body}}`);
     const vars = {
@@ -776,6 +815,7 @@
     root.dataset.rootedTabs = value.layout.tabsPosition;
     root.dataset.rootedDensity = value.density;
     root.dataset.rootedBackground = value.background.type;
+    syncChromeBackground(resolved.scope);
     let style = document.getElementById(STYLE_ID);
     if (!style) { style = document.createElement("style"); style.id = STYLE_ID; (document.head || root).append(style); }
     // The <body> re-apply usually compiles the same sheet as the head apply;

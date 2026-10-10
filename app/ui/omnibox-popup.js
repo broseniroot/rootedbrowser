@@ -24,6 +24,10 @@
     R.json({cmd:'omniboxMeasure',model:model.model,height:Math.ceil(card.getBoundingClientRect().height),...motion()}).catch(()=>{});
   }
   function scheduleMeasure(){if(!frame)frame=requestAnimationFrame(measure);}
+  // 8.9.10.11: on a fresh open the native window only starts unfolding after
+  // omniboxMeasure. Waiting one more frame lets Chromium paint the new rows
+  // first, so the card never grows over stale or empty pixels.
+  function schedulePaintedMeasure(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(measure);});}
   function textWithMatch(target,value,query){
     const text=String(value||''),q=String(query||'').trim().toLocaleLowerCase(),at=q?text.toLocaleLowerCase().indexOf(q):-1;
     if(at<0){target.textContent=text;return;}
@@ -61,7 +65,7 @@
       clearTimeout(openTimer);openTimer=setTimeout(()=>card.classList.remove('opening'),700);
     }
     status.textContent=data.status==='loading'?'Поисковые подсказки…':data.status==='unavailable'?'Поисковик не ответил · локальные результаты':data.status==='unsupported'?'Для этого поисковика — локальные подсказки':data.online?'История, закладки и поиск':'Локально · сетевые подсказки выключены';
-    scheduleMeasure();
+    if(reopening)schedulePaintedMeasure();else scheduleMeasure();
   }
   addEventListener('rooted-native',({detail})=>{
     if(detail?.type==='omniboxModel')render(detail);

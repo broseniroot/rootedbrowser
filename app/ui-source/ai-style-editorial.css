@@ -30,7 +30,7 @@ html[data-ai-style=editorial] body.vw-on .vw-main>.vw-composer{padding-bottom:14
 html[data-ai-style=editorial] body.vw-on #composer .vw-row-input{align-items:center;min-height:56px;padding:6px 7px 6px 20px;border-radius:22px;background:#f4f6f5e6;box-shadow:0 16px 36px -24px #2c2a3a66}
 html[data-ai-style=editorial] body.vw-on.ai-shell #prompt{font-size:15px;max-height:120px}
 html[data-ai-style=editorial] body.vw-on.ai-shell #send{width:52px;height:38px;border-radius:19px;background:linear-gradient(135deg,var(--vw-grad-a),var(--vw-grad-b));color:var(--vw-accent-ink);font-size:17px;box-shadow:inset 0 1px 0 #fff,0 6px 16px -8px var(--vw-accent)}
-html[data-ai-style=editorial] body.vw-on #composer .vw-row-tools{gap:2px;padding:0 6px;overflow-x:auto;scrollbar-width:none}
+html[data-ai-style=editorial] body.vw-on #composer .vw-row-tools{gap:2px;padding:0 6px;overflow:visible}
 html[data-ai-style=editorial] body.vw-on #composer #modelChip,html[data-ai-style=editorial] body.vw-on #composer #effortChip{height:26px;border:0;background:#ffffff73;font-size:11px}
 html[data-ai-style=editorial] body.vw-on #composer #modelChip{max-width:120px}
 html[data-ai-style=editorial] body.vw-on #composer .vw-row-tools>#voiceRecord{margin-left:auto}
@@ -173,3 +173,21 @@ html[data-ai-style=editorial] body.vw-on .model-popover .picker-temp:hover{backg
    curve take the rim colour, so the stair reads as part of the 1px edge. */
 html[data-ai-style=editorial] body.vw-on.vw-float{background:#d3dce3}
 html[data-ai-style=editorial] body.vw-on.vw-float #vwRoot{border-color:#d3dce3}
+
+/* 8.9.10.9 · short cards (150 % scaling, small windows): the hero gives way so
+   every quick action stays above the composer and nothing scrolls under it. */
+@media (max-height:700px){
+html[data-ai-style=editorial] body.vw-on .vw-ribbon{width:180px;height:130px;margin-bottom:12px}
+html[data-ai-style=editorial] body.vw-on .vw-hero{padding-bottom:10px}
+html[data-ai-style=editorial] body.vw-on #aiGreeting{font-size:24px}
+html[data-ai-style=editorial] body.vw-on .vw-ask{margin:0 0 14px;font-size:21px}
+html[data-ai-style=editorial] body.vw-on #quickActions{gap:6px}
+html[data-ai-style=editorial] body.vw-on #quickActions button{padding:6px 13px}
+}
+@media (max-height:600px){
+html[data-ai-style=editorial] body.vw-on .vw-ribbon{width:140px;height:96px;margin-bottom:6px}
+html[data-ai-style=editorial] body.vw-on .vw-ribbon i{inset:10px 4px}
+html[data-ai-style=editorial] body.vw-on #conversation{padding-top:0}
+html[data-ai-style=editorial] body.vw-on #aiGreeting{font-size:22px}
+html[data-ai-style=editorial] body.vw-on .vw-ask{margin-bottom:10px;font-size:19px}
+}
