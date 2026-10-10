@@ -1122,6 +1122,9 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
     shell_->DiscardSessionPrompt();
   } else if (cmd == "popupReady") {
     shell_->PopupReady(browser,dict->GetString("page"));
+  } else if (cmd == "sessionMotionDone") {
+    // 8.9.10.12: end of the OSR strip's hide motion (stale serials ignored).
+    shell_->FinishSessionHide(dict->GetInt("serial"));
   } else if (cmd == "openMenu") {
     shell_->ShowMenu();
   } else if (cmd == "menuToggle") {
@@ -1664,10 +1667,34 @@ void RootedShell::StackSessionWindow(){
   // of across it. Layout() raises popups (menu, omnibox, downloads) after
   // this, so they stay above both.
   if(!session_browser_)return;
-  ::SetWindowPos(session_browser_->GetHost()->GetWindowHandle(),HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+  ::SetWindowPos(SessionHwnd(),HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+}
+HWND RootedShell::SessionHwnd() const{
+  if(session_osr_)return session_osr_->hwnd();
+  return session_browser_?session_browser_->GetHost()->GetWindowHandle():nullptr;
+}
+CefRect RootedShell::SessionOsrRect() const{
+  // 8.9.10.12: the OSR window spans the bar plus transparent margins: the
+  // 8px gap above it (up to the toolbar edge, where the "seam" lights up)
+  // and 56px below for the glow. session.html (?osr=1) places the bar at
+  // top 8 / height 68 of 132 units, so it lands exactly on SessionRect().
+  const UINT dpi=main_window_?RootedUiDpi(main_window_):96;
+  const CefRect r=SessionRect();
+  const int gap=::MulDiv(8,static_cast<int>(dpi),96);
+  const int below=::MulDiv(56,static_cast<int>(dpi),96);
+  return CefRect(r.x-gap,r.y-gap,r.width+2*gap,gap+r.height+below);
+}
+void RootedShell::FinishSessionHide(int serial){
+  // The page reports the end of its hide motion (sessionMotionDone) or the
+  // safety timeout fires; a newer show/hide makes an old serial stale.
+  if(!session_osr_||serial!=session_hide_serial_||session_visible_)return;
+  session_motion_active_=false;session_motion_progress_=0;
+  session_osr_->Show(false);
+  Layout();
 }
 void RootedShell::PositionSessionWindow(){
   if(!session_browser_||!main_window_)return;
+  if(session_osr_){const CefRect o=SessionOsrRect();session_osr_->SetBounds(o.x,o.y,o.width,o.height);return;}
   const auto r=SessionRect();const auto hwnd=session_browser_->GetHost()->GetWindowHandle();
   // The native child owns the slide: Chromium cannot move its own window, and
   // an opaque child parked at the final rect kept painting a dark card after
@@ -1697,6 +1724,29 @@ void RootedShell::BeginSessionMotion(bool show){
     if(motion->GetString("mode")=="none")session_motion_duration_=0;
   }
   if(MotionDelay()==0)session_motion_duration_=0;
+  if(session_osr_){
+    // 8.9.10.12 OSR: the page (session.html ?osr=1) runs the whole motion —
+    // orb -> strip -> content and back — on Chromium's compositor, paced by
+    // vsync (RootedSessionOsr). Native side: no region, no timer; the window
+    // stays at its full rect and is hidden when the page says it is done.
+    const bool instant=session_motion_duration_==0;
+    session_visible_=show;KillTimer(main_window_,0x524F);
+    if(show){
+      ++session_hide_serial_;  // cancels a pending FinishSessionHide
+      session_motion_active_=false;session_motion_progress_=1;
+      PositionSessionWindow();Layout();session_osr_->Show(true);
+      ::SetFocus(session_osr_->hwnd());
+      PushEventTo(session_browser_,std::string("{\"type\":\"panelMotion\",\"show\":true,\"owner\":\"native\",\"osr\":true,\"instant\":")+(instant?"true":"false")+"}");
+      return;
+    }
+    const int serial=++session_hide_serial_;
+    PushEventTo(session_browser_,"{\"type\":\"panelMotion\",\"show\":false,\"owner\":\"native\",\"osr\":true,\"instant\":"+std::string(instant?"true":"false")+",\"serial\":"+std::to_string(serial)+"}");
+    if(instant){FinishSessionHide(serial);return;}
+    session_motion_active_=true;session_motion_duration_=960;session_motion_progress_=1;
+    // Safety net: a page that never answers must not leave the strip on screen.
+    CefPostDelayedTask(TID_UI,base::BindOnce([](HWND w,int s){if(auto* sh=RootedShell::ForWindow(w))sh->FinishSessionHide(s);},main_window_,serial),1400);
+    return;
+  }
   session_motion_from_=session_motion_progress_;session_motion_to_=show?1.0:0.0;session_motion_started_=GetTickCount64();
   session_motion_active_=session_motion_duration_>0;session_visible_=show;
   PushEventTo(session_browser_,show?"{\"type\":\"panelMotion\",\"show\":true,\"owner\":\"native\"}":"{\"type\":\"panelMotion\",\"show\":false,\"owner\":\"native\"}");
@@ -1713,7 +1763,7 @@ void RootedShell::BeginSessionMotion(bool show){
   SetTimer(main_window_,0x524F,16,nullptr);
 }
 void RootedShell::TickSessionMotion(){
-  if(!session_motion_active_||!session_browser_)return;
+  if(!session_motion_active_||!session_browser_||session_osr_)return;
   const double span=(std::max)(.001,std::abs(session_motion_to_-session_motion_from_));
   const ULONGLONG now=GetTickCount64();double t=now<session_motion_started_?0.0:(now-session_motion_started_)/((double)(std::max)(1,session_motion_duration_)*span);
   t=(std::max)(0.0,(std::min)(1.0,t));
@@ -1726,10 +1776,21 @@ void RootedShell::TickSessionMotion(){
 void RootedShell::ShowSessionPrompt() {
   if(closing_||pending_session_.empty())return;session_visible_=true;
   if(session_browser_){BeginSessionMotion(true);return;}
-  if(session_creating_)return;session_creating_=true;const CefRect rect=SessionRect();CefWindowInfo wi;RootedPopupWindowInfo(wi,main_window_,rect,false);CefBrowserSettings bs;bs.background_color=RootedThemeSurfaceArgb("session");std::string url="rooted://app/session.html?count="+std::to_string(pending_session_.size())+"&hosts="+SessionHostsParam(pending_session_);if(CefBrowserHost::CreateBrowser(wi,new SessionClient(this),url,bs,nullptr,nullptr))NoteBrowserCreated();
+  if(session_creating_)return;session_creating_=true;const CefRect rect=SessionRect();CefWindowInfo wi;CefBrowserSettings bs;std::string url="rooted://app/session.html?count="+std::to_string(pending_session_.size())+"&hosts="+SessionHostsParam(pending_session_);
+  // 8.9.10.12: windowless (OSR) strip in a per-pixel-alpha layered child;
+  // the windowed child stays as the fallback (session-osr-off kill switch).
+  CefRefPtr<RootedSessionOsr> osr=RootedSessionOsrEnabled()?RootedSessionOsr::Create(main_window_):nullptr;
+  if(osr){
+    wi.SetAsWindowless(osr->hwnd());wi.external_begin_frame_enabled=true;wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
+    bs.windowless_frame_rate=osr->FrameRate();bs.background_color=CefColorSetARGB(0,0,0,0);url+="&osr=1";
+    const CefRect o=SessionOsrRect();osr->SetBounds(o.x,o.y,o.width,o.height);
+  }else{RootedPopupWindowInfo(wi,main_window_,rect,false);bs.background_color=RootedThemeSurfaceArgb("session");}
+  session_osr_=osr;
+  if(CefBrowserHost::CreateBrowser(wi,new SessionClient(this,osr),url,bs,nullptr,nullptr))NoteBrowserCreated();
+  else{session_creating_=false;if(session_osr_){session_osr_->Detach();session_osr_=nullptr;}}
 }
 void RootedShell::HideSessionPrompt(){if(!session_browser_)return;session_visible_=false;RootedRequestDevToolsLayout(this);BeginSessionMotion(false);FocusContent();}
-void RootedShell::AttachSession(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}session_browser_=browser;session_creating_=false;session_ready_=false;session_clip_[0]=session_clip_[1]=session_clip_[2]=session_clip_[3]=-1;RootedPopupRound(browser->GetHost()->GetWindowHandle());::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
+void RootedShell::AttachSession(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}session_browser_=browser;session_creating_=false;session_ready_=false;session_clip_[0]=session_clip_[1]=session_clip_[2]=session_clip_[3]=-1;if(session_osr_){session_osr_->Attach(browser);session_osr_->Show(false);}else{RootedPopupRound(browser->GetHost()->GetWindowHandle());::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);}Layout();}
 
 void RootedShell::OnSessionClosed(CefRefPtr<CefBrowser> browser) {
   CEF_REQUIRE_UI_THREAD();
@@ -1737,6 +1798,7 @@ void RootedShell::OnSessionClosed(CefRefPtr<CefBrowser> browser) {
     ui_router_->OnBeforeClose(browser);
   }
   session_browser_ = nullptr;
+  if(session_osr_){session_osr_->Detach();session_osr_=nullptr;}++session_hide_serial_;
   session_visible_=false;session_ready_=false;session_motion_active_=false;session_clip_[0]=session_clip_[1]=session_clip_[2]=session_clip_[3]=-1;RootedRequestDevToolsLayout(this);
   NoteBrowserClosed();
 }
@@ -2007,8 +2069,13 @@ void RootedShell::Layout() {
   if (active && active->GetMainFrame() && RootedTrustedPage(active->GetMainFrame()->GetURL().ToString())) set_surface_geometry(active, content.left, content.top);
   // r8955: stacked before the popups below, which are raised above it.
   if(session_browser_&&(session_visible_||session_motion_active_)){
-    auto hwnd=session_browser_->GetHost()->GetWindowHandle();PositionSessionWindow();
+    auto hwnd=SessionHwnd();PositionSessionWindow();
     StackSessionWindow();
+    if(session_osr_){
+      // 8.9.10.12 OSR: no region (BUGS-r8954), the page draws the shape.
+      const CefRect o=SessionOsrRect();set_surface_geometry(session_browser_,o.x,o.y);
+      session_osr_->Show(session_ready_);
+    }else{
     // 8.9.10.6: wallpaper offset (as for the menu) and the reveal region.
     { const CefRect sr=SessionRect(); set_surface_geometry(session_browser_,sr.x,sr.y); }
     RootedRevealClip(hwnd,session_motion_progress_,!session_motion_active_,RootedUiDpi(main_window_),session_clip_,0,true);
@@ -2016,7 +2083,9 @@ void RootedShell::Layout() {
     // только во время выезда/ухода (прямоугольный, от верхнего края); в покое
     // он снят — окно прямоугольное, углы прямые (док-панель r8955).
     ::ShowWindow(hwnd,session_ready_?SW_SHOWNOACTIVATE:SW_HIDE);
-  }else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
+    }
+  }else if(session_osr_)session_osr_->Show(false);
+  else if(session_browser_)::ShowWindow(session_browser_->GetHost()->GetWindowHandle(),SW_HIDE);
   if (downloads_browser_ && downloads_visible_) {
     RootedPopupPlace(main_window_,downloads_browser_->GetHost()->GetWindowHandle(),DownloadsRect());
     { const CefRect pr=DownloadsRect(); set_surface_geometry(downloads_browser_,pr.x,pr.y); }

@@ -155,6 +155,8 @@ error_js=r'''(()=>{const $=id=>document.getElementById(id);const map={offline:["
 (UI/'error.html').write_text(document('Ошибка загрузки',error_body,'error','error-page').replace('</body>',script(error_js)+'</body>'),encoding='utf-8')
 # r8955: session restore is a docked full-width bar (see SessionRect in shell.cc).
 session_body='<div class="session-bar" role="region" aria-labelledby="sessionTitle" aria-describedby="sessionNote"><div class="session-icon" aria-hidden="true">'+ic('session-tabs')+'</div><div class="session-copy"><h1 id="sessionTitle">Продолжим с того же места?</h1><p id="sessionNote"><span id="count">?</span> <span id="countWord">вкладок</span><span id="sessionHosts"></span><span class="session-hint"> · текущая новая вкладка закроется после восстановления</span></p></div><div class="session-sites" id="sessionSites" aria-hidden="true"></div><div class="session-actions"><button class="button quiet-button" id="no" type="button">Не сейчас</button><button class="button primary" id="yes" type="button">Восстановить</button></div></div>'
+# 8.9.10.12: OSR motion engine (active only with ?osr=1, see shell.cc ShowSessionPrompt).
+session_body+=script((WORK/'session-osr.js').read_text(encoding='utf-8'))
 (UI/'session.html').write_text(document('Восстановить прошлую сессию?',session_body,'session','popup session-sheet session-banner'),encoding='utf-8')
 # Closing the last window cancels running downloads (shell.cc ShowCloseConfirm):
 # ?downloads=N on creation, {"type":"confirmClose","downloads":N} on reuse.

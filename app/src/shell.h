@@ -11,6 +11,7 @@
 #include <vector>
 #include <deque>
 #include "import_wizard.h"
+#include "session_osr.h"
 
 #include "include/cef_app.h"
 #include "include/base/cef_bind.h"
@@ -325,9 +326,13 @@ class ErrorOverlayClient : public CefClient, public CefLifeSpanHandler, public C
 // whether to reopen tabs from the previous run.
 class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFocusHandler {
  public:
-  explicit SessionClient(RootedShell* shell) : shell_(shell) {}
+  // 8.9.10.12: osr != null -> windowless strip (render/display handled by
+  // RootedSessionOsr); null -> the classic windowed strip.
+  explicit SessionClient(RootedShell* shell, CefRefPtr<RootedSessionOsr> osr = nullptr) : shell_(shell), osr_(osr) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefRenderHandler> GetRenderHandler() override { return osr_.get(); }
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
   ROOTED_UI_NO_NATIVE_POPUPS(shell_)
   CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   bool OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) override {
@@ -344,6 +349,7 @@ class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFoc
 
  private:
   RootedShell* shell_;
+  CefRefPtr<RootedSessionOsr> osr_;
 
   IMPLEMENT_REFCOUNTING(SessionClient);
   DISALLOW_COPY_AND_ASSIGN(SessionClient);
@@ -577,6 +583,13 @@ class RootedShell {
   // DPI-scaled rect of a centered card dialog (wCss x hCss in CSS px).
   CefRect CenteredRect(int w_css, int h_css) const;
   CefRect SessionRect() const;
+  // 8.9.10.12 OSR strip: window that currently hosts the strip (layered OSR
+  // child or the windowed browser HWND), its rect (strip + glow margins),
+  // and the end of the page-driven hide motion.
+  HWND SessionHwnd() const;
+  CefRect SessionOsrRect() const;
+  void FinishSessionHide(int serial);
+  bool SessionIsOsr() const { return session_osr_ != nullptr; }
   void NewPrivateWindow();  // same handoff, "private|" payload
   void NewWindow();  // spawns a second Rooted window via the WM_COPYDATA path
   void ShowDevTools(int inspectX=-1,int inspectY=-1);
@@ -815,6 +828,8 @@ class RootedShell {
   int session_motion_duration_=220;
   int session_clip_[4]{-1,-1,-1,-1};  // 8.9.10.6: reveal region cache
   int64_t session_placeholder_tab_id_=0;
+  CefRefPtr<RootedSessionOsr> session_osr_;  // 8.9.10.12, null = windowed strip
+  int session_hide_serial_=0;
   CefRefPtr<CefBrowser> menu_browser_;
   bool menu_visible_=false,menu_ready_=false,menu_motion_active_=false;
   double menu_motion_progress_=0.0,menu_motion_from_=0.0,menu_motion_to_=0.0;

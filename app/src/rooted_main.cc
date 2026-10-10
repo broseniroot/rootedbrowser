@@ -169,6 +169,7 @@ void RootedRefreshTaskbarIcon(HWND hwnd) {
 
 #include "rooted_app.h"
 #include "shell.h"
+#include "session_osr.h"
 #include "omnibox.h"
 #include "ai.h"
 #include "devtools.h"
@@ -558,6 +559,10 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // applies (the default is opaque white). Storage is not loaded yet, so this
   // is the default dark surface; every browser still passes its themed colour.
   settings.background_color = RootedBootSurfaceFallback();
+  // 8.9.10.12: the session-restore strip renders off-screen (session_osr.cc).
+  // Must be decided before CefInitialize; %LOCALAPPDATA%\Rooted\session-osr-off
+  // turns it off (windowed strip, as in 8.9.10.11).
+  settings.windowless_rendering_enabled = RootedSessionOsrDecide(GetRootedDataDir());
 
   if (!CefInitialize(main_args, settings, app.get(), nullptr)) {
     RootedFinishProcessLifecycle();
