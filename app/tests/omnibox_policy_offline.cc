@@ -1,5 +1,6 @@
 #include "omnibox_policy.h"
 #include <cassert>
+#include <cmath>
 #include <iostream>
 int main(){
  using namespace rooted;
@@ -19,11 +20,17 @@ int main(){
  // slower than the opening ease so the card gathers speed before it settles.
  assert(OmniboxEaseClose(0)==0&&OmniboxEaseClose(1)==1);prev=0;
  for(int i=0;i<=1000;i++){double v=OmniboxEaseClose(i/1000.0);assert(v>=prev&&v<=1);prev=v;}
- assert(OmniboxEaseClose(0.1)<OmniboxEase(0.1)&&OmniboxEaseClose(0.5)<=0.5+1e-9&&OmniboxEaseClose(0.5)>=0.5-1e-9);
+ assert(OmniboxEaseClose(0.1)<OmniboxEase(0.1)&&OmniboxEaseClose(0.5)<0.5);
+ // Opening is front-loaded (decelerate): past half the travel by a quarter of the time.
+ assert(OmniboxEase(0.25)>0.5&&OmniboxEase(0.5)>0.85);
+ // The bezier matches CSS: symmetric linear control points give identity.
+ for(int i=0;i<=100;i++){double t=i/100.0;assert(std::fabs(OmniboxBezier(t,1.0/3,1.0/3,2.0/3,2.0/3)-t)<1e-5);}
+ assert(OmniboxEaseResize(0)==0&&OmniboxEaseResize(1)==1);prev=0;
+ for(int i=0;i<=1000;i++){double v=OmniboxEaseResize(i/1000.0);assert(v>=prev&&v<=1);prev=v;}
  for(double t:{-1.0,0.0,0.5,1.0,2.0})assert(OmniboxEaseDirected(t,true)==OmniboxEase(t)&&OmniboxEaseDirected(t,false)==OmniboxEaseClose(t));
  // Zero keeps "no animation", every other base stays inside the CSS envelope.
  assert(OmniboxMotionDuration(0,true)==0&&OmniboxMotionDuration(0,false)==0);
- assert(OmniboxMotionDuration(-40,true)==0&&OmniboxMotionDuration(9000,true)==1500);
+ assert(OmniboxMotionDuration(-40,true)==0&&OmniboxMotionDuration(9000,true)==1425&&OmniboxMotionDuration(9000,true)<=1500);
  for(int base:{1,20,60,120,180,240,600,1200,1500}){
   const int up=OmniboxMotionDuration(base,true),down=OmniboxMotionDuration(base,false);
   // Tiny bases collapse onto the 40 ms floor; anything a user can perceive
@@ -31,7 +38,9 @@ int main(){
   assert(up>=40&&up<=1500&&down>=40&&down<=1500&&up>=down);
   if(base>=60)assert(up>down);
  }
- assert(OmniboxMotionDuration(180,true)==216&&OmniboxMotionDuration(180,false)==140);
+ assert(OmniboxMotionDuration(180,true)==171&&OmniboxMotionDuration(180,false)==121);
+ assert(OmniboxResizeDuration(0)==0&&OmniboxResizeDuration(180)==108&&OmniboxResizeDuration(1)==40&&OmniboxResizeDuration(1500)==900);
+ for(int base:{60,120,180,600})assert(OmniboxResizeDuration(base)<OmniboxMotionDuration(base,true));
  assert(OmniboxAskAllowed(true,true,0,700));
  assert(OmniboxAskAllowed(true,true,~0ull,700));
  assert(OmniboxAskAllowed(false,true,0,700));

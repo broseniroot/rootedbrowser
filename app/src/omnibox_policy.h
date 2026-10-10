@@ -73,18 +73,48 @@ inline bool OmniboxAskAllowed(bool chrome_focused,bool window_foreground,unsigne
   if(chrome_focused)return true;
   return since_gesture_ms<=grace_ms;
 }
-inline double OmniboxEase(double t){t=std::clamp(t,0.0,1.0);return 1.0-std::pow(1.0-t,3.0);}
-// Closing is a fold, not a cut: smoothstep starts and ends at rest, so the card
-// gathers speed and settles instead of snapping to zero height.
-inline double OmniboxEaseClose(double t){t=std::clamp(t,0.0,1.0);return t*t*(3.0-2.0*t);}
+// CSS-style cubic-bezier(x1,y1,x2,y2) evaluated on progress t. Newton steps
+// with a bisection fallback keep it exact to ~1e-7 and strictly monotonic for
+// control points inside 0..1, so native motion matches the page's CSS curves.
+inline double OmniboxBezier(double t,double x1,double y1,double x2,double y2){
+  t=std::clamp(t,0.0,1.0);
+  if(t<=0.0)return 0.0;
+  if(t>=1.0)return 1.0;
+  auto bx=[&](double u){return ((1.0-3.0*x2+3.0*x1)*u+(3.0*x2-6.0*x1))*u*u+3.0*x1*u;};
+  auto by=[&](double u){return ((1.0-3.0*y2+3.0*y1)*u+(3.0*y2-6.0*y1))*u*u+3.0*y1*u;};
+  auto dx=[&](double u){return 3.0*(1.0-3.0*x2+3.0*x1)*u*u+2.0*(3.0*x2-6.0*x1)*u+3.0*x1;};
+  double u=t;
+  for(int i=0;i<8;i++){const double e=bx(u)-t,d=dx(u);if(std::fabs(e)<1e-7)return std::clamp(by(u),0.0,1.0);if(std::fabs(d)<1e-6)break;u-=e/d;}
+  double lo=0.0,hi=1.0;u=t;
+  for(int i=0;i<60;i++){const double x=bx(u);if(std::fabs(x-t)<1e-7)break;if(x<t)lo=u;else hi=u;u=(lo+hi)/2.0;}
+  return std::clamp(by(u),0.0,1.0);
+}
+// 8.9.10.11: opening uses the "emphasized decelerate" curve (.2,.8,.2,1): the
+// card is already most of the way out in the first frames, then settles - the
+// eye reads it as instant but soft, not as a slow wipe.
+inline double OmniboxEase(double t){return OmniboxBezier(t,0.2,0.8,0.2,1.0);}
+// Closing is an accelerate-out (.4,0,.9,.6): it starts gently, so a blur never
+// looks like a cut, and leaves at speed - the last frames that the compositor
+// may drop are the shortest ones, so no half-faded silhouette lingers.
+inline double OmniboxEaseClose(double t){return OmniboxBezier(t,0.4,0.0,0.9,0.6);}
 inline double OmniboxEaseDirected(double t,bool opening){return opening?OmniboxEase(t):OmniboxEaseClose(t);}
-// One CSS duration drives both directions, but they should not feel the same:
-// opening gets a little more room to unfold, closing stays brisk. Both remain
+// Height changes while typing (rows added/removed) are a quiet follow, not an
+// entrance: a soft cubic-out without the strong overshoot-like front.
+inline double OmniboxEaseResize(double t){t=std::clamp(t,0.0,1.0);return 1.0-std::pow(1.0-t,3.0);}
+// One CSS duration drives every direction, but they should not feel the same:
+// opening is quick and decelerates (most of the travel happens up front, so it
+// can be a touch shorter than the base), closing is brisker still. Both stay
 // inside the caller's 0..1500 ms envelope and 0 still means "no animation".
 inline int OmniboxMotionDuration(int base,bool opening){
   base=std::clamp(base,0,1500);
   if(base==0)return 0;
-  const double scaled=base*(opening?1.2:0.78);
+  const double scaled=base*(opening?0.95:0.67);
   return static_cast<int>(std::lround(std::clamp(scaled,40.0,1500.0)));
+}
+// Resizing an already open list: short, so typing never feels laggy.
+inline int OmniboxResizeDuration(int base){
+  base=std::clamp(base,0,1500);
+  if(base==0)return 0;
+  return static_cast<int>(std::lround(std::clamp(base*0.6,40.0,900.0)));
 }
 }
