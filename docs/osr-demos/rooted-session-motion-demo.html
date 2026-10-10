@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROOTED · анимация «Восстановить сессию» — демо</title>
+<style>
+:root{
+  --bg:#131916;--surface:#1d2521;--raised:#29332d;--text:#edf1ec;--muted:#a2ada5;--line:#38433c;
+  --accent:#b6e9c7;--accent-ink:#172d1f;--page:#0f1411;--chrome:#18201b;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Arial,sans-serif;
+}
+:root[data-theme=light]{
+  --bg:#f3f5ef;--surface:#fcfdf9;--raised:#e5ebdf;--text:#213127;--muted:#55655a;--line:#cdd5c8;
+  --accent:#2c6841;--accent-ink:#fff;--page:#ffffff;--chrome:#e9eee5;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--font)}
+body{display:flex;flex-direction:column;gap:14px;padding:18px;min-height:100vh}
+h1.title{font-size:17px;font-weight:650;margin:0;letter-spacing:-.02em}
+.sub{font-size:12.5px;color:var(--muted);margin:2px 0 0;line-height:1.55}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.controls button,.seg button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:9px;padding:7px 13px;cursor:pointer}
+.controls button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--raised);color:var(--text)}
+.controls label{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.spacer{flex:1}
+
+/* ---------- mock browser window ---------- */
+.win{position:relative;flex:1;min-height:440px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--page);box-shadow:0 20px 60px #0006}
+.tabs{height:38px;background:var(--chrome);display:flex;align-items:flex-end;gap:4px;padding:0 10px}
+.tab{height:30px;width:190px;border-radius:9px 9px 0 0;background:var(--page);display:flex;align-items:center;gap:8px;padding:0 12px;font-size:12px;color:var(--muted)}
+.tab i{width:14px;height:14px;border-radius:4px;background:var(--accent);opacity:.75}
+.toolbar{height:46px;background:var(--page);display:flex;align-items:center;gap:10px;padding:0 12px;border-bottom:1px solid var(--line)}
+.dot{width:26px;height:26px;border-radius:8px;background:var(--raised)}
+.omni{flex:1;height:32px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-size:12.5px;color:var(--muted);display:flex;align-items:center;padding:0 12px}
+.content{padding:120px 40px 40px;display:grid;place-items:center;color:var(--muted);font-size:13px}
+.content .ghost{width:min(560px,90%);display:grid;gap:12px}
+.content .ghost div{height:12px;border-radius:6px;background:var(--surface)}
+.content .ghost div:nth-child(1){width:42%;height:22px}
+.content .ghost div:nth-child(3){width:86%}
+
+/* ---------- the session strip (same layout as session.html) ---------- */
+.stage{position:absolute;left:8px;right:8px;top:92px;height:68px;pointer-events:none}
+.stage.live{pointer-events:auto}
+.glow{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;
+  background:radial-gradient(circle,color-mix(in srgb,var(--accent) 40%,transparent) 0,color-mix(in srgb,var(--accent) 12%,transparent) 38%,transparent 68%);
+  opacity:0;will-change:transform,opacity;filter:blur(2px)}
+.seam{position:absolute;left:50%;top:-9px;width:140px;height:2px;margin-left:-70px;border-radius:2px;opacity:0;background:linear-gradient(90deg,transparent,var(--accent),transparent);filter:blur(.5px);will-change:transform,opacity}
+.stage.now .seam{display:none}
+.bar{position:absolute;inset:0;display:flex;align-items:center;gap:10px;padding:0 14px;border-radius:12px;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 8%,var(--surface)),var(--surface) 46%);
+  box-shadow:inset 0 1px color-mix(in srgb,var(--text) 5%,transparent),0 10px 30px #0004;
+  will-change:clip-path,transform,opacity}
+.rim{position:absolute;inset:0;border-radius:12px;pointer-events:none;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);will-change:clip-path,opacity}
+.sweep{position:absolute;inset:0;border-radius:12px;pointer-events:none;overflow:hidden;will-change:opacity}
+.sweep::before{content:"";position:absolute;top:0;bottom:0;left:var(--sx,50%);width:240px;margin-left:-120px;
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--accent) 22%,transparent),transparent)}
+.icon{position:relative;z-index:2;flex:none;width:42px;height:42px;border-radius:14px;display:grid;place-items:center;color:var(--accent);
+  background:var(--surface);border:1px solid color-mix(in srgb,var(--accent) 25%,var(--line));will-change:transform,border-radius}
+.icon svg{width:18px;height:18px}
+.copy{min-width:0;flex:1;will-change:transform,opacity,filter}
+.copy h2{margin:0;font-size:15px;font-weight:650;letter-spacing:-.02em;white-space:nowrap}
+.copy p{margin:2px 0 0;font-size:12px;line-height:1.6;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.actions{display:flex;gap:8px;will-change:transform,opacity,filter}
+.actions button{font:inherit;font-size:13px;min-height:36px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--text);cursor:pointer}
+.actions button.yes{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+
+/* current (8.9.10.10) look: region from the top edge + staggered items */
+.stage.now .glow,.stage.now .rim,.stage.now .sweep{display:none}
+
+.meter{font:12px ui-monospace,Consolas,monospace;color:var(--muted);display:flex;gap:16px;flex-wrap:wrap}
+.notes{font-size:12.5px;color:var(--muted);line-height:1.6;margin:0}
+.notes b{color:var(--text);font-weight:600}
+</style>
+</head>
+<body>
+<div>
+  <h1 class="title">«Продолжим с того же места?» — появление из точки</h1>
+  <p class="sub">Сверху по центру появляется круг, из него «материализуется» полоса восстановления сессии. Скрытие — в обратном порядке. Можно жать «Показать»/«Скрыть» посреди анимации — она развернётся без рывка.</p>
+</div>
+<div class="controls">
+  <button class="primary" id="show">Показать</button>
+  <button id="hide">Скрыть</button>
+  <button id="loop">Цикл</button>
+  <span class="seg" id="mode"><button data-v="new" aria-pressed="true">Новое</button><button data-v="now" aria-pressed="false">Сейчас (8.9.10.10)</button></span>
+  <span class="seg" id="speed"><button data-v="1" aria-pressed="true">1×</button><button data-v="0.5" aria-pressed="false">0,5×</button><button data-v="0.25" aria-pressed="false">0,25×</button></span>
+  <span class="spacer"></span>
+  <label><input type="checkbox" id="light"> Светлая тема</label>
+</div>
+<div class="win" id="win">
+  <div class="tabs"><div class="tab"><i></i>Новая вкладка</div></div>
+  <div class="toolbar"><span class="dot"></span><span class="dot"></span><div class="omni">Поиск или адрес</div><span class="dot"></span></div>
+  <div class="content"><div class="ghost"><div></div><div></div><div></div><div></div></div></div>
+  <div class="stage" id="stage">
+    <div class="seam" id="seam"></div><div class="glow" id="glow"></div>
+    <div class="bar" id="bar">
+      <div class="icon" id="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="13" rx="2.5"/><path d="M8 4h10.5A2.5 2.5 0 0 1 21 6.5V17"/></svg></div>
+      <div class="copy" id="copy"><h2>Продолжим с того же места?</h2><p>7 вкладок · github.com, youtube.com, notion.so</p></div>
+      <div class="actions" id="actions"><button id="no">Не сейчас</button><button class="yes" id="yes">Восстановить</button></div>
+    </div>
+    <div class="sweep" id="sweep"></div>
+    <div class="rim" id="rim"></div>
+  </div>
+</div>
+<div class="meter"><span id="state">скрыто</span><span id="fps">кадры: —</span></div>
+<p class="notes"><b>Как это ляжет в браузер.</b> Вся анимация управляется одним «прогрессом» по кадрам экрана (тот же такт по vsync, что и в 8.9.10.11 у омнибокса). Окно полосы сразу получает итоговый размер, а форму «круг → полоса» задаёт его регион (как у подсказок омнибокса); свечение, иконка и проявление текста рисует сама страница <code>session.html</code>. Ограничение: регион окна без сглаживания, поэтому край круга ~0,3 с будет чуть ступенчатым; идеально гладкий край — только с отрисовкой вне окна (OSR, «этап 2»).</p>
+
+<script>
+(() => {
+'use strict';
+const $=id=>document.getElementById(id);
+const seam=$('seam'),stage=$('stage'),bar=$('bar'),rim=$('rim'),glow=$('glow'),sweep=$('sweep'),icon=$('icon'),copy=$('copy'),actions=$('actions');
+
+// CSS cubic-bezier, same solver as omnibox_policy.h (OmniboxBezier)
+function bez(x1,y1,x2,y2){
+  const bx=u=>((1-3*x2+3*x1)*u+(3*x2-6*x1))*u*u+3*x1*u, by=u=>((1-3*y2+3*y1)*u+(3*y2-6*y1))*u*u+3*y1*u,
+        dx=u=>3*(1-3*x2+3*x1)*u*u+2*(3*x2-6*x1)*u+3*x1;
+  return t=>{ if(t<=0)return 0; if(t>=1)return 1; let u=t;
+    for(let i=0;i<8;i++){const e=bx(u)-t,d=dx(u);if(Math.abs(e)<1e-6)return by(u);if(Math.abs(d)<1e-6)break;u-=e/d;}
+    let lo=0,hi=1;u=t;for(let i=0;i<40;i++){const x=bx(u);if(Math.abs(x-t)<1e-6)break;if(x<t)lo=u;else hi=u;u=(lo+hi)/2;}return by(u);};
+}
+const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)), lerp=(a,b,t)=>a+(b-a)*t;
+const E={
+  soft:bez(.2,.8,.2,1),        // decelerate
+  morph:bez(.5,0,.1,1),        // gathers, then glides out
+  pop:bez(.34,1.45,.64,1),     // small overshoot for the orb
+  fade:bez(.4,0,.2,1),
+};
+
+// three phases, raw progress 0..1 each: orb (a), morph (b), materialize (c)
+const OPEN ={a:[0,320], b:[230,690], c:[470,900]};
+// close mirrors the open: dissolve -> collapse into the circle -> short hold -> the orb rises back under the toolbar
+const CLOSE={c:[0,260], b:[150,580], a:[640,940]};
+let ua=0,ub=0,uc=0, mode='new', speed=1;
+
+// ---------- geometry ----------
+const ORB=46;
+function render(){
+  const W=stage.clientWidth,H=stage.clientHeight,cx=W/2,cy=H/2;
+  if(mode==='now'){renderNow(W,H);return;}
+  const A=E.pop(ua), Af=E.fade(ua), B=E.morph(ub), C=E.soft(uc);
+  // orb: falls out from under the toolbar, grows with a tiny overshoot
+  const orbScale=lerp(.18,1,A), drop=lerp(-34,0,E.soft(ua));
+  // orb stays solid while it travels and fades only over its last stretch,
+  // so the end of the close is a visible "absorbed" moment, not a blink
+  const orbAlpha=E.fade(clamp(ua/.55));
+  // shape: circle (ORB) -> full strip (W x H), radius ORB/2 -> 12
+  const w=lerp(ORB,W,B), h=lerp(ORB,H,clamp(B*1.15)), r=lerp(ORB/2,12,clamp((B-.15)/.85));
+  const sw=w*orbScale, sh=h*orbScale, sr=r*orbScale;
+  const top=cy-sh/2+drop, left=cx-sw/2;
+  const clip=`inset(${top}px ${W-left-sw}px ${H-top-sh}px ${left}px round ${sr}px)`;
+  bar.style.clipPath=clip; rim.style.clipPath=clip;
+  bar.style.opacity=orbAlpha;
+  // rim (accent ring) is strong on the orb and dissolves into the strip edge
+  rim.style.opacity=orbAlpha*lerp(1,0,clamp((ub-.35)/.65));
+  // glow behind the orb, breathes out as the strip opens
+  glow.style.opacity=(orbAlpha*(1-clamp(ub*1.3))*.95).toFixed(3);
+  // seam under the toolbar lights up where the orb emerges / is absorbed
+  seam.style.opacity=(Math.sin(Math.PI*clamp(ua))*(1-clamp(ub*2))).toFixed(3);
+  seam.style.transform=`scaleX(${lerp(.2,1,Math.sin(Math.PI*clamp(ua)))})`;
+  glow.style.transform=`translateY(${drop}px) scale(${lerp(.4,1.15,A)+B*.6})`;
+  // light sweep runs outwards during the morph
+  sweep.style.opacity=(Math.sin(Math.PI*clamp(ub))*.9).toFixed(3);
+  sweep.style.setProperty('--sx',(50+B*55)+'%');
+  sweep.style.clipPath=clip;
+  // icon: sits in the centre of the orb, then glides to its slot on the left
+  // its centre is tied to the shape: centred while the shape is a circle,
+  // then rides the left edge of the growing strip, so it is never clipped
+  const slot=14+21; // padding + half icon (final layout)
+  const ix=(left+Math.min(sw/2,slot))-slot;
+  icon.style.transform=`translate(${ix}px,${drop}px) scale(${lerp(.6,1,A)*lerp(.92,1,B)})`;
+  icon.style.borderRadius=lerp(21,14,B)+'px';
+  icon.style.opacity=orbAlpha;
+  // content materialises: blur -> sharp, drifts from the centre, staggered
+  const c1=E.soft(clamp(uc/.8)), c2=E.soft(clamp((uc-.2)/.8));
+  copy.style.opacity=c1; copy.style.filter=`blur(${lerp(8,0,c1)}px)`;
+  copy.style.transform=`translateX(${lerp(40,0,c1)}px) scale(${lerp(.97,1,c1)})`;
+  actions.style.opacity=c2; actions.style.filter=`blur(${lerp(8,0,c2)}px)`;
+  actions.style.transform=`translateX(${lerp(-40,0,c2)}px) scale(${lerp(.97,1,c2)})`;
+  stage.classList.toggle('live',uc>.6);
+}
+// current behaviour: window region grows from the top edge, items stagger in
+function renderNow(W,H){
+  const p=E.soft(ub); const hh=H*p;
+  const clip=`inset(0 0 ${H-hh}px 0 round 0 0 12px 12px)`;
+  bar.style.clipPath=clip; bar.style.opacity=1;
+  rim.style.opacity=0; glow.style.opacity=0; seam.style.opacity=0; sweep.style.opacity=0;
+  icon.style.borderRadius='14px'; icon.style.opacity=1;
+  const items=[icon,copy,actions];
+  items.forEach((el,i)=>{const t=E.soft(clamp((uc-i*.12)/.7));el.style.opacity=t;el.style.filter='none';el.style.transform=`translateY(${lerp(6,0,t)}px)`;});
+  stage.classList.toggle('live',uc>.6);
+}
+
+// ---------- timeline: interruptible, one progress per phase ----------
+let run=null;
+const NOW_OPEN={a:[0,1],b:[0,260],c:[60,480]}, NOW_CLOSE={c:[0,1],b:[0,240],a:[0,1]};
+function animate(target){
+  const T=mode==='now'?(target?NOW_OPEN:NOW_CLOSE):(target?OPEN:CLOSE);
+  const cur={a:ua,b:ub,c:uc}, order=Object.keys(T);
+  // skip phases that are already where they need to be: the first unfinished
+  // phase starts now, the others keep their relative offsets
+  let first=order.find(k=>Math.abs(cur[k]-target)>1e-4); if(!first){done(target);return;}
+  const shift=T[first][0];
+  const plan={};for(const k of order){const [s,e]=T[k];plan[k]={from:cur[k],delay:Math.max(0,s-shift),dur:Math.max(1,(e-s)*Math.abs(target-cur[k]))};}
+  run={target,plan,start:performance.now()};
+  $('state').textContent=target?'появляется…':'скрывается…';
+  if(!raf)raf=requestAnimationFrame(tick);
+}
+let raf=0,frames=[],last=0;
+function tick(now){
+  raf=0; if(last)frames.push(now-last); last=now; if(frames.length>90)frames.shift();
+  if(run){
+    const el=(now-run.start)*speed; let finished=true;
+    for(const [k,p] of Object.entries(run.plan)){
+      const t=clamp((el-p.delay)/p.dur); if(t<1)finished=false;
+      const v=lerp(p.from,run.target,t); if(k==='a')ua=v;else if(k==='b')ub=v;else uc=v;
+    }
+    render();
+    if(finished){const t=run.target;run=null;done(t);}
+  }
+  if(run)raf=requestAnimationFrame(tick); else {last=0;showFps();}
+}
+function showFps(){if(!frames.length)return;const avg=frames.reduce((a,b)=>a+b,0)/frames.length,worst=Math.max(...frames);
+  $('fps').textContent=`кадры: ${(1000/avg).toFixed(0)} fps · худший ${worst.toFixed(1)} мс`;frames=[];}
+function done(t){$('state').textContent=t?'показано':'скрыто';if(loopOn)setTimeout(()=>loopOn&&animate(t?0:1),t?1100:600);}
+
+let loopOn=false;
+$('show').onclick=()=>{loopOn=false;animate(1)};
+$('hide').onclick=()=>{loopOn=false;animate(0)};
+$('no').onclick=$('yes').onclick=()=>{loopOn=false;animate(0)};
+$('loop').onclick=()=>{loopOn=!loopOn;$('loop').textContent=loopOn?'Стоп':'Цикл';if(loopOn)animate(uc>.5?0:1);};
+function seg(id,fn){$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;[...$(id).children].forEach(x=>x.setAttribute('aria-pressed',String(x===b)));fn(b.dataset.v);});}
+seg('mode',v=>{mode=v;stage.classList.toggle('now',v==='now');ua=ub=uc=0;run=null;render();setTimeout(()=>animate(1),120);});
+seg('speed',v=>speed=+v);
+$('light').onchange=e=>document.documentElement.dataset.theme=e.target.checked?'light':'dark';
+addEventListener('resize',render);
+render(); setTimeout(()=>animate(1),500);
+})();
+</script>
+</body>
+</html>
