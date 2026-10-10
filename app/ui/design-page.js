@@ -328,6 +328,18 @@
       };
       addEventListener("rooted-preferences", () => { const v = current(); if (pick.value !== v) pick.value = v; });
     }
+    // 8.9.10.13 (OSR-PLAN stage 3): native snapshot motion of the AI chat.
+    const motionPick = $("aiViewMotion");
+    if (motionPick) {
+      const MOTIONS = ["auto", "curtain", "genie", "slide", "spring", "jelly", "depth", "drift", "fade"];
+      const currentMotion = () => { const v = String(window.RootedPreferences?.aiMotion || "auto"); return MOTIONS.includes(v) ? v : "auto"; };
+      motionPick.value = currentMotion();
+      motionPick.onchange = async () => {
+        try { await R.query({ cmd: "setSetting", k: "aiMotion", v: motionPick.value }); await R.refreshPreferences?.(); status("Анимация ИИ-чата: " + (motionPick.selectedOptions[0]?.textContent || motionPick.value), false, 1600); }
+        catch (e) { status(e.message, true); motionPick.value = currentMotion(); }
+      };
+      addEventListener("rooted-preferences", () => { const v = currentMotion(); if (motionPick.value !== v) motionPick.value = v; });
+    }
     if (toggle) toggle.onchange = () => change("token.aiViewThemeAccent", () => {
       for (const [key, value] of Object.entries(AI_VIEW_THEME_ACCENT)) {
         if (toggle.checked) draft.tokens[key] = value;
