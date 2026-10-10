@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {execFileSync} from 'node:child_process';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shim = fs.readFileSync(path.join(app, 'ui-source/codec-shim.js'), 'utf8');
@@ -63,13 +64,22 @@ const native = {
   close: (sid) => { log.push(`close:${sid}`); },
   selfTest: async () => '{"ok":true}',
 };
-const install = (host) => {
-  globalThis.location = {protocol: 'https:', hostname: host};
-  globalThis.__rootedCodecNative = native;
+const install = (host, extra = {}) => {
+  globalThis.location = {protocol: 'https:', hostname: host, ancestorOrigins: extra.ancestors || []};
+  globalThis.__rootedCodecNative = {...native, ...(extra.native || {})};
   const result = (0, eval)(shim);
   delete globalThis.__rootedCodecNative;
   return result;
 };
+// One install per page context (__rootedCodec is non-configurable): cases that
+// must install run in a fresh process.
+if (process.env.ROOTED_SHIM_CASE) {
+  const c = JSON.parse(process.env.ROOTED_SHIM_CASE);
+  console.log(install(c.host, c));
+  process.exit(0);
+}
+const installFresh = (host, extra = {}) => execFileSync(process.execPath, [fileURLToPath(import.meta.url)],
+  {env: {...process.env, ROOTED_SHIM_CASE: JSON.stringify({host, ...extra})}, encoding: 'utf8'}).trim();
 
 let passed = 0;
 async function test(name, run) { await run(); passed++; console.log('PASS', name); }
@@ -77,6 +87,12 @@ async function test(name, run) { await run(); passed++; console.log('PASS', name
 await test('ineligible site changes nothing', async () => {
   assert.equal(install('youtube.com'), 'rooted-codec:ineligible');
   assert.equal(install('nottwitch.tv'), 'rooted-codec:ineligible');
+  // «Автоматически»: every site except the exclusions; an embedded player
+  // follows the tab's site (location.ancestorOrigins).
+  const auto = {sites: '*', exclude: 'youtube.com,youtube-nocookie.com'};
+  assert.equal(install('www.youtube.com', {native: auto}), 'rooted-codec:ineligible');
+  assert.equal(install('player.example', {native: auto, ancestors: ['https://m.youtube.com']}), 'rooted-codec:ineligible');
+  assert.equal(install('player.example', {ancestors: ['https://nottwitch.tv']}), 'rooted-codec:ineligible');
   assert.equal(MediaSource.isTypeSupported('video/mp4; codecs="avc1.42e01e"'), false);
   assert.equal(typeof globalThis.__rootedCodec, 'undefined');
 });
@@ -215,6 +231,12 @@ await test('slow host lowers the smooth limit', async () => {
   v.appendBuffer(new Uint8Array(1));
   await settle();
   assert.equal((await new MediaCapabilities().decodingInfo(hd)).smooth, false);
+});
+
+await test('automatic mode and embedded players install', async () => {
+  assert.equal(installFresh('quartz-as.stravers.live', {native: {sites: '*', exclude: 'youtube.com'}, ancestors: ['https://rufilmtv.tv']}), 'rooted-codec:installed');
+  assert.equal(installFresh('player.example', {native: {sites: '*', exclude: ''}}), 'rooted-codec:installed');
+  assert.equal(installFresh('quartz-as.stravers.live', {ancestors: ['https://www.twitch.tv']}), 'rooted-codec:installed');
 });
 
 console.log(`codec_shim_offline: ${passed} passed`);

@@ -13,18 +13,23 @@
 #include "include/cef_command_line.h"
 #include "include/cef_process_message.h"
 
-// Settings «Совместимость H.264/AAC» (codecCompat, default on) and the site
-// list (codecSites). Both validated by storage.cc.
+// Settings «Совместимость H.264/AAC» (codecCompat, default on), «Автоматически
+// на всех сайтах» (codecAuto, default on), the site list for the manual mode
+// (codecSites) and the exclusions of the automatic mode (codecExclude,
+// "none" = no exclusions). All validated by storage.cc.
 inline constexpr char kRootedCodecDefaultSites[] =
     "twitch.tv,vkvideo.ru,vk.com,rutube.ru,ok.ru";
+inline constexpr char kRootedCodecDefaultExclude[] = "youtube.com,youtube-nocookie.com";
 bool RootedCodecValidSites(const std::string& value);
+bool RootedCodecValidExclude(const std::string& value);
 bool RootedCodecValidCaps(const std::string& value);
 
 // RootedApp::OnContextInitialized: schedules the one-time decoder probe.
 void RootedCodecInitialize();
 
 // RootedApp::OnBeforeChildProcessLaunch: renderers get
-// --rooted-codec-sites (empty = off) and --rooted-codec-caps (h264,aac,...).
+// --rooted-codec-sites (empty = off, "*" = every site), --rooted-codec-exclude
+// (automatic mode only) and --rooted-codec-caps (h264,aac,...).
 void RootedCodecPrepareChildCommand(CefRefPtr<CefCommandLine> command);
 
 // ContentClient::OnProcessMessageReceived, before generic dispatch.

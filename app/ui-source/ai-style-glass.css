@@ -246,3 +246,22 @@ html[data-ai-style=glass] body.vw-on #attachScreenshot{--r7-ico:url("data:image/
 html[data-ai-style=glass] body.vw-on #attachSelection{--r7-ico:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h10M4 18h7'/%3E%3C/svg%3E")}
 html[data-ai-style=glass] body.vw-on .vw-pop{box-sizing:border-box;padding:8px}
 html[data-ai-style=glass] body.vw-on .vw-pop .vw-item{padding:0 10px;gap:10px}
+
+/* 8.9.10.9 · owner notes 2026-10-08 #4. The brand mark is a calm rounded
+   square with a ring instead of the gradient «egg»; on short windows the hero
+   steps down so the quick actions stay inside the window. */
+html[data-ai-style=glass] body.vw-on .vw-logo{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:linear-gradient(150deg,#9d8bff,#6aa8ff);box-shadow:0 4px 12px -6px #6d5bff}
+html[data-ai-style=glass] body.vw-on .vw-logo svg{width:0;height:0}
+html[data-ai-style=glass] body.vw-on .vw-logo::after{content:"";width:10px;height:10px;border:2px solid #fff;border-radius:50%}
+@media (max-height:760px){
+html[data-ai-style=glass] body.vw-on .vw-orb{width:84px;height:84px;margin-bottom:12px}
+html[data-ai-style=glass] body.vw-on .vw-hero{padding-bottom:14px}
+html[data-ai-style=glass] body.vw-on #aiGreeting{font-size:clamp(26px,2.8vw,34px)}
+html[data-ai-style=glass] body.vw-on .vw-sub{font-size:clamp(16px,1.5vw,20px)}
+html[data-ai-style=glass] body.vw-on.ai-shell #composer{padding:14px 16px 10px;gap:10px}
+}
+@media (max-height:640px){
+html[data-ai-style=glass] body.vw-on .vw-orb{width:64px;height:64px;margin-bottom:6px}
+html[data-ai-style=glass] body.vw-on #conversation{padding-top:4px;padding-bottom:10px}
+html[data-ai-style=glass] body.vw-on .vw-hero{gap:2px;padding-bottom:8px}
+}

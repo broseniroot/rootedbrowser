@@ -3,8 +3,9 @@ inline constexpr char kCodecShim[] =
 R"ROOTEDPAGE(/* H.264/AAC compatibility shim — docs/MEDIA-CODECS-PLAN.md §3.1, §9 step 8.
  * Private renderer closure: not a served UI asset. build.py embeds it in
  * app/src/codec_shim.generated.h; codec_renderer.cc evaluates it in
- * OnContextCreated, before any page script, for http(s) frames of the sites
- * in Settings «Совместимость H.264/AAC». The native transport arrives as the
+ * OnContextCreated, before any page script, for http(s) frames: on every
+ * site («Автоматически», minus the exclusions) or on the sites of the list in
+ * Settings «Совместимость H.264/AAC». The native transport arrives as the
  * IIFE argument and is never reachable from the page.
  *
  * MediaSource reports avc1/avc3/mp4a (+ hvc1/ac-3/ec-3 when Windows has the
@@ -21,9 +22,27 @@ R"ROOTEDPAGE(/* H.264/AAC compatibility shim — docs/MEDIA-CODECS-PLAN.md §3.1
   try {
     if (!native || typeof native.open !== 'function') return 'rooted-codec:no-native';
     if (location.protocol !== 'https:' && location.protocol !== 'http:') return 'rooted-codec:ineligible';
-    const host = String(location.hostname).toLowerCase().replace(/\.+$/, '');
-    const sites = String(native.sites || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
-    if (!sites.some((s) => host === s || host.endsWith('.' + s))) return 'rooted-codec:ineligible';
+    // Site check: the frame's own host and the tab's top-level host
+    // (location.ancestorOrigins), so a player embedded from another domain
+    // follows the site of the tab. sites "*" = every site («Автоматически»)
+    // except native.exclude.
+    const norm = (h) => String(h).toLowerCase().replace(/\.+$/, '');
+    const list = (v) => String(v || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+    const host = norm(location.hostname);
+    let top = host;
+    try {
+      const a = location.ancestorOrigins;
+      if (a && a.length) {
+        const m = /^[a-z][a-z0-9+.-]*:\/\/([^/:?#]+)/i.exec(String(a[a.length - 1]));
+        if (m) top = norm(m[1]);
+      }
+    } catch (_) { /* no ancestorOrigins: own host o)ROOTEDPAGE"
+R"ROOTEDPAGE(nly */ }
+    const hosts = top === host ? [host] : [host, top];
+    const listed = (names) => hosts.some((h) => names.some((s) => h === s || h.endsWith('.' + s)));
+    const sites = list(native.sites);
+    if (listed(list(native.exclude))) return 'rooted-codec:ineligible';
+    if (!sites.includes('*') && !listed(sites)) return 'rooted-codec:ineligible';
     const caps = new Set(String(native.caps || '').split(',').filter(Boolean));
     if (!caps.size) return 'rooted-codec:no-decoders';
     const MS = globalThis.MediaSource, SB = globalThis.SourceBuffer;
@@ -31,8 +50,7 @@ R"ROOTEDPAGE(/* H.264/AAC compatibility shim — docs/MEDIA-CODECS-PLAN.md §3.1
 
     const apply = Reflect.apply, define = Object.defineProperty, describe = Object.getOwnPropertyDescriptor;
     const ET = EventTarget.prototype, addListener = ET.addEventListener, removeListener = ET.removeEventListener;
-    const )ROOTEDPAGE"
-R"ROOTEDPAGE(dispatch = ET.dispatchEvent, NativeEvent = Event, NativeDOMException = DOMException;
+    const dispatch = ET.dispatchEvent, NativeEvent = Event, NativeDOMException = DOMException;
     const NativeEventTarget = EventTarget, setProto = Object.setPrototypeOf, U8 = Uint8Array, AB = ArrayBuffer;
     const isView = ArrayBuffer.isView, abSlice = ArrayBuffer.prototype.slice;
     const now = () => performance.now();
@@ -47,7 +65,8 @@ R"ROOTEDPAGE(dispatch = ET.dispatchEvent, NativeEvent = Event, NativeDOMExceptio
     const named = (name, length, fn) => {
       const m = { [name](...args) { return apply(fn, this, args); } }[name];
       define(m, 'name', { value: name });
-      define(m, 'length', { value: length });
+      define(m, 'length', { value: length })ROOTEDPAGE"
+R"ROOTEDPAGE();
       return mask(m, name);
     };
     function replaceMethod(target, name, make) {
@@ -67,8 +86,7 @@ R"ROOTEDPAGE(dispatch = ET.dispatchEvent, NativeEvent = Event, NativeDOMExceptio
     }
     const domError = (name, message) => new NativeDOMException(message, name);
 
-    /)ROOTEDPAGE"
-R"ROOTEDPAGE(/ ---- type checks -------------------------------------------------------
+    // ---- type checks -------------------------------------------------------
     const nativeIsTypeSupported = MS.isTypeSupported;
     function parseType(type) {
       const m = /^\s*([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)\s*(?:;([\s\S]*))?$/i.exec(String(type));
@@ -87,7 +105,8 @@ R"ROOTEDPAGE(/ ---- type checks ------------------------------------------------
       if (c === 'ec-3' || c === 'mp4a.a6') return caps.has('eac3') ? 'audio' : null;
       return null;
     }
-    function nativeSupports(type) { try { return !!apply(nativeIsTypeSupported, MS, [type]); } catch (_) { return false; } }
+    function nativeSupports(ty)ROOTEDPAGE"
+R"ROOTEDPAGE(pe) { try { return !!apply(nativeIsTypeSupported, MS, [type]); } catch (_) { return false; } }
     // {video, audio} when `type` needs transcoding, otherwise null.
     function plan(type) {
       const t = parseType(type);
@@ -103,8 +122,7 @@ R"ROOTEDPAGE(/ ---- type checks ------------------------------------------------
 
     // Default limit 1080p30 / 720p60 (§3.5); one step down on every SLOW
     // from the host (at most every 10 s).
-    const LADDER = [1920 * 1080 * 60, 1920 * 1080 * 30, 1280 * 720 * 30,)ROOTEDPAGE"
-R"ROOTEDPAGE( 854 * 480 * 30, 640 * 360 * 30];
+    const LADDER = [1920 * 1080 * 60, 1920 * 1080 * 30, 1280 * 720 * 30, 854 * 480 * 30, 640 * 360 * 30];
     let limit = 1, lastSlow = -Infinity;
     function onSlow() { const t = now(); if (t - lastSlow > 10000 && limit < LADDER.length - 1) { limit++; lastSlow = t; } }
     function smooth(video) {
@@ -124,7 +142,8 @@ R"ROOTEDPAGE( 854 * 480 * 30, 640 * 360 * 30];
     for (const Ctor of [MS, MMS]) {
       if (typeof Ctor !== 'function') continue;
       const d = describe(Ctor, 'canConstructInDedicatedWorker');
-      if (d && d.get) define(Ctor, 'canConstructInDedicatedWorker', { get: named('get canConstructInDedicatedWorker', 0, function () { return false; }), enumerable: d.enumerable, configurable: true });
+      if (d && d.get) define(Ctor, 'canConstructInDedicatedWorker', { get: named('ge)ROOTEDPAGE"
+R"ROOTEDPAGE(t canConstructInDedicatedWorker', 0, function () { return false; }), enumerable: d.enumerable, configurable: true });
     }
     const MC = globalThis.MediaCapabilities;
     if (MC && MC.prototype) {
@@ -136,8 +155,7 @@ R"ROOTEDPAGE( 854 * 480 * 30, 640 * 360 * 30];
             if (pv || pa) {
               const supported = (!v || !!pv || nativeSupports(v.contentType)) && (!a || !!pa || nativeSupports(a.contentType));
               // powerEfficient:false so players that can choose prefer native VP9/AV1.
-              return Promise.resolve({ supp)ROOTEDPAGE"
-R"ROOTEDPAGE(orted, smooth: supported && (!pv || smooth(v)), powerEfficient: false, keySystemAccess: null, configuration: config });
+              return Promise.resolve({ supported, smooth: supported && (!pv || smooth(v)), powerEfficient: false, keySystemAccess: null, configuration: config });
             }
           }
         } catch (_) { /* fall through to the native answer */ }
@@ -156,7 +174,8 @@ R"ROOTEDPAGE(orted, smooth: supported && (!pv || smooth(v)), powerEfficient: fal
         if (!r) return apply(original, this, arguments);
         const i = index >>> 0;
         if (i >= r.length) throw boundsError(i, r.length);
-        return r[i][at];
+        return r[)ROOTEDPAGE"
+R"ROOTEDPAGE(i][at];
       });
     }
     const listRanges = (tr) => { const n = apply(trLength, tr, []), out = []; for (let i = 0; i < n; i++) out.push([apply(trStart, tr, [i]), apply(trEnd, tr, [i])]); return out; };
@@ -173,8 +192,7 @@ R"ROOTEDPAGE(orted, smooth: supported && (!pv || smooth(v)), powerEfficient: fal
 
     // ---- virtual SourceBuffer ----------------------------------------------
     const msAdd = MS.prototype.addSourceBuffer, msRemove = MS.prototype.removeSourceBuffer;
-    const msEndOfStream = MS.prototype.endOfStream, msReadyState = describe(MS.prototype, 're)ROOTEDPAGE"
-R"ROOTEDPAGE(adyState').get;
+    const msEndOfStream = MS.prototype.endOfStream, msReadyState = describe(MS.prototype, 'readyState').get;
     const SBP = SB.prototype, sbAppend = SBP.appendBuffer, sbAbort = SBP.abort, sbRemove = SBP.remove;
     const sbGet = (name) => describe(SBP, name) && describe(SBP, name).get, sbSet = (name) => describe(SBP, name) && describe(SBP, name).set;
     const sbUpdating = sbGet('updating'), sbBuffered = sbGet('buffered');
@@ -191,7 +209,8 @@ R"ROOTEDPAGE(adyState').get;
         let failed = false;
         const onError = () => { failed = true; };
         const onEnd = () => { apply(removeListener, sb, ['error', onError]); apply(removeListener, sb, ['updateend', onEnd]); resolve(!failed); };
-        apply(addListener, sb, ['error', onError]);
+        apply(addListener, sb, [)ROOTEDPAGE"
+R"ROOTEDPAGE('error', onError]);
         apply(addListener, sb, ['updateend', onEnd]);
       });
     }
@@ -213,8 +232,7 @@ R"ROOTEDPAGE(adyState').get;
     function rememberInit(st, bytes) {
       let pos = 0, start = -1;
       while (pos + 8 <= bytes.byteLength) {
-        let size = ((bytes[pos] << 24) >>)ROOTEDPAGE"
-R"ROOTEDPAGE(> 0) + (bytes[pos + 1] << 16) + (bytes[pos + 2] << 8) + bytes[pos + 3];
+        let size = ((bytes[pos] << 24) >>> 0) + (bytes[pos + 1] << 16) + (bytes[pos + 2] << 8) + bytes[pos + 3];
         const type = String.fromCharCode(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]);
         if (size === 1 || size < 8) return; // 64-bit / invalid: no init here
         if (type === 'ftyp' && start < 0) start = pos;
@@ -241,7 +259,8 @@ R"ROOTEDPAGE(> 0) + (bytes[pos + 1] << 16) + (bytes[pos + 2] << 8) + bytes[pos +
     }
     // Last video decoder reported by the host: 'gpu' (D3D11 / DXVA) or 'cpu'.
     let lastDecoder = '';
-    async function feed(st, out) {
+   )ROOTEDPAGE"
+R"ROOTEDPAGE( async function feed(st, out) {
       if (!out) return;
       if (out.slow) onSlow();
       if (typeof out.gpu === 'boolean' && (out.tracks || []).some((t) => t.video)) lastDecoder = out.gpu ? 'gpu' : 'cpu';
@@ -260,8 +279,7 @@ R"ROOTEDPAGE(> 0) + (bytes[pos + 1] << 16) + (bytes[pos + 2] << 8) + bytes[pos +
       await native.reset(sid);
       for (const sb of reals(st)) apply(sbSet('timestampOffset'), sb, [st.offset]);
     }
-    function failAppe)ROOTEDPAGE"
-R"ROOTEDPAGE(nd(st, error) {
+    function failAppend(st, error) {
       const message = String(error && error.message || error);
       st.updating = false;
       if (/host-crashed|no such session/.test(message)) { dropSession(st); st.reopened = true; }
@@ -283,7 +301,8 @@ R"ROOTEDPAGE(nd(st, error) {
         const out = await native.append(sid, bytes.buffer, bytes.byteOffset, bytes.byteLength);
         if (epoch !== st.epoch) return;
         await feed(st, out);
-        if (epoch !== st.epoch) return;
+        if (epoch !== )ROOTEDPAGE"
+R"ROOTEDPAGE(st.epoch) return;
         st.updating = false;
         fire(st, 'update');
         fire(st, 'updateend');
@@ -306,8 +325,7 @@ R"ROOTEDPAGE(nd(st, error) {
       if (st.updating) throw domError('InvalidStateError', "This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation.");
     }
     const SAB = globalThis.SharedArrayBuffer;
-    function copyBytes(data) {)ROOTEDPAGE"
-R"ROOTEDPAGE(
+    function copyBytes(data) {
       if (data instanceof AB) return new U8(apply(abSlice, data, [0]));
       if (isView(data) || (SAB && data instanceof SAB)) {
         // Views may sit on a SharedArrayBuffer (WASM players): copy explicitly.
@@ -327,7 +345,8 @@ R"ROOTEDPAGE(
         if (p.audio) st.audio = apply(msAdd, ms, ['audio/webm; codecs="opus"']);
       } catch (error) {
         for (const sb of reals(st)) { try { apply(msRemove, ms, [sb]); } catch (_) { /* ignore */ } }
-        throw error;
+        throw erro)ROOTEDPAGE"
+R"ROOTEDPAGE(r;
       }
       const target = new NativeEventTarget();
       setProto(target, SBP);
@@ -349,8 +368,7 @@ R"ROOTEDPAGE(
     replaceMethod(MS.prototype, 'addSourceBuffer', (original) => function (type) {
       const p = arguments.length ? plan(type) : null;
       if (!p || !(this instanceof MS)) return apply(original, this, arguments);
-      if (readyState(this) !== 'open') return ap)ROOTEDPAGE"
-R"ROOTEDPAGE(ply(original, this, arguments); // native InvalidStateError
+      if (readyState(this) !== 'open') return apply(original, this, arguments); // native InvalidStateError
       return createVirtual(this, p);
     });
     replaceMethod(MS.prototype, 'removeSourceBuffer', (original) => function (sb) {
@@ -371,7 +389,8 @@ R"ROOTEDPAGE(ply(original, this, arguments); // native InvalidStateError
       return apply(original, this, arguments);
     });
 
-    const virtualOr = (impl) => (original) => function () { const st = states.get(this); return st ? impl(st, arguments) : apply(original, this, arguments); };
+    const virtualOr = (impl) => )ROOTEDPAGE"
+R"ROOTEDPAGE((original) => function () { const st = states.get(this); return st ? impl(st, arguments) : apply(original, this, arguments); };
     replaceMethod(SBP, 'appendBuffer', virtualOr((st, args) => {
       checkUsable(st);
       const bytes = copyBytes(args[0]);
@@ -382,8 +401,7 @@ R"ROOTEDPAGE(ply(original, this, arguments); // native InvalidStateError
     replaceMethod(SBP, 'abort', virtualOr((st) => {
       if (st.removed) throw domError('InvalidStateError', 'This SourceBuffer has been removed from the parent media source.');
       if (readyState(st.ms) !== 'open') throw domError('InvalidStateError', 'The parent media source\'s readyState is not \'open\'.');
-      if (st.removing) throw domError('InvalidStateError', 'Aborting asynchronous remove() operation is disallowed)ROOTEDPAGE"
-R"ROOTEDPAGE(.');
+      if (st.removing) throw domError('InvalidStateError', 'Aborting asynchronous remove() operation is disallowed.');
       st.epoch++;
       st.needReset = true;
       for (const sb of reals(st)) { try { apply(sbAbort, sb, []); } catch (_) { /* not open */ } }
@@ -408,7 +426,8 @@ R"ROOTEDPAGE(.');
       st.init = null;
     }));
     replaceAccessor(SBP, 'updating', virtualOr((st) => st.updating), virtualOr(() => undefined));
-    replaceAccessor(SBP, 'buffered', virtualOr((st) => {
+    replaceAccessor(SB)ROOTEDPAGE"
+R"ROOTEDPAGE(P, 'buffered', virtualOr((st) => {
       if (st.removed) throw domError('InvalidStateError', 'This SourceBuffer has been removed from the parent media source.');
       const list = reals(st);
       if (list.length === 1) return apply(sbBuffered, list[0], []);
@@ -420,8 +439,7 @@ R"ROOTEDPAGE(.');
     }), virtualOr((st, args) => {
       checkUsable(st);
       const value = Number(args[0]);
-      if (!Number.isFinite(value)) throw new TypeError("Failed to set the 'timestampOffset' pro)ROOTEDPAGE"
-R"ROOTEDPAGE(perty on 'SourceBuffer': The provided double value is non-finite.");
+      if (!Number.isFinite(value)) throw new TypeError("Failed to set the 'timestampOffset' property on 'SourceBuffer': The provided double value is non-finite.");
       if (value === st.offset && !st.offsetDirty) return;
       st.offset = value;
       st.offsetDirty = true;
@@ -440,7 +458,8 @@ R"ROOTEDPAGE(perty on 'SourceBuffer': The provided double value is non-finite.")
         virtualOr((st, args) => { const v = args[0]; st.handlers[name] = typeof v === 'function' || (v && typeof v === 'object') ? v : null; }));
     }
 
-    // ---- dedicated workers ---------------------------------------------------
+    // ---- dedicated workers ---------------------------------------------------)ROOTEDPAGE"
+R"ROOTEDPAGE(
     // Amazon IVS (Twitch) moves MediaSource into its worker when the worker's
     // own MediaSource.canConstructInDedicatedWorker is true; this shim cannot
     // run inside workers, so H.264 would hit the real MSE there (Error #4000).
@@ -453,8 +472,7 @@ R"ROOTEDPAGE(perty on 'SourceBuffer': The provided double value is non-finite.")
     // serialized into the worker's blob, nothing from this closure is visible.
     function workerPrelude(capsList, limitPixels) {
       try {
-        var caps = {}; capsList.forEach(function (c))ROOTEDPAGE"
-R"ROOTEDPAGE( { caps[c] = true; });
+        var caps = {}; capsList.forEach(function (c) { caps[c] = true; });
         var apply = Reflect.apply, define = Object.defineProperty, describe = Object.getOwnPropertyDescriptor;
         var fnToString = Function.prototype.toString, masks = new WeakMap();
         var toString = { toString: function () { var m = masks.get(this); return m !== undefined ? m : apply(fnToString, this, arguments); } }.toString;
@@ -470,7 +488,8 @@ R"ROOTEDPAGE( { caps[c] = true; });
         var nativeIts = typeof MS === 'function' ? MS.isTypeSupported : null;
         var kind = function (codec) {
           var c = codec.toLowerCase();
-          if (/^avc[13](\.[0-9a-f]{6})?$/.test(c)) return caps.h264 ? 'video' : null;
+          if (/^avc[13](\.[0-9a-f]{6})?$/.test(c)) return caps.h264 ? 'v)ROOTEDPAGE"
+R"ROOTEDPAGE(ideo' : null;
           if (/^(hvc1|hev1)(\.|$)/.test(c)) return caps.hevc ? 'video' : null;
           if (/^mp4a\.40\.(2|5|29)$/.test(c) || c === 'mp4a.40' || c === 'mp4a') return caps.aac ? 'audio' : null;
           if (c === 'ac-3' || c === 'mp4a.a5') return caps.ac3 ? 'audio' : null;
@@ -482,8 +501,7 @@ R"ROOTEDPAGE( { caps[c] = true; });
           var m = /^\s*([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)\s*(?:;([\s\S]*))?$/i.exec(String(type));
           if (!m) return null;
           var container = m[1].toLowerCase(), c = /(?:^|;)\s*codecs\s*=\s*(?:"([^"]*)"|([^;\s]*))/i.exec(m[2] || '');
-          var codecs = c ? (c[1] !== undefined ? c)ROOTEDPAGE"
-R"ROOTEDPAGE([1] : c[2] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean) : [];
+          var codecs = c ? (c[1] !== undefined ? c[1] : c[2] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean) : [];
           if ((container !== 'video/mp4' && container !== 'audio/mp4') || !codecs.length) return null;
           var video = false, audio = false;
           for (var i = 0; i < codecs.length; i++) {
@@ -500,7 +518,8 @@ R"ROOTEDPAGE([1] : c[2] || '').split(',').map(function (x) { return x.trim(); })
           if (d && typeof d.value === 'function') {
             var original = d.value;
             define(C, 'isTypeSupported', { value: named('isTypeSupported', original.length, function (type) {
-              if (arguments.length && plan(type)) return true;
+              if (arguments.length && plan(type)) ret)ROOTEDPAGE"
+R"ROOTEDPAGE(urn true;
               return apply(original, this, arguments);
             }), writable: d.writable, enumerable: d.enumerable, configurable: d.configurable });
           }
@@ -513,8 +532,7 @@ R"ROOTEDPAGE([1] : c[2] || '').split(',').map(function (x) { return x.trim(); })
             try {
               if (config && typeof config === 'object' && config.type === 'media-source' && !config.keySystemConfiguration) {
                 var v = config.video, a = config.audio;
-                var pv = v && v.contentType ? plan(v.contentType) : null, pa = a && a.contentType ? plan)ROOTEDPAGE"
-R"ROOTEDPAGE((a.contentType) : null;
+                var pv = v && v.contentType ? plan(v.contentType) : null, pa = a && a.contentType ? plan(a.contentType) : null;
                 if (pv || pa) {
                   var supported = (!v || !!pv || nativeSupports(v.contentType)) && (!a || !!pa || nativeSupports(a.contentType));
                   var smooth = supported && (!pv || (Number(v.width) || 1920) * (Number(v.height) || 1080) * (Number(v.framerate) || 30) <= limitPixels * 1.02);
@@ -531,7 +549,8 @@ R"ROOTEDPAGE((a.contentType) : null;
     if (typeof NativeWorker === 'function') {
       const preludeSource = apply(fnToString, workerPrelude, []);
       const NativeURL = URL, NativeBlob = Blob, createObjectURL = URL.createObjectURL, revokeObjectURL = URL.revokeObjectURL;
-      const construct = Reflect.construct, stringify = JSON.stringify, later = setTimeout;
+      const construct = Reflect.construct, stringify = JSON.stringify, lat)ROOTEDPAGE"
+R"ROOTEDPAGE(er = setTimeout;
       const workerDesc = describe(globalThis, 'Worker');
       const WorkerShim = function Worker(scriptURL) {
         if (!new.target) return apply(NativeWorker, this, arguments);  // native TypeError
@@ -544,8 +563,7 @@ R"ROOTEDPAGE((a.contentType) : null;
             const abs = new NativeURL(String(args[0]), location.href).href;
             const prelude = '(' + preludeSource + ')(' + stringify([...caps]) + ',' + LADDER[limit] + ');\n';
             const body = prelude + (module ? 'await import(' + stringify(abs) + ');\n' : 'importScripts(' + stringify(abs) + ');\n');
-            blobUrl = apply(createObjectURL, NativeURL, [new NativeBlob()ROOTEDPAGE"
-R"ROOTEDPAGE([body], { type: 'text/javascript' })]);
+            blobUrl = apply(createObjectURL, NativeURL, [new NativeBlob([body], { type: 'text/javascript' })]);
             const worker = construct(NativeWorker, [blobUrl].concat(args.slice(1)), new.target);
             const url = blobUrl;
             later(() => { try { apply(revokeObjectURL, NativeURL, [url]); } catch (_) {} }, 60000);
@@ -563,7 +581,8 @@ R"ROOTEDPAGE([body], { type: 'text/javascript' })]);
       mask(WorkerShim, 'Worker');
       const ctorDesc = describe(NativeWorker.prototype, 'constructor');
       if (ctorDesc && ctorDesc.configurable) define(NativeWorker.prototype, 'constructor', { value: WorkerShim, writable: ctorDesc.writable, enumerable: ctorDesc.enumerable, configurable: true });
-      if (workerDesc && workerDesc.configurable) define(globalThis, 'Worker', { value: WorkerShim, writable: workerDesc.writable, enumerable: workerDesc.enumerable, configurable: true });
+      if (workerDesc && workerDes)ROOTEDPAGE"
+R"ROOTEDPAGE(c.configurable) define(globalThis, 'Worker', { value: WorkerShim, writable: workerDesc.writable, enumerable: workerDesc.enumerable, configurable: true });
     }
 
     // Read-only debug entry point (§9 step 7): await __rootedCodec.selfTest()
@@ -574,8 +593,7 @@ R"ROOTEDPAGE([body], { type: 'text/javascript' })]);
     define(api, 'decoder', { value: named('decoder', 0, function () { return lastDecoder; }), enumerable: true });
     define(api, 'selfTest', { value: named('selfTest', 0, function () { return native.selfTest().then((json) => JSON.parse(json)); }), enumerable: true });
     Object.freeze(api);
-    define(globalThis, '__rootedCodec', { value: api, enumer)ROOTEDPAGE"
-R"ROOTEDPAGE(able: false, configurable: false, writable: false });
+    define(globalThis, '__rootedCodec', { value: api, enumerable: false, configurable: false, writable: false });
     return 'rooted-codec:installed';
   } catch (_) {
     return 'rooted-codec:failed';

@@ -38,6 +38,8 @@ unsigned int RootedThemeSurfaceArgb(const std::string& scope = "chrome");
 // theme/accent attributes and the user's design tokens before the document is
 // parsed, which is what removes the default-theme flash on startup, on new
 // tabs, on tab switches and in every panel or menu.
+// Thread-safe snapshot of the exact dynamic icon used by the window/taskbar.
+std::wstring RootedCurrentIconPath();
 std::string RootedThemeBootAttributes();
 std::string RootedThemeBootStyle(const std::string& scope = std::string());
 
