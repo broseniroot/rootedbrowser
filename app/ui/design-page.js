@@ -205,9 +205,17 @@
     } else delete draft.scopes.internal.background;
   }
 
-  function surfaceBackground(create=true){draft.scopes ||= {};if(create)draft.scopes[surfaceBackgroundScope] ||= {};return draft.scopes[surfaceBackgroundScope]?.background;}
-  function setSurfaceBackgroundMode(mode){draft.scopes ||= {};draft.scopes[surfaceBackgroundScope] ||= {};if(mode==="inherit"){delete draft.scopes[surfaceBackgroundScope].background;return;}const current=surfaceBackground(false)||clone(draft.background);current.type=mode;current.opacity ??= 100;if(mode==="color"){current.image="";current.video="";current.gradient="";}if(mode==="gradient"){current.image="";current.video="";current.gradientMode="stops";current.gradientSpec ||= {type:"linear",angle:135,position:"center",stops:[{color:current.color||"#131916",position:0},{color:draft.tokens.accent||"#b6e9c7",position:100}]};if(!Array.isArray(current.gradientSpec.stops)||current.gradientSpec.stops.length<2)current.gradientSpec.stops=[{color:"#131916",position:0},{color:"#b6e9c7",position:100}];}if(mode==="image")current.video="";if(mode==="video")current.image="";draft.scopes[surfaceBackgroundScope].background=current;}
-  function surfaceMotion(create=true){draft.scopes ||= {};if(create)draft.scopes[surfaceBackgroundScope] ||= {};return draft.scopes[surfaceBackgroundScope]?.panelMotion;}
+  // 8.9.10.18 (owner: «загрузки и попап загрузок — одно и то же»): one entry per
+  // window. «Загрузки» / «Блокировщик» edit the page scope; the toolbar popups
+  // inherit its background (design-api.js effective) and keep their own
+  // animation in scopes.downloadsPopup / shieldsPopup.panelMotion (native reads it there).
+  const SURFACE_POPUP_OF={downloads:"downloadsPopup",shields:"shieldsPopup"};
+  function surfaceMotionScope(){return SURFACE_POPUP_OF[surfaceBackgroundScope]||surfaceBackgroundScope;}
+  // Editing the page background drops an old popup-only background, so the popup follows the page again.
+  function dropPopupBackground(){const popup=SURFACE_POPUP_OF[surfaceBackgroundScope];if(popup&&draft.scopes?.[popup]?.background)delete draft.scopes[popup].background;}
+  function surfaceBackground(create=true){draft.scopes ||= {};if(create){draft.scopes[surfaceBackgroundScope] ||= {};dropPopupBackground();}return draft.scopes[surfaceBackgroundScope]?.background;}
+  function setSurfaceBackgroundMode(mode){draft.scopes ||= {};draft.scopes[surfaceBackgroundScope] ||= {};dropPopupBackground();if(mode==="inherit"){delete draft.scopes[surfaceBackgroundScope].background;return;}const current=surfaceBackground(false)||clone(draft.background);current.type=mode;current.opacity ??= 100;if(mode==="color"){current.image="";current.video="";current.gradient="";}if(mode==="gradient"){current.image="";current.video="";current.gradientMode="stops";current.gradientSpec ||= {type:"linear",angle:135,position:"center",stops:[{color:current.color||"#131916",position:0},{color:draft.tokens.accent||"#b6e9c7",position:100}]};if(!Array.isArray(current.gradientSpec.stops)||current.gradientSpec.stops.length<2)current.gradientSpec.stops=[{color:"#131916",position:0},{color:"#b6e9c7",position:100}];}if(mode==="image")current.video="";if(mode==="video")current.image="";draft.scopes[surfaceBackgroundScope].background=current;}
+  function surfaceMotion(create=true){const scope=surfaceMotionScope();draft.scopes ||= {};if(create)draft.scopes[scope] ||= {};return draft.scopes[scope]?.panelMotion;}
   // 8.9.10.13: «Анимация окна» offers what the browser really plays for the
   // scope (native OSR catalog, OSR-PLAN §4/§10.5) — the same ids the native
   // side parses; old ids of saved themes are shown as their native synonym.
@@ -221,8 +229,8 @@
   const SURFACE_CUSTOM_MS={menu:240,downloadsPopup:220,shieldsPopup:220,session:360,ai:980,confirm:980,omnibox:280};
   function surfaceMotionCatalog(){return surfaceBackgroundScope==="ai"?SURFACE_MOTION.ai:surfaceBackgroundScope==="session"?SURFACE_MOTION.session:surfaceBackgroundScope==="confirm"?SURFACE_MOTION.confirm:surfaceBackgroundScope==="omnibox"?SURFACE_MOTION.omnibox:SURFACE_MOTION.popup;}
   function surfaceMotionMode(mode){const c=surfaceMotionCatalog();if(!mode||mode==="inherit")return "inherit";if(mode==="none"||mode==="custom"||c.ms[mode])return mode;return c.legacy[mode]||c.list[0][0];}
-  function surfaceMotionDefaultMs(mode){return mode==="custom"?SURFACE_CUSTOM_MS[surfaceBackgroundScope]||980:surfaceMotionCatalog().ms[mode]||surfaceMotionCatalog().ms[surfaceMotionCatalog().list[0][0]];}
-  function renderSurfaceMotion(){const supported=["menu","ai","session","downloadsPopup","shieldsPopup","confirm","omnibox"].includes(surfaceBackgroundScope);$("surfaceMotionEditor").hidden=!supported;if(!supported)return;
+  function surfaceMotionDefaultMs(mode){return mode==="custom"?SURFACE_CUSTOM_MS[surfaceMotionScope()]||980:surfaceMotionCatalog().ms[mode]||surfaceMotionCatalog().ms[surfaceMotionCatalog().list[0][0]];}
+  function renderSurfaceMotion(){const supported=["menu","ai","session","downloadsPopup","shieldsPopup","confirm","omnibox"].includes(surfaceMotionScope());$("surfaceMotionEditor").hidden=!supported;if(!supported)return;
     const c=surfaceMotionCatalog(),select=$("surfaceMotionMode"),m=surfaceMotion(false)||{},mode=surfaceMotionMode(m.mode);
     select.replaceChildren(...[["inherit","Общая настройка"],...c.list,["none","Без анимации"],["custom","Свой CSS keyframes"]].map(([value,label])=>{const o=document.createElement("option");o.value=value;o.textContent=label;return o;}));
     select.value=mode;const custom=Number.isFinite(Number(m.duration))&&m.duration!==""&&m.duration!==null&&m.duration!==undefined,ms=custom?Number(m.duration):surfaceMotionDefaultMs(mode==="inherit"?c.list[0][0]:mode);
@@ -622,8 +630,9 @@
     const s = surfaces(), base = Number.isFinite(Number(s.opacity)) ? Number(s.opacity) : 100;
     const linked = SURFACE_PARTS.every((k) => s[k] === null || s[k] === undefined);
     const blurred = blurGroups(s);
-    $("surf-opacity").value = base; $("surf-linked").checked = linked; $("surf-blur").checked = blurred.length > 0;
-    $("surf-blur").indeterminate = blurred.length > 0 && blurred.length < SURFACE_BLUR_GROUPS.length;
+    $("surf-opacity").value = base; $("surf-linked").checked = linked;
+    // 8.9.10.18 (owner: «нахуя отдельный пункт размывать фон»): no master switch —
+    // the group boxes are the setting (an indeterminate master looked unchecked).
     for (const box of document.querySelectorAll("[data-surface-blur]")) box.checked = blurred.includes(box.dataset.surfaceBlur);
     const radius = Number.isFinite(Number(s.blurRadius)) ? Number(s.blurRadius) : 14;
     $("surf-blur-radius").value = radius; $("surfBlurRadiusRow").hidden = blurred.length === 0;
@@ -653,7 +662,6 @@
       const s = surfaces();
       for (const k of SURFACE_PARTS) s[k] = $("surf-linked").checked ? null : Number(s.opacity);
     }, true));
-    $("surf-blur").addEventListener("change", () => change("surfaces.blur", () => { const s = surfaces(); s.blur = $("surf-blur").checked; s.blurGroups = s.blur ? [...SURFACE_BLUR_GROUPS] : []; }, true));
     for (const box of document.querySelectorAll("[data-surface-blur]")) box.addEventListener("change", () => change("surfaces.blurGroups", () => {
       const s = surfaces(), set = new Set(blurGroups(s));
       if (box.checked) set.add(box.dataset.surfaceBlur); else set.delete(box.dataset.surfaceBlur);
@@ -715,7 +723,7 @@
     $("surfaceBackgroundFile").onchange=async()=>{try{const media=await mediaData($("surfaceBackgroundFile").files[0]);if(media)change("background.surface.file",()=>{setSurfaceBackgroundMode(media.type);surfaceBackground()[media.type==="video"?"video":"image"]=media.value;},true);}catch(e){status(e.message,true)}finally{$("surfaceBackgroundFile").value="";}};
     $("surfaceMediaUrl").onchange=()=>useMediaUrl($("surfaceMediaUrl").value,"background.surface.media",(kind,url)=>{if(!url){const b=surfaceBackground(false);if(b){b.image="";b.video="";}return;}setSurfaceBackgroundMode(kind==="video"?"video":"image");surfaceBackground()[kind==="video"?"video":"image"]=url;},surfaceBackground(false)?.type);
     $("clearSurfaceBackground").onclick=()=>change("background.surface.clear",()=>{draft.scopes ||= {};draft.scopes[surfaceBackgroundScope] ||= {};delete draft.scopes[surfaceBackgroundScope].background;},true);
-    $("surfaceMotionMode").onchange=()=>change("motion.surface.mode",()=>{const scope=(draft.scopes[surfaceBackgroundScope] ||= {}),mode=$("surfaceMotionMode").value;if(mode==="inherit"){delete scope.panelMotion;return;}const m={...(scope.panelMotion||{}),mode};if(mode==="custom"){m.easing=$("surfaceMotionEasing").value.trim()||"cubic-bezier(.22,1,.36,1)";m.keyframes=$("surfaceMotionKeyframes").value;}scope.panelMotion=m;},true);
+    $("surfaceMotionMode").onchange=()=>change("motion.surface.mode",()=>{const scope=(draft.scopes[surfaceMotionScope()] ||= {}),mode=$("surfaceMotionMode").value;if(mode==="inherit"){delete scope.panelMotion;return;}const m={...(scope.panelMotion||{}),mode};if(mode==="custom"){m.easing=$("surfaceMotionEasing").value.trim()||"cubic-bezier(.22,1,.36,1)";m.keyframes=$("surfaceMotionKeyframes").value;}scope.panelMotion=m;},true);
     $("surfaceMotionDuration").oninput=()=>{ $("surfaceMotionDurationOutput").textContent=`${$("surfaceMotionDuration").value} мс`;$("surfaceMotionDurationReset").hidden=false;change("motion.surface.duration",()=>{const m=surfaceMotion();m.mode=surfaceMotionMode(m.mode)==="inherit"?surfaceMotionCatalog().list[0][0]:surfaceMotionMode(m.mode);m.duration=Number($("surfaceMotionDuration").value);},false);};
     $("surfaceMotionDurationReset").onclick=()=>change("motion.surface.duration",()=>{const m=surfaceMotion(false);if(m)delete m.duration;},true);
     $("surfaceMotionEasing").onchange=()=>change("motion.surface.easing",()=>{const m=surfaceMotion();m.mode="custom";m.easing=$("surfaceMotionEasing").value.trim();});
