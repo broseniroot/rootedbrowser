@@ -12,7 +12,7 @@
 
 ## Новая проверка
 
-`app/tests/ui_pages_smoke.js` — открывает каждую собранную страницу `app/ui/*.html` в headless Chromium с заглушкой `cefQuery` (ветка «внутри браузера» в `common.js`) и падает при любой необработанной ошибке страницы или если не появился `window.RootedPreferences`. На 8.9.10.16 падает (`menu.html … native is not defined`), на 8.9.10.17 — 23/23 без ошибок. Запуск: `node app/tests/ui_pages_smoke.js` (нужен `playwright`; пути — `PLAYWRIGHT`, `CHROMIUM`). Перед каждой сборкой для владельца — обязательно.
+`app/tests/ui_pages_browser.mjs` — открывает каждую собранную страницу `app/ui/*.html` в headless Chromium с заглушкой `cefQuery` (ветка «внутри браузера» в `common.js`) и падает при любой необработанной ошибке страницы или если не появился `window.RootedPreferences`. На 8.9.10.16 падает (`menu.html … native is not defined`), на 8.9.10.17 — 23/23 без ошибок. В CI: workflow `checks` (`.github/workflows/checks.yml`), шаг «Browser UI (Playwright)» — группа `browser` в `run_revision_checks.py` подхватывает все `*_browser.mjs`, новая ошибка JS на любой странице валит проверку. Локально: `node app/tests/ui_pages_browser.mjs` (пути — `PLAYWRIGHT_MODULE`, `CHROMIUM`).
 
 ## Не подтверждено (ждёт проверки 8.9.10.17 с `osr.log`)
 
