@@ -200,19 +200,35 @@ void RootedAiStage::Play(rooted::osr::Effect effect, const rooted::osr::Image& s
   if (!hwnd() || snapshot.Empty()) return;
   RECT client{};
   ::GetClientRect(parent(), &client);
-  SetOutput(client, client);
+  // 8.9.10.14 (owner: «анимации ИИ-чата чутка дёрганные»): the stage used to be
+  // the whole client area, so every vsync cleared, rendered and pushed a
+  // full-window bitmap through UpdateLayeredWindow. Now it covers only the
+  // card + anchor + the effect's margin (wobble, glow, drift offset) and runs
+  // to the right / bottom client edge — the side every travel effect comes
+  // from. Custom keyframes may move anywhere: full client for them.
+  RECT o = client;
+  if (effect != rooted::osr::Effect::kCustom) {
+    const int m = static_cast<int>(std::lround(140 * Scale()));
+    o.left = (std::max)(client.left, (std::min)(card.left, anchor.right > anchor.left ? anchor.left : card.left) - m);
+    o.top = (std::max)(client.top, (std::min)(card.top, anchor.bottom > anchor.top ? anchor.top : card.top) - m);
+    if (o.right - o.left < 1 || o.bottom - o.top < 1) o = client;
+  }
+  SetOutput(o, RECT{0, 0, o.right - o.left, o.bottom - o.top});
   snap_.Set(snapshot);
   using rooted::osr::Rect;
+  const double ox = o.left, oy = o.top;
   scene_ = rooted::osr::Scene{};
-  scene_.inner = Rect{static_cast<double>(card.left), static_cast<double>(card.top), static_cast<double>(snapshot.w), static_cast<double>(snapshot.h)};
+  scene_.inner = Rect{card.left - ox, card.top - oy, static_cast<double>(snapshot.w), static_cast<double>(snapshot.h)};
   scene_.R = scene_.inner;
-  scene_.A = Rect{static_cast<double>(anchor.left), static_cast<double>(anchor.top), static_cast<double>(anchor.right - anchor.left),
+  scene_.A = Rect{anchor.left - ox, anchor.top - oy, static_cast<double>(anchor.right - anchor.left),
                   static_cast<double>(anchor.bottom - anchor.top)};
   scene_.dir = rooted::osr::DirectionFor(scene_.inner, scene_.A);
   scene_.scale = Scale();
   scene_.accent = accent;
-  scene_.stage_w = client.right;
-  scene_.stage_h = client.bottom;
+  scene_.stage_w = client.right - ox;  // travel distance to the client edge, stage-local
+  scene_.stage_h = client.bottom - oy;
+  scene_.origin_x = ox;
+  scene_.origin_y = oy;
   scene_.ai_right = ai_right;
   scene_.scrim = 0;
   custom_ = std::move(custom);
@@ -229,6 +245,32 @@ void RootedAiStage::Play(rooted::osr::Effect effect, const rooted::osr::Image& s
   Raise();
   ShowWindowNow(true);
   SetTicking(true);
+}
+
+bool RootedAiStage::Reverse(bool show, int ms, std::function<void()> on_done) {
+  // 8.9.10.14 (owner: прерванное открытие / закрытие «багается», «клонирует
+  // фон»): a toggle during the motion used to Stop, re-capture the half-shown
+  // live window and restart from the end. Now the same snapshot continues
+  // from the current u in the other direction (also from the two-vsync hold
+  // after an open: u = 1, no capture of a just-shown window).
+  if (!hwnd() || snap_.Empty()) return false;
+  if (!playing_) {
+    if (!(hold_ > 0 && show_ && !show)) return false;
+    hold_ = 0;
+    u_ = 1.0;
+  } else if (show_ == show) {
+    return false;
+  }
+  show_ = show;
+  duration_ = (std::max)(1, ms);
+  on_done_ = std::move(on_done);
+  const double k = show ? u_ : 1.0 - u_;
+  started_ = std::chrono::steady_clock::now() -
+             std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double, std::milli>(k * duration_));
+  playing_ = true;
+  ShowWindowNow(true);
+  SetTicking(true);
+  return true;
 }
 
 void RootedAiStage::Stop() {

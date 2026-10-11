@@ -10,7 +10,7 @@
 | OSR (всплывающие окна без окна Chromium) и нативные анимации: как устроено, план, проверка | [`docs/OSR-PLAN.md`](docs/OSR-PLAN.md), эталоны анимаций — [`docs/osr-demos/`](docs/osr-demos/README.md) |
 | План установщика | [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md) |
 | **Где проект сейчас, что тестировать** | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) — сводка «Где проект сейчас» в начале, §5 |
-| Замечания владельца | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) §0 и `docs/feedback/<версия>/` (скриншоты там же); все замечания до 8.9.10.10 закрыты |
+| Замечания владельца | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) §0 и `docs/feedback/<версия>/` (скриншоты там же); все замечания до 8.9.10.10 закрыты; замечания к 8.9.10.13 — `docs/feedback/8.9.10.13/`, исправлены в 8.9.10.14 (ждёт проверки) |
 | Виды ИИ-чата: референсы и требования к переделке (§9) | [`docs/AI-CHAT-STYLES-PLAN.md`](docs/AI-CHAT-STYLES-PLAN.md) |
 | Редизайн служебных страниц | [`docs/SYSTEM-PAGES-REDESIGN-PLAN.md`](docs/SYSTEM-PAGES-REDESIGN-PLAN.md) |
 | Документы по темам (открывать, когда берёшься за тему) | кодеки — [`docs/MEDIA-CODECS-PLAN.md`](docs/MEDIA-CODECS-PLAN.md), загрузки — [`docs/DOWNLOADS-STALL-ANALYSIS.md`](docs/DOWNLOADS-STALL-ANALYSIS.md), память — [`docs/MEMORY-USAGE-ANALYSIS.md`](docs/MEMORY-USAGE-ANALYSIS.md), модули — [`docs/MODULES-FREEDOM-PLAN.md`](docs/MODULES-FREEDOM-PLAN.md), визуализатор — [`docs/AUDIO-VISUALIZER-API.md`](docs/AUDIO-VISUALIZER-API.md) |
@@ -29,7 +29,7 @@ ROOTED — браузер для **Windows 10/11 x64** на **CEF 144.0.34** (Ch
 - Имя exe: `rooted.exe` (не `root.exe`: оно занято CERN ROOT и старыми сигнатурами антивирусов).
 - Бренд: **ROOTED**, продукт **ROOTED Browser**, AppUserModelID `Rooted.Browser`.
 - Профиль: `%LOCALAPPDATA%\Rooted`.
-- Версия: `app/src/version.h` — единственное место, сейчас **8.9.10.13** (ветка `stage/osr-full-8.9.10.13`; в `feature/media-codecs` — 8.9.10.0, в `main` — 8.9.9.6; какая ветка что содержит — [`docs/BRANCHES.md`](docs/BRANCHES.md)).
+- Версия: `app/src/version.h` — единственное место, сейчас **8.9.10.14** (ветка `stage/osr-fixes-8.9.10.14`, PR #33; 8.9.10.13 — `stage/osr-full-8.9.10.13`, PR #32; в `feature/media-codecs` — 8.9.10.0, в `main` — 8.9.9.6; какая ветка что содержит — [`docs/BRANCHES.md`](docs/BRANCHES.md)).
 - Номера ревизий `rXXXX` использовались до r8955 (8.9.5.5); теперь — только номер версии.
 
 ---
@@ -42,7 +42,7 @@ ROOTED — браузер для **Windows 10/11 x64** на **CEF 144.0.34** (Ch
 | **ИИ-разработчик** (Linux-песочница, без Windows) | правит код, пересобирает UI, гоняет тесты, заливает через ветку `stage/<что>-<версия>` (поверх предыдущей ветки цепочки) и PR, ничего не вливает сам, сверяет файлы по blob sha, записывает сделанное и замечания в `docs/PROJECT-STATUS.md` |
 
 Правила:
-1. **Репозиторий — `smsana/rootedbrowser`** (с 2026-10-08; старые `psisa398-ai/…`, `londoroblyat/…` перенаправляют). Работа идёт цепочкой веток `stage/*` (PR #25–#32) поверх `feature/media-codecs`; слияние в `feature/media-codecs` и затем в `main` — только по решению владельца; какие ветки есть и как их сливать — [`docs/BRANCHES.md`](docs/BRANCHES.md). Архивы «полного проекта» и `newdesign/*.zip` от прежних работников больше не используются (см. архив).
+1. **Репозиторий — `smsana/rootedbrowser`** (с 2026-10-08; старые `psisa398-ai/…`, `londoroblyat/…` перенаправляют). Работа идёт цепочкой веток `stage/*` (PR #25–#33) поверх `feature/media-codecs`; слияние в `feature/media-codecs` и затем в `main` — только по решению владельца; какие ветки есть и как их сливать — [`docs/BRANCHES.md`](docs/BRANCHES.md). Архивы «полного проекта» и `newdesign/*.zip` от прежних работников больше не используются (см. архив).
 2. **C++ в песочнице не компилируется и не запускается.** Впервые его собирает CI на Windows (`installer.yml`), живое поведение проверяет владелец. В отчётах это всегда пишется явно.
 3. Каждая сборка для владельца — с поднятой версией в `app/src/version.h` (установщик обновляет только на версию выше).
 4. Замечания владельца → запись в `docs/PROJECT-STATUS.md` §0 (подробно — `docs/feedback/<версия>/`, скриншоты рядом) → исправления **только по команде владельца** → тесты → `stage/<что>` → PR (сборка CI) → сверка blob sha → запись в `docs/PROJECT-STATUS.md`; squash в `feature/media-codecs` — по команде владельца.

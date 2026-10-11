@@ -17,7 +17,7 @@ html.dataset.osr="1";
 const up=new URLSearchParams(location.search).get("dir")==="up";if(up)html.dataset.dir="up";
 const css=`
 html[data-osr]{--u:calc(100vh / 132)}
-html[data-osr],html[data-osr] body,html[data-osr] body.session-banner,html[data-osr] body.session-sheet{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;margin:0;overflow:hidden}
+html[data-osr],html[data-osr] body,html[data-osr] body.session-banner,html[data-osr] body.session-sheet{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;margin:0;overflow:hidden;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 html[data-osr] #rooted-design-background{display:none!important}
 html[data-osr] .osr-stage{position:fixed;left:calc(var(--u) * 8);right:calc(var(--u) * 8);top:calc(var(--u) * 8);height:calc(var(--u) * 68);pointer-events:none}
 html[data-osr] .osr-stage.live{pointer-events:auto}
