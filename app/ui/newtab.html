@@ -996,7 +996,7 @@
   // AI-CHAT-STYLES-PLAN: «Вид ИИ-чата» and chat feature switches (storage.cc validates).
   const AI_STYLES = ["base", "glass", "cosmos", "paper", "graphite", "studio", "neon", "editorial"];
   const AI_QUICK = ["summary", "translate", "find", "compare", "look", "explain", "skills"];
-  let prefs = { displayName: "", motion: "macos", aiChatStyle: "base", aiSmoothText: true, aiFollowups: true, aiQuickActions: ["summary", "translate", "find", "compare"], aiVoiceReview: false, aiVoiceModel: "small", aiVoiceLang: "auto" };
+  let prefs = { displayName: "", motion: "genie", aiChatStyle: "base", aiMotion: "auto", aiSmoothText: true, aiFollowups: true, aiQuickActions: ["summary", "translate", "find", "compare"], aiVoiceReview: false, aiVoiceModel: "small", aiVoiceLang: "auto" };
   try {
     Object.assign(prefs, JSON.parse(localStorage.getItem(key) || "{}"));
   } catch {}
@@ -1008,10 +1008,12 @@
       displayName: String(v.displayName || "")
         .replace(/[\u0000-\u001f]/g, "")
         .slice(0, 80),
-      motion: ["macos", "fade", "slide", "none"].includes(v.motion)
+      // 8.9.10.13: genie | fade | slide | none (old macos / unknown -> genie).
+      motion: ["genie", "fade", "slide", "none"].includes(v.motion)
         ? v.motion
-        : "macos",
+        : "genie",
       aiChatStyle: AI_STYLES.includes(v.aiChatStyle) ? v.aiChatStyle : "base",
+      aiMotion: ["auto", "curtain", "genie", "slide", "spring", "jelly", "depth", "drift", "fade"].includes(v.aiMotion) ? v.aiMotion : "auto",
       aiSmoothText: !(v.aiSmoothText === "0" || v.aiSmoothText === false),
       aiFollowups: !(v.aiFollowups === "0" || v.aiFollowups === false),
       aiQuickActions: (() => {
@@ -1054,7 +1056,8 @@
     let configured = null;
     if (!["menu", "ai", "session", "downloadsPopup", "shieldsPopup"].includes(scope)) return { mode: "none", duration: 0, easing: "linear", keyframes: "" };
     try { configured = window.RootedDesign?.get?.().scopes?.[scope]?.panelMotion || null; } catch {}
-    const mode = configured?.mode && configured.mode !== "inherit" ? configured.mode : prefs.motion;
+    const picked = configured?.mode && configured.mode !== "inherit" ? configured.mode : prefs.motion;
+    const mode = picked === "genie" ? "macos" : picked;  // web fallback frames for the native genie
     const surfaceDefault = scope === "session" ? 360 : scope === "menu" ? 240 : scope.endsWith("Popup") ? 220 : null;
     const defaults = { macos: 980, spring: 900, slide: 720, fade: 620, softScale: 820, drift: 900, elastic: 1050, none: 0, custom: 980 };
     return { mode: mode || "macos", duration: Math.max(0, Math.min(3000, Number(configured?.duration ?? surfaceDefault ?? defaults[mode] ?? 560))), easing: String(configured?.easing || "cubic-bezier(.22,1,.36,1)"), keyframes: String(configured?.keyframes || "") };

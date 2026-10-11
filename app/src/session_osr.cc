@@ -1,383 +1,190 @@
 #include "session_osr.h"
 
-#include <dwmapi.h>
-
 #include <algorithm>
-#include <chrono>
 #include <cmath>
-#include <cstring>
-#include <filesystem>
+#include <utility>
 
-namespace {
-constexpr wchar_t kClass[] = L"RootedSessionOsr";
-constexpr UINT kBeginFrame = WM_APP + 0x51;
-bool g_osr_enabled = false;
-}  // namespace
-
-bool RootedSessionOsrDecide(const std::wstring& data_dir) {
-  std::error_code ec;
-  g_osr_enabled = !std::filesystem::exists(std::filesystem::path(data_dir) / L"session-osr-off", ec);
-  return g_osr_enabled;
-}
-bool RootedSessionOsrEnabled() { return g_osr_enabled; }
+using rooted::osr::Effect;
+using rooted::osr::Rect;
 
 CefRefPtr<RootedSessionOsr> RootedSessionOsr::Create(HWND parent) {
-  if (!g_osr_enabled || !parent) return nullptr;
-  static ATOM atom = 0;
-  if (!atom) {
-    WNDCLASSEXW wc{};
-    wc.cbSize = sizeof(wc);
-    wc.lpfnWndProc = &RootedSessionOsr::WndProc;
-    wc.hInstance = ::GetModuleHandleW(nullptr);
-    wc.hCursor = ::LoadCursorW(nullptr, IDC_ARROW);
-    wc.lpszClassName = kClass;
-    atom = ::RegisterClassExW(&wc);
-    if (!atom) return nullptr;
-  }
+  if (!RootedOsrFeature("session") || !parent) return nullptr;
   CefRefPtr<RootedSessionOsr> osr = new RootedSessionOsr(parent);
-  // Layered CHILD window (Windows 8+, rooted.manifest declares Windows 10):
-  // it moves, minimizes and stacks with the browser window like the old
-  // strip, and DWM blends its per-pixel alpha over the page below.
-  osr->hwnd_ = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_NOPARENTNOTIFY, kClass, L"", WS_CHILD | WS_CLIPSIBLINGS,
-                                 0, 0, 1, 1, parent, nullptr, ::GetModuleHandleW(nullptr), nullptr);
-  if (!osr->hwnd_) return nullptr;
-  ::SetWindowLongPtrW(osr->hwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(osr.get()));
-  try {
-    osr->pacer_ = std::thread([raw = osr.get()] { raw->PacerLoop(); });
-  } catch (...) {
-    ::DestroyWindow(osr->hwnd_);
-    osr->hwnd_ = nullptr;
+  if (!osr->CreateWindowNow()) {
+    RootedOsrLog("session: window failed, windowed strip");
     return nullptr;
   }
   return osr;
 }
 
-RootedSessionOsr::RootedSessionOsr(HWND parent) : parent_(parent) {}
+RootedSessionOsr::RootedSessionOsr(HWND parent) : RootedOsrSurface(parent, Options{false, true}) {}
 
-RootedSessionOsr::~RootedSessionOsr() {
-  {
-    std::lock_guard<std::mutex> l(lock_);
-    quit_ = true;
-    frames_ = false;
-  }
-  wake_.notify_one();
-  if (pacer_.joinable()) pacer_.join();
-  ReleaseBitmap();
-  if (hwnd_ && ::IsWindow(hwnd_)) {
-    ::SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
-    ::DestroyWindow(hwnd_);
-  }
-}
-
-int RootedSessionOsr::FrameRate() const {
-  HDC dc = ::GetDC(parent_);
-  int hz = dc ? ::GetDeviceCaps(dc, VREFRESH) : 60;
-  if (dc) ::ReleaseDC(parent_, dc);
-  if (hz <= 1) hz = 60;  // 0/1 = "hardware default"
-  return (std::clamp)(hz, 30, 240);
-}
-
-void RootedSessionOsr::Attach(CefRefPtr<CefBrowser> browser) {
-  browser_ = browser;
-  StartFrames();
-}
-
-void RootedSessionOsr::Detach() {
-  StopFrames();
-  {
-    std::lock_guard<std::mutex> l(lock_);
-    quit_ = true;
-  }
-  wake_.notify_one();
-  if (pacer_.joinable()) pacer_.join();
-  browser_ = nullptr;
-  if (hwnd_ && ::IsWindow(hwnd_)) {
-    ::SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
-    ::DestroyWindow(hwnd_);
-  }
-  hwnd_ = nullptr;
-  ReleaseBitmap();
-}
-
-double RootedSessionOsr::Scale() const {
-  const UINT dpi = parent_ ? ::GetDpiForWindow(parent_) : 96;
-  return (dpi ? dpi : 96) / 96.0;
-}
-
-void RootedSessionOsr::SetBounds(int x, int y, int width, int height) {
-  if (!hwnd_) return;
-  width = (std::max)(1, width);
-  height = (std::max)(1, height);
-  const double scale = Scale();
-  const bool resized = width != width_ || height != height_;
-  const bool rescaled = std::abs(scale - scale_) > 1e-6;
-  width_ = width;
-  height_ = height;
-  scale_ = scale;
-  ::SetWindowPos(hwnd_, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
-  if (browser_) {
-    if (rescaled) browser_->GetHost()->NotifyScreenInfoChanged();
-    if (resized || rescaled) browser_->GetHost()->WasResized();
-  }
+void RootedSessionOsr::SetBounds(const CefRect& output, const CefRect& bar, bool up) {
+  if (!hwnd()) return;
+  const int w = (std::max)(1, output.width), h = (std::max)(1, output.height);
+  SetOutput(RECT{output.x, output.y, output.x + w, output.y + h}, RECT{0, 0, w, h});
+  // The bar takes input; the glow / seam margins around it pass clicks to the page.
+  RECT hit{bar.x - output.x, bar.y - output.y, bar.x - output.x + bar.width, bar.y - output.y + bar.height};
+  RECT all{0, 0, w, h};
+  if (!::IntersectRect(&hit, &hit, &all)) hit = all;
+  bar_ = hit;
+  up_ = up;
+  SetHitRect(hit);
 }
 
 void RootedSessionOsr::Show(bool show) {
-  if (!hwnd_) return;
+  if (!hwnd()) return;
   if (show) {
-    StartFrames();
-    if (!shown_) {
-      shown_ = true;
-      if (browser_) {
-        browser_->GetHost()->WasHidden(false);
-        browser_->GetHost()->Invalidate(PET_VIEW);
-      }
-    }
-    ::ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-  } else {
-    ::ShowWindow(hwnd_, SW_HIDE);
-    if (shown_) {
-      shown_ = false;
-      StopFrames();
-      // Idle while hidden: no begin frames, no renderer work. The last
-      // bitmap is the fully transparent end of the hide motion, so the next
-      // ShowWindow never flashes the old strip.
-      if (browser_) browser_->GetHost()->WasHidden(true);
-    }
+    SetHidden(false);  // begin frames + WasHidden(false) + Invalidate
+    ShowWindowNow(true);
+    return;
   }
+  moving_ = pending_ = false;
+  on_hidden_ = nullptr;
+  u_ = from_ = target_ = 1;
+  fresh_ = true;  // the next Animate(show) opens from 0
+  SetTicking(false);
+  SetInputEnabled(true);
+  ShowWindowNow(false);
+  // Idle while hidden: no begin frames, no renderer work. The last frame is
+  // the fully transparent end of the hide motion, so the next show never
+  // flashes the old strip.
+  SetHidden(true);
 }
 
-void RootedSessionOsr::Raise() {
-  if (hwnd_) ::SetWindowPos(hwnd_, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+void RootedSessionOsr::PresentLive() {
+  // The page draws everything at rest (shape, glow, its own motion).
+  if (frame().empty() || frame_w() <= 0 || frame_h() <= 0) return;
+  live_.w = frame_w();
+  live_.h = frame_h();
+  live_.px = frame();
+  Present(live_);
 }
 
-void RootedSessionOsr::StartFrames() {
-  {
-    std::lock_guard<std::mutex> l(lock_);
-    if (quit_) return;
-    frames_ = true;
+void RootedSessionOsr::PresentMotion() {
+  const Rect full{0, 0, static_cast<double>(snap_.image().w), static_cast<double>(snap_.image().h)};
+  if (out_.w != snap_.image().w || out_.h != snap_.image().h) out_.Resize(snap_.image().w, snap_.image().h);
+  rooted::osr::Scene s;
+  s.scale = Scale();
+  s.R = full;
+  s.inner = Rect{static_cast<double>(bar_.left), static_cast<double>(bar_.top), static_cast<double>(bar_.right - bar_.left),
+                 static_cast<double>(bar_.bottom - bar_.top)};
+  // Anchor: the toolbar edge the strip hangs from (above it, or below with dir=up).
+  s.A = up_ ? Rect{s.inner.x, s.inner.bottom() + 1, s.inner.w, 1} : Rect{s.inner.x, s.inner.y - 2, s.inner.w, 1};
+  s.dir = up_ ? rooted::osr::Dir::kUp : rooted::osr::Dir::kDown;
+  s.stage_w = full.w;
+  s.stage_h = full.h;
+  s.scrim = 0;
+  s.custom = timing_.custom.get();
+  rooted::osr::Render(effect_, false, snap_, s, u_, out_);
+  Present(out_);
+}
+
+void RootedSessionOsr::StartMotion() {
+  pending_ = false;
+  const double ms = target_ > 0 ? timing_.open_ms : timing_.close_ms;
+  if (frame().empty() || effect_ == Effect::kNone || ms <= 0) {
+    u_ = target_;
+    Finish();
+    return;
   }
-  wake_.notify_one();
+  rooted::osr::Image shot;
+  shot.w = frame_w();
+  shot.h = frame_h();
+  shot.px = frame();
+  snap_.Set(std::move(shot));
+  from_ = u_;
+  duration_ = (std::max)(1.0, ms * std::fabs(target_ - u_));
+  started_ = std::chrono::steady_clock::now();
+  moving_ = true;
+  SetInputEnabled(false);
+  SetTicking(true);
+  PresentMotion();
+  ShowWindowNow(true);
 }
 
-void RootedSessionOsr::StopFrames() {
-  std::lock_guard<std::mutex> l(lock_);
-  frames_ = false;
-}
-
-void RootedSessionOsr::PacerLoop() {
-  using Clock = std::chrono::steady_clock;
-  for (;;) {
-    {
-      std::unique_lock<std::mutex> l(lock_);
-      wake_.wait(l, [this] { return frames_ || quit_; });
-      if (quit_) return;
-    }
-    const auto before = Clock::now();
-    if (FAILED(::DwmFlush())) ::Sleep(15);
-    if (Clock::now() - before < std::chrono::milliseconds(3)) ::Sleep(4);  // never spin
-    bool post = false;
-    HWND target = nullptr;
-    {
-      std::lock_guard<std::mutex> l(lock_);
-      post = frames_ && !quit_;
-      target = hwnd_;
-    }
-    if (post && target && !queued_.exchange(true) && !::PostMessageW(target, kBeginFrame, 0, 0)) queued_ = false;
-  }
-}
-
-void RootedSessionOsr::GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) {
-  const double scale = scale_ > 0 ? scale_ : 1.0;
-  rect = CefRect(0, 0, (std::max)(1, static_cast<int>(std::ceil(width_ / scale))),
-                 (std::max)(1, static_cast<int>(std::ceil(height_ / scale))));
-}
-
-bool RootedSessionOsr::GetScreenInfo(CefRefPtr<CefBrowser> browser, CefScreenInfo& info) {
-  CefRect view;
-  GetViewRect(browser, view);
-  info.device_scale_factor = static_cast<float>(scale_ > 0 ? scale_ : 1.0);
-  info.depth = 24;
-  info.depth_per_component = 8;
-  info.is_monochrome = false;
-  info.rect = view;
-  info.available_rect = view;
-  return true;
-}
-
-bool RootedSessionOsr::GetScreenPoint(CefRefPtr<CefBrowser>, int view_x, int view_y, int& screen_x, int& screen_y) {
-  if (!hwnd_) return false;
-  POINT p{static_cast<LONG>(std::lround(view_x * scale_)), static_cast<LONG>(std::lround(view_y * scale_))};
-  ::ClientToScreen(hwnd_, &p);
-  screen_x = p.x;
-  screen_y = p.y;
-  return true;
-}
-
-void RootedSessionOsr::ReleaseBitmap() {
-  if (memory_dc_) {
-    if (old_bitmap_) ::SelectObject(memory_dc_, old_bitmap_);
-    ::DeleteDC(memory_dc_);
-  }
-  if (bitmap_) ::DeleteObject(bitmap_);
-  memory_dc_ = nullptr;
-  bitmap_ = old_bitmap_ = nullptr;
-  bits_ = nullptr;
-  bitmap_w_ = bitmap_h_ = 0;
-}
-
-void RootedSessionOsr::OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&, const void* buffer, int width, int height) {
-  if (type != PET_VIEW || !hwnd_ || !buffer || width <= 0 || height <= 0) return;
-  if (width != bitmap_w_ || height != bitmap_h_ || !bits_) {
-    ReleaseBitmap();
-    BITMAPINFO bi{};
-    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biWidth = width;
-    bi.bmiHeader.biHeight = -height;  // top-down, same row order as CEF
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    bi.bmiHeader.biCompression = BI_RGB;
-    HDC screen = ::GetDC(nullptr);
-    memory_dc_ = ::CreateCompatibleDC(screen);
-    bitmap_ = ::CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits_, nullptr, 0);
-    ::ReleaseDC(nullptr, screen);
-    if (!memory_dc_ || !bitmap_ || !bits_) {
-      ReleaseBitmap();
+void RootedSessionOsr::Animate(bool show, Effect effect, rooted::osr::Timing timing, std::function<void()> on_hidden) {
+  if (!hwnd()) return;
+  effect_ = effect;
+  timing_ = std::move(timing);
+  if (!show) on_hidden_ = std::move(on_hidden);
+  const double target = show ? 1.0 : 0.0;
+  if (show) {
+    SetHidden(false);
+    if (fresh_ && !moving_ && !pending_) u_ = 0;  // a fresh open (after Show(false))
+    fresh_ = false;
+    target_ = 1;
+    if (!moving_) {
+      // The page was told to jump to rest; wait for that frame (≤ 1 frame, safety in OnTick).
+      pending_ = true;
+      open_serial_ = frame_serial();
+      pending_since_ = std::chrono::steady_clock::now();
+      SetTicking(true);
       return;
     }
-    old_bitmap_ = static_cast<HBITMAP>(::SelectObject(memory_dc_, bitmap_));
-    bitmap_w_ = width;
-    bitmap_h_ = height;
+    StartMotion();
+    return;
   }
-  // CEF hands out premultiplied BGRA, which is exactly what ULW_ALPHA wants.
-  std::memcpy(bits_, buffer, static_cast<size_t>(width) * height * 4);
-  SIZE size{width, height};
-  POINT source{0, 0};
-  BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-  ::UpdateLayeredWindow(hwnd_, nullptr, nullptr, &size, memory_dc_, &source, 0, &blend, ULW_ALPHA);
-}
-
-bool RootedSessionOsr::OnCursorChange(CefRefPtr<CefBrowser>, CefCursorHandle cursor, cef_cursor_type_t, const CefCursorInfo&) {
-  cursor_ = cursor;
-  if (hwnd_) {
-    POINT p{};
-    ::GetCursorPos(&p);
-    if (::WindowFromPoint(p) == hwnd_) ::SetCursor(cursor_);
+  target_ = target;
+  if (pending_) {  // hidden before it ever appeared
+    pending_ = false;
+    u_ = 0;
+    Finish();
+    return;
   }
-  return true;
+  StartMotion();  // from rest: the current frame is frozen
 }
 
-int RootedSessionOsr::Modifiers() const {
-  int m = 0;
-  if (::GetKeyState(VK_SHIFT) & 0x8000) m |= EVENTFLAG_SHIFT_DOWN;
-  if (::GetKeyState(VK_CONTROL) & 0x8000) m |= EVENTFLAG_CONTROL_DOWN;
-  if (::GetKeyState(VK_MENU) & 0x8000) m |= EVENTFLAG_ALT_DOWN;
-  if (::GetKeyState(VK_LBUTTON) & 0x8000) m |= EVENTFLAG_LEFT_MOUSE_BUTTON;
-  if (::GetKeyState(VK_RBUTTON) & 0x8000) m |= EVENTFLAG_RIGHT_MOUSE_BUTTON;
-  return m;
-}
-
-void RootedSessionOsr::Mouse(UINT message, LPARAM lparam) {
-  if (!browser_) return;
-  auto host = browser_->GetHost();
-  CefMouseEvent e;
-  const double scale = scale_ > 0 ? scale_ : 1.0;
-  e.x = static_cast<int>(std::floor(static_cast<short>(LOWORD(lparam)) / scale));
-  e.y = static_cast<int>(std::floor(static_cast<short>(HIWORD(lparam)) / scale));
-  e.modifiers = Modifiers();
-  switch (message) {
-    case WM_MOUSEMOVE:
-      if (!tracking_) {
-        TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, hwnd_, 0};
-        tracking_ = ::TrackMouseEvent(&t) != FALSE;
-      }
-      host->SendMouseMoveEvent(e, false);
-      break;
-    case WM_MOUSELEAVE:
-      tracking_ = false;
-      host->SendMouseMoveEvent(e, true);
-      break;
-    case WM_LBUTTONDOWN:
-      ::SetCapture(hwnd_);
-      mouse_down_ = true;
-      if (::GetFocus() != hwnd_) ::SetFocus(hwnd_);
-      host->SendMouseClickEvent(e, MBT_LEFT, false, 1);
-      break;
-    case WM_LBUTTONUP:
-      if (mouse_down_) ::ReleaseCapture();
-      mouse_down_ = false;
-      host->SendMouseClickEvent(e, MBT_LEFT, true, 1);
-      break;
-    default:
-      break;
+void RootedSessionOsr::Finish() {
+  moving_ = false;
+  SetTicking(false);
+  if (u_ >= 1) {
+    SetInputEnabled(true);
+    PresentLive();
+    ShowWindowNow(true);
+    return;
   }
+  // Leave a transparent last frame for the next ShowWindow.
+  if (!snap_.Empty()) {
+    out_.Resize(snap_.image().w, snap_.image().h);
+    Present(out_);
+  }
+  auto done = std::move(on_hidden_);
+  on_hidden_ = nullptr;
+  if (done) done();
 }
 
-LRESULT CALLBACK RootedSessionOsr::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
-  auto* self = reinterpret_cast<RootedSessionOsr*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-  if (self && self->hwnd_ == hwnd) return self->Handle(message, wparam, lparam);
-  return ::DefWindowProcW(hwnd, message, wparam, lparam);
+void RootedSessionOsr::OnFrame() {
+  if (pending_) {
+    if (frame_serial() > open_serial_) StartMotion();
+    return;
+  }
+  if (!moving_ && u_ >= 1) PresentLive();  // live page (its own orb motion, or at rest)
 }
 
-LRESULT RootedSessionOsr::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
-  switch (message) {
-    case kBeginFrame:
-      queued_ = false;
-      if (browser_) browser_->GetHost()->SendExternalBeginFrame();
-      return 0;
-    case WM_ERASEBKGND:
-      return 1;
-    case WM_PAINT: {
-      PAINTSTRUCT ps;
-      ::BeginPaint(hwnd_, &ps);
-      ::EndPaint(hwnd_, &ps);
-      return 0;
+void RootedSessionOsr::OnTick() {
+  const auto now = std::chrono::steady_clock::now();
+  if (pending_) {
+    const double waited = std::chrono::duration<double, std::milli>(now - pending_since_).count();
+    if (waited > 150 && !frame().empty()) StartMotion();  // nothing repainted: the last frame is current
+    else if (waited > 1000) {
+      RootedOsrLog("session: no frame in 1 s");
+      pending_ = false;
+      u_ = target_;
+      Finish();
     }
-    case WM_SETCURSOR:
-      if (LOWORD(lparam) == HTCLIENT && cursor_) {
-        ::SetCursor(cursor_);
-        return TRUE;
-      }
-      break;
-    case WM_MOUSEMOVE:
-    case WM_MOUSELEAVE:
-    case WM_LBUTTONDOWN:
-    case WM_LBUTTONUP:
-      Mouse(message, lparam);
-      return 0;
-    case WM_CAPTURECHANGED:
-      mouse_down_ = false;
-      break;
-    case WM_SETFOCUS:
-      if (browser_) browser_->GetHost()->SetFocus(true);
-      return 0;
-    case WM_KILLFOCUS:
-      if (browser_) browser_->GetHost()->SetFocus(false);
-      return 0;
-    case WM_GETDLGCODE:
-      return DLGC_WANTALLKEYS | DLGC_WANTCHARS;
-    case WM_KEYDOWN:
-    case WM_KEYUP:
-    case WM_SYSKEYDOWN:
-    case WM_SYSKEYUP:
-    case WM_CHAR:
-    case WM_SYSCHAR: {
-      if (!browser_) break;
-      CefKeyEvent e;
-      e.windows_key_code = static_cast<int>(wparam);
-      e.native_key_code = static_cast<int>(lparam);
-      e.is_system_key = message == WM_SYSCHAR || message == WM_SYSKEYDOWN || message == WM_SYSKEYUP;
-      e.type = (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) ? KEYEVENT_RAWKEYDOWN
-               : (message == WM_KEYUP || message == WM_SYSKEYUP)   ? KEYEVENT_KEYUP
-                                                                   : KEYEVENT_CHAR;
-      e.modifiers = Modifiers();
-      if (lparam & (1 << 24)) e.modifiers |= EVENTFLAG_IS_KEY_PAD;
-      browser_->GetHost()->SendKeyEvent(e);
-      // Alt+F4 and friends must still reach the browser window.
-      if (e.is_system_key) break;
-      return 0;
-    }
-    default:
-      break;
+    return;
   }
-  return ::DefWindowProcW(hwnd_, message, wparam, lparam);
+  if (!moving_) {
+    SetTicking(false);
+    return;
+  }
+  const double k = rooted::osr::Clamp01(std::chrono::duration<double, std::milli>(now - started_).count() / duration_);
+  u_ = from_ + (target_ - from_) * k;
+  if (k >= 1) {
+    u_ = target_;
+    Finish();
+    return;
+  }
+  PresentMotion();
 }

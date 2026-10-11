@@ -12,6 +12,8 @@
 #include <deque>
 #include "import_wizard.h"
 #include "session_osr.h"
+#include "osr_popup.h"
+#include "osr_ai.h"
 
 #include "include/cef_app.h"
 #include "include/base/cef_bind.h"
@@ -278,9 +280,13 @@ class UiCommandHandler : public CefMessageRouterBrowserSide::Handler {
 // window that has more than one tab.
 class ConfirmClient : public CefClient, public CefLifeSpanHandler {
  public:
-  explicit ConfirmClient(RootedShell* shell) : shell_(shell) {}
+  // 8.9.10.13: osr != null -> off-screen confirm (osr_popup.cc).
+  explicit ConfirmClient(RootedShell* shell, CefRefPtr<RootedOsrSurface> osr = nullptr) : shell_(shell), osr_(osr) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefRenderHandler> GetRenderHandler() override { return osr_.get(); }
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return osr_.get(); }
   ROOTED_UI_NO_NATIVE_POPUPS(shell_)
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
@@ -293,6 +299,7 @@ class ConfirmClient : public CefClient, public CefLifeSpanHandler {
 
  private:
   RootedShell* shell_;
+  CefRefPtr<RootedOsrSurface> osr_;
 
   IMPLEMENT_REFCOUNTING(ConfirmClient);
   DISALLOW_COPY_AND_ASSIGN(ConfirmClient);
@@ -326,13 +333,15 @@ class ErrorOverlayClient : public CefClient, public CefLifeSpanHandler, public C
 // whether to reopen tabs from the previous run.
 class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFocusHandler {
  public:
-  // 8.9.10.12: osr != null -> windowless strip (render/display handled by
-  // RootedSessionOsr); null -> the classic windowed strip.
+  // 8.9.10.12: osr != null -> windowless strip (render/display/context menu
+  // handled by RootedSessionOsr, a RootedOsrSurface); null -> the classic windowed strip.
   explicit SessionClient(RootedShell* shell, CefRefPtr<RootedSessionOsr> osr = nullptr) : shell_(shell), osr_(osr) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefRenderHandler> GetRenderHandler() override { return osr_.get(); }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
+  // 8.9.10.13: the shared OSR surface also drops the (windowless) context menu.
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return osr_.get(); }
   ROOTED_UI_NO_NATIVE_POPUPS(shell_)
   CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   bool OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) override {
@@ -360,9 +369,13 @@ class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFoc
 // opened from the ≡ button; the card sits top-right, backdrop closes it.
 class MenuClient : public CefClient, public CefLifeSpanHandler {
  public:
-  explicit MenuClient(RootedShell* shell) : shell_(shell) {}
+  // 8.9.10.13: osr != null -> off-screen menu (osr_popup.cc).
+  explicit MenuClient(RootedShell* shell, CefRefPtr<RootedOsrSurface> osr = nullptr) : shell_(shell), osr_(osr) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefRenderHandler> GetRenderHandler() override { return osr_.get(); }
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return osr_.get(); }
   ROOTED_UI_NO_NATIVE_POPUPS(shell_)
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
@@ -375,6 +388,7 @@ class MenuClient : public CefClient, public CefLifeSpanHandler {
 
  private:
   RootedShell* shell_;
+  CefRefPtr<RootedOsrSurface> osr_;
 
   IMPLEMENT_REFCOUNTING(MenuClient);
   DISALLOW_COPY_AND_ASSIGN(MenuClient);
@@ -703,6 +717,8 @@ class RootedShell {
   void ToggleAI();
   void SetAIVisible(bool visible);
   void BeginAIMotion(bool show);
+  bool BeginAISnapshotMotion(bool show);  // 8.9.10.13 OSR-PLAN stage 3
+  std::string AiSnapKey() const;
   void TickAIMotion();
   void SendAIMotionState();
   static void FinishHideAI(RootedShell* s,int serial);
@@ -719,6 +735,13 @@ class RootedShell {
   void AttachPanel(CefRefPtr<CefBrowser> browser, PanelKind kind);
   void ClosePanel(CefRefPtr<CefBrowser> browser, PanelKind kind);
   bool HandlePanelCommand(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefDictionaryValue>, CefRefPtr<CefMessageRouterBrowserSide::Callback>);
+  // 8.9.10.13 (OSR-PLAN §5.1): toolbar button rects reported by the chrome
+  // page with the toggle commands. 0 menu, 1 downloads, 2 shields, 3 AI, 4 close.
+  enum PopupAnchor { kAnchorMenu = 0, kAnchorDownloads, kAnchorShields, kAnchorAi, kAnchorClose, kAnchorCount };
+  void NotePopupAnchor(int which, CefRefPtr<CefDictionaryValue> d);
+  RECT PopupAnchorRect(int which, const CefRect& card) const;
+  rooted::osr::Effect PopupEffect(const char* scope, rooted::osr::Timing* timing) const;
+  void PlaceOsrPopup(CefRefPtr<RootedOsrPopup> popup, const CefRect& card, int which);
   bool IsAI(CefRefPtr<CefBrowser> b) const { return ai_browser_ && b->IsSame(ai_browser_); }
   void AiEvent(const std::string& s);
   // v8.9.3 — команда управления из Telegram. Доставляется панели ИИ; если панель
@@ -744,6 +767,31 @@ class RootedShell {
   int toolbar_motion_serial_=0;
   struct ToolbarAnim{double progress=0.0,from=0.0,to=0.0;ULONGLONG started=0;int duration=220;bool active=false;int clip[4]{-1,-1,-1,-1};};
   ToolbarAnim toolbar_anim_[2];  // [0] downloads, [1] shields
+  // 8.9.10.13: off-screen popups (null = windowed path / kill switch).
+  CefRefPtr<RootedOsrPopup> menu_osr_, downloads_osr_, shields_osr_, overlay_osr_;
+  // 8.9.10.13 (OSR-PLAN stage 3): AI snapshot stage, its cache and the rest rect.
+  CefRefPtr<RootedAiStage> ai_stage_;
+  bool ai_snap_hold_ = false;  // live AI window kept hidden under the opening snapshot
+  rooted::osr::Image ai_snap_image_;
+  RECT ai_snap_rect_{0, 0, 0, 0};
+  std::string ai_snap_key_;
+  RECT ai_rest_rect_{0, 0, 0, 0};
+  int ai_rest_radius_ = 0;
+  bool ai_rest_valid_ = false;
+  // No cached snapshot (first open, size/theme/design changed): the chat is
+  // laid out at rest with an empty window region while DevTools takes its
+  // picture (osr_ai.h RootedAiDevToolsShot), then the open plays from it.
+  bool ai_priming_ = false, ai_prime_capturing_ = false;
+  int ai_prime_serial_ = 0, ai_prime_radius_ = 0;
+  RECT ai_prime_rect_{0, 0, 0, 0};
+  std::string ai_prime_key_, ai_prime_failed_key_;
+  void BeginAiPrime(const std::string& key);
+  void AiPrimeStep(int serial);
+  void AiPrimeCapture(int serial);
+  void AiPrimeDone(int serial, bool ok, rooted::osr::Image image);
+  void CancelAiPrime();
+  RECT popup_anchor_[kAnchorCount]{};
+  bool popup_anchor_set_[kAnchorCount]{};
   std::vector<std::string> pending_ai_events_;
   int ai_width_=410;
   int ai_motion_serial_=0,menu_motion_serial_=0;
