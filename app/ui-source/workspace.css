@@ -6,7 +6,7 @@ body.menu .menu-item{min-width:0;min-height:43px;height:auto;grid-template-colum
 body.menu .menu-item span{min-width:0}
 body.menu .menu-item kbd{display:none}
 body.menu .menu-item:hover{background:var(--raised);transform:translateY(-1px)}
-body.menu .menu-item[data-act=settings],body.menu .menu-item[data-act=design]{background:var(--accent-soft)}
+/* 8.9.10.14 (owner): «Дизайн» и «Настройки» больше не выделены постоянным фоном акцента — все пункты одинаковые. */
 body.menu .menu-sep{grid-column:1/-1;margin:5px 2px;border-color:var(--line)}
 body.menu .menu-footer{margin-top:10px;padding:8px 0 0;border-top:1px solid var(--line)}
 body.menu .menu-footer .menu-item{width:100%;color:var(--muted)}
