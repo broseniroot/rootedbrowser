@@ -44,6 +44,46 @@
 
 Это закрывает «вызов любой функции, перехват любой функции, изменение любой логики» для всего, что браузер делает сам.
 
+### 2.1. Как это устроено в коде
+
+**Описание команды (C++).** `src/command_registry.h`:
+
+```cpp
+struct CommandSpec {
+  const char* id;          // "tabs.close", "page.historyList"
+  const char* permission;  // "tabs", "internal", …
+  uint32_t surfaces;       // Page | Module | Automation | Ai | Mcp | Hotkey | Menu
+  uint32_t flags;          // Interceptable | Replaceable | LoaderLocked | Async
+  const char* schema;      // ключ схемы в api/rooted-api.source.json
+};
+using Handler = std::function<void(CommandCall&)>; // call.params, call.Reply(json) / call.Fail(code,msg)
+#define ROOTED_COMMAND(var, spec, handler) static CommandReg var{spec, handler}
+```
+
+Каждый `.cc` регистрирует свои команды рядом с кодом (`ROOTED_COMMAND(kTabsClose, {...}, [](CommandCall& c){...})`). Статические объекты собираются в один реестр при старте; дубликат `id` — падение в debug и ошибка в тесте.
+
+**Единый путь вызова** `Registry::Invoke(id, params, caller)`, только UI-поток (с других потоков — `CefPostTask`):
+1. поиск `id` → нет: `unknown_command`;
+2. проверка поверхности и права вызывающего (страница `rooted://` / модуль / Automation / ИИ / MCP);
+3. валидация `params` по схеме;
+4. перехватчики `before` по приоритету: изменить параметры или отменить;
+5. `replace` (первый ответивший) **или** исходный обработчик;
+6. перехватчики `after`: изменить результат;
+7. события `command.called` / `command.done` и запись в журнал.
+
+Перехватчики модулей вызываются через уже существующий RPC к процессу модуля (асинхронно, с таймаутом; по таймауту или ошибке — исходное поведение и строка в журнале). Команды с `LoaderLocked` (загрузчик, включение/отключение модулей, права) перехватывать нельзя.
+
+**Переезд существующего кода.**
+- `UiCommandHandler::OnQuery` (`shell.cc`) и цепочки `if (cmd == …)` в `panels.cc`, `ai.cc`, `mcp.cc`, `chat_store.cc`, `shields.cc`, `voice_input.cc`, `ai_usage.cc`, `desktop_services.cc` (~166 команд) → регистрация; `OnQuery` оставляет только проверку `rooted://` и вызывает `Invoke`. Старые имена `cmd` — алиасы на новые `id`, страницы не ломаются.
+- Диспетчеры API (`RootedModulesRpc`, `RootedModuleV2Rpc`, `DispatchOnUi`/`HandleRequest`, `MemoryCall`, инструменты ИИ) → тот же реестр; методы `rooted-api.source.json` становятся описаниями команд.
+- Миграция по файлам, один файл — один коммит; до конца миграции старые цепочки и реестр работают параллельно (сначала реестр, потом старый `if`).
+
+**Правило «новое — только через реестр» и CI.** Расширяется `app/ui-source/api_contract.py` (уже сверяет диспетчеры с `rooted-api.source.json` в обе стороны):
+- **запрет строкового диспетчинга:** токенизатор ищет во всех `src/*.cc` сравнения `cmd == "…"`, `method == "…"`, `op == "…"` и `rfind("…", 0)` по имени команды вне `command_registry.cc` → ошибка сборки с файлом и строкой. Временный список исключений `api/dispatch-allowlist.json` только уменьшается (тест падает, если в нём есть уже переехавшая команда);
+- **реестр ↔ контракт:** каждый `ROOTED_COMMAND` есть в `rooted-api.source.json` (схема, право, описание для справки/ИИ) и наоборот;
+- **офлайн-тест цепочки** (`g++`, как `osr_motion_offline`): before/replace/after, приоритеты, отмена, таймаут, `LoaderLocked`, алиасы;
+- генерация из реестра: каталог команд, `MODULE-API.md`, темы справки, инструменты ИИ и MCP — нельзя добавить функцию, которую не видят модули и ИИ.
+
 ## 3. Нативные окна и оболочка
 
 **3.1 Геометрия окон (пример владельца: меню на весь экран).** Design API `scopes.<окно>.window` + метод `windows.place`:
