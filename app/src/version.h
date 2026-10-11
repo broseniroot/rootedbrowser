@@ -3,6 +3,7 @@
 // Single source of the product version (docs/INSTALLER-PLAN.md §10).
 // rooted.rc (VERSIONINFO), the profile marker, the settings page and
 // tools/stage_installer.py all read these macros. Bump only here.
+// CI: installer.yml runs on PRs only when this file, installer/** or tools/** change.
 // Include guard instead of #pragma once: rc.exe also preprocesses this file.
 #define ROOTED_VERSION_MAJOR 8
 #define ROOTED_VERSION_MINOR 9
