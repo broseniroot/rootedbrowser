@@ -1689,3 +1689,9 @@ body.toolbar-popup-hidden>:not(#rooted-design-background){opacity:0}
    corners. The window itself is now rounded by its region (shell.cc
    RootedRevealClip, AI-card corners), so the card fills it edge to edge. */
 body[data-page="menu"] .popup-body{border-radius:0!important;box-shadow:none!important}
+/* 8.9.10.18 (owner: «у меню всё ещё пиксельная обводка», not the Design one):
+   the base .popup rule gives <body class="popup menu"> a 1px var(--line)
+   border; the ☰ menu fills its rounded window edge to edge, so that border
+   showed as a hairline around the card. Same clean edge as shields/downloads;
+   shape.popupBorder brings an outline back on purpose. */
+body[data-page="menu"]{border:0!important}

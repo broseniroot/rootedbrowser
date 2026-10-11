@@ -1689,6 +1689,12 @@ body.toolbar-popup-hidden>:not(#rooted-design-background){opacity:0}
    corners. The window itself is now rounded by its region (shell.cc
    RootedRevealClip, AI-card corners), so the card fills it edge to edge. */
 body[data-page="menu"] .popup-body{border-radius:0!important;box-shadow:none!important}
+/* 8.9.10.18 (owner: «у меню всё ещё пиксельная обводка», not the Design one):
+   the base .popup rule gives <body class="popup menu"> a 1px var(--line)
+   border; the ☰ menu fills its rounded window edge to edge, so that border
+   showed as a hairline around the card. Same clean edge as shields/downloads;
+   shape.popupBorder brings an outline back on purpose. */
+body[data-page="menu"]{border:0!important}
 
 /* V6.1 notifications: same palette and geometry as the rest of Settings. */
 .notification-settings{padding:0}.notify-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin:0 0 20px}.notify-intro h3{font-size:22px;font-weight:550;line-height:1.35;letter-spacing:-.025em;margin:0 0 8px}.notify-intro p{font-size:14px;line-height:1.65;margin:0;color:var(--muted);max-width:520px}.notify-private{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;white-space:nowrap;padding:6px 8px;flex:none}
