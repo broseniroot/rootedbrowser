@@ -1,4 +1,5 @@
 #include "osr_motion.h"
+#include "osr_shader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -539,6 +540,24 @@ void RenderCustom(const Source& src, const Scene& sc, double u, Image& out) {
   if (sc.scrim > 0) FillScrim(out, sc.scrim * (1 - k));
   double m[6];
   CustomMatrixAt(*sc.custom, k, sc.inner, sc.scale, m);
+  if (sc.custom->shader) {
+    // 8.9.10.16: RSL program; the keyframe matrix (if any) maps output -> rest.
+    Affine inv;
+    if (!Affine{m[0], m[1], m[2], m[3], m[4], m[5]}.Invert(&inv)) return;
+    const double iv[6] = {inv.a, inv.b, inv.c, inv.d, inv.e, inv.f};
+    ShaderFrame f;
+    f.u = u;
+    f.e = sc.custom->easing.At(u);
+    f.dur_ms = sc.custom->duration_ms;
+    f.scale = sc.scale;
+    f.ax = sc.inner.w > 0 ? (sc.A.cx() - sc.inner.x) / sc.inner.w : .5;
+    f.ay = sc.inner.h > 0 ? (sc.A.cy() - sc.inner.y) / sc.inner.h : 0;
+    f.dir = static_cast<int>(sc.dir);
+    f.opacity = CustomOpacityAt(*sc.custom, k);
+    f.inverse = iv;
+    RenderShader(*sc.custom->shader, src, sc.R, sc.inner, f, out);
+    return;
+  }
   DrawAffine(out, src, sc.R, Affine{m[0], m[1], m[2], m[3], m[4], m[5]}, CustomOpacityAt(*sc.custom, k), NoMask{});
 }
 
@@ -1750,7 +1769,42 @@ Rect CustomExtent(const CustomMotion& m, const Rect& R, const Rect& inner, doubl
       x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x); y1 = std::max(y1, y);
     }
   }
+  if (m.shader && m.shader->overflow_css > 0) {
+    const double o = m.shader->overflow_css * scale;
+    x0 -= o; y0 -= o; x1 += o; y1 += o;
+  }
   return Rect{x0, y0, x1 - x0, y1 - y0};
+}
+
+bool ParseCustomEffect(const std::string& keyframes, const std::string& easing, const std::string& shader, double mesh_css,
+                       double overflow_css, CustomMotion* out, std::string* error, std::string* warning) {
+  CustomMotion m;
+  std::string why;
+  const bool has_frames = Trim(StripComments(keyframes)).size() > 0;
+  bool frames_ok = false;
+  if (has_frames) frames_ok = ParseCustomMotion(keyframes, easing, &m, &why);
+  if (!frames_ok) {
+    m = CustomMotion{};
+    if (easing.empty() || !ParseEasing(easing, &m.easing)) ParseEasing("cubic-bezier(.22,1,.36,1)", &m.easing);
+  }
+  std::string shader_error;
+  bool shader_ok = false;
+  if (!Trim(shader).empty()) {
+    auto program = std::make_shared<ShaderProgram>();
+    program->mesh_css = std::isfinite(mesh_css) ? std::max(0.0, std::min(256.0, mesh_css)) : 8;
+    program->overflow_css = std::isfinite(overflow_css) ? std::max(0.0, std::min(4000.0, overflow_css)) : 0;
+    if (CompileShader(shader, program.get(), &shader_error)) {
+      m.shader = program;
+      shader_ok = true;
+    }
+  }
+  if (!frames_ok && !shader_ok) {
+    if (error) *error = !shader_error.empty() ? (has_frames ? why + "; " + shader_error : shader_error) : has_frames ? why : "keyframes: empty";
+    return false;
+  }
+  if (warning) *warning = !shader_error.empty() ? shader_error + " (keyframes only)" : (has_frames && !frames_ok ? why + " (shader only)" : "");
+  if (out) *out = std::move(m);
+  return true;
 }
 
 }  // namespace osr
