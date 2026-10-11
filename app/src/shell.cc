@@ -1701,7 +1701,7 @@ void RootedShell::FinishSessionHide(int serial){
 }
 void RootedShell::PositionSessionWindow(){
   if(!session_browser_||!main_window_)return;
-  if(session_osr_){const CefRect o=SessionOsrRect();session_osr_->SetBounds(o.x,o.y,o.width,o.height);return;}
+  if(session_osr_){const CefRect o=SessionOsrRect();session_osr_->SetBounds(o,SessionRect(),RootedDesignCurrentGeometry().tabs_position=="bottom");return;}
   const auto r=SessionRect();const auto hwnd=session_browser_->GetHost()->GetWindowHandle();
   // The native child owns the slide: Chromium cannot move its own window, and
   // an opaque child parked at the final rect kept painting a dark card after
@@ -1732,26 +1732,44 @@ void RootedShell::BeginSessionMotion(bool show){
   }
   if(MotionDelay()==0)session_motion_duration_=0;
   if(session_osr_){
-    // 8.9.10.12 OSR: the page (session.html ?osr=1) runs the whole motion —
+    // 8.9.10.12 OSR: the page (session.html ?osr=1) runs its own motion —
     // orb -> strip -> content and back — on Chromium's compositor, paced by
-    // vsync (RootedSessionOsr). Native side: no region, no timer; the window
-    // stays at its full rect and is hidden when the page says it is done.
-    const bool instant=session_motion_duration_==0;
+    // vsync. 8.9.10.13: the same effect API as the popups (PopupEffect
+    // "session": setting «Анимация панелей и меню» + scopes.session.panelMotion):
+    // genie (default) = that orb motion, its duration scaled by
+    // panelMotion.duration; fade / slide / custom keyframes = the native
+    // engine on the frozen strip (RootedSessionOsr::Animate); none = instant.
+    rooted::osr::Timing timing;const auto effect=PopupEffect("session",&timing);
+    const bool instant=effect==rooted::osr::Effect::kNone||MotionDelay()==0;
+    const bool native=!instant&&effect!=rooted::osr::Effect::kGenie;
+    int orb_ms=0;  // 0 = the demo's timeline (open 900 / close 940 ms)
+    if(motion&&(motion->GetType("duration")==VTYPE_INT||motion->GetType("duration")==VTYPE_DOUBLE))
+      orb_ms=(std::max)(0,(std::min)(3000,static_cast<int>(std::lround(motion->GetType("duration")==VTYPE_INT?motion->GetInt("duration"):motion->GetDouble("duration")))));
+    const std::string orb=orb_ms>0?",\"duration\":"+std::to_string(orb_ms):std::string();
     session_visible_=show;KillTimer(main_window_,0x524F);
     if(show){
       ++session_hide_serial_;  // cancels a pending FinishSessionHide
       session_motion_active_=false;session_motion_progress_=1;
-      PositionSessionWindow();Layout();session_osr_->Show(true);
+      PositionSessionWindow();Layout();
+      // Native effects play on the strip at rest: the page jumps there at once.
+      PushEventTo(session_browser_,std::string("{\"type\":\"panelMotion\",\"show\":true,\"owner\":\"native\",\"osr\":true,\"instant\":")+(instant||native?"true":"false")+orb+"}");
+      session_osr_->Animate(true,native?effect:rooted::osr::Effect::kNone,timing);
       ::SetFocus(session_osr_->hwnd());
-      PushEventTo(session_browser_,std::string("{\"type\":\"panelMotion\",\"show\":true,\"owner\":\"native\",\"osr\":true,\"instant\":")+(instant?"true":"false")+"}");
       return;
     }
     const int serial=++session_hide_serial_;
-    PushEventTo(session_browser_,"{\"type\":\"panelMotion\",\"show\":false,\"owner\":\"native\",\"osr\":true,\"instant\":"+std::string(instant?"true":"false")+",\"serial\":"+std::to_string(serial)+"}");
+    const HWND main=main_window_;
+    if(native){
+      session_motion_active_=true;session_motion_progress_=1;
+      session_osr_->Animate(false,effect,timing,[main,serial](){if(auto* sh=RootedShell::ForWindow(main))sh->FinishSessionHide(serial);});
+      CefPostDelayedTask(TID_UI,base::BindOnce([](HWND w,int s){if(auto* sh=RootedShell::ForWindow(w))sh->FinishSessionHide(s);},main,serial),(std::max)(1400,timing.close_ms+800));
+      return;
+    }
+    PushEventTo(session_browser_,"{\"type\":\"panelMotion\",\"show\":false,\"owner\":\"native\",\"osr\":true,\"instant\":"+std::string(instant?"true":"false")+",\"serial\":"+std::to_string(serial)+orb+"}");
     if(instant){FinishSessionHide(serial);return;}
     session_motion_active_=true;session_motion_duration_=960;session_motion_progress_=1;
     // Safety net: a page that never answers must not leave the strip on screen.
-    CefPostDelayedTask(TID_UI,base::BindOnce([](HWND w,int s){if(auto* sh=RootedShell::ForWindow(w))sh->FinishSessionHide(s);},main_window_,serial),1400);
+    CefPostDelayedTask(TID_UI,base::BindOnce([](HWND w,int s){if(auto* sh=RootedShell::ForWindow(w))sh->FinishSessionHide(s);},main,serial),orb_ms>0?(std::max)(1400,::MulDiv(940,orb_ms,900)+500):1400);
     return;
   }
   session_motion_from_=session_motion_progress_;session_motion_to_=show?1.0:0.0;session_motion_started_=GetTickCount64();
@@ -1786,11 +1804,11 @@ void RootedShell::ShowSessionPrompt() {
   if(session_creating_)return;session_creating_=true;const CefRect rect=SessionRect();CefWindowInfo wi;CefBrowserSettings bs;std::string url="rooted://app/session.html?count="+std::to_string(pending_session_.size())+"&hosts="+SessionHostsParam(pending_session_);
   // 8.9.10.12: windowless (OSR) strip in a per-pixel-alpha layered child;
   // the windowed child stays as the fallback (session-osr-off kill switch).
-  CefRefPtr<RootedSessionOsr> osr=RootedSessionOsrEnabled()?RootedSessionOsr::Create(main_window_):nullptr;
+  CefRefPtr<RootedSessionOsr> osr=RootedSessionOsr::Create(main_window_);  // null: osr-off / session-osr-off / no window
   if(osr){
     wi.SetAsWindowless(osr->hwnd());wi.external_begin_frame_enabled=true;wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
     bs.windowless_frame_rate=osr->FrameRate();bs.background_color=CefColorSetARGB(0,0,0,0);url+="&osr=1";if(RootedDesignCurrentGeometry().tabs_position=="bottom")url+="&dir=up";
-    const CefRect o=SessionOsrRect();osr->SetBounds(o.x,o.y,o.width,o.height);
+    const CefRect o=SessionOsrRect();osr->SetBounds(o,SessionRect(),RootedDesignCurrentGeometry().tabs_position=="bottom");
   }else{RootedPopupWindowInfo(wi,main_window_,rect,false);bs.background_color=RootedThemeSurfaceArgb("session");}
   session_osr_=osr;
   if(CefBrowserHost::CreateBrowser(wi,new SessionClient(this,osr),url,bs,nullptr,nullptr))NoteBrowserCreated();
@@ -2368,7 +2386,9 @@ rooted::osr::Effect RootedShell::PopupEffect(const char* scope,rooted::osr::Timi
         if(rooted::osr::ParseCustomMotion(keyframes,easing,parsed.get(),&why))custom=parsed;
         else{RootedOsrLog("popup "+name+": custom keyframes unusable ("+why+"), default effect");m=Effect::kGenie;}
       }
-      // lift belongs to the confirm; genie on the confirm = its lift.
+      // lift belongs to the confirm; genie on the confirm = its lift. The session
+      // strip has no button to fold / field into: its genie is the orb motion.
+      if(name=="session"&&(m==Effect::kFold||m==Effect::kField||m==Effect::kLift))m=Effect::kGenie;
       if(m==Effect::kLift&&!confirm)m=Effect::kGenie;
       if(m==Effect::kGenie&&confirm)m=Effect::kLift;
       e=m;
@@ -2379,9 +2399,9 @@ rooted::osr::Effect RootedShell::PopupEffect(const char* scope,rooted::osr::Timi
   if(e==Effect::kNone||duration==0)return Effect::kNone;
   if(e==Effect::kCustom){
     // Same duration both ways (one CSS animation, reversed to open); defaults of
-    // common.js panelMotionConfig: menu 240, toolbar popups 220, else 980.
+    // common.js panelMotionConfig: menu 240, toolbar popups 220, session 360, else 980.
     rooted::osr::Timing t;
-    t.open_ms=t.close_ms=duration>0?duration:name=="menu"?240:(name=="downloadsPopup"||name=="shieldsPopup")?220:980;
+    t.open_ms=t.close_ms=duration>0?duration:name=="menu"?240:(name=="downloadsPopup"||name=="shieldsPopup")?220:name=="session"?360:980;
     t.custom=custom;
     if(timing)*timing=t;
     return e;
