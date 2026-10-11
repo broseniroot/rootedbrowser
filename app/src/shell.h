@@ -333,13 +333,15 @@ class ErrorOverlayClient : public CefClient, public CefLifeSpanHandler, public C
 // whether to reopen tabs from the previous run.
 class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFocusHandler {
  public:
-  // 8.9.10.12: osr != null -> windowless strip (render/display handled by
-  // RootedSessionOsr); null -> the classic windowed strip.
+  // 8.9.10.12: osr != null -> windowless strip (render/display/context menu
+  // handled by RootedSessionOsr, a RootedOsrSurface); null -> the classic windowed strip.
   explicit SessionClient(RootedShell* shell, CefRefPtr<RootedSessionOsr> osr = nullptr) : shell_(shell), osr_(osr) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefRenderHandler> GetRenderHandler() override { return osr_.get(); }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
+  // 8.9.10.13: the shared OSR surface also drops the (windowless) context menu.
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return osr_.get(); }
   ROOTED_UI_NO_NATIVE_POPUPS(shell_)
   CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   bool OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) override {

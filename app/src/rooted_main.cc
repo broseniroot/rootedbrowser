@@ -565,10 +565,9 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // Must be decided before CefInitialize; %LOCALAPPDATA%\Rooted\session-osr-off
   // turns it off (windowed strip, as in 8.9.10.11).
   // 8.9.10.13 (OSR-PLAN stage 0): any windowless surface (session strip,
-  // popups, omnibox) needs OSR; both deciders read their kill switches once.
-  const bool session_osr = RootedSessionOsrDecide(GetRootedDataDir());
-  const bool popup_osr = RootedOsrDecide(GetRootedDataDir());
-  settings.windowless_rendering_enabled = session_osr || popup_osr;
+  // popups, omnibox) needs OSR; one decider reads all kill switches once
+  // (osr_surface.h: osr-off, osr-*-off, session-osr-off).
+  settings.windowless_rendering_enabled = RootedOsrDecide(GetRootedDataDir());
 
   if (!CefInitialize(main_args, settings, app.get(), nullptr)) {
     RootedFinishProcessLifecycle();

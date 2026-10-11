@@ -4,7 +4,10 @@
 // into the strip and the content materialises; hiding plays it backwards and
 // the orb rises back into the toolbar seam. Same timings and curves as the
 // approved demo (session-motion-demo.html). The native side only shows the
-// window and waits for {cmd:"sessionMotionDone",serial}.
+// window and waits for {cmd:"sessionMotionDone",serial}. 8.9.10.13: this is the
+// "genie" of scopes.session.panelMotion (default); its duration scales the
+// timeline (900 ms open); fade / slide / custom are native (session_osr.cc),
+// the page then just jumps to rest (instant).
 (()=>{"use strict";
 if(new URLSearchParams(location.search).get("osr")!=="1")return;
 const html=document.documentElement,bar=document.querySelector(".session-bar");if(!bar)return;
@@ -46,7 +49,7 @@ const E={soft:bez(.2,.8,.2,1),morph:bez(.5,0,.1,1),pop:bez(.34,1.45,.64,1),fade:
 // Three phases, raw progress 0..1 each: orb (a), morph (b), materialise (c).
 const OPEN={a:[0,320],b:[230,690],c:[470,900]};
 const CLOSE={c:[0,260],b:[150,580],a:[640,940]};
-const ORB=46;let ua=0,ub=0,uc=0,run=null,raf=0;
+const ORB=46;let ua=0,ub=0,uc=0,run=null,raf=0,pace=1;  // pace: Design panelMotion.duration / 900
 function render(){
   const W=stage.clientWidth,H=stage.clientHeight,cx=W/2,cy=H/2;
   const A=E.pop(ua),B=E.morph(ub),C1=E.soft(clamp(uc/.8)),C2=E.soft(clamp((uc-.2)/.8));
@@ -80,7 +83,7 @@ function animate(target,instant,then){
   const first=instant?null:order.find(k=>Math.abs(cur[k]-target)>1e-4);
   if(!first){ua=ub=uc=target;run=null;render();done();return;}
   const shift=T[first][0],plan={};
-  for(const k of order){const[s,e]=T[k];plan[k]={from:cur[k],delay:Math.max(0,s-shift),dur:Math.max(1,(e-s)*Math.abs(target-cur[k]))};}
+  for(const k of order){const[s,e]=T[k];plan[k]={from:cur[k],delay:Math.max(0,s-shift)*pace,dur:Math.max(1,(e-s)*pace*Math.abs(target-cur[k]))};}
   run={target,plan,start:performance.now()};
   if(!raf)raf=requestAnimationFrame(tick);
 }
@@ -96,6 +99,7 @@ const reduced=()=>matchMedia("(prefers-reduced-motion: reduce)").matches||html.d
 addEventListener("rooted-native",e=>{
   const d=e.detail;if(d?.type!=="panelMotion"||!d.osr)return;
   const instant=!!d.instant||reduced();
+  pace=Number(d.duration)>0?Math.min(3000,Number(d.duration))/900:1;
   if(d.show){animate(1,instant);return;}
   const serial=d.serial;
   animate(0,instant,()=>window.RootedUI?.send?.({cmd:"sessionMotionDone",serial}));

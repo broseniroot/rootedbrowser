@@ -13,7 +13,7 @@
 namespace {
 constexpr wchar_t kClass[] = L"RootedOsrSurface";
 constexpr UINT kBeginFrame = WM_APP + 0x53;
-bool g_master = false, g_popups = false, g_omnibox = false, g_ai = false, g_close = false;
+bool g_master = false, g_popups = false, g_omnibox = false, g_ai = false, g_close = false, g_session = false;
 std::filesystem::path g_dir;
 std::mutex g_log_lock;
 int g_log_lines = 0;
@@ -30,9 +30,10 @@ bool RootedOsrDecide(const std::wstring& data_dir) {
   g_omnibox = g_master && !Exists(L"osr-omnibox-off");
   g_ai = g_master && !Exists(L"osr-ai-off");
   g_close = g_master && !Exists(L"osr-close-off");
+  g_session = g_master && !Exists(L"session-osr-off");  // 8.9.10.12 switch, same meaning
   RootedOsrLog(std::string("start popups=") + (g_popups ? "1" : "0") + " omnibox=" + (g_omnibox ? "1" : "0") + " ai=" +
-               (g_ai ? "1" : "0") + " close=" + (g_close ? "1" : "0"));
-  return g_popups || g_omnibox;
+               (g_ai ? "1" : "0") + " close=" + (g_close ? "1" : "0") + " session=" + (g_session ? "1" : "0"));
+  return g_popups || g_omnibox || g_session;
 }
 
 bool RootedOsrFeature(const char* f) {
@@ -42,6 +43,7 @@ bool RootedOsrFeature(const char* f) {
   if (k == "omnibox") return g_omnibox;
   if (k == "ai") return g_ai;
   if (k == "close") return g_close;
+  if (k == "session") return g_session;
   return false;
 }
 

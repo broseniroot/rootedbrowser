@@ -2,14 +2,15 @@
 // 8.9.10.13 (OSR-PLAN stage 0): generic off-screen (CEF windowless) surface.
 // A per-pixel-alpha layered window (child of the browser window, or an owned
 // top-level popup for the omnibox) shows frames composed by its owner from the
-// last CEF paint. Grown out of RootedSessionOsr (session_osr.cc): same DIB +
-// UpdateLayeredWindow output and DwmFlush vsync pacer, plus the input the
-// session strip did not need: wheel, right/middle buttons, double/triple
+// last CEF paint. Grown out of the 8.9.10.12 session strip, which is now one
+// of its subclasses (RootedSessionOsr): same DIB + UpdateLayeredWindow output
+// and DwmFlush vsync pacer, plus the input the strip did not need: wheel, right/middle buttons, double/triple
 // clicks, full keyboard, <select> popups (PET_POPUP), context menu (disabled),
 // click-through outside the card and during motion.
 //
 // Kill switches (files in %LOCALAPPDATA%\Rooted\, read once at startup):
-//   osr-off          everything below (and the session strip, like session-osr-off)
+//   osr-off          everything below
+//   session-osr-off  session-restore strip -> windowed (RootedSessionOsr)
 //   osr-popups-off   menu / downloads / shields / close confirm -> windowed
 //   osr-omnibox-off  omnibox suggestions -> windowed host
 //   osr-ai-off       AI chat snapshot motion -> native window motion
@@ -33,7 +34,7 @@
 
 // Before CefInitialize. True when any windowless feature is on.
 bool RootedOsrDecide(const std::wstring& data_dir);
-// "popups" | "omnibox" | "ai" | "close"
+// "popups" | "omnibox" | "ai" | "close" | "session"
 bool RootedOsrFeature(const char* feature);
 void RootedOsrLog(const std::string& line);
 
@@ -138,7 +139,7 @@ class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, publ
   HBITMAP bitmap_ = nullptr, old_bitmap_ = nullptr;
   void* bits_ = nullptr;
   int bitmap_w_ = 0, bitmap_h_ = 0;
-  // vsync pacer (same scheme as RootedSessionOsr)
+  // vsync pacer (DwmFlush on a worker thread, one posted begin frame per pass)
   std::mutex lock_;
   std::condition_variable wake_;
   bool cef_frames_ = false, ticking_ = false, quit_ = false;
