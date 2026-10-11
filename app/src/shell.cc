@@ -1122,6 +1122,13 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
     shell_->RestoreSessionFromPrompt();
   } else if (cmd == "discardSession") {
     shell_->DiscardSessionPrompt();
+  } else if (cmd == "osrLog") {
+    // 8.9.10.16 (OWNER-REQUESTS 0б): page-side OSR diagnostics — presses,
+    // clicks and whether requestAnimationFrame still runs (common.js,
+    // omnibox-popup.js). rooted://app pages only, bounded per run.
+    static int budget = 600;
+    const std::string url = frame ? frame->GetURL().ToString() : std::string();
+    if (url.rfind("rooted://app/", 0) == 0 && budget-- > 0) RootedOsrLog(dict->GetString("line").ToString().substr(0, 300));
   } else if (cmd == "popupReady") {
     shell_->PopupReady(browser,dict->GetString("page"));
   } else if (cmd == "sessionMotionDone") {
@@ -2223,7 +2230,8 @@ void RootedShell::ShowCloseConfirm() {
   }
   const std::string url =
       "rooted://app/confirm.html?count=" + std::to_string(tabs_.size()) +
-      "&downloads=" + std::to_string(downloads);
+      "&downloads=" + std::to_string(downloads) +
+      (overlay_osr_ ? "&osr=1" : "");  // 8.9.10.16: html[data-osr] (rounded card, common.css)
   const bool created = CefBrowserHost::CreateBrowser(
       window_info, new ConfirmClient(this, overlay_osr_.get()), url, settings, nullptr, nullptr);
   if(created)NoteBrowserCreated();else{overlay_creating_=false;if(overlay_osr_){overlay_osr_->Detach();overlay_osr_=nullptr;}}
@@ -2383,8 +2391,12 @@ rooted::osr::Effect RootedShell::PopupEffect(const char* scope,rooted::osr::Timi
         auto parsed=std::make_shared<rooted::osr::CustomMotion>();std::string why;
         const std::string keyframes=pm->GetType("keyframes")==VTYPE_STRING?pm->GetString("keyframes").ToString():std::string();
         const std::string easing=pm->GetType("easing")==VTYPE_STRING?pm->GetString("easing").ToString():std::string();
-        if(rooted::osr::ParseCustomMotion(keyframes,easing,parsed.get(),&why))custom=parsed;
-        else{RootedOsrLog("popup "+name+": custom keyframes unusable ("+why+"), default effect");m=Effect::kGenie;}
+        // 8.9.10.16: + panelMotion.shader / mesh / overflow (RSL, docs/CUSTOM-EFFECTS-PLAN.md).
+        const std::string shader=pm->GetType("shader")==VTYPE_STRING?pm->GetString("shader").ToString():std::string();
+        const auto num=[&](const char* key,double fallback){const auto t=pm->GetType(key);return t==VTYPE_INT?static_cast<double>(pm->GetInt(key)):t==VTYPE_DOUBLE?pm->GetDouble(key):fallback;};
+        std::string warning;
+        if(rooted::osr::ParseCustomEffect(keyframes,easing,shader,num("mesh",8),num("overflow",0),parsed.get(),&why,&warning)){custom=parsed;if(!warning.empty())RootedOsrLog("popup "+name+": "+warning);}
+        else{RootedOsrLog("popup "+name+": custom effect unusable ("+why+"), default effect");m=Effect::kGenie;}
       }
       // lift belongs to the confirm; genie on the confirm = its lift. The session
       // strip has no button to fold / field into: its genie is the orb motion.
@@ -2402,6 +2414,7 @@ rooted::osr::Effect RootedShell::PopupEffect(const char* scope,rooted::osr::Timi
     // common.js panelMotionConfig: menu 240, toolbar popups 220, session 360, else 980.
     rooted::osr::Timing t;
     t.open_ms=t.close_ms=duration>0?duration:name=="menu"?240:(name=="downloadsPopup"||name=="shieldsPopup")?220:name=="session"?360:980;
+    if(custom){auto copy=std::make_shared<rooted::osr::CustomMotion>(*custom);copy->duration_ms=t.open_ms;custom=copy;}
     t.custom=custom;
     if(timing)*timing=t;
     return e;

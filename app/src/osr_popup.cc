@@ -147,7 +147,7 @@ void RootedOsrPopup::StartMotion() {
   SetInputEnabled(false);
   SetTicking(true);
   PresentMotion();
-  ShowWindowNow(true);
+  ShowWindowNow(true, target_ > 0 ? "open motion" : "close motion");
 }
 
 void RootedOsrPopup::Animate(bool show, Effect effect, rooted::osr::Timing timing, std::function<void()> on_hidden) {
@@ -166,8 +166,8 @@ void RootedOsrPopup::Animate(bool show, Effect effect, rooted::osr::Timing timin
   if (show) {
     // 8.9.10.15: a hide that is turned around must not run its callback later.
     on_hidden_ = nullptr;
-    SetHidden(false);
-    Repaint();
+    Log(std::string("open requested u=") + std::to_string(u_).substr(0, 4) + (moving_ ? " (reversing)" : ""));
+    SetHidden(false);  // begin frames on + Invalidate (watched, osr_surface.cc)
     if (!moving_ && u_ <= 0) {
       // Wait for a fresh frame of the page (≤ 1 frame; safety in OnTick).
       pending_ = true;
@@ -208,12 +208,13 @@ void RootedOsrPopup::Finish() {
     SetHidden(false);
     SetInputEnabled(true);
     PresentRest();
-    ShowWindowNow(true);
+    ShowWindowNow(true, "at rest");
     if (kind_ == Kind::kMenu || kind_ == Kind::kConfirm) ::SetFocus(hwnd());
+    Log("at rest " + Counters());
     return;
   }
   SetInputEnabled(false);
-  ShowWindowNow(false);
+  ShowWindowNow(false, "closed");
   SetHidden(true);
   auto done = std::move(on_hidden_);
   on_hidden_ = nullptr;
@@ -233,7 +234,11 @@ void RootedOsrPopup::OnTick() {
   const auto now = std::chrono::steady_clock::now();
   if (pending_) {
     // The page never repainted (nothing changed): open from the last frame.
-    if (std::chrono::duration<double, std::milli>(now - pending_since_).count() > 150 && !frame().empty()) StartMotion();
+    if (std::chrono::duration<double, std::milli>(now - pending_since_).count() > 150 && !frame().empty()) {
+      // 8.9.10.16: this is the «frozen frame» path of OWNER-REQUESTS 0б — log it.
+      Log("no fresh paint in 150 ms, opening from the last frame " + Counters());
+      StartMotion();
+    }
     else if (std::chrono::duration<double, std::milli>(now - pending_since_).count() > 1000) {
       RootedOsrLog(std::string("popup ") + KindName(kind_) + ": no frame in 1 s");
       pending_ = false;

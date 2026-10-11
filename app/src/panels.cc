@@ -69,6 +69,7 @@ class PanelClient : public CefClient, public CefLifeSpanHandler, public CefKeybo
   CefRefPtr<CefRenderHandler> GetRenderHandler() override {return osr_.get();}
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override {return osr_.get();}
   CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override {return osr_.get();}
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override {return osr_.get();}  // 8.9.10.16: renderer hang/crash -> osr.log
   CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override {return this;}
   bool OnPreKeyEvent(CefRefPtr<CefBrowser>,const CefKeyEvent& e,CefEventHandle,bool*) override {return s_->HandleGlobalKey(e);}
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override {return this;}
@@ -197,8 +198,12 @@ bool RootedShell::BeginAISnapshotMotion(bool show){
     auto parsed=std::make_shared<rooted::osr::CustomMotion>();std::string why;
     const std::string keyframes=panel&&panel->GetType("keyframes")==VTYPE_STRING?panel->GetString("keyframes").ToString():std::string();
     const std::string easing=panel&&panel->GetType("easing")==VTYPE_STRING?panel->GetString("easing").ToString():std::string();
-    if(rooted::osr::ParseCustomMotion(keyframes,easing,parsed.get(),&why))custom=parsed;
-    else{RootedOsrLog("ai: custom keyframes unusable ("+why+"), style effect");effect=rooted::osr::AiAutoEffect(RootedStorage::Setting("aiChatStyle"));}
+    // 8.9.10.16: + panelMotion.shader / mesh / overflow (RSL, docs/CUSTOM-EFFECTS-PLAN.md).
+    const std::string shader=panel&&panel->GetType("shader")==VTYPE_STRING?panel->GetString("shader").ToString():std::string();
+    const auto num=[&](const char* key,double fallback){const auto t=panel?panel->GetType(key):VTYPE_NULL;return t==VTYPE_INT?static_cast<double>(panel->GetInt(key)):t==VTYPE_DOUBLE?panel->GetDouble(key):fallback;};
+    std::string warning;
+    if(rooted::osr::ParseCustomEffect(keyframes,easing,shader,num("mesh",8),num("overflow",0),parsed.get(),&why,&warning)){parsed->duration_ms=duration>0?duration:980;custom=parsed;if(!warning.empty())RootedOsrLog("ai: "+warning);}
+    else{RootedOsrLog("ai: custom effect unusable ("+why+"), style effect");effect=rooted::osr::AiAutoEffect(RootedStorage::Setting("aiChatStyle"));}
   }
   if(effect==Effect::kNone||duration==0)return false;
   rooted::osr::Timing timing=rooted::osr::AiTiming(effect);

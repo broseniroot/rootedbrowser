@@ -1,5 +1,6 @@
 #include "osr_surface.h"
 
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <windowsx.h>
 
@@ -9,6 +10,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+
+#pragma comment(lib, "comctl32.lib")
 
 namespace {
 constexpr wchar_t kClass[] = L"RootedOsrSurface";
@@ -50,10 +53,10 @@ bool RootedOsrFeature(const char* f) {
 void RootedOsrLog(const std::string& line) {
   if (g_dir.empty()) return;
   std::lock_guard<std::mutex> l(g_log_lock);
-  if (++g_log_lines > 400) return;  // never spam
+  if (++g_log_lines > 2500) return;  // never spam (8.9.10.16: frame diagnostics need more)
   std::error_code ec;
   const auto path = g_dir / L"osr.log";
-  if (g_log_lines == 1 && std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 256 * 1024)
+  if (g_log_lines == 1 && std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 1024 * 1024)
     std::filesystem::remove(path, ec);
   std::ofstream out(path.string(), std::ios::app);
   if (!out) return;
@@ -115,6 +118,7 @@ RootedOsrSurface::~RootedOsrSurface() {
   wake_.notify_one();
   if (pacer_.joinable()) pacer_.join();
   ReleaseBitmap();
+  DestroyTooltip();
   if (hwnd_ && ::IsWindow(hwnd_)) {
     ::SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
     ::DestroyWindow(hwnd_);
@@ -137,7 +141,47 @@ double RootedOsrSurface::Scale() const {
 void RootedOsrSurface::Attach(CefRefPtr<CefBrowser> browser) {
   browser_ = browser;
   hidden_ = true;
+  cef_shown_ = false;
+  // Hidden until the first show; no begin frame has been sent yet, so this is
+  // the one WasHidden(true) that is safe (see SetHidden).
   browser_->GetHost()->WasHidden(true);
+  // 8.9.10.16 (OWNER-REQUESTS 0а): the view may have been sized while the
+  // browser was being created (SetOutput before OnAfterCreated sent no
+  // WasResized), and Chromium kept the 1x1 size of CreateBrowser: one 1x1
+  // frame, then nothing. Always resynchronize the size on attach.
+  browser_->GetHost()->NotifyScreenInfoChanged();
+  browser_->GetHost()->WasResized();
+  Log("attach view " + std::to_string(view_.right - view_.left) + "x" + std::to_string(view_.bottom - view_.top));
+}
+
+std::string RootedOsrSurface::Counters() const {
+  return "paints=" + std::to_string(paints_) + " bf=" + std::to_string(bf_sent_) + " frame=" + std::to_string(frame_w_) + "x" +
+         std::to_string(frame_h_) + " view=" + std::to_string(view_.right - view_.left) + "x" + std::to_string(view_.bottom - view_.top) +
+         " hidden=" + std::to_string(hidden_ ? 1 : 0) + " shown=" + std::to_string(window_shown_ ? 1 : 0);
+}
+
+void RootedOsrSurface::Log(const std::string& line) {
+  if (log_name_.empty() || log_budget_ <= 0) return;
+  --log_budget_;
+  RootedOsrLog(log_name_ + ": " + line);
+}
+
+void RootedOsrSurface::ExpectPaint(const char* why) {
+  awaiting_paint_ = true;
+  bf_expect_ = bf_sent_;
+  expect_why_ = why ? why : "";
+}
+
+bool RootedOsrSurface::OnRenderProcessUnresponsive(CefRefPtr<CefBrowser>, CefRefPtr<CefUnresponsiveProcessCallback>) {
+  RootedOsrLog((log_name_.empty() ? std::string("osr") : log_name_) + ": renderer UNRESPONSIVE " + Counters());
+  return false;  // default: keep waiting
+}
+void RootedOsrSurface::OnRenderProcessResponsive(CefRefPtr<CefBrowser>) {
+  RootedOsrLog((log_name_.empty() ? std::string("osr") : log_name_) + ": renderer responsive again");
+}
+void RootedOsrSurface::OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus status, int error_code, const CefString& error_string) {
+  RootedOsrLog((log_name_.empty() ? std::string("osr") : log_name_) + ": renderer TERMINATED status=" + std::to_string(static_cast<int>(status)) +
+               " code=" + std::to_string(error_code) + " " + error_string.ToString());
 }
 
 void RootedOsrSurface::Detach() {
@@ -149,6 +193,7 @@ void RootedOsrSurface::Detach() {
   wake_.notify_one();
   if (pacer_.joinable()) pacer_.join();
   browser_ = nullptr;
+  DestroyTooltip();
   if (hwnd_ && ::IsWindow(hwnd_)) {
     ::SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
     ::DestroyWindow(hwnd_);
@@ -172,13 +217,23 @@ void RootedOsrSurface::SetOutput(const RECT& output, const RECT& view) {
                    SWP_NOZORDER | SWP_NOACTIVATE | (options_.top_level ? SWP_NOOWNERZORDER : 0));
   if (browser_) {
     if (rescaled) browser_->GetHost()->NotifyScreenInfoChanged();
-    if (resized || rescaled) browser_->GetHost()->WasResized();
+    if (resized || rescaled) {
+      browser_->GetHost()->WasResized();
+      // 8.9.10.16: a resized view must deliver a frame of the new size; the
+      // watchdog re-asks if it does not (frames run only while not hidden).
+      if (!hidden_) {
+        browser_->GetHost()->Invalidate(PET_VIEW);
+        ExpectPaint("resize");
+      }
+      Log("resize view " + std::to_string(view.right - view.left) + "x" + std::to_string(view.bottom - view.top) + (hidden_ ? " (hidden)" : ""));
+    }
   }
 }
 
-void RootedOsrSurface::ShowWindowNow(bool show) {
+void RootedOsrSurface::ShowWindowNow(bool show, const char* why) {
   if (!hwnd_ || show == window_shown_) return;
   window_shown_ = show;
+  Log(std::string(show ? "window show" : "window hide") + (why ? std::string(" (") + why + ")" : std::string()) + " " + Counters());
   if (show) {
     if (options_.top_level)
       ::SetWindowPos(hwnd_, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -238,10 +293,32 @@ void RootedOsrSurface::SetHidden(bool hidden) {
   if (hidden == hidden_) return;
   hidden_ = hidden;
   SetCefFrames(!hidden);
-  if (browser_) {
-    browser_->GetHost()->WasHidden(hidden);
-    if (!hidden) browser_->GetHost()->Invalidate(PET_VIEW);
+  if (hidden) HideTooltip();
+  if (!browser_) return;
+  auto host = browser_->GetHost();
+  if (hidden) {
+    // 8.9.10.16 (OWNER-REQUESTS 0а/0б): no WasHidden(true) here. CEF issues an
+    // external begin frame and waits for its completion before it accepts the
+    // next one; a view hidden while that frame was in flight never completed
+    // it, so every later SendExternalBeginFrame was dropped and the page never
+    // painted again (rAF stopped too: the omnibox page never measured, popup
+    // pages showed a frozen frame and ignored hover). Without begin frames
+    // Chromium draws nothing anyway, so "hidden" is just: frames off.
+    Log("frames off " + Counters());
+    return;
   }
+  if (!cef_shown_) {
+    cef_shown_ = true;
+    host->WasHidden(false);
+  }
+  host->WasResized();
+  host->Invalidate(PET_VIEW);
+  ExpectPaint("show");
+  // 8.9.10.16: the page stays "visible" for Chromium between shows; tell it
+  // about each show (design-api.js reloads the theme, confirm unlocks).
+  if (auto frame = browser_->GetMainFrame()) frame->ExecuteJavaScript("dispatchEvent(new Event('rooted-osr-shown'))", "rooted://app/internal", 0);
+  paint_log_ = 6;
+  Log("frames on " + Counters());
 }
 
 bool RootedOsrSurface::FramesOn() {
@@ -249,8 +326,38 @@ bool RootedOsrSurface::FramesOn() {
   return cef_frames_;
 }
 
-void RootedOsrSurface::Repaint() {
-  if (browser_) browser_->GetHost()->Invalidate(PET_VIEW);
+void RootedOsrSurface::Repaint(const char* why) {
+  if (!browser_) return;
+  browser_->GetHost()->Invalidate(PET_VIEW);
+  if (!hidden_) ExpectPaint(why ? why : "repaint");
+}
+
+void RootedOsrSurface::BeginFrameNow() {
+  if (!browser_) return;
+  auto host = browser_->GetHost();
+  host->SendExternalBeginFrame();
+  ++bf_sent_;
+  if (!awaiting_paint_) return;
+  // 8.9.10.16 watchdog: a requested paint (show, resize, repaint) that does
+  // not come. ~8 begin frames = ~130 ms at 60 Hz.
+  const uint64_t waited = bf_sent_ - bf_expect_;
+  if (waited == 8) {
+    Log("no paint after 8 begin frames (" + expect_why_ + "), WasResized+Invalidate " + Counters());
+    host->WasResized();
+    host->Invalidate(PET_VIEW);
+  } else if (waited == 45) {
+    Log("STALL: no paint after 45 begin frames (" + expect_why_ + "), hide/show kick " + Counters());
+    host->WasHidden(true);
+    host->WasHidden(false);
+    host->NotifyScreenInfoChanged();
+    host->WasResized();
+    host->Invalidate(PET_VIEW);
+    OnStall(1);
+  } else if (waited == 240) {
+    Log("STALL persists after 240 begin frames (" + expect_why_ + ") " + Counters());
+    awaiting_paint_ = false;
+    OnStall(2);
+  }
 }
 
 void RootedOsrSurface::PacerLoop() {
@@ -329,6 +436,17 @@ void RootedOsrSurface::OnPopupSize(CefRefPtr<CefBrowser>, const CefRect& rect) {
 
 void RootedOsrSurface::OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&, const void* buffer, int width, int height) {
   if (!hwnd_ || !buffer || width <= 0 || height <= 0) return;
+  if (type == PET_VIEW) {
+    ++paints_;
+    if (awaiting_paint_ && paint_log_ <= 0 && bf_sent_ - bf_expect_ >= 8)
+      Log("paint came after " + std::to_string(bf_sent_ - bf_expect_) + " begin frames (" + expect_why_ + ")");
+    awaiting_paint_ = false;
+    if (paint_log_ > 0 && paint_budget_ > 0) {
+      --paint_log_;
+      --paint_budget_;
+      Log("paint " + std::to_string(width) + "x" + std::to_string(height) + " #" + std::to_string(paints_) + " bf=" + std::to_string(bf_sent_));
+    }
+  }
   const size_t n = static_cast<size_t>(width) * height;
   if (type == PET_POPUP) {
     popup_frame_.assign(static_cast<const uint32_t*>(buffer), static_cast<const uint32_t*>(buffer) + n);
@@ -412,6 +530,55 @@ void RootedOsrSurface::Present(const rooted::osr::Image& image) {
   ::UpdateLayeredWindow(hwnd_, nullptr, nullptr, &size, memory_dc_, &source, 0, &blend, ULW_ALPHA);
 }
 
+bool RootedOsrSurface::OnTooltip(CefRefPtr<CefBrowser>, CefString& text) {
+  const std::wstring tip = text.ToWString();
+  if (tip.empty() || !hwnd_ || hidden_) {
+    HideTooltip();
+    return true;
+  }
+  if (!tip_) {
+    INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_WIN95_CLASSES};
+    ::InitCommonControlsEx(&icc);
+    tip_ = ::CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, TOOLTIPS_CLASSW, nullptr,
+                             WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT,
+                             CW_USEDEFAULT, CW_USEDEFAULT, hwnd_, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+    if (!tip_) return false;
+    TOOLINFOW ti{};
+    ti.cbSize = sizeof(ti);
+    ti.uFlags = TTF_TRACK | TTF_ABSOLUTE;
+    ti.hwnd = hwnd_;
+    ti.uId = 1;
+    ti.lpszText = const_cast<LPWSTR>(L"");
+    ::SendMessageW(tip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&ti));
+    ::SendMessageW(tip_, TTM_SETMAXTIPWIDTH, 0, 420);
+  }
+  TOOLINFOW ti{};
+  ti.cbSize = sizeof(ti);
+  ti.hwnd = hwnd_;
+  ti.uId = 1;
+  ti.lpszText = const_cast<LPWSTR>(tip.c_str());
+  ::SendMessageW(tip_, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&ti));
+  POINT p{};
+  ::GetCursorPos(&p);
+  ::SendMessageW(tip_, TTM_TRACKPOSITION, 0, MAKELPARAM(p.x + 12, p.y + 20));
+  ::SendMessageW(tip_, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&ti));
+  return true;
+}
+
+void RootedOsrSurface::HideTooltip() {
+  if (!tip_ || !::IsWindow(tip_)) return;
+  TOOLINFOW ti{};
+  ti.cbSize = sizeof(ti);
+  ti.hwnd = hwnd_;
+  ti.uId = 1;
+  ::SendMessageW(tip_, TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&ti));
+}
+
+void RootedOsrSurface::DestroyTooltip() {
+  if (tip_ && ::IsWindow(tip_)) ::DestroyWindow(tip_);
+  tip_ = nullptr;
+}
+
 bool RootedOsrSurface::OnCursorChange(CefRefPtr<CefBrowser>, CefCursorHandle cursor, cef_cursor_type_t, const CefCursorInfo&) {
   cursor_ = cursor;
   if (hwnd_) {
@@ -466,6 +633,7 @@ void RootedOsrSurface::Mouse(UINT message, WPARAM, LPARAM lparam) {
       return;
     case WM_MOUSELEAVE:
       tracking_ = false;
+      HideTooltip();
       host->SendMouseMoveEvent(e, true);
       return;
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: button = MBT_LEFT; down = true; break;
@@ -562,7 +730,7 @@ LRESULT RootedOsrSurface::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
         frames = cef_frames_;
         tick = ticking_;
       }
-      if (frames && browser_) browser_->GetHost()->SendExternalBeginFrame();
+      if (frames && browser_) BeginFrameNow();
       if (tick) OnTick();
       return 0;
     }
@@ -602,12 +770,10 @@ LRESULT RootedOsrSurface::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK:
     case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: {
       const int x = GET_X_LPARAM(lparam), y = GET_Y_LPARAM(lparam);
-      if (!log_name_.empty() && log_budget_ > 0) {
-        --log_budget_;
-        RootedOsrLog(log_name_ + ": press hit=" + std::to_string(InHit(x, y) ? 1 : 0) + " input=" + std::to_string(input_ ? 1 : 0) +
-                     " hidden=" + std::to_string(hidden_ ? 1 : 0) + " frames=" + std::to_string(FramesOn() ? 1 : 0) +
-                     " shown=" + std::to_string(window_shown_ ? 1 : 0) + " pressed=" + std::to_string(pressed_));
-      }
+      Log("press hit=" + std::to_string(InHit(x, y) ? 1 : 0) + " input=" + std::to_string(input_ ? 1 : 0) + " frames=" +
+          std::to_string(FramesOn() ? 1 : 0) + " pressed=" + std::to_string(pressed_) + " " + Counters());
+      // 8.9.10.16: does the page repaint after the press (hover/active state)?
+      if (InHit(x, y)) paint_log_ = (std::max)(paint_log_, 2);
       if (!InHit(x, y)) {
         if (backdrop_ && input_ && (message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK)) {
           auto f = backdrop_;
