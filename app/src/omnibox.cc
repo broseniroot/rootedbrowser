@@ -393,7 +393,11 @@ class PopupClient : public CefClient,public CefLifeSpanHandler,public CefFocusHa
 };
 void EnsurePopup(const std::shared_ptr<State>& s){
   if(s->popup||s->creating||s->closed)return;s->creating=true;
-  if(!s->osr&&!s->osr_failed){s->osr=OmniboxOsr::Create(s->shell->NativeWindow(),s);if(!s->osr)s->osr_failed=true;}
+  // 8.9.10.19 (owner after 8.9.10.18: OSR suggestions still lag) — the
+  // suggestion card is back on the windowed host of 8.9.10.12 (DWM-paced fold,
+  // child CEF browser). Only the omnibox: menu/popups/AI/session stay on OSR.
+  // OmniboxOsr is kept for a later attempt but is never created now.
+  s->osr_failed=true;
   if(s->osr){
     // 8.9.10.13 (OSR-PLAN stage 2): windowless view, transparent outside the card.
     CefWindowInfo wi;wi.SetAsWindowless(s->osr->hwnd());wi.external_begin_frame_enabled=true;wi.runtime_style=CEF_RUNTIME_STYLE_ALLOY;
