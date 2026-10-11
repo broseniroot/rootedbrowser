@@ -99,9 +99,6 @@
         "hotkeys": {
           "$ref": "#/$defs/scope"
         },
-        "passwords": {
-          "$ref": "#/$defs/scope"
-        },
         "automation": {
           "$ref": "#/$defs/scope"
         },
@@ -157,9 +154,6 @@
           "$ref": "#/$defs/scope"
         }
       }
-    },
-    "motion": {
-      "$ref": "#/$defs/motion"
     }
   },
   "$defs": {
@@ -544,12 +538,6 @@
         "customCSS": {
           "type": "string",
           "maxLength": 262144
-        },
-        "motion": {
-          "$ref": "#/$defs/motion"
-        },
-        "panelMotion": {
-          "$ref": "#/$defs/panelMotion"
         }
       }
     },
@@ -629,75 +617,36 @@
           ],
           "description": "0–100 % opacity for this area; null = inherit surfaces.opacity"
         },
+        "popups": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "8.9.10.15: ☰ menu, downloads, shields and the close dialog; null = inherit surfaces.opacity"
+        },
+        "session": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "8.9.10.15: restore-session strip; null = 100 (solid) — NOT linked to surfaces.opacity"
+        },
         "blur": {
           "type": "boolean",
           "default": false,
           "description": "backdrop-filter blur under see-through panels; without support panels fall back to ≥70 %"
-        }
-      }
-    },
-    "motion": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Theme motion (ROOTED-DESIGN-API.md, motion).",
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "defaultDuration": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 5000
-        },
-        "defaultEasing": {
-          "type": "string",
-          "maxLength": 160
-        },
-        "reducedMotion": {
-          "enum": [
-            "respect",
-            "reduce",
-            "allow"
-          ]
-        },
-        "keyframes": {
-          "type": "object",
-          "maxProperties": 64,
-          "propertyNames": {
-            "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$"
-          },
-          "additionalProperties": {
-            "type": "string",
-            "maxLength": 32768
-          }
-        }
-      }
-    },
-    "panelMotion": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Open/close motion of a window surface (menu, downloadsPopup, shieldsPopup, confirm, session, ai). Played natively in OSR (docs/OSR-PLAN.md §10.5–10.6).",
-      "properties": {
-        "mode": {
-          "type": "string",
-          "maxLength": 32,
-          "description": "inherit | none | custom | a native effect: menu/downloadsPopup/shieldsPopup genie, fold, field, fade, slide; confirm lift, fade, slide; session genie, fade, slide; ai curtain, genie, slide, spring, jelly, depth, drift, fade. Legacy web ids (macos, softScale, elastic) map to the nearest native effect."
-        },
-        "duration": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 3000,
-          "description": "ms; scales the effect timings, 0 = no motion"
-        },
-        "easing": {
-          "type": "string",
-          "maxLength": 160,
-          "description": "custom only: default animation-timing-function per keyframe segment"
-        },
-        "keyframes": {
-          "type": "string",
-          "maxLength": 32768,
-          "description": "custom only: body of the CSS @keyframes of the collapse (close plays forward, open plays reverse)"
         }
       }
     }

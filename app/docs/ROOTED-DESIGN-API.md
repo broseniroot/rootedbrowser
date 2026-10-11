@@ -232,6 +232,8 @@ await RootedDesign.patch({
     "search": null,
     "chrome": null,
     "ai": null,
+    "popups": null,
+    "session": null,
     "blur": false
   },
   "elements": {},
@@ -275,9 +277,11 @@ await RootedDesign.patch({
 | `search` | 0–100 или `null` | поиск на новой вкладке и в разделах, адресная строка |
 | `chrome` | 0–100 или `null` | вкладки окна браузера |
 | `ai` | 0–100 или `null` | поле ввода и сообщения пользователя в панели ИИ |
+| `popups` | 0–100 или `null` | всплывающие окна: меню ☰, загрузки, щиты, «Закрыть браузер?» (8.9.10.15) |
+| `session` | 0–100 или `null` | полоса «Продолжим с того же места?» (8.9.10.15). **`null` = 100 % (сплошная), общее `opacity` не наследует**: в OSR-режиме полоса лежит поверх живой страницы, а не поверх обоев |
 | `blur` | `true` / `false` | размытие фона под панелями (`backdrop-filter`); без поддержки панели не прозрачнее 70 % |
 
-`null` — взять общее `opacity`. Цвет панели остаётся токеном темы (`--surface`, `--bg`, `--raised`), меняется только альфа: `color-mix(in srgb, var(--surface) N%, transparent)`. Поле работает в `scopes` (например, своя прозрачность только для `newtab`), в пресетах и модулях. В интерфейсе: «Дизайн → Фоны → Панели поверх фона». Ниже 40 % без размытия текст на светлом фото читается хуже — интерфейс об этом предупреждает.
+`null` — взять общее `opacity` (кроме `session`). Цвет панели остаётся токеном темы (`--surface`, `--bg`, `--raised`), меняется только альфа: `color-mix(in srgb, var(--surface) N%, transparent)`. Поле работает в `scopes` (например, своя прозрачность только для `newtab`), в пресетах и модулях. В интерфейсе: «Дизайн → Фоны → Панели поверх фона». Ниже 40 % без размытия текст на светлом фото читается хуже — интерфейс об этом предупреждает.
 
 ---
 
@@ -945,15 +949,8 @@ CSS меняет представление. Нельзя вставить HTML 
 | `downloads` | загрузки |
 | `shields` | блокировщик |
 | `ai` | панель ИИ |
-| `popup` | прочие всплывающие страницы (`body.popup`), если для них нет своего scope |
-| `menu` | меню ≡ |
-| `downloadsPopup` | попап загрузок (без своего фона берёт `downloads`) |
-| `shieldsPopup` | попап щитов (без своего фона берёт `shields`) |
-| `confirm` | «Закрыть браузер?» и другие подтверждения |
-| `session` | полоса восстановления сессии |
+| `popup` | меню и диалоги |
 | `providers` | подключения ИИ |
-| `import`, `hotkeys`, `passwords`, `automation`, `modules` | соответствующие служебные страницы |
-| `history`, `bookmarks` | вкладки страницы «Данные» (общая база — `data`) |
 | `error` | базовый экран всех ошибок загрузки |
 | `errorOffline` | нет подключения к интернету |
 | `errorDns` | DNS / имя сайта не найдено |
@@ -982,29 +979,7 @@ CSS меняет представление. Нельзя вставить HTML 
 
 На `error.root` выставляются `data-error-kind` и `data-error-code`. Поэтому отдельный код можно оформить без нового API, например: `#pageError[data-error-code="-105"] { ... }`.
 
-В scope разрешены `tokens`, `background`, `typography`, `motion`, `shape`, `density`, `metrics`, `layout`, `elements`, `customCSS`, а у оконных поверхностей ещё `panelMotion` (ниже). Поля `api`, `revision`, `meta`, `scopes` внутри scope игнорируются.
-
-### `panelMotion` — анимация открытия и закрытия окна
-
-Есть у scope `menu`, `downloadsPopup`, `shieldsPopup`, `confirm`, `session` и `ai`. С 8.9.10.13 эти окна рисуются через OSR, и анимацию играет нативный движок (`app/src/osr_motion.cc`, подробно — `docs/OSR-PLAN.md` §10.5–10.6). Если OSR выключен (файл `osr-off`), работает прежний веб-слой (`common.js`) с теми же полями.
-
-```json
-"scopes": {
-  "menu":    { "panelMotion": { "mode": "fold", "duration": 300 } },
-  "confirm": { "panelMotion": { "mode": "custom", "duration": 260,
-               "easing": "cubic-bezier(.4,0,.2,1)",
-               "keyframes": "to { opacity: 0; transform: translateY(-12px) scale(.96) }" } }
-}
-```
-
-| Поле | Назначение |
-|---|---|
-| `mode` | `inherit` (по умолчанию — настройка «Анимация панелей и меню»; у ИИ — «Анимация» чата), `none` или эффект: `menu`/`downloadsPopup`/`shieldsPopup` — `genie`, `fold`, `field`, `fade`, `slide`; `confirm` — `lift`, `fade`, `slide`; `session` — `genie` («круг → полоса»), `fade`, `slide`; `ai` — `curtain`, `genie`, `slide`, `spring`, `jelly`, `depth`, `drift`, `fade`. У всех ещё есть `custom`. Старые веб-имена (`macos`, `softScale`, `elastic`) приводятся к ближайшему нативному эффекту |
-| `duration` | 0–3000 мс, масштабирует тайминги эффекта; `0` — без анимации. Не задано — собственные тайминги эффекта; у `custom` без `duration` — меню 240, попапы 220, полоса сессии 360, остальные 980 мс |
-| `keyframes` | только для `custom`: тело CSS `@keyframes` **сворачивания**. Закрытие играет его вперёд, открытие — в обратную сторону. Поддерживаются `opacity`, `transform` (`translate*`, `scale*`, `rotate`, `matrix`), отдельные `translate`/`scale`/`rotate`; `transform-origin` — правый верхний угол карточки |
-| `easing` | только для `custom`: `animation-timing-function` по умолчанию (`linear`, `ease*`, `cubic-bezier()`, `steps()`, `linear()`); у отдельного кадра может быть свой |
-
-`motion.enabled: false`, `motion.reducedMotion: "reduce"` (глобально или в этом scope) и системное «уменьшение движения» отключают анимацию окна независимо от `panelMotion`. В редакторе: «Дизайн → Анимация окна».
+В scope разрешены `tokens`, `background`, `typography`, `motion`, `shape`, `density`, `metrics`, `layout`, `elements`, `customCSS`. Поля `api`, `revision`, `meta`, `scopes` внутри scope игнорируются.
 
 ---
 
