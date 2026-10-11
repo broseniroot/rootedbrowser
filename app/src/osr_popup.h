@@ -4,7 +4,7 @@
 // live CEF frame as a card (anti-aliased radius, native shadow; the confirm
 // also carries the .38 scrim). Opening/closing is native: the last frame is
 // frozen into a snapshot and warped per frame by rooted::osr::Render
-// (genie / fold / field / fade / slide / lift), interruptible from the
+// (genie / fold / field / fade / slide / lift / Design API custom keyframes), interruptible from the
 // current progress like the demo (docs/osr-demos/rooted-popups-motion-demo).
 #include <chrono>
 #include <functional>

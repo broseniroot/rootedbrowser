@@ -191,8 +191,18 @@ bool RootedShell::BeginAISnapshotMotion(bool show){
   if(panel&&panel->GetType("duration")==VTYPE_INT)duration=(std::max)(0,(std::min)(3000,panel->GetInt("duration")));
   if(!rooted::osr::ParseAiMode(setting,&effect)&&!(panel&&panel->GetType("mode")==VTYPE_STRING&&rooted::osr::ParseAiMode(panel->GetString("mode"),&effect)))
     effect=rooted::osr::AiAutoEffect(RootedStorage::Setting("aiChatStyle"));
+  std::shared_ptr<const rooted::osr::CustomMotion> custom;
+  if(effect==Effect::kCustom){
+    // Design API scopes.ai.panelMotion custom keyframes (the collapse; open = reverse).
+    auto parsed=std::make_shared<rooted::osr::CustomMotion>();std::string why;
+    const std::string keyframes=panel&&panel->GetType("keyframes")==VTYPE_STRING?panel->GetString("keyframes").ToString():std::string();
+    const std::string easing=panel&&panel->GetType("easing")==VTYPE_STRING?panel->GetString("easing").ToString():std::string();
+    if(rooted::osr::ParseCustomMotion(keyframes,easing,parsed.get(),&why))custom=parsed;
+    else{RootedOsrLog("ai: custom keyframes unusable ("+why+"), style effect");effect=rooted::osr::AiAutoEffect(RootedStorage::Setting("aiChatStyle"));}
+  }
   if(effect==Effect::kNone||duration==0)return false;
   rooted::osr::Timing timing=rooted::osr::AiTiming(effect);
+  if(effect==Effect::kCustom){timing.open_ms=timing.close_ms=duration>0?duration:980;timing.custom=custom;}  // common.js default
   if(duration>0&&timing.open_ms>0){timing.close_ms=(std::max)(1,::MulDiv(timing.close_ms,duration,timing.open_ms));timing.open_ms=duration;}
   const bool dock=rooted::AIPanelLayoutFor(RootedStorage::Setting("aiChatStyle")).mode==rooted::kAIPanelDock;
   const HWND main=main_window_;
@@ -205,13 +215,7 @@ bool RootedShell::BeginAISnapshotMotion(bool show){
     if(!RootedOsrCapture(ai_browser_->GetHost()->GetWindowHandle(),false,&shot))return false;
     const RECT card=ai_rest_rect_;
     if(shot.w!=card.right-card.left||shot.h!=card.bottom-card.top)return false;
-    if(ai_rest_radius_>0){
-      // Float card: the window region rounds it; the snapshot gets the same AA corners.
-      const rooted::osr::Rect r{0,0,static_cast<double>(shot.w),static_cast<double>(shot.h)};
-      for(int y=0;y<shot.h;++y){uint32_t* row=shot.Row(y);if(y>=ai_rest_radius_&&y<shot.h-ai_rest_radius_)continue;
-        for(int x=0;x<shot.w;++x){const double c=rooted::osr::RoundRectCoverage(x,y,r,ai_rest_radius_);if(c>=1)continue;
-          const uint32_t p=row[x];auto ch=[&](int sh){return static_cast<uint32_t>(std::lround(((p>>sh)&255)*c))<<sh;};row[x]=ch(24)|ch(16)|ch(8)|ch(0);}}
-    }
+    RootedAiFitShot(shot,shot.w,shot.h,ai_rest_radius_);  // float card: AA corners like its window region
     if(!ai_stage_)ai_stage_=RootedAiStage::Create(main_window_);
     if(!ai_stage_)return false;
     ai_snap_image_=shot;ai_snap_rect_=card;ai_snap_key_=key;
@@ -219,11 +223,21 @@ bool RootedShell::BeginAISnapshotMotion(bool show){
     ++ai_motion_serial_;ai_motion_mode_=config.first;ai_motion_from_=ai_motion_to_=ai_motion_progress_=0.0;
     ai_motion_active_=false;ai_motion_duration_=0;KillTimer(main_window_,0x524D);ai_snap_hold_=false;
     SendAIMotionState();Layout();
-    ai_stage_->Play(effect,shot,card,PopupAnchorRect(kAnchorAi,CefRect(card.left,card.top,card.right-card.left,card.bottom-card.top)),dock,accent,false,timing.close_ms,nullptr);
+    ai_stage_->Play(effect,shot,card,PopupAnchorRect(kAnchorAi,CefRect(card.left,card.top,card.right-card.left,card.bottom-card.top)),dock,accent,false,timing.close_ms,nullptr,timing.custom);
     RootedOsrLog(std::string("ai: close ")+rooted::osr::EffectId(effect));
     return true;
   }
-  if(ai_motion_active_||ai_motion_progress_>0.001||ai_snap_image_.Empty()||ai_snap_key_!=key)return false;
+  if(ai_motion_active_||ai_motion_progress_>0.001)return false;
+  if(ai_snap_image_.Empty()||ai_snap_key_!=key){
+    // No picture of the chat for this window yet: take one first (DevTools,
+    // nothing changes on screen), the open then plays from it. Once per key if
+    // that fails (the native window motion runs instead).
+    if(ai_prime_failed_key_==key)return false;
+    if(!ai_stage_)ai_stage_=RootedAiStage::Create(main_window_);
+    if(!ai_stage_)return false;
+    BeginAiPrime(key);
+    return true;
+  }
   if(!ai_stage_)ai_stage_=RootedAiStage::Create(main_window_);
   if(!ai_stage_)return false;
   const RECT card=ai_snap_rect_;
@@ -233,11 +247,55 @@ bool RootedShell::BeginAISnapshotMotion(bool show){
   SendAIMotionState();Layout();
   ai_stage_->Play(effect,ai_snap_image_,card,PopupAnchorRect(kAnchorAi,CefRect(card.left,card.top,card.right-card.left,card.bottom-card.top)),dock,accent,true,timing.open_ms,
     [main](){auto it=g_shells.find(main);if(it==g_shells.end()||!it->second)return;auto s=it->second;s->ai_snap_hold_=false;s->Layout();
-      if(s->ai_browser_)::RedrawWindow(s->ai_browser_->GetHost()->GetWindowHandle(),nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);});
+      if(s->ai_browser_)::RedrawWindow(s->ai_browser_->GetHost()->GetWindowHandle(),nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);},timing.custom);
   RootedOsrLog(std::string("ai: open ")+rooted::osr::EffectId(effect));
   return true;
 }
+// First-open snapshot (8.9.10.13): the chat at its rest rect, window region
+// empty, shown to Chromium; once aiReady + a short settle the DevTools picture
+// is taken (≤ 1.5 s in all), then BeginAIMotion(true) plays the open from it.
+void RootedShell::BeginAiPrime(const std::string& key){
+  CancelAiPrime();
+  ai_priming_=true;ai_prime_capturing_=false;ai_prime_key_=key;const int serial=++ai_prime_serial_;
+  ai_prime_rect_=RECT{0,0,0,0};ai_clip_width_=ai_clip_height_=-2;
+  ++ai_motion_serial_;ai_motion_active_=false;ai_motion_duration_=0;KillTimer(main_window_,0x524D);
+  SendAIMotionState();Layout();
+  RootedOsrLog("ai: first open, taking the snapshot");
+  CefPostDelayedTask(TID_UI,base::BindOnce([](HWND w,int s){if(auto* sh=RootedShell::ForWindow(w))if(sh->ai_priming_&&sh->ai_prime_serial_==s)sh->AiPrimeDone(s,false,rooted::osr::Image{});},main_window_,serial),1500);
+  AiPrimeStep(serial);
+}
+void RootedShell::AiPrimeStep(int serial){
+  if(!ai_priming_||serial!=ai_prime_serial_||ai_prime_capturing_||!ai_ready_||!ai_browser_)return;
+  ai_prime_capturing_=true;
+  // A few frames for the resize / first paint at the rest size.
+  CefPostDelayedTask(TID_UI,base::BindOnce([](HWND w,int s){if(auto* sh=RootedShell::ForWindow(w))sh->AiPrimeCapture(s);},main_window_,serial),90);
+}
+void RootedShell::AiPrimeCapture(int serial){
+  if(!ai_priming_||serial!=ai_prime_serial_||!ai_browser_)return;
+  const HWND main=main_window_;
+  RootedAiDevToolsShot(ai_browser_,900,[main,serial](bool ok,rooted::osr::Image image){
+    if(auto* sh=RootedShell::ForWindow(main))sh->AiPrimeDone(serial,ok,std::move(image));});
+}
+void RootedShell::AiPrimeDone(int serial,bool ok,rooted::osr::Image image){
+  if(!ai_priming_||serial!=ai_prime_serial_)return;
+  const RECT card=ai_prime_rect_;const int w=card.right-card.left,h=card.bottom-card.top;
+  CancelAiPrime();
+  if(ok&&w>0&&h>0&&!image.Empty()){
+    RootedAiFitShot(image,w,h,ai_prime_radius_);
+    ai_snap_image_=std::move(image);ai_snap_rect_=card;ai_snap_key_=ai_prime_key_;
+  }else{
+    ai_prime_failed_key_=ai_prime_key_;
+    RootedOsrLog("ai: no first-open snapshot, native motion");
+  }
+  if(ai_visible_&&ai_browser_&&!closing_)BeginAIMotion(true);else Layout();
+}
+void RootedShell::CancelAiPrime(){
+  if(!ai_priming_)return;
+  ai_priming_=false;ai_prime_capturing_=false;++ai_prime_serial_;
+  ai_clip_width_=ai_clip_height_=-2;  // rebuild the real window region
+}
 void RootedShell::BeginAIMotion(bool show) {
+  if(ai_priming_){CancelAiPrime();if(!show){Layout();return;}}
   if(ai_stage_&&ai_stage_->Playing()){ai_stage_->Stop();if(ai_snap_hold_){ai_snap_hold_=false;Layout();}}
   if(BeginAISnapshotMotion(show))return;
   const auto config=AIMotionConfig();++ai_motion_serial_;ai_motion_mode_=config.first;
@@ -470,7 +528,7 @@ void RootedShell::AttachPanel(CefRefPtr<CefBrowser> b,PanelKind kind){
 void RootedShell::ClosePanel(CefRefPtr<CefBrowser> b,PanelKind kind){
   if(ui_router_)ui_router_->OnBeforeClose(b);
   switch(kind){
-    case PanelKind::Ai:AiCancel(this);ai_ready_=false;ai_browser_=nullptr;ai_visible_=false;break;
+    case PanelKind::Ai:AiCancel(this);CancelAiPrime();ai_ready_=false;ai_browser_=nullptr;ai_visible_=false;break;
     case PanelKind::Downloads:if(downloads_osr_){downloads_osr_->Detach();downloads_osr_=nullptr;}downloads_browser_=nullptr;downloads_visible_=false;toolbar_anim_[0]=ToolbarAnim{};RootedRequestDevToolsLayout(this);break;
     case PanelKind::Shields:if(shields_osr_){shields_osr_->Detach();shields_osr_=nullptr;}shields_browser_=nullptr;shields_visible_=false;toolbar_anim_[1]=ToolbarAnim{};RootedRequestDevToolsLayout(this);break;
   }
@@ -528,6 +586,7 @@ bool RootedShell::HandlePanelCommand(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame>
     SendAIMotionState();
     ai_ready_=true;RootedTelegramControlSync(main_window_);  // приём команд из Telegram
     for(const auto& event:pending_ai_events_)AiEvent(event);pending_ai_events_.clear();
+    if(ai_priming_)AiPrimeStep(ai_prime_serial_);  // first-open snapshot waits for the page
     auto ev=CefDictionaryValue::Create();ev->SetString("type","aiPrompt");ev->SetString("data",pending_ai_prompt_);AiEvent(Json(ev));pending_ai_prompt_.clear();cb->Success("{}");return true;
   }
   if(cmd=="aiToggle"){NotePopupAnchor(kAnchorAi,d);ToggleAI();cb->Success("{}");return true;}

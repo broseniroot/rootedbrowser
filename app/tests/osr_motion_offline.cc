@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 using namespace rooted::osr;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); std::exit(1); } } while (0)
@@ -179,6 +180,66 @@ int main() {
     CHECK((o.Row(op + 120)[op + ow / 2] >> 24) < 200);
     ComposeOmnibox(view.px.data(), ow, oh, ow, 1.0, 0, full, false, op, 0xFF202428u, o);
     CHECK(!AnyPixel(o));
+  }
+  // panelMotion "custom": CSS @keyframes of the collapse (OSR-PLAN §10.2)
+  {
+    CHECK(ParsePopupMode("custom", &e) && e == Effect::kCustom);
+    CHECK(ParseAiMode("custom", &e) && e == Effect::kCustom);
+    CHECK(std::string(EffectId(Effect::kCustom)) == "custom");
+    Easing ez;
+    CHECK(ParseEasing("ease-in-out", &ez) && std::fabs(ez.At(.3) - CubicBezier(.42, 0, .58, 1, .3)) < 1e-9);
+    CHECK(ParseEasing("cubic-bezier(.22, 1, .36, 1)", &ez) && std::fabs(ez.At(.5) - CubicBezier(.22, 1, .36, 1, .5)) < 1e-9);
+    CHECK(ParseEasing("steps(4)", &ez) && std::fabs(ez.At(.3) - .25) < 1e-9 && ez.At(1) == 1);
+    CHECK(ParseEasing("steps(2, start)", &ez) && std::fabs(ez.At(.1) - .5) < 1e-9);
+    CHECK(ParseEasing("linear(0, .8 50%, 1)", &ez) && std::fabs(ez.At(.25) - .4) < 1e-9 && std::fabs(ez.At(.75) - .9) < 1e-9);
+    CHECK(!ParseEasing("bounce", &ez) && !ParseEasing("cubic-bezier(2,0,1,1)", &ez));
+    CustomMotion cm;
+    std::string why;
+    CHECK(!ParseCustomMotion("", "linear", &cm, &why) && !why.empty());
+    CHECK(!ParseCustomMotion("from{color:red}to{border-radius:30px}", "linear", &cm, &why));
+    CHECK(!ParseCustomMotion("left{opacity:0}", "linear", &cm, &why));
+    const Rect box{100, 50, 200, 100};
+    double m[6];
+    CHECK(ParseCustomMotion("from{opacity:1;transform:none}to{opacity:0;transform:translateY(-10px) scale(.5)}", "linear", &cm, &why));
+    CHECK(std::fabs(CustomOpacityAt(cm, .5) - .5) < 1e-9 && CustomOpacityAt(cm, 0) == 1 && CustomOpacityAt(cm, 1) == 0);
+    CustomMatrixAt(cm, 0, box, 2, m);
+    CHECK(std::fabs(m[0] - 1) < 1e-9 && std::fabs(m[3] - 1) < 1e-9 && std::fabs(m[4]) < 1e-9 && std::fabs(m[5]) < 1e-9);
+    CustomMatrixAt(cm, 1, box, 2, m);
+    // origin 100% 0% (top-right corner) stays, lifted by 10 CSS px = 20 px; the left edge halves towards it
+    CHECK(std::fabs(m[0] * 300 + m[2] * 50 + m[4] - 300) < 1e-9 && std::fabs(m[1] * 300 + m[3] * 50 + m[5] - 30) < 1e-9);
+    CHECK(std::fabs(m[0] * 100 + m[2] * 50 + m[4] - 200) < 1e-9);
+    CHECK(ParseCustomMotion("to{opacity:0}", "linear", &cm, &why) && std::fabs(CustomOpacityAt(cm, .25) - .75) < 1e-9);
+    CHECK(ParseCustomMotion("0%,100%{opacity:1}50%{opacity:0;animation-timing-function:steps(1,end)}", "linear", &cm, &why));
+    CHECK(std::fabs(CustomOpacityAt(cm, .5)) < 1e-9 && std::fabs(CustomOpacityAt(cm, .25) - .5) < 1e-9 && std::fabs(CustomOpacityAt(cm, .75)) < 1e-9);
+    CHECK(ParseCustomMotion("/* c */ @keyframes x { to { transform: translateX(50%); opacity: .2 !important } }", "linear", &cm, &why));
+    CustomMatrixAt(cm, 1, box, 2, m);
+    CHECK(std::fabs(m[4] - 100) < 1e-9 && CustomOpacityAt(cm, 1) == 1);
+    // lists that do not match: decomposed matrices, exact at both ends
+    CHECK(ParseCustomMotion("from{transform:rotate(0deg)}to{transform:scale(2) rotate(90deg)}", "linear", &cm, &why));
+    CustomMatrixAt(cm, 1, Rect{0, 0, 0, 0}, 1, m);
+    CHECK(std::fabs(m[0]) < 1e-9 && std::fabs(m[1] - 2) < 1e-9 && std::fabs(m[2] + 2) < 1e-9 && std::fabs(m[3]) < 1e-9);
+    CustomMatrixAt(cm, .5, Rect{0, 0, 0, 0}, 1, m);
+    CHECK(std::fabs(std::sqrt(m[0] * m[0] + m[1] * m[1]) - 1.5) < 1e-9 && std::fabs(std::atan2(m[1], m[0]) - 3.14159265358979 / 4) < 1e-9);
+    CHECK(ParseCustomMotion("to{translate:20px 10%;rotate:90deg;scale:.5}", "linear", &cm, &why));
+    CustomMatrixAt(cm, 1, Rect{0, 0, 200, 100}, 1, m);
+    // origin (200,0): T(200,0) T(20,10) R(90) S(.5) T(-200,0): the point (200,0) -> (220,10)
+    CHECK(std::fabs(m[0] * 200 + m[4] - 220) < 1e-9 && std::fabs(m[1] * 200 + m[5] - 10) < 1e-9 && std::fabs(m[1] - .5) < 1e-9);
+    // rendering: rest == the card, closed == nothing, extent covers the travel
+    CHECK(ParseCustomMotion("from{opacity:1}60%{opacity:.7;transform:translate3d(-40px,-12px,0) scale(.8) skewY(-2deg)}to{opacity:0;transform:translate3d(-120px,-30px,0) scale(.2)}", "ease-in", &cm, &why));
+    Scene cs = sc;
+    cs.custom = &cm;
+    cs.scrim = 0;
+    Render(Effect::kCustom, false, src, cs, 1.0, out);
+    CHECK(MaxDiff(out, rest) <= 1);
+    Render(Effect::kCustom, false, src, cs, 0.0, out);
+    CHECK(!AnyPixel(out));
+    Render(Effect::kCustom, true, src, cs, .4, out);
+    CHECK(Premultiplied(out) && AnyPixel(out));
+    const Rect ext = CustomExtent(cm, cs.R, cs.inner, cs.scale);
+    CHECK(ext.x <= cs.R.x && ext.right() >= cs.R.right() - 1 && ext.y <= cs.R.y - 5);
+    cs.scrim = .38;
+    Render(Effect::kCustom, false, src, cs, .5, out);
+    CHECK((out.Row(2)[2] >> 24) > 20);
   }
   { const auto t0 = std::chrono::steady_clock::now();
     for (int i = 0; i < 10; ++i) Render(Effect::kGenie, false, src, sc, .3 + i * .05, out);

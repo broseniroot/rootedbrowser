@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 using rooted::osr::Effect;
 using rooted::osr::Image;
@@ -57,6 +58,16 @@ void RootedOsrPopup::Place(const RECT& card, const RECT& anchor) {
     RECT u1{}, u2{};
     ::UnionRect(&u1, &c, &a);
     ::UnionRect(&u2, &u1, &f);
+    if (effect_ == Effect::kCustom && timing_.custom) {
+      // panelMotion "custom": everywhere the keyframes take the card.
+      const Rect cr{static_cast<double>(c.left), static_cast<double>(c.top), static_cast<double>(c.right - c.left), static_cast<double>(c.bottom - c.top)};
+      const Rect e = rooted::osr::CustomExtent(*timing_.custom, cr, ToRect(card), scale_);
+      RECT x{static_cast<LONG>(std::floor(e.x)) - 2, static_cast<LONG>(std::floor(e.y)) - 2, static_cast<LONG>(std::ceil(e.right())) + 2,
+             static_cast<LONG>(std::ceil(e.bottom())) + 2};
+      RECT u3{};
+      ::UnionRect(&u3, &u2, &x);
+      u2 = u3;
+    }
     if (!::IntersectRect(&out, &u2, &client)) out = c;
   }
   RECT view{card.left - out.left, card.top - out.top, card.right - out.left, card.bottom - out.top};
@@ -88,7 +99,8 @@ rooted::osr::Scene RootedOsrPopup::SceneNow() const {
   s.stage_h = o.bottom - o.top;
   s.origin_x = o.left;
   s.origin_y = o.top;
-  s.scrim = kScrim;
+  s.scrim = kind_ == Kind::kConfirm ? kScrim : 0.0;
+  s.custom = timing_.custom.get();
   return s;
 }
 
@@ -136,8 +148,10 @@ void RootedOsrPopup::StartMotion() {
 
 void RootedOsrPopup::Animate(bool show, Effect effect, rooted::osr::Timing timing, std::function<void()> on_hidden) {
   if (!hwnd()) return;
+  const bool replace = effect == Effect::kCustom || effect_ == Effect::kCustom;
   effect_ = effect;
-  timing_ = timing;
+  timing_ = std::move(timing);
+  if (replace && kind_ != Kind::kConfirm) Place(card_, anchor_);  // output covers the custom path
   if (!show) on_hidden_ = std::move(on_hidden);
   const double target = show ? 1.0 : 0.0;
   if (target == target_ && (moving_ || pending_ || u_ == target)) {

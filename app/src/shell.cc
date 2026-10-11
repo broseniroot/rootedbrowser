@@ -1982,7 +1982,11 @@ void RootedShell::Layout() {
   const rooted::AIPanelLayout ai_layout=rooted::AIPanelLayoutFor(RootedStorage::Setting("aiChatStyle"));
   const bool ai_dock=ai_layout.mode==rooted::kAIPanelDock;
   const double ai_progress=(std::max)(0.0,(std::min)(1.0,ai_motion_progress_));
-  const int panel_w=show_ai&&ai_dock?static_cast<int>(std::lround(panel_target*ai_progress)):0;
+  const int panel_w=show_ai&&ai_dock&&!ai_priming_?static_cast<int>(std::lround(panel_target*ai_progress)):0;
+  // 8.9.10.13: while the first-open snapshot is taken the chat sits at its rest
+  // rect (empty window region) and the page keeps its full width.
+  const double ai_geo_progress=ai_priming_&&show_ai?1.0:ai_progress;
+  const int ai_panel_w=show_ai&&ai_dock?static_cast<int>(std::lround(panel_target*ai_geo_progress)):0;
   // Keep an exiting popup alive until the renderer acknowledges its final frame.
   // Never reveal a newly-created popup before its themed document is ready.
   const auto toolbar_shown=[](CefRefPtr<CefBrowser> b,bool ready,bool visible){
@@ -2014,16 +2018,16 @@ void RootedShell::Layout() {
   const int content_w=(std::max)(0L,page_content.right-page_content.left),content_h=(std::max)(0L,content.bottom-content.top);
   const auto active_hwnd=active?active->GetHost()->GetWindowHandle():nullptr;
   const auto ai_hwnd=ai_browser_?ai_browser_->GetHost()->GetWindowHandle():nullptr;
-  RECT ai_rect{content_right-panel_w,top,content_right-panel_w+panel_target,content_bottom};
-  bool ai_shown=show_ai&&panel_w>0;int ai_visible_h=0;
+  RECT ai_rect{content_right-ai_panel_w,top,content_right-ai_panel_w+panel_target,content_bottom};
+  bool ai_shown=show_ai&&ai_panel_w>0;int ai_visible_h=0;
   if(ai_layout.mode==rooted::kAIPanelFloat) {
-    const auto f=rooted::AIFloatRect(ai_layout,content_left,top,content_right,content_bottom,RootedUiDpi(main_window_),ai_progress);
-    ai_rect={f.x,f.y,f.x+f.w,f.y+f.h};ai_visible_h=f.visible_h;ai_shown=show_ai&&ai_progress>0.0&&f.w>0&&f.visible_h>0;
+    const auto f=rooted::AIFloatRect(ai_layout,content_left,top,content_right,content_bottom,RootedUiDpi(main_window_),ai_geo_progress);
+    ai_rect={f.x,f.y,f.x+f.w,f.y+f.h};ai_visible_h=f.visible_h;ai_shown=show_ai&&ai_geo_progress>0.0&&f.w>0&&f.visible_h>0;
   } else if(ai_layout.mode==rooted::kAIPanelOverlay) {
     // 8.9.10.2: an opaque overlay shown at once hid the page in one frame and
     // its CSS fade showed a flat surface — it now rises like the «Неон» card.
-    const auto f=rooted::AIOverlayRect(content_left,top,content_right,content_bottom,ai_progress);
-    ai_rect={f.x,f.y,f.x+f.w,f.y+f.h};ai_visible_h=f.visible_h;ai_shown=show_ai&&ai_progress>0.0&&f.w>0&&f.visible_h>0;
+    const auto f=rooted::AIOverlayRect(content_left,top,content_right,content_bottom,ai_geo_progress);
+    ai_rect={f.x,f.y,f.x+f.w,f.y+f.h};ai_visible_h=f.visible_h;ai_shown=show_ai&&ai_geo_progress>0.0&&f.w>0&&f.visible_h>0;
   }
   const int ai_w=(std::max)(0L,ai_rect.right-ai_rect.left),ai_h=(std::max)(0L,ai_rect.bottom-ai_rect.top);
   HDWP motion_batch=::BeginDeferWindowPos(2);
@@ -2043,7 +2047,17 @@ void RootedShell::Layout() {
     // needed when a right-side vertical tab strip sits beyond content_right.
     // §10: a floating card is a rounded region, cut at the content edge while
     // it rises; rebuilt only when its size changes, never with bRedraw=TRUE.
-    if(ai_layout.mode!=rooted::kAIPanelDock&&show_ai) {
+    if(ai_priming_&&show_ai) {
+      // Nothing on screen: an empty region (Chromium still lays out and paints).
+      ai_prime_rect_=RECT{ai_rect.left,ai_rect.top,ai_rect.left+ai_w,ai_rect.top+ai_h};
+      ai_prime_radius_=ai_layout.mode==rooted::kAIPanelFloat?(std::max)(1,rooted::AIPanelPx(ai_layout.radius,RootedUiDpi(main_window_))):0;
+      if(ai_clip_width_!=-3||ai_clip_height_!=-3) {
+        if(HRGN region=CreateRectRgn(0,0,0,0)) {
+          if(SetWindowRgn(ai_hwnd,region,FALSE)) {ai_clip_width_=-3;ai_clip_height_=-3;ai_clip_radius_=0;ai_clip_full_h_=-1;}
+          else DeleteObject(region);
+        }
+      }
+    } else if(ai_layout.mode!=rooted::kAIPanelDock&&show_ai) {
       // 8.9.10.2: the card's own row-by-row region (RootedRoundRegion) instead of
       // CreateRoundRectRgn — even stairs on all corners, matching the CSS radius.
       const int radius=ai_layout.mode==rooted::kAIPanelFloat?(std::max)(1,rooted::AIPanelPx(ai_layout.radius,RootedUiDpi(main_window_))):0;
@@ -2056,7 +2070,7 @@ void RootedShell::Layout() {
       }
     } else {
       const bool need_clip=show_ai&&ai_dock&&content_right<w;
-      const int clip_w=need_clip?panel_w:-1,clip_h=need_clip?(std::max)(0,content_bottom-top):-1;
+      const int clip_w=need_clip?ai_panel_w:-1,clip_h=need_clip?(std::max)(0,content_bottom-top):-1;
       if(ai_clip_width_!=clip_w||ai_clip_height_!=clip_h||ai_clip_radius_!=0||ai_clip_full_h_!=-1) {
         if(!need_clip) {
           if(SetWindowRgn(ai_hwnd,nullptr,FALSE)) {ai_clip_width_=-1;ai_clip_height_=-1;ai_clip_radius_=0;ai_clip_full_h_=-1;}
@@ -2067,7 +2081,7 @@ void RootedShell::Layout() {
       }
     }
     // 8.9.10.13: remember the chat at rest (snapshot geometry); hold = hidden under the opening snapshot.
-    if(show_ai&&ai_shown&&ai_progress>=1.0&&!ai_motion_active_){ai_rest_rect_=RECT{ai_rect.left,ai_rect.top,ai_rect.left+ai_w,ai_rect.top+ai_h};ai_rest_radius_=ai_layout.mode==rooted::kAIPanelFloat?(std::max)(1,rooted::AIPanelPx(ai_layout.radius,RootedUiDpi(main_window_))):0;ai_rest_valid_=true;}
+    if(show_ai&&ai_shown&&ai_progress>=1.0&&!ai_motion_active_&&!ai_priming_){ai_rest_rect_=RECT{ai_rect.left,ai_rect.top,ai_rect.left+ai_w,ai_rect.top+ai_h};ai_rest_radius_=ai_layout.mode==rooted::kAIPanelFloat?(std::max)(1,rooted::AIPanelPx(ai_layout.radius,RootedUiDpi(main_window_))):0;ai_rest_valid_=true;}
     ::ShowWindow(ai_hwnd,ai_shown&&!ai_snap_hold_?SW_SHOWNOACTIVATE:SW_HIDE);
   }
   if(active)::ShowWindow(active->GetHost()->GetWindowHandle(),error_overlay_visible_?SW_HIDE:SW_SHOWNOACTIVATE);
@@ -2342,17 +2356,36 @@ rooted::osr::Effect RootedShell::PopupEffect(const char* scope,rooted::osr::Timi
   }
   auto pm=sc?sc->GetDictionary("panelMotion"):nullptr;
   int duration=-1;
+  std::shared_ptr<const rooted::osr::CustomMotion> custom;
   if(pm){
     Effect m;
     if(pm->GetType("mode")==VTYPE_STRING&&rooted::osr::ParsePopupMode(pm->GetString("mode"),&m)){
+      if(m==Effect::kCustom){
+        // Design API custom keyframes (the collapse; open = reverse), natively.
+        auto parsed=std::make_shared<rooted::osr::CustomMotion>();std::string why;
+        const std::string keyframes=pm->GetType("keyframes")==VTYPE_STRING?pm->GetString("keyframes").ToString():std::string();
+        const std::string easing=pm->GetType("easing")==VTYPE_STRING?pm->GetString("easing").ToString():std::string();
+        if(rooted::osr::ParseCustomMotion(keyframes,easing,parsed.get(),&why))custom=parsed;
+        else{RootedOsrLog("popup "+name+": custom keyframes unusable ("+why+"), default effect");m=Effect::kGenie;}
+      }
       // lift belongs to the confirm; genie on the confirm = its lift.
       if(m==Effect::kLift&&!confirm)m=Effect::kGenie;
       if(m==Effect::kGenie&&confirm)m=Effect::kLift;
       e=m;
     }
-    if(pm->GetType("duration")==VTYPE_INT)duration=(std::max)(0,(std::min)(3000,pm->GetInt("duration")));
+    if(pm->GetType("duration")==VTYPE_INT||pm->GetType("duration")==VTYPE_DOUBLE)
+      duration=(std::max)(0,(std::min)(3000,static_cast<int>(std::lround(pm->GetType("duration")==VTYPE_INT?pm->GetInt("duration"):pm->GetDouble("duration")))));
   }
   if(e==Effect::kNone||duration==0)return Effect::kNone;
+  if(e==Effect::kCustom){
+    // Same duration both ways (one CSS animation, reversed to open); defaults of
+    // common.js panelMotionConfig: menu 240, toolbar popups 220, else 980.
+    rooted::osr::Timing t;
+    t.open_ms=t.close_ms=duration>0?duration:name=="menu"?240:(name=="downloadsPopup"||name=="shieldsPopup")?220:980;
+    t.custom=custom;
+    if(timing)*timing=t;
+    return e;
+  }
   rooted::osr::Timing t=rooted::osr::PopupTiming(e);
   if(duration>0&&t.open_ms>0){t.close_ms=(std::max)(1,::MulDiv(t.close_ms,duration,t.open_ms));t.open_ms=duration;}
   if(timing)*timing=t;

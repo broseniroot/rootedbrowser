@@ -7,7 +7,9 @@
 // Images are premultiplied BGRA, one uint32 per pixel (0xAARRGGBB), the same
 // bytes CEF hands to OnPaint and UpdateLayeredWindow expects.
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace rooted {
@@ -48,10 +50,71 @@ enum class Effect {
   kGenie, kFold, kField, kFade, kSlide, kLift,
   // AI chat only (kGenie / kFade / kSlide are shared ids, AI variants)
   kCurtain, kSpring, kJelly, kDepth, kDrift,
+  // Design API panelMotion.mode "custom": CSS @keyframes of the collapse
+  // (panelMotion.keyframes / easing), played natively (any scope).
+  kCustom,
 };
 enum class Dir { kDown, kUp, kRight, kLeft };
 
-struct Timing { int open_ms = 0, close_ms = 0; };
+// CSS timing function: linear, ease, ease-in, ease-out, ease-in-out,
+// cubic-bezier(), steps(n[, jump-start|start|jump-end|end|jump-none|jump-both]),
+// step-start, step-end, linear(<stops>).
+struct Easing {
+  enum class Kind { kBezier, kSteps, kLinearFn } kind = Kind::kBezier;
+  double x1 = .25, y1 = .1, x2 = .25, y2 = 1;  // CSS "ease"
+  int steps = 1;
+  int jump = 1;  // 0 jump-start, 1 jump-end, 2 jump-none, 3 jump-both
+  std::vector<std::pair<double, double>> points;  // linear(): (input, output)
+  double At(double t) const;
+};
+bool ParseEasing(const std::string& text, Easing* out);
+
+// One transform function; lengths in CSS px, translate also keeps its % part.
+struct TransformFn {
+  enum class Kind { kTranslate, kScale, kRotate, kSkew, kMatrix } kind = Kind::kTranslate;
+  double v[6] = {0, 0, 0, 0, 0, 0};
+  // translate: x px, x %, y px, y %; scale: sx, sy; rotate: rad; skew: ax, ay (rad);
+  // matrix: a b c d e f (e, f in CSS px)
+};
+using TransformList = std::vector<TransformFn>;  // empty = none
+
+// Design API panelMotion {mode:"custom", keyframes, easing, duration}: the
+// body of `@keyframes … { from{…} 40%{…} to{…} }` that describes the COLLAPSE
+// (the page used it with animation-direction normal to close, reverse to open;
+// common.js panelMotionConfig). Same semantics natively: position k = 1 - u
+// (u = open progress), animation-timing-function per keyframe segment
+// (keyframe's own, else the panelMotion easing), implicit from/to = the card
+// at rest, transform-origin 100% 0% of the card like the page. Animated:
+// opacity, transform (translate[X|Y|3d], scale[X|Y|3d], rotate[Z], skew[X|Y],
+// matrix, none) and the individual translate / rotate / scale properties.
+// Anything else (border-radius, filter, …) is ignored like an unsupported
+// declaration.
+struct CustomMotion {
+  struct Stop {
+    double offset = 0;
+    double opacity = 1;
+    TransformList fns;
+    Easing easing;
+  };
+  std::vector<Stop> opacity, transform, translate, rotate, scale;  // per-property tracks, by offset
+  Easing easing;
+  double origin_x = 1, origin_y = 0;  // fraction of the card
+};
+// false (and *error) when nothing usable was found: the caller falls back to
+// the scope's default effect like the page did for empty keyframes.
+bool ParseCustomMotion(const std::string& keyframes, const std::string& easing, CustomMotion* out, std::string* error = nullptr);
+// At collapse position k in [0,1]: opacity, and the 2D matrix [a b c d e f]
+// (x' = a x + c y + e) that maps the untransformed card (output px, inner =
+// the card box, scale = CSS px -> px) to its frame position.
+double CustomOpacityAt(const CustomMotion& m, double k);
+void CustomMatrixAt(const CustomMotion& m, double k, const Rect& inner, double scale, double out[6]);
+// Bounds of R (snapshot rect) over the whole motion (sampled), output px.
+Rect CustomExtent(const CustomMotion& m, const Rect& R, const Rect& inner, double scale);
+
+struct Timing {
+  int open_ms = 0, close_ms = 0;
+  std::shared_ptr<const CustomMotion> custom;  // Effect::kCustom only
+};
 Timing PopupTiming(Effect e);
 Timing AiTiming(Effect e);
 const char* EffectId(Effect e);
@@ -60,11 +123,11 @@ const char* EffectId(Effect e);
 // Old ids migrate to genie (OSR-PLAN §6.1).
 std::string MigrateMotionSetting(const std::string& value);
 // Design API scopes.<popup>.panelMotion.mode. Returns false for an empty,
-// unknown or "inherit" mode (= use the setting). custom maps to fade
-// (keyframes are not translated for OSR popups yet).
+// unknown or "inherit" mode (= use the setting). custom -> kCustom (the
+// caller parses panelMotion.keyframes, ParseCustomMotion).
 bool ParsePopupMode(const std::string& mode, Effect* out);
-// AI chat: curtain genie slide spring jelly depth drift fade none (+ old ids
-// macos/softScale/elastic). "auto"/empty/unknown -> false.
+// AI chat: curtain genie slide spring jelly depth drift fade custom none
+// (+ old ids macos/softScale/elastic). "auto"/empty/unknown -> false.
 bool ParseAiMode(const std::string& mode, Effect* out);
 Effect AiAutoEffect(const std::string& chat_style);
 
@@ -81,7 +144,8 @@ struct Scene {
   double stage_w = 0, stage_h = 0;  // output size (AI travel distance)
   double origin_x = 0, origin_y = 0;  // output origin in window px (pattern phase)
   bool ai_right = false;  // AI: dock panel at the right edge (rows) vs bottom (columns)
-  double scrim = 0.38;    // lift: backdrop alpha at rest
+  double scrim = 0.38;    // lift / custom on the confirm: backdrop alpha at rest (0 = none)
+  const CustomMotion* custom = nullptr;  // Effect::kCustom
 };
 
 // A snapshot plus cached prefix sums (box-filtered strips). Build once per

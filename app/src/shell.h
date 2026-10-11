@@ -776,6 +776,18 @@ class RootedShell {
   RECT ai_rest_rect_{0, 0, 0, 0};
   int ai_rest_radius_ = 0;
   bool ai_rest_valid_ = false;
+  // No cached snapshot (first open, size/theme/design changed): the chat is
+  // laid out at rest with an empty window region while DevTools takes its
+  // picture (osr_ai.h RootedAiDevToolsShot), then the open plays from it.
+  bool ai_priming_ = false, ai_prime_capturing_ = false;
+  int ai_prime_serial_ = 0, ai_prime_radius_ = 0;
+  RECT ai_prime_rect_{0, 0, 0, 0};
+  std::string ai_prime_key_, ai_prime_failed_key_;
+  void BeginAiPrime(const std::string& key);
+  void AiPrimeStep(int serial);
+  void AiPrimeCapture(int serial);
+  void AiPrimeDone(int serial, bool ok, rooted::osr::Image image);
+  void CancelAiPrime();
   RECT popup_anchor_[kAnchorCount]{};
   bool popup_anchor_set_[kAnchorCount]{};
   std::vector<std::string> pending_ai_events_;
