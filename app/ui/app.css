@@ -1298,6 +1298,13 @@ html[data-motion=none] body.session-banner.banner-out .session-bar{animation:non
    (position:fixed escapes the rounded overflow clip) — «фото по углам». */
 body[data-page="menu"],body[data-page="downloadsPopup"],body[data-page="shieldsPopup"]{border-radius:0!important;overflow:hidden!important;background:var(--bg)!important}
 body[data-page="menu"] .popup-body,body[data-page="downloadsPopup"]>*,body[data-page="shieldsPopup"]>*{overflow-clip-margin:0}
+/* 8.9.10.15 (owner: углы меню пиксельные): off-screen popups (html[data-osr],
+   osr_popup.cc) are rounded by the native anti-aliased mask. The menu page kept
+   an opaque square background under its 16px card — a dark wedge between the
+   CSS arc and the mask. Transparent there; downloads / shields round their
+   body with the mask radius so the inset border follows the corner. */
+html[data-osr]:has(>body[data-page="menu"]),html[data-osr] body[data-page="menu"]{background:transparent!important}
+html[data-osr] body:is([data-page="downloadsPopup"],[data-page="shieldsPopup"]){border-radius:12px!important}
 body[data-page="menu"] #rooted-design-background,body[data-page="downloadsPopup"] #rooted-design-background,body[data-page="shieldsPopup"] #rooted-design-background,body[data-page="confirm"] #rooted-design-background,body[data-page="session"] #rooted-design-background{border-radius:inherit;overflow:hidden}
 .appearance-control{display:flex;flex-direction:column;gap:6px;min-width:220px}.appearance-control small{color:var(--muted);line-height:1.35}
 
