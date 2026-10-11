@@ -10,6 +10,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <condition_variable>
+#include <thread>
+#include <vector>
 
 #pragma comment(lib, "comctl32.lib")
 
@@ -50,21 +53,65 @@ bool RootedOsrFeature(const char* f) {
   return false;
 }
 
+// 8.9.10.17 (owner: «подсказка лаганная»): osr.log is written by a background
+// thread. 8.9.10.16 logged every popup / omnibox transition and opened, wrote
+// and closed the file on the UI thread for each line (antivirus scans every
+// open) — visible stutter while typing. Now the UI thread only queues a line.
+// The queue is leaked on purpose: the writer may still wait on it at exit.
+namespace {
+struct OsrLogQueue {
+  std::mutex lock;
+  std::condition_variable wake;
+  std::vector<std::string> lines;
+  std::filesystem::path path;
+};
+OsrLogQueue* LogQueue() {
+  static OsrLogQueue* q = [] {
+    auto* queue = new OsrLogQueue();
+    std::thread([queue] {
+      std::ofstream out;
+      for (;;) {
+        std::vector<std::string> batch;
+        std::filesystem::path path;
+        {
+          std::unique_lock<std::mutex> l(queue->lock);
+          queue->wake.wait(l, [queue] { return !queue->lines.empty(); });
+          batch.swap(queue->lines);
+          path = queue->path;
+        }
+        if (!out.is_open()) out.open(path.string(), std::ios::app);
+        if (!out) { out.clear(); continue; }
+        for (const auto& line : batch) out << line;
+        out.flush();
+      }
+    }).detach();
+    return queue;
+  }();
+  return q;
+}
+}  // namespace
+
 void RootedOsrLog(const std::string& line) {
   if (g_dir.empty()) return;
   std::lock_guard<std::mutex> l(g_log_lock);
   if (++g_log_lines > 2500) return;  // never spam (8.9.10.16: frame diagnostics need more)
-  std::error_code ec;
   const auto path = g_dir / L"osr.log";
-  if (g_log_lines == 1 && std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 1024 * 1024)
-    std::filesystem::remove(path, ec);
-  std::ofstream out(path.string(), std::ios::app);
-  if (!out) return;
+  if (g_log_lines == 1) {
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 1024 * 1024)
+      std::filesystem::remove(path, ec);
+  }
   SYSTEMTIME t;
   ::GetLocalTime(&t);
-  char stamp[32];
-  std::snprintf(stamp, sizeof(stamp), "%04u-%02u-%02u %02u:%02u:%02u ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-  out << stamp << line << "\n";
+  char stamp[40];
+  std::snprintf(stamp, sizeof(stamp), "%04u-%02u-%02u %02u:%02u:%02u.%03u ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+  auto* q = LogQueue();
+  {
+    std::lock_guard<std::mutex> ql(q->lock);
+    q->path = path;
+    q->lines.push_back(std::string(stamp) + line + "\n");
+  }
+  q->wake.notify_one();
 }
 
 RootedOsrSurface::RootedOsrSurface(HWND parent, Options options) : parent_(parent), options_(options) {}
