@@ -3647,7 +3647,9 @@ html[data-ui="v2"] .date-field .rooted-select{min-width:170px}
   // 8.9.10.16 (OWNER-REQUESTS 0б): OSR popup diagnostics in osr.log — every
   // press and click on the page, whether requestAnimationFrame still runs after
   // it (no rAF = Chromium gives the page no frames) and disabled targets.
-  if (native) addEventListener("DOMContentLoaded", () => {
+  // 8.9.10.17: R.native / R.send — this block is outside the first IIFE
+  // (a bare `native` here threw and killed preferences, panel motion, popupReady).
+  if (R.native) addEventListener("DOMContentLoaded", () => {
     const page = document.body?.dataset.page || "";
     if (!["menu", "confirm", "downloadsPopup", "shieldsPopup", "session"].includes(page)) return;
     let budget = 80, shows = 0;
@@ -3656,7 +3658,7 @@ html[data-ui="v2"] .date-field .rooted-select{min-width:170px}
       if (!el?.tagName) return "?";
       return el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (el.dataset?.act ? "[" + el.dataset.act + "]" : "") + (el.disabled ? " (disabled)" : "");
     };
-    const log = (line) => { if (budget-- > 0) send({ cmd: "osrLog", line: "page " + page + ": " + line + " shows=" + shows }); };
+    const log = (line) => { if (budget-- > 0) R.send({ cmd: "osrLog", line: "page " + page + ": " + line + " shows=" + shows }); };
     addEventListener("pointerdown", (e) => {
       const t0 = performance.now(), target = what(e.target);
       let seen = false;
