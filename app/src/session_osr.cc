@@ -14,6 +14,7 @@ CefRefPtr<RootedSessionOsr> RootedSessionOsr::Create(HWND parent) {
     RootedOsrLog("session: window failed, windowed strip");
     return nullptr;
   }
+  osr->SetLogName("session");  // 8.9.10.16: frame / input diagnostics in osr.log
   return osr;
 }
 
@@ -46,7 +47,8 @@ void RootedSessionOsr::Show(bool show) {
   SetTicking(false);
   SetInputEnabled(true);
   ShowWindowNow(false);
-  // Idle while hidden: no begin frames, no renderer work. The last frame is
+  // Idle while hidden: no begin frames (8.9.10.16: Chromium is not told
+  // WasHidden, see osr_surface.h SetHidden). The last frame is
   // the fully transparent end of the hide motion, so the next show never
   // flashes the old strip.
   SetHidden(true);

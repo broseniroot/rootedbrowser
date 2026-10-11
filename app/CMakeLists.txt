@@ -76,6 +76,7 @@ add_executable(rooted WIN32
   src/panels.cc
   src/session_osr.cc
   src/osr_motion.cc
+  src/osr_shader.cc
   src/osr_surface.cc
   src/osr_popup.cc
   src/osr_ai.cc

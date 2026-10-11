@@ -1,19 +1,19 @@
 {
-  "apiRevision": "api-f34189e229fd99b516cc",
+  "apiRevision": "api-c75fb280f41f79028a9c",
   "generatedFiles": {
-    "api/rooted-api.catalog.json": "256f933a7d0666fedfd0e02fc12e2d184c8001f50ab93790edc25711f7b4f3cc",
-    "rooted-api.catalog.json": "256f933a7d0666fedfd0e02fc12e2d184c8001f50ab93790edc25711f7b4f3cc",
-    "ui/rooted-api.catalog.json": "256f933a7d0666fedfd0e02fc12e2d184c8001f50ab93790edc25711f7b4f3cc",
+    "api/rooted-api.catalog.json": "aae5a349b7c2e1547fcd1986c4a81b11bc14e8f01c7f7dfbed17cffa5c6cba5c",
+    "rooted-api.catalog.json": "aae5a349b7c2e1547fcd1986c4a81b11bc14e8f01c7f7dfbed17cffa5c6cba5c",
+    "ui/rooted-api.catalog.json": "aae5a349b7c2e1547fcd1986c4a81b11bc14e8f01c7f7dfbed17cffa5c6cba5c",
     "docs/rooted-module-manifest.schema.json": "8a31f8a4e9457d16292a1d24c4d35cb7a03c04748052a34c26cc694639fa6fb6",
     "ui/rooted-module-manifest.schema.json": "8a31f8a4e9457d16292a1d24c4d35cb7a03c04748052a34c26cc694639fa6fb6",
-    "ui/automation-openapi.json": "5272f8ee64f1470f3472892a33e730798d98fa7e64db758102985f7a308c6e73",
-    "docs/browser-help.json": "d94aaafdf91e55e4dbc64af89e994e9c432b00f2b642de24ff6a832d61d1ec6c",
-    "src/browser_help.generated.h": "74b1ddc778d907a148e66c3c6e94a9b316a5dedddda533743941f7f5ee90b318",
-    "src/api_contract.generated.h": "4d8e74a2a223c34e7030d324df4d7746d3069a478a91373bb4ac2f4b000364a3",
-    "src/automation_catalog.generated.h": "a334cace63bbfc406173751450b4ed4f5a2c5dc269a57b97e533c7f36ba5c097",
-    "ui-source/api-contract.generated.js": "d12e11223712065529a59da414e3114853d908f416df1897ddeb6ed580713e85",
-    "ui/api-contract.generated.js": "d12e11223712065529a59da414e3114853d908f416df1897ddeb6ed580713e85",
-    "docs/MODULE-API.md": "a02f7ebe4c1649e06b021404162f4b1ec093f1c893af9f69c2dfbf3023a7ee80",
-    "ui/rooted-module-api.md": "a02f7ebe4c1649e06b021404162f4b1ec093f1c893af9f69c2dfbf3023a7ee80"
+    "ui/automation-openapi.json": "7353a1ec0daeb575f46621b1a7b810b5260bc957e2474d89c71dfe6f9a0e3060",
+    "docs/browser-help.json": "6e9a23ceae0e94edcbf4f5d6f6a0d2843020eb71065c1330dae4c332f5d2c803",
+    "src/browser_help.generated.h": "d5b605442dd9978e96e0d23bc85c22b9d6ca81466746bb2d6d983b261a2dd722",
+    "src/api_contract.generated.h": "b22918176930ab304675e269ca87c086aaa83edc8aca0dabd2f6c6da2ed1e8fe",
+    "src/automation_catalog.generated.h": "7bfd179901385f9dc9afb147f6f0f82d207e4d699c28b96b724a78cc77738db3",
+    "ui-source/api-contract.generated.js": "d8e0ef1ba937d4db488d7495ac74bbdd40fdecb9d78062981087f061af1f0a14",
+    "ui/api-contract.generated.js": "d8e0ef1ba937d4db488d7495ac74bbdd40fdecb9d78062981087f061af1f0a14",
+    "docs/MODULE-API.md": "7678370cd0a88fa3cfaac61d135781fef194b1f0d30685fe5441f534cbde5d31",
+    "ui/rooted-module-api.md": "7678370cd0a88fa3cfaac61d135781fef194b1f0d30685fe5441f534cbde5d31"
   }
 }

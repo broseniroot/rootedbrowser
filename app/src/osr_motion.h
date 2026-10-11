@@ -15,6 +15,8 @@
 namespace rooted {
 namespace osr {
 
+struct ShaderProgram;  // osr_shader.h (8.9.10.16, RSL)
+
 struct Image {
   int w = 0, h = 0;
   std::vector<uint32_t> px;
@@ -99,10 +101,20 @@ struct CustomMotion {
   std::vector<Stop> opacity, transform, translate, rotate, scale;  // per-property tracks, by offset
   Easing easing;
   double origin_x = 1, origin_y = 0;  // fraction of the card
+  // 8.9.10.16 (docs/CUSTOM-EFFECTS-PLAN.md): panelMotion.shader — a per-pixel /
+  // per-mesh-vertex program (osr_shader.h) on top of the keyframes; null = none.
+  std::shared_ptr<const ShaderProgram> shader;
+  double duration_ms = 0;  // for the program's `dur`
 };
 // false (and *error) when nothing usable was found: the caller falls back to
 // the scope's default effect like the page did for empty keyframes.
 bool ParseCustomMotion(const std::string& keyframes, const std::string& easing, CustomMotion* out, std::string* error = nullptr);
+// 8.9.10.16: keyframes and/or an RSL shader (panelMotion.shader, mesh in CSS px
+// — <= 1 per pixel —, overflow = extra output area in CSS px). Either part may
+// be empty; true when at least one is usable. *warning gets a non-fatal
+// problem (e.g. the shader did not compile, the keyframes are used alone).
+bool ParseCustomEffect(const std::string& keyframes, const std::string& easing, const std::string& shader, double mesh_css,
+                       double overflow_css, CustomMotion* out, std::string* error = nullptr, std::string* warning = nullptr);
 // At collapse position k in [0,1]: opacity, and the 2D matrix [a b c d e f]
 // (x' = a x + c y + e) that maps the untransformed card (output px, inner =
 // the card box, scale = CSS px -> px) to its frame position.

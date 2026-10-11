@@ -96,23 +96,57 @@ struct State {
   RECT osr_out{0,0,0,0};
   int osr_pad=0;
   std::vector<uint32_t> osr_fit;  // 8.9.10.15: frame stretched to the view size (fractional DPI)
-  int osr_log=40;                 // osr.log budget for the suggestion card
+  int osr_log=240;                // osr.log budget for the suggestion card (8.9.10.16: every transition)
   bool osr_logged_shown=false;
+  // 8.9.10.16 (OWNER-REQUESTS 0а): the window is shown only after a frame of
+  // the current view size has been presented into it (never an empty card).
+  bool osr_presented=false;
+  ULONGLONG osr_want_at=0;        // card wanted but no fitting frame yet (since)
+  std::string osr_state;          // last logged show/hide decision
+  // 8.9.10.16 (owner request 4): scopes.omnibox.panelMotion {mode:"custom",
+  // shader, keyframes, easing, mesh, overflow, duration} — the card's open /
+  // close through the native custom-effect engine (RSL, CUSTOM-EFFECTS-PLAN.md).
+  std::shared_ptr<const rooted::osr::CustomMotion> fx;
+  int fx_ms=0;  // 0 = the s2 timings
+  rooted::osr::Image fx_rest,fx_frame;
 };
+// Reads scopes.omnibox.panelMotion for the next open / close. *duration: -1 =
+// no override, 0 = instant ("none" or duration 0), > 0 = ms.
+std::shared_ptr<const rooted::osr::CustomMotion> OmniboxCustomEffect(int* duration){
+  *duration=-1;
+  auto design=RootedDesignDocument();auto scopes=design?design->GetDictionary("scopes"):nullptr;
+  auto sc=scopes?scopes->GetDictionary("omnibox"):nullptr;auto pm=sc?sc->GetDictionary("panelMotion"):nullptr;
+  if(!pm)return nullptr;
+  const auto num=[&](const char* key,double fallback){const auto t=pm->GetType(key);return t==VTYPE_INT?static_cast<double>(pm->GetInt(key)):t==VTYPE_DOUBLE?pm->GetDouble(key):fallback;};
+  const double ms=num("duration",-1);
+  if(ms>=0)*duration=static_cast<int>(std::lround((std::min)(3000.0,ms)));
+  const std::string mode=pm->GetType("mode")==VTYPE_STRING?pm->GetString("mode").ToString():std::string();
+  if(mode=="none"){*duration=0;return nullptr;}
+  if(mode!="custom")return nullptr;
+  const auto str=[&](const char* key){return pm->GetType(key)==VTYPE_STRING?pm->GetString(key).ToString():std::string();};
+  auto parsed=std::make_shared<rooted::osr::CustomMotion>();std::string why,warning;
+  if(!rooted::osr::ParseCustomEffect(str("keyframes"),str("easing"),str("shader"),num("mesh",8),num("overflow",0),parsed.get(),&why,&warning)){
+    RootedOsrLog("omnibox: custom effect unusable ("+why+"), s2 motion");return nullptr;}
+  if(!warning.empty())RootedOsrLog("omnibox: "+warning);
+  parsed->duration_ms=*duration>0?*duration:280;
+  return parsed;
+}
 void OmniLog(const std::shared_ptr<State>& s,const std::string& line){if(s->osr_log>0){--s->osr_log;RootedOsrLog("omnibox: "+line);}}
-void ComposeOsr(const std::shared_ptr<State>& s);
+bool ComposeOsr(const std::shared_ptr<State>& s);
 void TickOsr(const std::shared_ptr<State>& s);
+void FrameArrived(const std::shared_ptr<State>& s);
 class OmniboxOsr : public RootedOsrSurface {
  public:
   static CefRefPtr<OmniboxOsr> Create(HWND owner,std::weak_ptr<State> state){
     if(!RootedOsrFeature("omnibox")||!owner)return nullptr;
     CefRefPtr<OmniboxOsr> o=new OmniboxOsr(owner,std::move(state));
     if(!o->CreateWindowNow()){RootedOsrLog("omnibox: window failed, windowed fallback");return nullptr;}
+    o->SetLogName("omnibox view");  // 8.9.10.16: paints, frames, renderer state
     return o;
   }
   rooted::osr::Image out;
  protected:
-  void OnFrame() override{if(auto s=state_.lock())ComposeOsr(s);}
+  void OnFrame() override{if(auto s=state_.lock())FrameArrived(s);}
   void OnTick() override{if(auto s=state_.lock())TickOsr(s);else SetTicking(false);}
  private:
   OmniboxOsr(HWND owner,std::weak_ptr<State> state):RootedOsrSurface(owner,Options{true,false}),state_(std::move(state)){}
@@ -192,14 +226,33 @@ void Position(const std::shared_ptr<State>& s){
       const RECT out{origin.x-pad,origin.y-pad,origin.x+b.width+pad,origin.y+b.height+pad};
       if(!EqualRect(&out,&s->osr_out)){s->osr->SetOutput(out,RECT{pad,pad,pad+b.width,pad+b.height});s->osr_out=out;s->osr_pad=pad;}
     }
+    // 8.9.10.16 (OWNER-REQUESTS 0а, osr.log «shown 634x392 frame 0x0»): the
+    // window used to be shown even when nothing had been composed into it —
+    // the blink. Now: compose first, show only when a frame of the current
+    // view size is in the window; every decision is logged with its reason.
+    std::string why;
     if(visible>0&&s->measured&&placeable){
-      ComposeOsr(s);
-      if(!s->osr_logged_shown){s->osr_logged_shown=true;OmniLog(s,"shown "+std::to_string(b.width)+"x"+std::to_string(b.height)+" frame "+std::to_string(s->osr->frame_w())+"x"+std::to_string(s->osr->frame_h()));}
-      s->osr->ShowWindowNow(true);
+      if(ComposeOsr(s))s->osr_presented=true;
+      if(s->osr_presented){
+        if(!s->osr_logged_shown){s->osr_logged_shown=true;OmniLog(s,"first shown "+std::to_string(b.width)+"x"+std::to_string(b.height)+" frame "+std::to_string(s->osr->frame_w())+"x"+std::to_string(s->osr->frame_h()));}
+        s->osr_want_at=0;
+        s->osr->ShowWindowNow(true,"card");
+        why="show";
+      }else{
+        // Wanted, but no fitting frame yet: ask again after ~100 ms (the
+        // surface watchdog also re-asks after 8 begin frames).
+        const ULONGLONG now=GetTickCount64();
+        if(!s->osr_want_at)s->osr_want_at=now;
+        else if(now-s->osr_want_at>100){s->osr_want_at=now;OmniLog(s,"no fitting frame in 100 ms, repaint "+s->osr->Counters());s->osr->Repaint("omnibox wait");}
+        why="wait frame";
+      }
     }else{
-      s->osr->ShowWindowNow(false);
+      why=!placeable?"hide: not placeable":visible<=0?(s->visible?"hide: height 0 (opening)":"hide: closed"):"hide: not measured";
+      s->osr->ShowWindowNow(false,why.c_str());
+      s->osr_presented=false;s->osr_want_at=0;
       if(!s->visible&&s->height<=0.5&&s->osr->browser())s->osr->SetHidden(true);
     }
+    if(why!=s->osr_state){s->osr_state=why;OmniLog(s,why+" h="+std::to_string(visible)+" visible="+std::to_string(s->visible?1:0)+" measured="+std::to_string(s->measured?1:0));}
     return;
   }
   HWND child=s->popup->GetHost()->GetWindowHandle();
@@ -275,6 +328,11 @@ void Animate(const std::shared_ptr<State>& s,double target,bool immediate=false)
   s->motion=s->resizing?rooted::OmniboxResizeDuration(s->duration):rooted::OmniboxMotionDuration(s->duration,s->opening);
   // 8.9.10.13: omnibox demo s2 — open 180 outSoft, close 120 inSoft, resize 120.
   if(s->osr)s->motion=s->resizing?rooted::osr::kOmniboxResizeMs:s->opening?rooted::osr::kOmniboxOpenMs:rooted::osr::kOmniboxCloseMs;
+  // 8.9.10.16: scopes.omnibox.panelMotion (custom effect / duration / none) for an entrance or exit.
+  if(s->osr&&!s->resizing){
+    int ms=-1;s->fx=OmniboxCustomEffect(&ms);s->fx_ms=ms;
+    if(s->fx)s->motion=ms>0?ms:280;else if(ms>=0)s->motion=ms;
+  }
   s->from=s->height;s->to=target;s->started=MotionClock::now();
   BOOL system_motion=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&system_motion,0);
   if(immediate||!system_motion||RootedStorage::Setting("motion")=="none"||s->motion==0||std::abs(target-s->height)<0.5||!StartMotion(s)){
@@ -287,6 +345,7 @@ void Hide(const std::shared_ptr<State>& s,bool immediate){
   // Фокус, ушедший в веб-контент, приходил сюда вторым — уже мгновенным — hide
   // и обрывал начатый fold на первом же кадре (BUGS-after-r8946 §3).
   if(immediate&&s->closing&&!s->visible&&s->height>0.5&&!s->shell->IsFullscreen())immediate=false;
+  if(s->osr&&(s->visible||s->height>0.5))OmniLog(s,std::string("hide request")+(immediate?" (immediate)":"")+" h="+std::to_string(static_cast<int>(s->height)));
   const int dismissed=s->model_id;
   // Hand the rows to the grace slot before dropping them: a pointer press that
   // caused this hide is still on its way from the suggestion window.
@@ -313,6 +372,7 @@ class PopupClient : public CefClient,public CefLifeSpanHandler,public CefFocusHa
   CefRefPtr<CefRenderHandler> GetRenderHandler()override{return osr_.get();}
   CefRefPtr<CefDisplayHandler> GetDisplayHandler()override{return osr_.get();}
   CefRefPtr<CefContextMenuHandler> GetContextMenuHandler()override{return osr_.get();}
+  CefRefPtr<CefRequestHandler> GetRequestHandler()override{return osr_.get();}  // 8.9.10.16
   ROOTED_UI_NO_NATIVE_POPUPS(s_->shell)
   bool OnSetFocus(CefRefPtr<CefBrowser>,FocusSource)override{return true;}
   void OnAfterCreated(CefRefPtr<CefBrowser> b)override{
@@ -401,16 +461,22 @@ void Remote(const std::shared_ptr<State>& s,CefRefPtr<CefDictionaryValue> d,CefR
 }
 
 namespace {
-void ComposeOsr(const std::shared_ptr<State>& s){
-  auto o=s->osr;if(!o||(!o->WindowShown()&&s->height<=0.5))return;
+void FrameArrived(const std::shared_ptr<State>& s){
+  // 8.9.10.16: a frame that fits while the card is wanted shows it at once.
+  if(!s->osr)return;
+  if(!s->osr->WindowShown()&&s->height>0.5&&s->measured){Position(s);return;}
+  ComposeOsr(s);
+}
+bool ComposeOsr(const std::shared_ptr<State>& s){
+  auto o=s->osr;if(!o||(!o->WindowShown()&&s->height<=0.5))return false;
   const auto& f=o->frame();const int w=o->frame_w(),h=o->frame_h();
-  if(f.empty()||w<=0||h<=0)return;
+  if(f.empty()||w<=0||h<=0)return false;
   const RECT out=o->output();const int pad=s->osr_pad,vw=out.right-out.left-2*pad,vh=out.bottom-out.top-2*pad;
-  if(pad<0||vw<=0||vh<=0)return;
+  if(pad<0||vw<=0||vh<=0)return false;
   // 8.9.10.15: at a fractional DPI Chromium paints ceil(css * scale) px, one or
   // two more than the view. The old exact-size test rejected every such frame,
   // so the card was never presented. Frames of the old view size still wait.
-  if(std::abs(w-vw)>3||std::abs(h-vh)>3){OmniLog(s,"waiting: frame "+std::to_string(w)+"x"+std::to_string(h)+" view "+std::to_string(vw)+"x"+std::to_string(vh));return;}
+  if(std::abs(w-vw)>3||std::abs(h-vh)>3){OmniLog(s,"waiting: frame "+std::to_string(w)+"x"+std::to_string(h)+" view "+std::to_string(vw)+"x"+std::to_string(vh));return false;}
   const uint32_t* src=f.data();int stride=w;
   if(w!=vw||h!=vh){
     s->osr_fit.resize(static_cast<size_t>(vw)*vh);
@@ -418,10 +484,29 @@ void ComposeOsr(const std::shared_ptr<State>& s){
     src=s->osr_fit.data();stride=vw;
   }
   const double full=s->resizing?s->height:(std::max)({s->from,s->to,s->height});
+  if(s->fx&&!s->resizing&&full>0.5&&std::abs(s->from-s->to)>0.5){
+    // 8.9.10.16: custom effect — the card at rest (full height) through the
+    // native engine; u = share of the travel done (the s2 curve).
+    rooted::osr::ComposeOmnibox(src,vw,vh,stride,o->Scale(),full,full,s->up,pad,static_cast<uint32_t>(RootedThemeSurfaceArgb()),s->fx_rest);
+    rooted::osr::Source snap;snap.Set(s->fx_rest);
+    rooted::osr::Scene sc;
+    sc.R=rooted::osr::Rect{0,0,static_cast<double>(s->fx_rest.w),static_cast<double>(s->fx_rest.h)};
+    sc.inner=rooted::osr::Rect{static_cast<double>(pad),s->up?pad+vh-full:static_cast<double>(pad),static_cast<double>(vw),full};
+    const double bar=30*o->Scale();
+    sc.A=rooted::osr::Rect{sc.inner.x,s->up?sc.inner.bottom():sc.inner.y-bar,sc.inner.w,bar};
+    sc.dir=s->up?rooted::osr::Dir::kUp:rooted::osr::Dir::kDown;sc.scale=o->Scale();sc.scrim=0;sc.custom=s->fx.get();
+    sc.accent=0xFF000000u|static_cast<uint32_t>(RootedThemeSurfaceArgb());
+    o->out.Resize(s->fx_rest.w,s->fx_rest.h);
+    rooted::osr::Render(rooted::osr::Effect::kCustom,false,snap,sc,std::clamp(s->height/full,0.0,1.0),o->out);
+    o->SetHitRect(s->up?RECT{pad,pad+vh-static_cast<int>(full),pad+vw,pad+vh}:RECT{pad,pad,pad+vw,pad+static_cast<int>(full)});
+    o->Present(o->out);
+    return true;
+  }
   rooted::osr::ComposeOmnibox(src,vw,vh,stride,o->Scale(),s->height,full,s->up,pad,static_cast<uint32_t>(RootedThemeSurfaceArgb()),o->out);
   const int visible=std::clamp(static_cast<int>(std::lround(s->height)),0,vh);
   o->SetHitRect(s->up?RECT{pad,pad+vh-visible,pad+vw,pad+vh}:RECT{pad,pad,pad+vw,pad+visible});
   o->Present(o->out);
+  return true;
 }
 void TickOsr(const std::shared_ptr<State>& s){if(s->shell&&!s->closed)RootedOmniboxTick(s->shell);else if(s->osr)s->osr->SetTicking(false);}
 }
@@ -442,7 +527,7 @@ bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefP
     else if(command=="omniboxMeasure"){
       if(s->visible&&d->GetInt("model")==s->model_id){
         s->duration=Number(d,"duration",0,1500,180);s->radius=Number(d,"radius",0,80,12);
-        if(!s->measured&&s->osr)OmniLog(s,"first measure h="+std::to_string(Number(d,"height",1,392,1)));
+        if(s->osr)OmniLog(s,std::string(s->measured?"measure":"first measure")+" h="+std::to_string(Number(d,"height",1,392,1))+" "+s->osr->Counters());
         s->measured=true;Position(s);
         const int target=std::min(s->bounds.height,MulDiv(Number(d,"height",1,392,1),RootedUiDpi(shell->NativeWindow()),96));
         if(std::abs(s->to-target)>0.5)Animate(s,target);
@@ -478,11 +563,14 @@ bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefP
   if(command=="omniboxHide"){Hide(s,d->GetBool("immediate"));cb->Success("{}");return true;}
   if(command=="omniboxPresent"){
     auto rows=d->GetList("rows");
-    if(!ChromeFocused(s)||shell->IsFullscreen()||!rows||!rows->GetSize()||rows->GetSize()>12||Json(d).size()>65536){cb->Success("{\"shown\":false}");return true;}
+    if(!ChromeFocused(s)||shell->IsFullscreen()||!rows||!rows->GetSize()||rows->GetSize()>12||Json(d).size()>65536){
+      // 8.9.10.16: every refusal with its reason (OWNER-REQUESTS 0а (а)).
+      if(s->osr)OmniLog(s,std::string("present refused: ")+(!ChromeFocused(s)?"address field not focused":shell->IsFullscreen()?"fullscreen":(!rows||!rows->GetSize())?"no rows":"too large"));
+      cb->Success("{\"shown\":false}");return true;}
     s->anchor_x=Number(d,"x",-10000,10000);s->anchor_bottom=Number(d,"bottom",0,10000);s->anchor_top=Number(d,"top",0,10000,s->anchor_bottom);s->anchor_width=Number(d,"width",1,10000,320);
     s->tab_id=shell->ActiveId();s->model_id=d->GetInt("model");s->model=d->Copy(false);s->model->SetString("type","omniboxModel");s->visible=true;
     shell->HideMenu();shell->HideDownloads();shell->HideShields();
-    if(s->osr&&!s->osr_logged_shown)OmniLog(s,std::string("present rows=")+std::to_string(rows->GetSize())+(s->popup?"":" (view not created yet)")+(s->page_ready?"":" (page not ready)"));
+    if(s->osr)OmniLog(s,std::string("present model=")+std::to_string(s->model_id)+" rows="+std::to_string(rows->GetSize())+(s->popup?"":" (view not created yet)")+(s->page_ready?"":" (page not ready)"));
     EnsurePopup(s);Position(s);DeliverModel(s);cb->Success("{\"shown\":true}");return true;
   }
   if(command=="omniboxAsk"){

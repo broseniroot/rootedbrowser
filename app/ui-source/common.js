@@ -7,6 +7,10 @@
   const THEMES = ["dark", "light", "system"],
     ACCENTS = ["mint", "ice", "sand", "lilac"];
   const media = matchMedia("(prefers-color-scheme: dark)");
+  // 8.9.10.16: off-screen confirm (?osr=1) gets html[data-osr] before first paint.
+  try {
+    if (new URLSearchParams(location.search).get("osr") === "1" && /\/confirm\.html$/.test(location.pathname)) document.documentElement.dataset.osr = "1";
+  } catch (_) {}
   function readStored() {
     // Native design.json owns appearance; per-origin web caches may be years old.
     if (native) return {};
@@ -974,6 +978,28 @@
     e.viewTransition.finished.finally(() => html.classList.remove("vt-capture"));
   });
   addEventListener("pageshow", (e) => { if (e.persisted) document.documentElement.classList.remove("vt-capture"); });
+  // 8.9.10.16 (OWNER-REQUESTS 0б): OSR popup diagnostics in osr.log — every
+  // press and click on the page, whether requestAnimationFrame still runs after
+  // it (no rAF = Chromium gives the page no frames) and disabled targets.
+  if (native) addEventListener("DOMContentLoaded", () => {
+    const page = document.body?.dataset.page || "";
+    if (!["menu", "confirm", "downloadsPopup", "shieldsPopup", "session"].includes(page)) return;
+    let budget = 80, shows = 0;
+    const what = (t) => {
+      const el = t?.closest?.("button,a,[role=button],[data-act],input,select,label") || t;
+      if (!el?.tagName) return "?";
+      return el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (el.dataset?.act ? "[" + el.dataset.act + "]" : "") + (el.disabled ? " (disabled)" : "");
+    };
+    const log = (line) => { if (budget-- > 0) send({ cmd: "osrLog", line: "page " + page + ": " + line + " shows=" + shows }); };
+    addEventListener("pointerdown", (e) => {
+      const t0 = performance.now(), target = what(e.target);
+      let seen = false;
+      requestAnimationFrame(() => { seen = true; log("pointerdown " + target + " raf " + Math.round(performance.now() - t0) + "ms"); });
+      setTimeout(() => { if (!seen) log("pointerdown " + target + " NO raf in 500ms (page gets no frames)"); }, 500);
+    }, true);
+    addEventListener("click", (e) => log("click " + what(e.target)), true);
+    addEventListener("rooted-osr-shown", () => { shows++; });
+  });
   apply(prefs);
   addEventListener("rooted-native", (e) => {
     if (e.detail?.type === "settingsChanged") refresh();

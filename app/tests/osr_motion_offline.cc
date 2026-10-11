@@ -1,5 +1,6 @@
 // 8.9.10.13: offline contract of the native OSR motion engine (osr_motion.cc).
 #include "osr_motion.h"
+#include "osr_shader.h"
 
 #include <chrono>
 #include <cmath>
@@ -240,6 +241,67 @@ int main() {
     cs.scrim = .38;
     Render(Effect::kCustom, false, src, cs, .5, out);
     CHECK((out.Row(2)[2] >> 24) > 20);
+  }
+  // 8.9.10.16: RSL shader effects (osr_shader.h, docs/CUSTOM-EFFECTS-PLAN.md)
+  {
+    ShaderProgram p;
+    std::string why;
+    CHECK(CompileShader("a = 2 + 3 * 4 ^ 2 / 8\nb = a > 7 ? -a : a; c = clamp(mix(0, 10, .25), 0, 2) // note\n/* x */ d = min(1, 2) + max(3, 4) + mod(-1, 3)", &p, &why));
+    std::vector<double> v(p.names.size(), 0), st(static_cast<size_t>(p.stack) + 1, 0);
+    p.Run(v.data(), st.data());
+    const auto var = [&](const char* n) { for (size_t i = 0; i < p.names.size(); ++i) if (p.names[i] == n) return v[i]; CHECK(false); return 0.0; };
+    CHECK(std::fabs(var("a") - 8) < 1e-12 && std::fabs(var("b") + 8) < 1e-12 && std::fabs(var("c") - 2) < 1e-12 && std::fabs(var("d") - 7) < 1e-12);
+    CHECK(CompileShader("q = (1 +\n 2)\nr = q", &p, &why));
+    for (const char* bad : {"", "x =", "x = foo(1)", "x = sin(1, 2)", "x = y2", "sin = 1", "x = 1 +* 2", "x = (1", "x = 1 $ 2", "pi = 3"}) {
+      why.clear();
+      CHECK(!CompileShader(bad, &p, &why));
+      CHECK(why.rfind("shader: ", 0) == 0);
+    }
+    CHECK(!CompileShader(std::string(17 * 1024, ' ') + "x = 1", &p, &why));
+    // identity program == the card at rest; alpha 0 == nothing; mesh and per-pixel agree for an affine warp
+    const int W = 120, H = 90, pad = 10;
+    const Image card = Card(W, H);
+    Image snap; snap.Resize(W + 2 * pad, H + 2 * pad);
+    for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) snap.Row(y + pad)[x + pad] = card.Row(y)[x];
+    Source s; s.Set(snap);
+    Scene sc; sc.R = Rect{0, 0, double(snap.w), double(snap.h)}; sc.inner = Rect{double(pad), double(pad), double(W), double(H)};
+    sc.A = Rect{100, 0, 20, 10}; sc.scale = 1; sc.scrim = 0;
+    CustomMotion cm;
+    CHECK(ParseCustomEffect("", "linear", "sx = x; sy = y", 0, 0, &cm, &why));
+    CHECK(cm.shader && cm.opacity.empty());
+    sc.custom = &cm;
+    Image a; a.Resize(snap.w, snap.h);
+    Render(Effect::kCustom, false, s, sc, 1.0, a);
+    CHECK(MaxDiff(a, snap) <= 1);
+    CHECK(ParseCustomEffect("", "linear", "alpha = 0", 0, 0, &cm, &why));
+    Render(Effect::kCustom, false, s, sc, .5, a);
+    CHECK(!AnyPixel(a));
+    CustomMotion pixel, mesh;
+    CHECK(ParseCustomEffect("", "linear", "sx = (x - .5) / (.5 + .5 * u) + .5\nsy = y + k * .2; alpha = e", 0, 0, &pixel, &why));
+    CHECK(ParseCustomEffect("", "linear", "sx = (x - .5) / (.5 + .5 * u) + .5\nsy = y + k * .2; alpha = e", 6, 0, &mesh, &why));
+    Image b; b.Resize(snap.w, snap.h);
+    sc.custom = &pixel; Render(Effect::kCustom, false, s, sc, .6, a);
+    sc.custom = &mesh; Render(Effect::kCustom, false, s, sc, .6, b);
+    CHECK(Premultiplied(a) && Premultiplied(b) && AnyPixel(a) && MaxDiff(a, b) <= 3);
+    // a non-linear warp (ripple + noise + colour), with keyframes on top
+    CHECK(ParseCustomEffect("to{opacity:0;transform:translateY(-20px) scale(.5)}", "ease-out",
+                            "d = length(x - ax, y - ay)\nsx = x + sin(d * 30 - u * 12) * .03 * k\nsy = y + (noise(x * 8, y * 8) - .5) * .05 * k\nr = 1 + k; g = 1; b = 1 - k * .5",
+                            8, 40, &mesh, &why));
+    CHECK(mesh.shader && !mesh.opacity.empty() && std::fabs(mesh.shader->overflow_css - 40) < 1e-9);
+    sc.custom = &mesh;
+    Render(Effect::kCustom, false, s, sc, .5, b);
+    CHECK(Premultiplied(b) && AnyPixel(b));
+    const Rect ext = CustomExtent(mesh, sc.R, sc.inner, 1);
+    CHECK(ext.x <= -40 && ext.right() >= sc.R.right() + 40);
+    // a broken shader falls back to the keyframes (warning), both broken = error
+    std::string warn;
+    CHECK(ParseCustomEffect("to{opacity:0}", "", "sx = ", 8, 0, &cm, &why, &warn));
+    CHECK(!cm.shader && !cm.opacity.empty() && warn.find("shader:") != std::string::npos);
+    CHECK(!ParseCustomEffect("", "", "sx = ", 8, 0, &cm, &why));
+    CHECK(!ParseCustomEffect("", "", "", 8, 0, &cm, &why));
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 10; ++i) Render(Effect::kCustom, false, s, sc, .3 + i * .05, b);
+    std::printf("osr_shader: mesh frame %dx%d %.2f ms\n", b.w, b.h, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 10);
   }
   { const auto t0 = std::chrono::steady_clock::now();
     for (int i = 0; i < 10; ++i) Render(Effect::kGenie, false, src, sc, .3 + i * .05, out);

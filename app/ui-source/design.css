@@ -141,3 +141,7 @@ html[data-theme="dark"] .error-design-preview.chromium-mode{background:#202124!i
 .error-design-preview-chromium b{margin-top:12px;padding:8px 16px;border-radius:4px;background:#1a73e8;color:#fff;font-weight:500;font-size:13px}
 html[data-theme="dark"] .error-design-preview-chromium b{background:#8ab4f8;color:#202124}
 .error-design-preview-chromium small{margin-top:14px;font-size:11px;opacity:.55}
+
+/* 8.9.10.16: per-group blur, popup outline targets, custom shader editor. */
+.surface-blur-control{display:flex;flex-direction:column;gap:8px;align-items:flex-start}.surface-blur-groups{display:flex;flex-wrap:wrap;gap:6px 14px}.surface-blur-groups[hidden]{display:none}.surface-blur-groups .design-check{font-size:12px}
+#surfaceMotionShaderRow textarea{min-height:120px}

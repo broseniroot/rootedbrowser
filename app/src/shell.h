@@ -287,6 +287,7 @@ class ConfirmClient : public CefClient, public CefLifeSpanHandler {
   CefRefPtr<CefRenderHandler> GetRenderHandler() override { return osr_.get(); }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
   CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return osr_.get(); }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return osr_.get(); }  // 8.9.10.16: renderer hang/crash -> osr.log
   ROOTED_UI_NO_NATIVE_POPUPS(shell_)
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
@@ -342,6 +343,7 @@ class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFoc
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
   // 8.9.10.13: the shared OSR surface also drops the (windowless) context menu.
   CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return osr_.get(); }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return osr_.get(); }  // 8.9.10.16: renderer hang/crash -> osr.log
   ROOTED_UI_NO_NATIVE_POPUPS(shell_)
   CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   bool OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) override {
@@ -376,6 +378,7 @@ class MenuClient : public CefClient, public CefLifeSpanHandler {
   CefRefPtr<CefRenderHandler> GetRenderHandler() override { return osr_.get(); }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
   CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return osr_.get(); }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return osr_.get(); }  // 8.9.10.16: renderer hang/crash -> osr.log
   ROOTED_UI_NO_NATIVE_POPUPS(shell_)
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;

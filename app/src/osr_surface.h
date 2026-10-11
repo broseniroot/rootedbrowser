@@ -30,6 +30,7 @@
 #include "include/cef_context_menu_handler.h"
 #include "include/cef_display_handler.h"
 #include "include/cef_render_handler.h"
+#include "include/cef_request_handler.h"
 #include "osr_motion.h"
 
 // Before CefInitialize. True when any windowless feature is on.
@@ -38,7 +39,9 @@ bool RootedOsrDecide(const std::wstring& data_dir);
 bool RootedOsrFeature(const char* feature);
 void RootedOsrLog(const std::string& line);
 
-class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, public CefContextMenuHandler {
+// 8.9.10.16: also a CefRequestHandler, only to log renderer hangs / crashes of
+// the rooted://app pages that live in OSR windows (osr.log), see OSR-PLAN §10.12.
+class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, public CefContextMenuHandler, public CefRequestHandler {
  public:
   struct Options {
     bool top_level = false;  // owned WS_POPUP (omnibox) instead of a child window
@@ -65,14 +68,21 @@ class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, publ
   void SetHitRect(const RECT& hit) { hit_ = hit; }
   void SetInputEnabled(bool on) { input_ = on; }
   void SetBackdropClick(std::function<void()> f) { backdrop_ = std::move(f); }
-  void ShowWindowNow(bool show);
+  // `why` goes to osr.log with the transition (8.9.10.16).
+  void ShowWindowNow(bool show, const char* why = nullptr);
   bool WindowShown() const { return window_shown_; }
   void Raise();
   // CEF frames (begin frames) and the owner's vsync tick.
   void SetCefFrames(bool on);
   void SetTicking(bool on);
-  void SetHidden(bool hidden);  // WasHidden + no frames
-  void Repaint();               // ask the view for a fresh frame
+  // 8.9.10.16: hidden = no begin frames. Chromium's WasHidden(true) is sent
+  // only once, at Attach, before any begin frame: hiding a view while an
+  // external begin frame was in flight left CEF waiting for that frame's
+  // completion forever, and the view never painted again (the 8.9.10.13-.15
+  // omnibox «моргнула и пропала» and the dead popups after «Отмена»).
+  void SetHidden(bool hidden);
+  void Repaint(const char* why = nullptr);  // ask the view for a fresh frame (watched)
+  bool Hidden() const { return hidden_; }
   // 8.9.10.15: name for osr.log lines about input (button presses).
   void SetLogName(const std::string& name) { log_name_ = name; }
   void Present(const rooted::osr::Image& image);  // output-sized image
@@ -82,6 +92,11 @@ class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, publ
   int frame_w() const { return frame_w_; }
   int frame_h() const { return frame_h_; }
   uint64_t frame_serial() const { return frame_serial_; }
+  // 8.9.10.16 diagnostics: begin frames sent and view paints received.
+  uint64_t begin_frames() const { return bf_sent_; }
+  uint64_t paints() const { return paints_; }
+  std::string Counters() const;
+  void Log(const std::string& line);  // "<log name>: line" (own budget)
 
   // CefRenderHandler
   void GetViewRect(CefRefPtr<CefBrowser> browser, CefRect& rect) override;
@@ -92,6 +107,13 @@ class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, publ
   void OnPaint(CefRefPtr<CefBrowser> browser, PaintElementType type, const RectList& dirty, const void* buffer, int width, int height) override;
   // CefDisplayHandler
   bool OnCursorChange(CefRefPtr<CefBrowser> browser, CefCursorHandle cursor, cef_cursor_type_t type, const CefCursorInfo& custom) override;
+  // 8.9.10.16 (OSR-PLAN leftovers): windowless views get no native tooltip —
+  // title="…" was silent in OSR popups. A tracking tooltip near the cursor.
+  bool OnTooltip(CefRefPtr<CefBrowser> browser, CefString& text) override;
+  // CefRequestHandler (8.9.10.16): diagnostics only.
+  bool OnRenderProcessUnresponsive(CefRefPtr<CefBrowser> browser, CefRefPtr<CefUnresponsiveProcessCallback> callback) override;
+  void OnRenderProcessResponsive(CefRefPtr<CefBrowser> browser) override;
+  void OnRenderProcessTerminated(CefRefPtr<CefBrowser> browser, TerminationStatus status, int error_code, const CefString& error_string) override;
   // CefContextMenuHandler: OSR has no native menu; popups never had one.
   void OnBeforeContextMenu(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefContextMenuParams>, CefRefPtr<CefMenuModel> model) override {
     model->Clear();
@@ -104,6 +126,8 @@ class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, publ
   virtual void OnFrame() {}  // new view frame in frame()
   virtual void OnTick() {}   // vsync while ticking
   virtual void OnFocusChanged(bool) {}
+  // 8.9.10.16: no view paint for many begin frames despite a request.
+  virtual void OnStall(int level) { (void)level; }
 
  private:
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
@@ -116,10 +140,14 @@ class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, publ
   void Key(UINT message, WPARAM wparam, LPARAM lparam);
   void UpdatePacer();
   void PacerLoop();
+  void ExpectPaint(const char* why);
+  void BeginFrameNow();
   void ReleaseBitmap();
   bool EnsureBitmap(int w, int h);
 
-  HWND parent_ = nullptr, hwnd_ = nullptr;
+  HWND parent_ = nullptr, hwnd_ = nullptr, tip_ = nullptr;
+  void HideTooltip();
+  void DestroyTooltip();
   Options options_;
   CefRefPtr<CefBrowser> browser_;
   RECT output_{0, 0, 1, 1}, view_{0, 0, 1, 1}, hit_{0, 0, 0, 0};
@@ -139,7 +167,15 @@ class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, publ
   int pressed_ = 0;
   POINT pressed_at_{-1, -1};
   std::string log_name_;
-  int log_budget_ = 30;
+  int log_budget_ = 120;   // presses, shows, hides, stalls
+  int paint_log_ = 0;      // paints still to log after a show (8.9.10.16)
+  int paint_budget_ = 200; // all paint lines of this surface
+  // 8.9.10.16: frame watchdog. Chromium shown (WasHidden(false) sent once),
+  // counters, and the begin frame a requested paint is awaited since.
+  bool cef_shown_ = false;
+  uint64_t bf_sent_ = 0, paints_ = 0, bf_expect_ = 0;
+  bool awaiting_paint_ = false;
+  std::string expect_why_;
   // frames
   std::vector<uint32_t> frame_, view_frame_, popup_frame_;
   int frame_w_ = 0, frame_h_ = 0, popup_w_ = 0, popup_h_ = 0;

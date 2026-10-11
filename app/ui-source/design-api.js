@@ -22,7 +22,11 @@
   const ACCENTS = ["mint", "ice", "sand", "lilac"];
   const POSITIONS = ["top", "bottom", "left", "right"];
   const DENSITIES = ["compact", "comfortable", "spacious"];
-  const SCOPES = ["chrome", "newtab", "internal", "settings", "design", "data", "downloads", "shields", "ai", "popup", "providers", "import", "hotkeys", "passwords", "automation", "modules", "history", "bookmarks", "menu", "downloadsPopup", "shieldsPopup", "confirm", "session", "error", "errorOffline", "errorDns", "errorTimeout", "errorTls", "errorConnection", "errorBlocked", "errorHttp", "errorOther"];
+  // 8.9.10.16: names of the «Панели поверх фона» groups (surfaces.<group>, blurGroups)
+  // and the windows the popup outline (shape.popupBorder) can apply to.
+  const SURFACE_GROUP_NAMES = ["sidebar", "cards", "search", "chrome", "ai", "popups", "session"];
+  const POPUP_BORDER_TARGETS = ["menu", "downloadsPopup", "shieldsPopup", "confirm"];
+  const SCOPES = ["chrome", "newtab", "internal", "settings", "design", "data", "downloads", "shields", "ai", "popup", "providers", "import", "hotkeys", "passwords", "automation", "modules", "history", "bookmarks", "menu", "downloadsPopup", "shieldsPopup", "confirm", "session", "omnibox", "error", "errorOffline", "errorDns", "errorTimeout", "errorTls", "errorConnection", "errorBlocked", "errorHttp", "errorOther"];
 
   // Public, stable element IDs. A theme should use these instead of depending
   // on private classes. Registry changes are versioned with the API.
@@ -153,7 +157,9 @@
     layout: { tabsPosition: "top", toolbarOrder: ["navigation", "omnibox", "shields", "downloads", "ai"], tabOrder: ["favicon", "title", "audio", "close"], compactLabels: false },
     // 8.9.9.9 E1: how see-through panels are over a photo/video/gradient
     // background. null = inherit `opacity`; blur = backdrop-filter under panels.
-    surfaces: { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, popups: null, session: null, blur: false },
+    // 8.9.10.16: blurGroups — which groups the blur applies to (null = every
+    // group when blur is true, the 8.9.10.15 meaning); blurRadius in px.
+    surfaces: { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, popups: null, session: null, blur: false, blurGroups: null, blurRadius: 14 },
     elements: {}, customCSS: "", scopes: {},
   });
 
@@ -274,12 +280,18 @@
       radius: clamp(shape.radius, 0, 32, 10), controlRadius: clamp(shape.controlRadius, 0, 24, 7),
       tabRadius: clamp(shape.tabRadius, 0, 24, 8), borderWidth: clamp(shape.borderWidth, 0, 4, 1),
       shadow: ["none", "soft", "strong", "custom"].includes(shape.shadow) ? shape.shadow : "soft",
+      // 8.9.10.16 (owner: «слабая обводка у меню ☰ — убрать, все попапы к одному виду»):
+      // popups have no outline by default; "line" / "accent" brings one back on the chosen windows.
+      popupBorder: ["none", "line", "accent"].includes(shape.popupBorder) ? shape.popupBorder : "none",
+      popupBorderTargets: Array.isArray(shape.popupBorderTargets) ? [...new Set(shape.popupBorderTargets.filter((t) => POPUP_BORDER_TARGETS.includes(t)))] : [...POPUP_BORDER_TARGETS],
     };
     value.density = DENSITIES.includes(value.density) ? value.density : "comfortable";
     const surf = ownObject(value.surfaces), part = (v) => (v === null || v === undefined || v === "" ? null : clamp(v, 0, 100, null));
     value.surfaces = {
       opacity: clamp(surf.opacity, 0, 100, 100), sidebar: part(surf.sidebar), cards: part(surf.cards),
       search: part(surf.search), chrome: part(surf.chrome), ai: part(surf.ai), popups: part(surf.popups), session: part(surf.session), blur: surf.blur === true,
+      blurGroups: Array.isArray(surf.blurGroups) ? [...new Set(surf.blurGroups.filter((g) => SURFACE_GROUP_NAMES.includes(g)))] : null,
+      blurRadius: clamp(surf.blurRadius, 0, 40, 14),
     };
     const m = ownObject(value.metrics);
     value.metrics = {
@@ -372,6 +384,16 @@
       if (layer.typography?.fontUrl && !fontSourceKind(layer.typography.fontUrl)) errors.push(`${where}.typography.fontUrl is not an allowed font source`);
       scanCss(layer.motion?.defaultEasing, `${where}.motion.defaultEasing`);
       scanCss(layer.panelMotion?.easing, `${where}.panelMotion.easing`); scanCss(layer.panelMotion?.keyframes, `${where}.panelMotion.keyframes`);
+      // 8.9.10.16: panelMotion.shader (RSL, docs/CUSTOM-EFFECTS-PLAN.md) is compiled
+      // natively; here only its type / size, and performance warnings (never a ban).
+      if (layer.panelMotion?.shader !== undefined) {
+        if (typeof layer.panelMotion.shader !== "string") errors.push(`${where}.panelMotion.shader must be a string`);
+        else if (layer.panelMotion.shader.length > 16 * 1024) errors.push(`${where}.panelMotion.shader is longer than 16 KiB`);
+        else if (layer.panelMotion.shader.trim() && layer.panelMotion.mode !== "custom") warnings.push(`${where}.panelMotion.shader is used only with mode "custom"`);
+        const mesh = Number(layer.panelMotion.mesh ?? 8);
+        if (layer.panelMotion.shader && Number.isFinite(mesh) && mesh <= 1) warnings.push(`${where}.panelMotion.mesh ${mesh}: the shader runs per pixel — smooth on small windows, may drop frames on big ones (mesh 4-8 is cheaper)`);
+        if (Number(layer.panelMotion.overflow) > 600) warnings.push(`${where}.panelMotion.overflow ${layer.panelMotion.overflow}px: a large output area costs memory and time every frame`);
+      }
       for (const [name, body] of Object.entries(ownObject(layer.motion?.keyframes))) {
         if (!/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/.test(name)) errors.push(`Invalid keyframe name ${name} in ${where}`);
         scanCss(body, `${where}.motion.keyframes.${name}`);
@@ -537,7 +559,13 @@
     ],
     // 8.9.10.15 (owner: «отдельной настройки прозрачности у восстановления
     // сессии нету»): the ☰ menu, downloads, shields and the close dialog.
-    popups: [["body[data-page=\"menu\"] .popup-body", "--dialog"], ["body:is([data-page=\"downloadsPopup\"],[data-page=\"shieldsPopup\"],[data-page=\"confirm\"])", "--dialog"]],
+    // 8.9.10.16 (owner: «на блокировщик и загрузки не действуют»): downloads,
+    // shields and the confirm ARE their <body>. With a background the body is
+    // the isolated stacking context and #rooted-design-background (z-index -1)
+    // paints above the body's own background, so a body tint never showed.
+    // "layer" = a body::after sheet at z-index -1 after the wallpaper in tree
+    // order: above the wallpaper, below the content.
+    popups: [["body[data-page=\"menu\"] .popup-body", "--dialog"], ["body:is([data-page=\"downloadsPopup\"],[data-page=\"shieldsPopup\"],[data-page=\"confirm\"])", "--dialog", "layer"]],
     // Restore-session strip. Its own value (null = 100 %, NOT surfaces.opacity):
     // in OSR mode the strip lies over the live page, not over the wallpaper.
     // 8.9.10.14: the OSR body is the whole transparent output (gap + glow), so
@@ -547,21 +575,53 @@
     chrome: [["body.chrome .tab", "--raised"]],
     ai: [["body.ai-shell #composer", "--surface"], ["body.ai-shell .message.user", "--surface"]],
   });
+  // 8.9.10.16: blur per group — surfaces.blurGroups (array) wins; otherwise the
+  // old boolean surfaces.blur means every group.
+  function surfaceBlurs(s, group) { return Array.isArray(s.blurGroups) ? s.blurGroups.includes(group) : s.blur === true; }
   function surfacesCss(value) {
     const s = value.surfaces || {}, base = Number.isFinite(s.opacity) ? s.opacity : 100, out = [];
     const on = 'html[data-rooted-background]:not([data-rooted-background="default"]):not([data-rooted-chrome-bg="off"])';
+    const radius = Number.isFinite(s.blurRadius) ? s.blurRadius : 14;
     for (const [group, rules] of Object.entries(SURFACE_GROUPS)) {
-      const alpha = Number.isFinite(s[group]) ? s[group] : group === "session" ? 100 : base;
-      if (alpha >= 100 && !s.blur) continue;
+      const alpha = Number.isFinite(s[group]) ? s[group] : group === "session" ? 100 : base, blurs = surfaceBlurs(s, group) && radius > 0;
+      // Popups are transparent over the wallpaper by default (8.9.9.9 E2). Once
+      // «Всплывающие окна» has its own value (or the common one is below 100 %)
+      // the slider is monotonic: 100 % = a solid card, 0 % = the wallpaper.
+      const solidAt100 = group === "popups" && Number.isFinite(s[group]);
+      if (alpha >= 100 && !blurs && !solidAt100) continue;
       for (const [selector, token, kind] of rules) {
-        const sel = selector.split(/,(?![^(]*\))/).map((x) => `${on} ${x.trim()}`).join(",");
-        const blur = s.blur ? `-webkit-backdrop-filter:blur(14px) saturate(1.15);backdrop-filter:blur(14px) saturate(1.15);` : "";
+        const parts = selector.split(/,(?![^(]*\))/).map((x) => `${on} ${x.trim()}`);
+        const sel = parts.join(",");
+        const blur = blurs ? `-webkit-backdrop-filter:blur(${radius}px) saturate(1.15);backdrop-filter:blur(${radius}px) saturate(1.15);` : "";
         const fill = `color-mix(in srgb,var(${token}) ${alpha}%,transparent)`;
         if (kind === "bar") { out.push(`${sel}{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 8%,${fill}),${fill} 46%)!important}`); continue; }
+        if (kind === "layer") {
+          const after = parts.map((x) => `${x}::after`).join(",");
+          out.push(`${after}{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background-color:${fill};${blur}}`);
+          if (blurs && alpha < 70) out.push(`@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){${after}{background-color:color-mix(in srgb,var(${token}) 70%,transparent)}}`);
+          continue;
+        }
         out.push(`${sel}{background-color:${fill}!important;${blur}}`);
         // Without backdrop-filter support a see-through panel stays readable.
-        if (s.blur && alpha < 70) out.push(`@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){${sel}{background-color:color-mix(in srgb,var(${token}) 70%,transparent)!important}}`);
+        if (blurs && alpha < 70) out.push(`@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){${sel}{background-color:color-mix(in srgb,var(${token}) 70%,transparent)!important}}`);
       }
+    }
+    return out.join("");
+  }
+  // 8.9.10.16 (owner request 1): one clean look for every popup — no outline by
+  // default (common.css / workspace.css drop theirs); shape.popupBorder brings
+  // a 1 px (shape.borderWidth) line or accent outline back on the chosen windows.
+  function popupBorderCss(value) {
+    const shape = value.shape || {}, style = shape.popupBorder || "none";
+    if (style === "none") return "";
+    const targets = Array.isArray(shape.popupBorderTargets) ? shape.popupBorderTargets : POPUP_BORDER_TARGETS;
+    const color = style === "accent" ? "color-mix(in srgb,var(--accent) 55%,var(--line))" : "var(--line)";
+    const width = `max(1px,var(--rooted-border-width,1px))`, out = [];
+    for (const target of targets) {
+      if (target === "menu") out.push(`body[data-page="menu"] .popup-body{box-shadow:inset 0 0 0 ${width} ${color}!important}`);
+      // Body-level popups: a top sheet, so neither the wallpaper nor the
+      // surfaces layer can cover the line.
+      else out.push(`html:has(>body[data-page="${target}"])::after{content:"";position:fixed;inset:0;z-index:2147483647;pointer-events:none;border-radius:0;box-shadow:inset 0 0 0 ${width} ${color}}html[data-osr]:has(>body[data-page="${target}"])::after{border-radius:12px}`);
     }
     return out.join("");
   }
@@ -605,6 +665,7 @@
     css.push(`@media (min-width:701px){.sidebar{width:var(--rooted-sidebar-width);flex-basis:var(--rooted-sidebar-width)}}@media (max-width:700px){.sidebar{width:auto;flex-basis:auto}}.page-inner{max-width:var(--rooted-page-width)}`);
     css.push(`html[data-rooted-density="compact"]{--rooted-density-space:.78}html[data-rooted-density="comfortable"]{--rooted-density-space:1}html[data-rooted-density="spacious"]{--rooted-density-space:1.22}`);
     css.push(surfacesCss(value));
+    css.push(popupBorderCss(value));
     for (const [id, item] of Object.entries(value.elements)) {
       const rules = declaration(item.style);
       const motionRules = item.motion === "none" ? "transition:none!important;animation:none!important;" : motion.enabled ? `${item.transition ? `transition:${String(item.transition).replace(/[;}]/g, "")};` : ""}${item.animation ? `animation:${String(item.animation).replace(/[;}]/g, "")};` : ""}` : "";
@@ -1015,6 +1076,9 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   // back/forward-cache restore can carry a stale design.
   addEventListener('pageshow', (e) => { if (R.native && (!booted || e.persisted)) load(); });
   document.addEventListener('visibilitychange', () => { if (R.native && document.visibilityState === 'visible') load(); });
+  // 8.9.10.16: OSR pages are no longer marked hidden between shows (osr_surface.h
+  // SetHidden), so the native side announces each show instead.
+  addEventListener('rooted-osr-shown', () => { if (R.native) load(); });
   // Begin in <head>, before the first body paint, rather than after DOMContentLoaded.
   if (!booted) load();
 })();

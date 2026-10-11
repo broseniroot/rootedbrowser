@@ -40,11 +40,11 @@ const char kDefaultDesign[] = R"ROOTEDDESIGN({
   "background":{"type":"default","color":"","gradient":"","gradientMode":"css","gradientSpec":{"type":"linear","angle":135,"position":"center","stops":[{"color":"#101915","position":0},{"color":"#274536","position":100}]},"image":"","video":"","fit":"cover","position":"center","repeat":"no-repeat","blur":0,"brightness":100,"overlay":0},
   "typography":{"family":"system","customFamily":"","fontUrl":"","fontFormat":"auto","fontDisplay":"swap","scale":100,"weight":400,"lineHeight":1.5},
   "motion":{"enabled":true,"defaultDuration":180,"defaultEasing":"cubic-bezier(.2,.8,.2,1)","reducedMotion":"respect","keyframes":{}},
-  "shape":{"radius":10,"controlRadius":7,"tabRadius":8,"borderWidth":1,"shadow":"soft"},
+  "shape":{"radius":10,"controlRadius":7,"tabRadius":8,"borderWidth":1,"shadow":"soft","popupBorder":"none","popupBorderTargets":["menu","downloadsPopup","shieldsPopup","confirm"]},
   "density":"comfortable",
   "metrics":{"tabHeight":34,"toolbarHeight":30,"bookmarksHeight":26,"chromeWidth":264,"tabMinWidth":64,"tabMaxWidth":196,"iconSize":16,"controlHeight":36,"sidebarWidth":248,"pageWidth":1120},
   "layout":{"tabsPosition":"top","toolbarOrder":["navigation","omnibox","shields","downloads","ai"],"tabOrder":["favicon","title","audio","close"],"compactLabels":false},
-  "surfaces":{"opacity":100,"sidebar":null,"cards":null,"search":null,"chrome":null,"ai":null,"popups":null,"session":null,"blur":false},
+  "surfaces":{"opacity":100,"sidebar":null,"cards":null,"search":null,"chrome":null,"ai":null,"popups":null,"session":null,"blur":false,"blurGroups":null,"blurRadius":14},
   "elements":{},
   "customCSS":"",
   "scopes":{}
