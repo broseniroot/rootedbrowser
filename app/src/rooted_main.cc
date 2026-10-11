@@ -22,6 +22,7 @@
 #include <string>
 #include <fstream>
 #include <cwctype>
+#include <set>
 #include <vector>
 #include <cmath>
 #include <mutex>
@@ -88,21 +89,39 @@ std::string RootedRenderIconFrame(int size, COLORREF foreground, COLORREF backgr
   for (int y = size - 1; y >= 0; --y) dib.append(reinterpret_cast<const char*>(px.data() + size_t(y) * size), size_t(size) * 4);
   dib.append(size_t(maskRow) * size, '\0');return dib;
 }
+// 8.9.10.15 (owner: «Отменить» в Дизайне не возвращает цвет иконки на панели
+// задач): going back to a colour pair already used in this run pointed the
+// shortcut at a path Explorer had cached, and the pinned button kept the
+// newer picture. A pair seen before in this process gets a fresh file name
+// (-r<tick>); old -r files beyond the newest few are removed.
 std::wstring RootedWriteDynamicIconFile(const std::vector<RootedIconFrame>& frames, COLORREF foreground, COLORREF background) {
+  static std::set<unsigned long long> used;static std::wstring lastPath;static unsigned long long lastKey=~0ull;
+  const unsigned long long key=(static_cast<unsigned long long>(foreground&0xffffffUL)<<24)|(background&0xffffffUL);
+  if(key==lastKey&&!lastPath.empty())return lastPath;
+  const bool revisit=used.count(key)>0;
   if (frames.empty()) return L"";
   PWSTR local=nullptr;if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,KF_FLAG_CREATE,nullptr,&local)))return L"";
   std::filesystem::path folder=std::filesystem::path(local)/L"Rooted"/L"dynamic-icons";CoTaskMemFree(local);std::error_code ec;std::filesystem::create_directories(folder,ec);if(ec)return L"";
   // New file name per format version: Explorer caches icons by path.
   wchar_t name[96]{};swprintf_s(name,L"rooted-v2-%06lx-%06lx.ico",static_cast<unsigned long>(foreground)&0xffffffUL,static_cast<unsigned long>(background)&0xffffffUL);auto path=folder/name;
-  if (std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 0 && !ec) return path.wstring();
+  if(revisit){
+    wchar_t fresh[128]{};swprintf_s(fresh,L"rooted-v2-%06lx-%06lx-r%llx.ico",static_cast<unsigned long>(foreground)&0xffffffUL,static_cast<unsigned long>(background)&0xffffffUL,static_cast<unsigned long long>(GetTickCount64()));path=folder/fresh;
+    std::vector<std::pair<std::filesystem::file_time_type,std::filesystem::path>> olds;
+    for(std::filesystem::directory_iterator it(folder,ec),end;!ec&&it!=end;it.increment(ec)){const std::wstring n=it->path().filename().wstring();if(n.find(L"-r")!=std::wstring::npos&&it->path().extension()==L".ico"&&it->path()!=lastPath){std::error_code tec;olds.emplace_back(std::filesystem::last_write_time(it->path(),tec),it->path());}}
+    std::sort(olds.begin(),olds.end(),[](const auto& a,const auto& b){return a.first>b.first;});
+    for(size_t i=4;i<olds.size();++i){std::error_code rec;std::filesystem::remove(olds[i].second,rec);}
+  }
+  used.insert(key);lastKey=key;
+  if (!revisit && std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 0 && !ec) { lastPath=path.wstring(); return lastPath; }
   std::string blob;auto w16 = [&](WORD v) { blob.append(reinterpret_cast<const char*>(&v), sizeof(v)); };auto w32 = [&](DWORD v) { blob.append(reinterpret_cast<const char*>(&v), sizeof(v)); };
   w16(0);w16(1);w16(WORD(frames.size()));DWORD offset = DWORD(6 + 16 * frames.size());
   for (const auto& f : frames) { blob.push_back(char(f.size >= 256 ? 0 : f.size));blob.push_back(char(f.size >= 256 ? 0 : f.size));blob.push_back(0);blob.push_back(0);w16(1);w16(32);w32(DWORD(f.dib.size()));w32(offset);offset += DWORD(f.dib.size()); }
   for (const auto& f : frames) blob += f.dib;
   std::filesystem::path tmp = path;tmp += L".tmp";
   { std::ofstream out(tmp, std::ios::binary | std::ios::trunc);if (!out) return L"";out.write(blob.data(), std::streamsize(blob.size()));out.close();if (!out) { std::filesystem::remove(tmp, ec);return L""; } }
-  if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) { std::filesystem::remove(tmp, ec);return L""; }
-  return path.wstring();
+  if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) { std::filesystem::remove(tmp, ec);lastKey=~0ull;return L""; }
+  lastPath=path.wstring();
+  return lastPath;
 }
 // Window icon from the nearest frame not smaller than the requested size.
 HICON RootedIconFromFrames(const std::vector<RootedIconFrame>& frames, int px) {

@@ -15,6 +15,7 @@ HRGN RootedRoundRegion(int w,int h,int r,int visible_h);  // shell.cc: AI card /
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <vector>
 #include <deque>
 #include <memory>
 #include <map>
@@ -93,7 +94,12 @@ struct State {
   CefRefPtr<OmniboxOsr> osr;
   bool osr_failed=false;
   RECT osr_out{0,0,0,0};
+  int osr_pad=0;
+  std::vector<uint32_t> osr_fit;  // 8.9.10.15: frame stretched to the view size (fractional DPI)
+  int osr_log=40;                 // osr.log budget for the suggestion card
+  bool osr_logged_shown=false;
 };
+void OmniLog(const std::shared_ptr<State>& s,const std::string& line){if(s->osr_log>0){--s->osr_log;RootedOsrLog("omnibox: "+line);}}
 void ComposeOsr(const std::shared_ptr<State>& s);
 void TickOsr(const std::shared_ptr<State>& s);
 class OmniboxOsr : public RootedOsrSurface {
@@ -175,12 +181,20 @@ void Position(const std::shared_ptr<State>& s){
     // part changes per frame (no region, no SetWindowPos during motion).
     const int visible=std::clamp(static_cast<int>(std::lround(s->height)),0,b.height);
     if(s->visible&&s->osr->browser())s->osr->SetHidden(false);
-    if(visible>0&&s->measured&&!s->shell->IsFullscreen()&&!IsIconic(owner)){
+    const bool placeable=!s->shell->IsFullscreen()&&!IsIconic(owner)&&b.width>0&&b.height>0;
+    // 8.9.10.15 (owner: «омнибокс так и не появился»): the view used to get its
+    // size only after omniboxMeasure, so the page measured its rows in a 1x1
+    // CSS px viewport. Now the (still hidden) window and the view take the
+    // capacity size as soon as the card is wanted.
+    if(placeable&&(s->visible||visible>0)){
       const int pad=static_cast<int>(std::lround(40*s->osr->Scale()));
       POINT origin{b.x,b.y};ClientToScreen(owner,&origin);
       const RECT out{origin.x-pad,origin.y-pad,origin.x+b.width+pad,origin.y+b.height+pad};
-      if(!EqualRect(&out,&s->osr_out)){s->osr->SetOutput(out,RECT{pad,pad,pad+b.width,pad+b.height});s->osr_out=out;}
+      if(!EqualRect(&out,&s->osr_out)){s->osr->SetOutput(out,RECT{pad,pad,pad+b.width,pad+b.height});s->osr_out=out;s->osr_pad=pad;}
+    }
+    if(visible>0&&s->measured&&placeable){
       ComposeOsr(s);
+      if(!s->osr_logged_shown){s->osr_logged_shown=true;OmniLog(s,"shown "+std::to_string(b.width)+"x"+std::to_string(b.height)+" frame "+std::to_string(s->osr->frame_w())+"x"+std::to_string(s->osr->frame_h()));}
       s->osr->ShowWindowNow(true);
     }else{
       s->osr->ShowWindowNow(false);
@@ -391,12 +405,22 @@ void ComposeOsr(const std::shared_ptr<State>& s){
   auto o=s->osr;if(!o||(!o->WindowShown()&&s->height<=0.5))return;
   const auto& f=o->frame();const int w=o->frame_w(),h=o->frame_h();
   if(f.empty()||w<=0||h<=0)return;
-  const RECT out=o->output();const int ow=out.right-out.left,pad=(ow-w)/2;
-  if(pad<0||ow!=w+2*pad||out.bottom-out.top!=h+2*pad)return;  // frame of the old view size: wait for the next
+  const RECT out=o->output();const int pad=s->osr_pad,vw=out.right-out.left-2*pad,vh=out.bottom-out.top-2*pad;
+  if(pad<0||vw<=0||vh<=0)return;
+  // 8.9.10.15: at a fractional DPI Chromium paints ceil(css * scale) px, one or
+  // two more than the view. The old exact-size test rejected every such frame,
+  // so the card was never presented. Frames of the old view size still wait.
+  if(std::abs(w-vw)>3||std::abs(h-vh)>3){OmniLog(s,"waiting: frame "+std::to_string(w)+"x"+std::to_string(h)+" view "+std::to_string(vw)+"x"+std::to_string(vh));return;}
+  const uint32_t* src=f.data();int stride=w;
+  if(w!=vw||h!=vh){
+    s->osr_fit.resize(static_cast<size_t>(vw)*vh);
+    for(int y=0;y<vh;++y){const uint32_t* row=f.data()+static_cast<size_t>((std::min)(y,h-1))*w;uint32_t* dst=s->osr_fit.data()+static_cast<size_t>(y)*vw;for(int x=0;x<vw;++x)dst[x]=row[(std::min)(x,w-1)];}
+    src=s->osr_fit.data();stride=vw;
+  }
   const double full=s->resizing?s->height:(std::max)({s->from,s->to,s->height});
-  rooted::osr::ComposeOmnibox(f.data(),w,h,w,o->Scale(),s->height,full,s->up,pad,static_cast<uint32_t>(RootedThemeSurfaceArgb()),o->out);
-  const int visible=std::clamp(static_cast<int>(std::lround(s->height)),0,h);
-  o->SetHitRect(s->up?RECT{pad,pad+h-visible,pad+w,pad+h}:RECT{pad,pad,pad+w,pad+visible});
+  rooted::osr::ComposeOmnibox(src,vw,vh,stride,o->Scale(),s->height,full,s->up,pad,static_cast<uint32_t>(RootedThemeSurfaceArgb()),o->out);
+  const int visible=std::clamp(static_cast<int>(std::lround(s->height)),0,vh);
+  o->SetHitRect(s->up?RECT{pad,pad+vh-visible,pad+vw,pad+vh}:RECT{pad,pad,pad+vw,pad+visible});
   o->Present(o->out);
 }
 void TickOsr(const std::shared_ptr<State>& s){if(s->shell&&!s->closed)RootedOmniboxTick(s->shell);else if(s->osr)s->osr->SetTicking(false);}
@@ -409,7 +433,7 @@ bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefP
   if(!s){s=std::make_shared<State>();s->shell=shell;s->chrome=browser;states[shell]=s;}
   if(s->closed){cb->Failure(-2,"Window closed");return true;}
   if(popup){
-    if(command=="omniboxReady"){s->page_ready=true;
+    if(command=="omniboxReady"){s->page_ready=true;if(s->osr)OmniLog(s,"page ready");
       // The card follows the window corners: DWM-rounded on Windows 11, square before.
       if(s->osr&&frame)frame->ExecuteJavaScript("document.documentElement.dataset.osr='1';document.documentElement.dataset.windowRound='1'",kPage,0);
       else if(s->rounded&&frame)frame->ExecuteJavaScript("document.documentElement.dataset.windowRound='1'",kPage,0);
@@ -417,7 +441,9 @@ bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefP
       DeliverModel(s);}
     else if(command=="omniboxMeasure"){
       if(s->visible&&d->GetInt("model")==s->model_id){
-        s->duration=Number(d,"duration",0,1500,180);s->radius=Number(d,"radius",0,80,12);s->measured=true;Position(s);
+        s->duration=Number(d,"duration",0,1500,180);s->radius=Number(d,"radius",0,80,12);
+        if(!s->measured&&s->osr)OmniLog(s,"first measure h="+std::to_string(Number(d,"height",1,392,1)));
+        s->measured=true;Position(s);
         const int target=std::min(s->bounds.height,MulDiv(Number(d,"height",1,392,1),RootedUiDpi(shell->NativeWindow()),96));
         if(std::abs(s->to-target)>0.5)Animate(s,target);
       }
@@ -456,6 +482,7 @@ bool RootedOmniboxQuery(RootedShell* shell,CefRefPtr<CefBrowser> browser,CefRefP
     s->anchor_x=Number(d,"x",-10000,10000);s->anchor_bottom=Number(d,"bottom",0,10000);s->anchor_top=Number(d,"top",0,10000,s->anchor_bottom);s->anchor_width=Number(d,"width",1,10000,320);
     s->tab_id=shell->ActiveId();s->model_id=d->GetInt("model");s->model=d->Copy(false);s->model->SetString("type","omniboxModel");s->visible=true;
     shell->HideMenu();shell->HideDownloads();shell->HideShields();
+    if(s->osr&&!s->osr_logged_shown)OmniLog(s,std::string("present rows=")+std::to_string(rows->GetSize())+(s->popup?"":" (view not created yet)")+(s->page_ready?"":" (page not ready)"));
     EnsurePopup(s);Position(s);DeliverModel(s);cb->Success("{\"shown\":true}");return true;
   }
   if(command=="omniboxAsk"){

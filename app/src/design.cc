@@ -44,7 +44,7 @@ const char kDefaultDesign[] = R"ROOTEDDESIGN({
   "density":"comfortable",
   "metrics":{"tabHeight":34,"toolbarHeight":30,"bookmarksHeight":26,"chromeWidth":264,"tabMinWidth":64,"tabMaxWidth":196,"iconSize":16,"controlHeight":36,"sidebarWidth":248,"pageWidth":1120},
   "layout":{"tabsPosition":"top","toolbarOrder":["navigation","omnibox","shields","downloads","ai"],"tabOrder":["favicon","title","audio","close"],"compactLabels":false},
-  "surfaces":{"opacity":100,"sidebar":null,"cards":null,"search":null,"chrome":null,"ai":null,"blur":false},
+  "surfaces":{"opacity":100,"sidebar":null,"cards":null,"search":null,"chrome":null,"ai":null,"popups":null,"session":null,"blur":false},
   "elements":{},
   "customCSS":"",
   "scopes":{}

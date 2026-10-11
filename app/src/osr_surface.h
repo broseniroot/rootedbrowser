@@ -43,6 +43,7 @@ class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, publ
   struct Options {
     bool top_level = false;  // owned WS_POPUP (omnibox) instead of a child window
     bool activate = true;    // clicks give keyboard focus (false: MA_NOACTIVATE)
+    bool click_through = false;  // WS_EX_TRANSPARENT: never takes the mouse (AI stage)
   };
   ~RootedOsrSurface() override;
 
@@ -71,6 +72,9 @@ class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, publ
   void SetCefFrames(bool on);
   void SetTicking(bool on);
   void SetHidden(bool hidden);  // WasHidden + no frames
+  void Repaint();               // ask the view for a fresh frame
+  // 8.9.10.15: name for osr.log lines about input (button presses).
+  void SetLogName(const std::string& name) { log_name_ = name; }
   void Present(const rooted::osr::Image& image);  // output-sized image
 
   // Last view frame (premultiplied BGRA, view size), PET_POPUP composited.
@@ -106,6 +110,7 @@ class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, publ
   LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
   int Modifiers() const;
   bool InHit(int x, int y) const;
+  bool FramesOn();
   void Mouse(UINT message, WPARAM wparam, LPARAM lparam);
   void Wheel(UINT message, WPARAM wparam, LPARAM lparam);
   void Key(UINT message, WPARAM wparam, LPARAM lparam);
@@ -128,6 +133,13 @@ class RootedOsrSurface : public CefRenderHandler, public CefDisplayHandler, publ
   POINT last_click_{-10000, -10000};
   LONG last_click_time_ = 0;
   bool button_down_ = false;
+  // 8.9.10.15: buttons Chromium saw pressed and not yet released (bit per
+  // MBT_*). A card hidden on press never got the release, and the page stayed
+  // in a drag: no hover, no clicks.
+  int pressed_ = 0;
+  POINT pressed_at_{-1, -1};
+  std::string log_name_;
+  int log_budget_ = 30;
   // frames
   std::vector<uint32_t> frame_, view_frame_, popup_frame_;
   int frame_w_ = 0, frame_h_ = 0, popup_w_ = 0, popup_h_ = 0;
