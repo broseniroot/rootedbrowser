@@ -606,8 +606,8 @@
   }
 
   // 8.9.9.9 E1: «Панели поверх фона» — draft.surfaces (Design API field).
-  const SURFACE_PARTS = ["sidebar", "cards", "search", "chrome", "ai"];
-  function surfaces() { draft.surfaces ||= { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, blur: false }; return draft.surfaces; }
+  const SURFACE_PARTS = ["sidebar", "cards", "search", "chrome", "ai", "popups"];
+  function surfaces() { draft.surfaces ||= { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, popups: null, session: null, blur: false }; return draft.surfaces; }
   function renderSurfaces() {
     const s = surfaces(), base = Number.isFinite(Number(s.opacity)) ? Number(s.opacity) : 100;
     const linked = SURFACE_PARTS.every((k) => s[k] === null || s[k] === undefined);
@@ -619,6 +619,9 @@
       const out = document.querySelector(`[data-surface-output="${k}"]`); if (out) out.textContent = value + " %";
     }
     const out = document.querySelector('[data-surface-output="opacity"]'); if (out) out.textContent = base + " %";
+    // 8.9.10.15: the restore strip has its own value (null = 100 %), not linked.
+    const session = s.session === null || s.session === undefined ? 100 : Number(s.session);
+    $("surf-session").value = session; const sessionOut = document.querySelector('[data-surface-output="session"]'); if (sessionOut) sessionOut.textContent = session + " %";
     const values = linked ? [base] : SURFACE_PARTS.map((k) => (s[k] === null || s[k] === undefined ? base : Number(s[k])));
     const low = Math.min(...values), noBg = (currentBackground().type || "default") === "default";
     $("surfacesHint").textContent = noBg ? "Сейчас фон системный — выберите цвет, градиент, фото или видео в карточке «Фон», чтобы увидеть эффект." : low < 40 && !s.blur ? "Ниже 40 % текст на светлом или пёстром фото читается хуже — включите размытие или добавьте затемнение фона." : "";
@@ -635,6 +638,7 @@
     for (const k of SURFACE_PARTS) {
       $("surf-" + k).addEventListener("input", () => { change("surfaces." + k, () => { surfaces()[k] = Number($("surf-" + k).value); }); renderSurfaces(); });
     }
+    $("surf-session").addEventListener("input", () => { change("surfaces.session", () => { surfaces().session = Number($("surf-session").value); }); renderSurfaces(); });
   }
   function bind(id, key, setter, event = "change") {
     $(id).addEventListener(event, () => change(key, () => setter($(id))));
