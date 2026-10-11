@@ -771,6 +771,11 @@
     }
     $("yes").onclick = () => choose(true);
     $("no").onclick = () => choose(false);
+    // 8.9.10.16 (OWNER-REQUESTS 0б, hypothesis 3): the buttons are disabled
+    // after a choice; the confirmClose event re-enables them on the next show.
+    // The native show event does it too, so a lost or late event can never
+    // leave a dim, dead card on screen.
+    addEventListener("rooted-osr-shown", unlock);
     document.addEventListener("keydown", (e) => {
       if (e.repeat) return;
       if (e.key === "Escape") {

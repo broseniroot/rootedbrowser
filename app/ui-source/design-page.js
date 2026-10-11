@@ -215,18 +215,22 @@
     popup:{list:[["genie","Джинн"],["fold","Складка"],["field","Поле"],["fade","Растворение"],["slide","Выезд"]],ms:{genie:520,fold:560,field:540,fade:440,slide:420},legacy:{macos:"genie",softScale:"genie",spring:"genie",elastic:"genie",drift:"genie",lift:"genie"}},
     confirm:{list:[["lift","Подъём"],["fade","Растворение"],["slide","Выезд"]],ms:{lift:420,fade:440,slide:420},legacy:{genie:"lift",macos:"lift",softScale:"lift",spring:"lift",elastic:"lift",drift:"lift",fold:"lift",field:"lift"}},
     session:{list:[["genie","Круг → полоса"],["fade","Растворение"],["slide","Выезд"]],ms:{genie:900,fade:440,slide:420},legacy:{macos:"genie",softScale:"genie",spring:"genie",elastic:"genie",drift:"genie",fold:"genie",field:"genie",lift:"genie"}},
+    omnibox:{list:[["standard","Раскрытие (как сейчас)"]],ms:{standard:180},legacy:{}},
     ai:{list:[["curtain","Шторка"],["genie","Джинн"],["slide","Выезд"],["spring","Пружина"],["jelly","Желе"],["depth","Глубина"],["drift","Дрейф"],["fade","Растворение"]],ms:{curtain:560,genie:580,slide:420,spring:760,jelly:700,depth:480,drift:540,fade:440},legacy:{macos:"genie",softScale:"depth",elastic:"jelly"}},
   };
-  const SURFACE_CUSTOM_MS={menu:240,downloadsPopup:220,shieldsPopup:220,session:360,ai:980,confirm:980};
-  function surfaceMotionCatalog(){return surfaceBackgroundScope==="ai"?SURFACE_MOTION.ai:surfaceBackgroundScope==="session"?SURFACE_MOTION.session:surfaceBackgroundScope==="confirm"?SURFACE_MOTION.confirm:SURFACE_MOTION.popup;}
+  const SURFACE_CUSTOM_MS={menu:240,downloadsPopup:220,shieldsPopup:220,session:360,ai:980,confirm:980,omnibox:280};
+  function surfaceMotionCatalog(){return surfaceBackgroundScope==="ai"?SURFACE_MOTION.ai:surfaceBackgroundScope==="session"?SURFACE_MOTION.session:surfaceBackgroundScope==="confirm"?SURFACE_MOTION.confirm:surfaceBackgroundScope==="omnibox"?SURFACE_MOTION.omnibox:SURFACE_MOTION.popup;}
   function surfaceMotionMode(mode){const c=surfaceMotionCatalog();if(!mode||mode==="inherit")return "inherit";if(mode==="none"||mode==="custom"||c.ms[mode])return mode;return c.legacy[mode]||c.list[0][0];}
   function surfaceMotionDefaultMs(mode){return mode==="custom"?SURFACE_CUSTOM_MS[surfaceBackgroundScope]||980:surfaceMotionCatalog().ms[mode]||surfaceMotionCatalog().ms[surfaceMotionCatalog().list[0][0]];}
-  function renderSurfaceMotion(){const supported=["menu","ai","session","downloadsPopup","shieldsPopup","confirm"].includes(surfaceBackgroundScope);$("surfaceMotionEditor").hidden=!supported;if(!supported)return;
+  function renderSurfaceMotion(){const supported=["menu","ai","session","downloadsPopup","shieldsPopup","confirm","omnibox"].includes(surfaceBackgroundScope);$("surfaceMotionEditor").hidden=!supported;if(!supported)return;
     const c=surfaceMotionCatalog(),select=$("surfaceMotionMode"),m=surfaceMotion(false)||{},mode=surfaceMotionMode(m.mode);
     select.replaceChildren(...[["inherit","Общая настройка"],...c.list,["none","Без анимации"],["custom","Свой CSS keyframes"]].map(([value,label])=>{const o=document.createElement("option");o.value=value;o.textContent=label;return o;}));
     select.value=mode;const custom=Number.isFinite(Number(m.duration))&&m.duration!==""&&m.duration!==null&&m.duration!==undefined,ms=custom?Number(m.duration):surfaceMotionDefaultMs(mode==="inherit"?c.list[0][0]:mode);
     $("surfaceMotionDuration").value=ms;$("surfaceMotionDurationOutput").textContent=custom?`${ms} мс`:`по умолчанию · ${ms} мс`;$("surfaceMotionDurationReset").hidden=!custom;
     $("surfaceMotionEasing").value=m.easing||"cubic-bezier(.22,1,.36,1)";$("surfaceMotionKeyframes").value=m.keyframes||"";$("surfaceMotionCustomRow").hidden=mode!=="custom";
+    $("surfaceMotionShader").value=m.shader||"";$("surfaceMotionShaderRow").hidden=$("surfaceMotionMeshRow").hidden=mode!=="custom";
+    $("surfaceMotionMesh").value=Number.isFinite(Number(m.mesh))&&m.mesh!==""&&m.mesh!==null&&m.mesh!==undefined?Number(m.mesh):8;$("surfaceMotionOverflow").value=Number(m.overflow)||0;
+    $("surfaceMotionShaderNote").textContent=m.shader&&Number($("surfaceMotionMesh").value)<=1?" по пикселям — может быть тяжело на больших окнах":"";
     $("surfaceMotionDurationRow").hidden=mode==="inherit"||mode==="none";$("surfaceMotionEasingRow").hidden=mode!=="custom";}
   // 8.9.10.1 (owner notes 8.9.9.9 §3): with «Стандартная страница Chromium»
   // the preview shows what Chromium shows instead of a dimmed ROOTED screen.
@@ -251,7 +255,9 @@
   function renderErrorDesign(){const custom=$("errorPageMode").value!=="chromium",chromiumCopy=CHROMIUM_PREVIEW[errorDesignScope]||CHROMIUM_PREVIEW.error,b=errorBackground(false),effective=b||inheritedErrorBackground(),copy=ERROR_PREVIEW[errorDesignScope]||ERROR_PREVIEW.error;$("errorDesignControls").hidden=!custom;$("errorDesignScope").value=errorDesignScope;$("errorPreviewIcon").textContent=copy[0];$("errorPreviewTitle").textContent=copy[1];$("errorPreviewText").textContent=copy[2];$("errorDesignPreview").classList.remove("disabled");$("errorDesignPreview").classList.toggle("chromium-mode",!custom);$("errorDesignPreview").dataset.mode=custom?"custom":"chromium";$("errorPreviewCard").hidden=!custom;$("errorPreviewChromium").hidden=custom;$("errorPreviewChromiumTitle").textContent=chromiumCopy[0];$("errorPreviewChromiumText").textContent=chromiumCopy[1];$("errorPreviewChromiumCode").textContent=chromiumCopy[2];$("errorBackgroundMode").value=b?.type||"inherit";const color=b?.color||draft.tokens.bg||"#131916";$("errorBackgroundColor").value=color;$("errorBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("errorGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("errorGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("errorGradientAngle").value=b?.gradientSpec?.angle??135;const errorMedia=String((b?.type==="video"?b.video:b?.image)||"");$("errorMediaUrl").value=errorMedia.startsWith("data:")?"":errorMedia;$("errorBackgroundFit").value=effective.fit||"cover";setRangeValue("errorBackgroundBlur",effective.blur||0,`${effective.blur||0} px`);setRangeValue("errorBackgroundOverlay",effective.overlay||0,`${effective.overlay||0}%`);$("errorColorControls").hidden=b?.type!=="color";$("errorGradientControls").hidden=b?.type!=="gradient";$("errorMediaControls").hidden=!['image','video'].includes(b?.type);previewStyle($("errorDesignPreview"),effective);}
   function openErrorElements(){selectedScope=errorDesignScope;$("scopeSelect").value=errorDesignScope;buildElementList();selectedElement="error.root";loadElement();document.querySelector(".element-editor")?.scrollIntoView({behavior:"smooth",block:"center"});}
   function openErrorCss(){$("cssScope").value=errorDesignScope;loadCssEditor();$("customCSS")?.scrollIntoView({behavior:"smooth",block:"center"});}
-  function renderSurfaceBackground(){const b=surfaceBackground(false),mode=b?.type||"inherit",effective=D.effective(draft,surfaceBackgroundScope).value.background;$("surfaceBackgroundScope").value=surfaceBackgroundScope;$("surfaceBackgroundMode").value=mode;const color=b?.color||draft.tokens.bg||"#131916";$("surfaceBackgroundColor").value=color;$("surfaceBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("surfaceGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("surfaceGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("surfaceGradientAngle").value=b?.gradientSpec?.angle??135;$("surfaceBackgroundOpacity").value=b?.opacity??100;$("surfaceBackgroundOpacityOutput").textContent=`${b?.opacity??100}%`;$("surfaceColorControls").hidden=mode!=="color";$("surfaceGradientControls").hidden=mode!=="gradient";$("surfacePhotoButton").hidden=!["image","video"].includes(mode);$("surfaceMediaRow").hidden=!["image","video"].includes(mode);const surfaceMedia=String((mode==="video"?b?.video:b?.image)||"");$("surfaceMediaUrl").value=surfaceMedia.startsWith("data:")?"":surfaceMedia;$("surfaceOpacityControls").hidden=mode==="inherit";const preview=$("surfaceBackgroundPreview"),ratios={menu:"320 / 404",downloadsPopup:"380 / 430",shieldsPopup:"360 / 470",confirm:"460 / 240",session:"430 / 230"};preview.style.aspectRatio=ratios[surfaceBackgroundScope]||"16 / 9";previewStyle(preview,effective);preview.dataset.previewLabel=`${surfaceBackgroundScope} · blur ${effective.blur||0}px · ${effective.fit||"cover"}`;renderSurfaceMotion();}
+  function renderSurfaceBackground(){const b=surfaceBackground(false),mode=b?.type||"inherit",effective=D.effective(draft,surfaceBackgroundScope).value.background;$("surfaceBackgroundScope").value=surfaceBackgroundScope;$("surfaceBackgroundMode").value=mode;const color=b?.color||draft.tokens.bg||"#131916";$("surfaceBackgroundColor").value=color;$("surfaceBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("surfaceGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("surfaceGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("surfaceGradientAngle").value=b?.gradientSpec?.angle??135;$("surfaceBackgroundOpacity").value=b?.opacity??100;$("surfaceBackgroundOpacityOutput").textContent=`${b?.opacity??100}%`;$("surfaceColorControls").hidden=mode!=="color";$("surfaceGradientControls").hidden=mode!=="gradient";$("surfacePhotoButton").hidden=!["image","video"].includes(mode);$("surfaceMediaRow").hidden=!["image","video"].includes(mode);const surfaceMedia=String((mode==="video"?b?.video:b?.image)||"");$("surfaceMediaUrl").value=surfaceMedia.startsWith("data:")?"":surfaceMedia;$("surfaceOpacityControls").hidden=mode==="inherit";const preview=$("surfaceBackgroundPreview"),ratios={menu:"320 / 404",downloadsPopup:"380 / 430",shieldsPopup:"360 / 470",confirm:"460 / 240",session:"430 / 230"};preview.style.aspectRatio=ratios[surfaceBackgroundScope]||"16 / 9";previewStyle(preview,effective);preview.dataset.previewLabel=`${surfaceBackgroundScope} · blur ${effective.blur||0}px · ${effective.fit||"cover"}`;
+    // 8.9.10.16: scopes.omnibox reads only panelMotion (custom / none; the popup is styled by the chrome scope).
+    const motionOnly=surfaceBackgroundScope==="omnibox";for(const id of ["surfaceBackgroundMode","surfaceBackgroundPreview","clearSurfaceBackground"])$(id).hidden=motionOnly;if(motionOnly)for(const id of ["surfaceColorControls","surfaceGradientControls","surfacePhotoButton","surfaceMediaRow","surfaceOpacityControls"])$(id).hidden=true;renderSurfaceMotion();}
   function status(text, error = false, timeout = 0) {
     const el = $("designStatus"); el.textContent = text || ""; el.hidden = !text;
     el.className = "design-status " + (error ? "error" : "ok");
@@ -607,11 +613,24 @@
 
   // 8.9.9.9 E1: «Панели поверх фона» — draft.surfaces (Design API field).
   const SURFACE_PARTS = ["sidebar", "cards", "search", "chrome", "ai", "popups"];
-  function surfaces() { draft.surfaces ||= { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, popups: null, session: null, blur: false }; return draft.surfaces; }
+  // 8.9.10.16: blur per group (surfaces.blurGroups; null + blur:true = every group).
+  const SURFACE_BLUR_GROUPS = ["sidebar", "cards", "search", "chrome", "ai", "popups", "session"];
+  const POPUP_BORDER_TARGETS = ["menu", "downloadsPopup", "shieldsPopup", "confirm"];
+  function surfaces() { draft.surfaces ||= { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, popups: null, session: null, blur: false, blurGroups: null, blurRadius: 14 }; return draft.surfaces; }
+  function blurGroups(s) { return Array.isArray(s.blurGroups) ? s.blurGroups : s.blur ? [...SURFACE_BLUR_GROUPS] : []; }
   function renderSurfaces() {
     const s = surfaces(), base = Number.isFinite(Number(s.opacity)) ? Number(s.opacity) : 100;
     const linked = SURFACE_PARTS.every((k) => s[k] === null || s[k] === undefined);
-    $("surf-opacity").value = base; $("surf-linked").checked = linked; $("surf-blur").checked = !!s.blur;
+    const blurred = blurGroups(s);
+    $("surf-opacity").value = base; $("surf-linked").checked = linked; $("surf-blur").checked = blurred.length > 0;
+    $("surf-blur").indeterminate = blurred.length > 0 && blurred.length < SURFACE_BLUR_GROUPS.length;
+    for (const box of document.querySelectorAll("[data-surface-blur]")) box.checked = blurred.includes(box.dataset.surfaceBlur);
+    const radius = Number.isFinite(Number(s.blurRadius)) ? Number(s.blurRadius) : 14;
+    $("surf-blur-radius").value = radius; $("surfBlurRadiusRow").hidden = blurred.length === 0;
+    const radiusOut = document.querySelector('[data-surface-output="blurRadius"]'); if (radiusOut) radiusOut.textContent = radius + " px";
+    const shape = draft.shape || {}, border = shape.popupBorder || "none", targets = Array.isArray(shape.popupBorderTargets) ? shape.popupBorderTargets : POPUP_BORDER_TARGETS;
+    $("popupBorder").value = border; $("popupBorderTargets").hidden = border === "none";
+    for (const box of document.querySelectorAll("[data-popup-border]")) box.checked = targets.includes(box.dataset.popupBorder);
     for (const k of SURFACE_PARTS) {
       const input = $("surf-" + k), value = linked || s[k] === null || s[k] === undefined ? base : Number(s[k]);
       input.value = value; input.disabled = linked;
@@ -624,7 +643,7 @@
     $("surf-session").value = session; const sessionOut = document.querySelector('[data-surface-output="session"]'); if (sessionOut) sessionOut.textContent = session + " %";
     const values = linked ? [base] : SURFACE_PARTS.map((k) => (s[k] === null || s[k] === undefined ? base : Number(s[k])));
     const low = Math.min(...values), noBg = (currentBackground().type || "default") === "default";
-    $("surfacesHint").textContent = noBg ? "Сейчас фон системный — выберите цвет, градиент, фото или видео в карточке «Фон», чтобы увидеть эффект." : low < 40 && !s.blur ? "Ниже 40 % текст на светлом или пёстром фото читается хуже — включите размытие или добавьте затемнение фона." : "";
+    $("surfacesHint").textContent = noBg ? "Сейчас фон системный — выберите цвет, градиент, фото или видео в карточке «Фон», чтобы увидеть эффект." : low < 40 && !blurred.length ? "Ниже 40 % текст на светлом или пёстром фото читается хуже — включите размытие или добавьте затемнение фона." : "";
     syncRangeFills();
   }
   function bindSurfaces() {
@@ -634,7 +653,20 @@
       const s = surfaces();
       for (const k of SURFACE_PARTS) s[k] = $("surf-linked").checked ? null : Number(s.opacity);
     }, true));
-    $("surf-blur").addEventListener("change", () => change("surfaces.blur", () => { surfaces().blur = $("surf-blur").checked; }, true));
+    $("surf-blur").addEventListener("change", () => change("surfaces.blur", () => { const s = surfaces(); s.blur = $("surf-blur").checked; s.blurGroups = s.blur ? [...SURFACE_BLUR_GROUPS] : []; }, true));
+    for (const box of document.querySelectorAll("[data-surface-blur]")) box.addEventListener("change", () => change("surfaces.blurGroups", () => {
+      const s = surfaces(), set = new Set(blurGroups(s));
+      if (box.checked) set.add(box.dataset.surfaceBlur); else set.delete(box.dataset.surfaceBlur);
+      s.blurGroups = SURFACE_BLUR_GROUPS.filter((g) => set.has(g)); s.blur = s.blurGroups.length > 0;
+    }, true));
+    $("surf-blur-radius").addEventListener("input", () => { change("surfaces.blurRadius", () => { surfaces().blurRadius = Number($("surf-blur-radius").value); }); renderSurfaces(); });
+    $("popupBorder").addEventListener("change", () => change("shape.popupBorder", () => { (draft.shape ||= {}).popupBorder = $("popupBorder").value; }, true));
+    for (const box of document.querySelectorAll("[data-popup-border]")) box.addEventListener("change", () => change("shape.popupBorderTargets", () => {
+      draft.shape ||= {};
+      const set = new Set(Array.isArray(draft.shape.popupBorderTargets) ? draft.shape.popupBorderTargets : POPUP_BORDER_TARGETS);
+      if (box.checked) set.add(box.dataset.popupBorder); else set.delete(box.dataset.popupBorder);
+      draft.shape.popupBorderTargets = POPUP_BORDER_TARGETS.filter((t) => set.has(t));
+    }, true));
     for (const k of SURFACE_PARTS) {
       $("surf-" + k).addEventListener("input", () => { change("surfaces." + k, () => { surfaces()[k] = Number($("surf-" + k).value); }); renderSurfaces(); });
     }
@@ -687,6 +719,10 @@
     $("surfaceMotionDuration").oninput=()=>{ $("surfaceMotionDurationOutput").textContent=`${$("surfaceMotionDuration").value} мс`;$("surfaceMotionDurationReset").hidden=false;change("motion.surface.duration",()=>{const m=surfaceMotion();m.mode=surfaceMotionMode(m.mode)==="inherit"?surfaceMotionCatalog().list[0][0]:surfaceMotionMode(m.mode);m.duration=Number($("surfaceMotionDuration").value);},false);};
     $("surfaceMotionDurationReset").onclick=()=>change("motion.surface.duration",()=>{const m=surfaceMotion(false);if(m)delete m.duration;},true);
     $("surfaceMotionEasing").onchange=()=>change("motion.surface.easing",()=>{const m=surfaceMotion();m.mode="custom";m.easing=$("surfaceMotionEasing").value.trim();});
+    // 8.9.10.16: RSL shader + mesh / overflow (scopes.<scope>.panelMotion.shader, docs/CUSTOM-EFFECTS-PLAN.md).
+    $("surfaceMotionShader").onchange=()=>change("motion.surface.shader",()=>{const m=surfaceMotion();m.mode="custom";const v=$("surfaceMotionShader").value;if(v.trim())m.shader=v;else delete m.shader;},true);
+    $("surfaceMotionMesh").onchange=()=>change("motion.surface.mesh",()=>{const m=surfaceMotion();m.mode="custom";m.mesh=Math.max(0,Math.min(256,Number($("surfaceMotionMesh").value)||0));},true);
+    $("surfaceMotionOverflow").onchange=()=>change("motion.surface.overflow",()=>{const m=surfaceMotion();m.mode="custom";m.overflow=Math.max(0,Math.min(4000,Number($("surfaceMotionOverflow").value)||0));},true);
     $("surfaceMotionKeyframes").onchange=()=>change("motion.surface.keyframes",()=>{const m=surfaceMotion();m.mode="custom";m.keyframes=$("surfaceMotionKeyframes").value;},true);
     bind("backgroundType", "background.type", (e) => currentBackground().type = e.value);
     bind("backgroundColor", "background.color", (e) => { currentBackground().color = e.value.trim(); setColorPair(e, $("backgroundColorPicker"), e.value, "#131916"); });
