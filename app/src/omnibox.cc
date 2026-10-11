@@ -160,8 +160,10 @@ void CancelNetwork(const std::shared_ptr<State>& s){
   if(request)request->Cancel();if(cb)cb->Success("{\"items\":[],\"status\":\"cancelled\"}");
 }
 void Position(const std::shared_ptr<State>& s){
-  if(!s->popup||s->closed||!s->host)return;
-  HWND owner=s->shell->NativeWindow(),child=s->popup->GetHost()->GetWindowHandle();
+  // 8.9.10.14 (owner: «подсказки не появляются»): the OSR path has no host
+  // window, so the old `!s->host` gate returned before anything was shown.
+  if(!s->popup||s->closed||(!s->osr&&!s->host))return;
+  HWND owner=s->shell->NativeWindow();
   RECT r{};GetClientRect(owner,&r);const int dpi=RootedUiDpi(owner);auto chrome=s->shell->NativeChromeRect();
   const bool up=RootedDesignCurrentGeometry().tabs_position=="bottom";
   s->bounds=up?rooted::PlaceOmniboxAbove(r.right,r.bottom,chrome.x+MulDiv(s->anchor_x,dpi,96),chrome.y+MulDiv(s->anchor_top,dpi,96),MulDiv(s->anchor_width,dpi,96),dpi)
@@ -186,6 +188,7 @@ void Position(const std::shared_ptr<State>& s){
     }
     return;
   }
+  HWND child=s->popup->GetHost()->GetWindowHandle();
   // Capacity stays fixed while opening/closing/re-ranking. Only the host
   // window height changes on each tick: no Chromium viewport resize and no
   // gray backing trail. Opening upwards reveals from the bottom edge (next to

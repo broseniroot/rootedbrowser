@@ -186,6 +186,21 @@ void RootedOsrSurface::ShowWindowNow(bool show) {
       ::ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
   } else {
     if (::GetFocus() == hwnd_ && parent_) ::SetFocus(parent_);
+    // 8.9.10.14 (owner: в меню подсвечены сразу «Дизайн» и «Настройки»):
+    // a window hidden under the cursor never receives WM_MOUSELEAVE, so
+    // Chromium kept :hover on the clicked row until the next show. Tell the
+    // view explicitly that the mouse has left.
+    if (tracking_) {
+      TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE | TME_CANCEL, hwnd_, 0};
+      ::TrackMouseEvent(&t);
+      tracking_ = false;
+    }
+    if (browser_) {
+      CefMouseEvent e;
+      e.x = e.y = -1;
+      e.modifiers = 0;
+      browser_->GetHost()->SendMouseMoveEvent(e, true);
+    }
     ::ShowWindow(hwnd_, SW_HIDE);
   }
 }

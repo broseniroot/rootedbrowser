@@ -35,6 +35,9 @@ class RootedAiStage : public RootedOsrSurface {
   void Play(rooted::osr::Effect effect, const rooted::osr::Image& snapshot, const RECT& card, const RECT& anchor, bool ai_right,
             uint32_t accent, bool show, int ms, std::function<void()> on_done,
             std::shared_ptr<const rooted::osr::CustomMotion> custom = nullptr);
+  // Turns a running motion (or the hold after an open) around from the
+  // current frame; false when there is nothing to reverse.
+  bool Reverse(bool show, int ms, std::function<void()> on_done);
   void Stop();
   bool Playing() const { return playing_ || hold_ > 0; }
 

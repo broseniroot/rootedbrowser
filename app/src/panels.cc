@@ -209,6 +209,20 @@ bool RootedShell::BeginAISnapshotMotion(bool show){
   const COLORREF ac=RootedCurrentColors().accent;
   const uint32_t accent=0xFF000000u|(static_cast<uint32_t>(GetRValue(ac))<<16)|(static_cast<uint32_t>(GetGValue(ac))<<8)|GetBValue(ac);
   const std::string key=AiSnapKey();
+  const auto open_done=[main](){auto it=g_shells.find(main);if(it==g_shells.end()||!it->second)return;auto s=it->second;s->ai_snap_hold_=false;s->Layout();
+      if(s->ai_browser_)::RedrawWindow(s->ai_browser_->GetHost()->GetWindowHandle(),nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);};
+  if(ai_stage_&&ai_stage_->Playing()){
+    // 8.9.10.14: a toggle during the stage motion turns it around from the
+    // current frame (same snapshot, no new capture); BeginAIMotion stops the
+    // stage and starts over only when this is not possible.
+    if(ai_snap_image_.Empty()||ai_snap_key_!=key)return false;
+    if(!ai_stage_->Reverse(show,show?timing.open_ms:timing.close_ms,show?std::function<void()>(open_done):std::function<void()>()))return false;
+    ++ai_motion_serial_;ai_motion_mode_=config.first;ai_motion_from_=ai_motion_to_=ai_motion_progress_=show?1.0:0.0;
+    ai_motion_active_=false;ai_motion_duration_=0;KillTimer(main_window_,0x524D);ai_snap_hold_=show;
+    SendAIMotionState();Layout();
+    RootedOsrLog(std::string("ai: reverse to ")+(show?"open ":"close ")+rooted::osr::EffectId(effect));
+    return true;
+  }
   if(!show){
     if(ai_motion_active_||ai_motion_progress_<1.0||!ai_rest_valid_)return false;
     rooted::osr::Image shot;
@@ -245,9 +259,7 @@ bool RootedShell::BeginAISnapshotMotion(bool show){
   ++ai_motion_serial_;ai_motion_mode_=config.first;ai_motion_from_=ai_motion_to_=ai_motion_progress_=1.0;
   ai_motion_active_=false;ai_motion_duration_=0;KillTimer(main_window_,0x524D);ai_snap_hold_=true;
   SendAIMotionState();Layout();
-  ai_stage_->Play(effect,ai_snap_image_,card,PopupAnchorRect(kAnchorAi,CefRect(card.left,card.top,card.right-card.left,card.bottom-card.top)),dock,accent,true,timing.open_ms,
-    [main](){auto it=g_shells.find(main);if(it==g_shells.end()||!it->second)return;auto s=it->second;s->ai_snap_hold_=false;s->Layout();
-      if(s->ai_browser_)::RedrawWindow(s->ai_browser_->GetHost()->GetWindowHandle(),nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);},timing.custom);
+  ai_stage_->Play(effect,ai_snap_image_,card,PopupAnchorRect(kAnchorAi,CefRect(card.left,card.top,card.right-card.left,card.bottom-card.top)),dock,accent,true,timing.open_ms,open_done,timing.custom);
   RootedOsrLog(std::string("ai: open ")+rooted::osr::EffectId(effect));
   return true;
 }
@@ -296,7 +308,10 @@ void RootedShell::CancelAiPrime(){
 }
 void RootedShell::BeginAIMotion(bool show) {
   if(ai_priming_){CancelAiPrime();if(!show){Layout();return;}}
-  if(ai_stage_&&ai_stage_->Playing()){ai_stage_->Stop();if(ai_snap_hold_){ai_snap_hold_=false;Layout();}}
+  if(ai_stage_&&ai_stage_->Playing()){
+    if(BeginAISnapshotMotion(show))return;  // 8.9.10.14: reversed in place
+    ai_stage_->Stop();if(ai_snap_hold_){ai_snap_hold_=false;Layout();}
+  }
   if(BeginAISnapshotMotion(show))return;
   const auto config=AIMotionConfig();++ai_motion_serial_;ai_motion_mode_=config.first;
   ai_motion_from_=ai_motion_progress_;ai_motion_to_=show?1.0:0.0;
