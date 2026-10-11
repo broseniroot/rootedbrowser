@@ -2230,7 +2230,7 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
     layout: { tabsPosition: "top", toolbarOrder: ["navigation", "omnibox", "shields", "downloads", "ai"], tabOrder: ["favicon", "title", "audio", "close"], compactLabels: false },
     // 8.9.9.9 E1: how see-through panels are over a photo/video/gradient
     // background. null = inherit `opacity`; blur = backdrop-filter under panels.
-    surfaces: { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, blur: false },
+    surfaces: { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, popups: null, session: null, blur: false },
     elements: {}, customCSS: "", scopes: {},
   });
 
@@ -2356,7 +2356,7 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
     const surf = ownObject(value.surfaces), part = (v) => (v === null || v === undefined || v === "" ? null : clamp(v, 0, 100, null));
     value.surfaces = {
       opacity: clamp(surf.opacity, 0, 100, 100), sidebar: part(surf.sidebar), cards: part(surf.cards),
-      search: part(surf.search), chrome: part(surf.chrome), ai: part(surf.ai), blur: surf.blur === true,
+      search: part(surf.search), chrome: part(surf.chrome), ai: part(surf.ai), popups: part(surf.popups), session: part(surf.session), blur: surf.blur === true,
     };
     const m = ownObject(value.metrics);
     value.metrics = {
@@ -2611,12 +2611,15 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
     cards: [
       ["body:not(.chrome):not(.ai-shell) :is(.module-card,.settings-module-card,.p6-stat,.p6-hero-card,.p6-modules-toolbar,.design-card,.import-card,.bookmark-card,.download-item,.history-list,.hotkey-row,.mcp-preset,.tile,.panel.raised,.shields-hero,.p6-note,.import-result,.import-setup-note,.design-hero,.design-profile-bar,.hotkey-table,.pm-card,.password-manager button:not(.pm-primary),.password-manager input)", "--surface"],
       ["body:not(.chrome):not(.ai-shell) :is(.rooted-segment,.rooted-list,.rooted-select-trigger,.rooted-date-trigger,.select,.p6-field,.shields-counts>div,.import-counts div,.button:not(.primary):not(.danger),.hotkey-capture,.preset,.design-navigation,.pm-site-icon,.page-main :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not(.pm-search):not(.search-field input),textarea))", "--bg"],
-      // 8.9.10.1: restore-session strip (OWNER-NOTES 8.9.9.9 §5).
-      // 8.9.10.14: not in OSR mode — there the body is the whole transparent
-      // output (gap + glow), so the tint drew a box around the strip.
-      ["body[data-page=\"session\"]:not(:is(html[data-osr] body))", "--surface"],
-      ["body[data-page=\"menu\"] .popup-body", "--dialog"],
     ],
+    // 8.9.10.15 (owner: «отдельной настройки прозрачности у восстановления
+    // сессии нету»): the ☰ menu, downloads, shields and the close dialog.
+    popups: [["body[data-page=\"menu\"] .popup-body", "--dialog"], ["body:is([data-page=\"downloadsPopup\"],[data-page=\"shieldsPopup\"],[data-page=\"confirm\"])", "--dialog"]],
+    // Restore-session strip. Its own value (null = 100 %, NOT surfaces.opacity):
+    // in OSR mode the strip lies over the live page, not over the wallpaper.
+    // 8.9.10.14: the OSR body is the whole transparent output (gap + glow), so
+    // there the bar itself is tinted (its gradient, see session-osr.js).
+    session: [["body[data-page=\"session\"]:not(:is(html[data-osr] body))", "--surface"], ["body[data-page=\"session\"] .session-bar:is(html[data-osr] *)", "--surface", "bar"]],
     search: [["body:not(.chrome) .search", "--surface"], ["body:not(.chrome) .search-field", "--bg"], ["body.chrome #url-wrap", "--surface"]],
     chrome: [["body.chrome .tab", "--raised"]],
     ai: [["body.ai-shell #composer", "--surface"], ["body.ai-shell .message.user", "--surface"]],
@@ -2625,12 +2628,14 @@ addEventListener("pointerdown",()=>{delete root.dataset.keyboardFocus;},true);})
     const s = value.surfaces || {}, base = Number.isFinite(s.opacity) ? s.opacity : 100, out = [];
     const on = 'html[data-rooted-background]:not([data-rooted-background="default"]):not([data-rooted-chrome-bg="off"])';
     for (const [group, rules] of Object.entries(SURFACE_GROUPS)) {
-      const alpha = Number.isFinite(s[group]) ? s[group] : base;
+      const alpha = Number.isFinite(s[group]) ? s[group] : group === "session" ? 100 : base;
       if (alpha >= 100 && !s.blur) continue;
-      for (const [selector, token] of rules) {
+      for (const [selector, token, kind] of rules) {
         const sel = selector.split(/,(?![^(]*\))/).map((x) => `${on} ${x.trim()}`).join(",");
         const blur = s.blur ? `-webkit-backdrop-filter:blur(14px) saturate(1.15);backdrop-filter:blur(14px) saturate(1.15);` : "";
-        out.push(`${sel}{background-color:color-mix(in srgb,var(${token}) ${alpha}%,transparent)!important;${blur}}`);
+        const fill = `color-mix(in srgb,var(${token}) ${alpha}%,transparent)`;
+        if (kind === "bar") { out.push(`${sel}{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 8%,${fill}),${fill} 46%)!important}`); continue; }
+        out.push(`${sel}{background-color:${fill}!important;${blur}}`);
         // Without backdrop-filter support a see-through panel stays readable.
         if (s.blur && alpha < 70) out.push(`@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){${sel}{background-color:color-mix(in srgb,var(${token}) 70%,transparent)!important}}`);
       }

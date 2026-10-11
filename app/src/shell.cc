@@ -2472,6 +2472,10 @@ void RootedShell::FinishHideMenu(RootedShell* s,int serial){if(s&&!s->menu_visib
 void RootedShell::HideMenu(){if(menu_browser_&&(menu_visible_||menu_motion_active_)){menu_visible_=false;RootedRequestDevToolsLayout(this);BeginMenuMotion(false);FocusContent();}}
 void RootedShell::AttachMenu(CefRefPtr<CefBrowser> browser){CEF_REQUIRE_UI_THREAD();if(closing_){CefPostDelayedTask(TID_UI,base::BindOnce(&CloseBrowserDeferred,browser),300);return;}menu_browser_=browser;menu_creating_=false;menu_ready_=false;menu_clip_[0]=menu_clip_[1]=menu_clip_[2]=menu_clip_[3]=-1;if(menu_osr_)menu_osr_->Attach(browser);else ::ShowWindow(browser->GetHost()->GetWindowHandle(),SW_HIDE);Layout();}
 void RootedShell::PopupReady(CefRefPtr<CefBrowser> browser,const std::string& page){
+  // 8.9.10.15: off-screen popups mark their page (html[data-osr]) so the CSS
+  // can drop the square page background under the rounded card (common.css).
+  {const bool osr=(page=="menu"&&menu_osr_&&menu_browser_&&browser->IsSame(menu_browser_))||(page=="downloadsPopup"&&downloads_osr_&&downloads_browser_&&browser->IsSame(downloads_browser_))||(page=="shieldsPopup"&&shields_osr_&&shields_browser_&&browser->IsSame(shields_browser_));
+   if(osr&&browser->GetMainFrame())browser->GetMainFrame()->ExecuteJavaScript("document.documentElement.dataset.osr='1'","rooted://app/internal",0);}
   if(page=="downloadsPopup"&&downloads_browser_&&browser->IsSame(downloads_browser_)){downloads_ready_=true;Layout();ToolbarMotion(PanelKind::Downloads,downloads_visible_);return;}
   if(page=="shieldsPopup"&&shields_browser_&&browser->IsSame(shields_browser_)){shields_ready_=true;Layout();ToolbarMotion(PanelKind::Shields,shields_visible_);return;}
   if(page=="menu"&&menu_browser_&&browser->IsSame(menu_browser_)){menu_ready_=true;menu_motion_progress_=0;BeginMenuMotion(menu_visible_);if(menu_visible_)menu_browser_->GetHost()->SetFocus(true);}else if(page=="session"&&session_browser_&&browser->IsSame(session_browser_)){session_ready_=true;session_motion_progress_=0;BeginSessionMotion(session_visible_);if(session_visible_)session_browser_->GetHost()->SetFocus(true);}}

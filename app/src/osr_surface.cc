@@ -87,7 +87,7 @@ bool RootedOsrSurface::CreateWindowNow() {
       ::DwmSetWindowAttribute(hwnd_, 3 /*DWMWA_TRANSITIONS_FORCEDISABLED*/, &off, sizeof(off));
     }
   } else {
-    hwnd_ = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_NOPARENTNOTIFY, kClass, L"", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 1, 1, parent_, nullptr,
+    hwnd_ = ::CreateWindowExW(WS_EX_LAYERED | WS_EX_NOPARENTNOTIFY | (options_.click_through ? WS_EX_TRANSPARENT : 0), kClass, L"", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 1, 1, parent_, nullptr,
                               ::GetModuleHandleW(nullptr), nullptr);
   }
   if (!hwnd_) {
@@ -195,12 +195,23 @@ void RootedOsrSurface::ShowWindowNow(bool show) {
       ::TrackMouseEvent(&t);
       tracking_ = false;
     }
+    // 8.9.10.15 (owner: после анимаций все попапы перестают реагировать): a
+    // card hidden while a button was down kept the mouse capture on a hidden
+    // window and Chromium never saw the release — the page stayed in a drag
+    // (no :hover, no click). Release both before the window goes.
+    if (::GetCapture() == hwnd_) ::ReleaseCapture();
+    button_down_ = false;
     if (browser_) {
       CefMouseEvent e;
-      e.x = e.y = -1;
+      e.x = pressed_at_.x;
+      e.y = pressed_at_.y;
       e.modifiers = 0;
+      for (const auto b : {MBT_LEFT, MBT_MIDDLE, MBT_RIGHT})
+        if (pressed_ & (1 << b)) browser_->GetHost()->SendMouseClickEvent(e, b, true, 1);
+      e.x = e.y = -1;
       browser_->GetHost()->SendMouseMoveEvent(e, true);
     }
+    pressed_ = 0;
     ::ShowWindow(hwnd_, SW_HIDE);
   }
 }
@@ -231,6 +242,15 @@ void RootedOsrSurface::SetHidden(bool hidden) {
     browser_->GetHost()->WasHidden(hidden);
     if (!hidden) browser_->GetHost()->Invalidate(PET_VIEW);
   }
+}
+
+bool RootedOsrSurface::FramesOn() {
+  std::lock_guard<std::mutex> l(lock_);
+  return cef_frames_;
+}
+
+void RootedOsrSurface::Repaint() {
+  if (browser_) browser_->GetHost()->Invalidate(PET_VIEW);
 }
 
 void RootedOsrSurface::PacerLoop() {
@@ -468,10 +488,13 @@ void RootedOsrSurface::Mouse(UINT message, WPARAM, LPARAM lparam) {
     ::SetCapture(hwnd_);
     button_down_ = true;
     if (options_.activate && ::GetFocus() != hwnd_) ::SetFocus(hwnd_);
+    pressed_ |= 1 << button;
+    pressed_at_ = POINT{e.x, e.y};
     host->SendMouseClickEvent(e, button, false, click_count_);
   } else if (up) {
-    if (button_down_) ::ReleaseCapture();
+    if (button_down_ && ::GetCapture() == hwnd_) ::ReleaseCapture();
     button_down_ = false;
+    pressed_ &= ~(1 << button);
     host->SendMouseClickEvent(e, button, true, (std::max)(1, click_count_));
   }
 }
@@ -579,6 +602,12 @@ LRESULT RootedOsrSurface::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK:
     case WM_MBUTTONDOWN: case WM_MBUTTONDBLCLK: {
       const int x = GET_X_LPARAM(lparam), y = GET_Y_LPARAM(lparam);
+      if (!log_name_.empty() && log_budget_ > 0) {
+        --log_budget_;
+        RootedOsrLog(log_name_ + ": press hit=" + std::to_string(InHit(x, y) ? 1 : 0) + " input=" + std::to_string(input_ ? 1 : 0) +
+                     " hidden=" + std::to_string(hidden_ ? 1 : 0) + " frames=" + std::to_string(FramesOn() ? 1 : 0) +
+                     " shown=" + std::to_string(window_shown_ ? 1 : 0) + " pressed=" + std::to_string(pressed_));
+      }
       if (!InHit(x, y)) {
         if (backdrop_ && input_ && (message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK)) {
           auto f = backdrop_;
@@ -598,6 +627,16 @@ LRESULT RootedOsrSurface::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_CAPTURECHANGED:
       button_down_ = false;
+      // 8.9.10.15: capture taken away mid-press: Chromium still needs the release.
+      if (pressed_ && browser_ && reinterpret_cast<HWND>(lparam) != hwnd_) {
+        CefMouseEvent e;
+        e.x = pressed_at_.x;
+        e.y = pressed_at_.y;
+        e.modifiers = 0;
+        for (const auto b : {MBT_LEFT, MBT_MIDDLE, MBT_RIGHT})
+          if (pressed_ & (1 << b)) browser_->GetHost()->SendMouseClickEvent(e, b, true, 1);
+        pressed_ = 0;
+      }
       break;
     case WM_SETFOCUS:
       if (browser_) browser_->GetHost()->SetFocus(true);

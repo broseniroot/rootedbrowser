@@ -192,7 +192,9 @@ CefRefPtr<RootedAiStage> RootedAiStage::Create(HWND main) {
   return s;
 }
 
-RootedAiStage::RootedAiStage(HWND main) : RootedOsrSurface(main, Options{false, false}) {}
+// 8.9.10.15: WS_EX_TRANSPARENT — the stage is a picture only; even a frame
+// left on screen can never sit between the mouse and a popup.
+RootedAiStage::RootedAiStage(HWND main) : RootedOsrSurface(main, Options{false, false, true}) {}
 
 void RootedAiStage::Play(rooted::osr::Effect effect, const rooted::osr::Image& snapshot, const RECT& card, const RECT& anchor,
                          bool ai_right, uint32_t accent, bool show, int ms, std::function<void()> on_done,

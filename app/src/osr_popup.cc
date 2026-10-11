@@ -29,6 +29,7 @@ CefRefPtr<RootedOsrPopup> RootedOsrPopup::Create(HWND main, Kind kind) {
     RootedOsrLog(std::string("popup ") + KindName(kind) + ": window failed, windowed fallback");
     return nullptr;
   }
+  p->SetLogName(std::string("popup ") + KindName(kind));
   if (kind == Kind::kConfirm) {
     // Clicking the scrim = «Отмена» (demo: pointerdown outside the card).
     p->SetBackdropClick(nullptr);
@@ -44,7 +45,10 @@ void RootedOsrPopup::Place(const RECT& card, const RECT& anchor) {
   anchor_ = anchor;
   scale_ = Scale();
   pad_ = static_cast<int>(std::lround(28 * scale_));
-  radius_ = static_cast<int>(std::lround(12 * scale_));
+  // 8.9.10.15 (owner: углы меню всё ещё пиксельные): the menu card is
+  // rounded 16 px in CSS (workspace.css body.menu .popup-body); a 12 px mask
+  // left the square page background between the two arcs as a dark wedge.
+  radius_ = static_cast<int>(std::lround((kind_ == Kind::kMenu ? 16 : 12) * scale_));
   RECT client{};
   ::GetClientRect(parent(), &client);
   RECT out = client;
@@ -160,7 +164,10 @@ void RootedOsrPopup::Animate(bool show, Effect effect, rooted::osr::Timing timin
   }
   target_ = target;
   if (show) {
+    // 8.9.10.15: a hide that is turned around must not run its callback later.
+    on_hidden_ = nullptr;
     SetHidden(false);
+    Repaint();
     if (!moving_ && u_ <= 0) {
       // Wait for a fresh frame of the page (≤ 1 frame; safety in OnTick).
       pending_ = true;
@@ -196,6 +203,9 @@ void RootedOsrPopup::Finish() {
   moving_ = false;
   SetTicking(false);
   if (u_ >= 1) {
+    // 8.9.10.15 (owner: после анимаций попапы не реагируют ни на что): the
+    // card at rest always has live frames and input, whatever path led here.
+    SetHidden(false);
     SetInputEnabled(true);
     PresentRest();
     ShowWindowNow(true);
