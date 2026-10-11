@@ -23,6 +23,12 @@ html[data-osr] .osr-stage{position:fixed;left:calc(var(--u) * 8);right:calc(var(
 html[data-osr] .osr-stage.live{pointer-events:auto}
 html[data-osr][data-dir=up] .osr-stage{top:calc(var(--u) * 56)}
 html[data-osr] body.session-banner .session-bar{position:absolute!important;inset:0!important;height:auto!important;margin:0!important;border:0!important;border-radius:12px!important;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 8%,var(--surface)),var(--surface) 46%)!important;box-shadow:inset 0 1px color-mix(in srgb,var(--text) 5%,transparent)!important;animation:none!important;opacity:0;will-change:clip-path,opacity}
+/* 8.9.10.15 (owner: полоса просвечивает при своём фоне): workspace.css makes the
+   bar transparent over a custom background (0,4,2) — the windowed strip shows
+   its own wallpaper there, but in OSR the wallpaper layer is hidden and the
+   page under the strip showed through. Opaque again; Design surfaces.session
+   (design-api.js, 0,6,3) still sets its own opacity. */
+html[data-osr][data-rooted-background]:not([data-rooted-background="default"]) body.session-banner .session-bar{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 8%,var(--surface)),var(--surface) 46%)!important}
 html[data-osr] body.session-banner .session-bar>*{animation:none!important}
 html[data-osr] body.session-banner .session-icon{position:relative;z-index:2;will-change:transform,border-radius,opacity}
 html[data-osr] .session-copy,html[data-osr] .session-sites,html[data-osr] .session-actions{opacity:0;will-change:transform,opacity,filter}
