@@ -2,7 +2,7 @@
   'use strict';
   const R=window.RootedUI,card=document.getElementById('suggestion-card'),list=document.getElementById('suggestions'),status=document.getElementById('suggestion-status');
   const kinds={search:['search','Поиск'],url:['globe','Адрес'],history:['history','История'],bookmark:['bookmark','Закладка'],tab:['window','Вкладка'],suggestion:['search','Поиск'],ai:['','ИИ']};
-  let model=null,signature='',frame=0,pressed=-1,folded=true,openTimer=0,hoverSent=-1,statusText='';
+  let model=null,signature='',frame=0,pressed=-1,folded=true,openTimer=0,statusText='';
   function motion(){
     const d=window.RootedDesign?.get?.()||{},scope=d.scopes?.chrome||{};
     const m={...d.motion,...scope.motion},elements={...d.elements,...scope.elements};
@@ -42,7 +42,7 @@
     card.classList.remove('folding');card.style.removeProperty('--rooted-fold-duration');
     model=data;const next=JSON.stringify([data.rows,data.query]),rowsChanged=next!==signature||reopening;
     if(next!==signature){
-      signature=next;pressed=-1;hoverSent=-1;list.replaceChildren();
+      signature=next;pressed=-1;list.replaceChildren();
       (data.rows||[]).forEach((row,i)=>{
         const el=document.createElement('div');el.className='suggestion-row';el.dataset.kind=row.kind;el.setAttribute('role','option');el.id='visual-option-'+i;el.style.setProperty('--row',String(i));
         const icon=document.createElement('span');icon.className='suggestion-icon';icon.setAttribute('aria-hidden','true');
@@ -60,7 +60,13 @@
         // came back, so a moving mouse queued dozens of requests (each answered by a
         // full model + re-measure). Now: the row lights up here at once, one request
         // per row change, and a selection-only model does not re-measure the card.
-        el.addEventListener('pointermove',()=>{if(!model||model.selected===i||hoverSent===i)return;hoverSent=i;model.selected=i;select(i);R.json({cmd:'omniboxHover',model:model.model,index:i}).catch(()=>{});});
+        el.addEventListener('pointermove',()=>{
+          // The visible choice is the dedupe key. An arrow can change it
+          // without the pointer leaving this row.
+          if(!model||folded||model.selected===i)return;
+          model.selected=i;select(i);
+          R.json({cmd:'omniboxHover',model:model.model,index:i}).catch(()=>{});
+        });
         list.append(el);
       });
     }
@@ -77,7 +83,7 @@
   addEventListener('rooted-native',({detail})=>{
     if(detail?.type==='omniboxModel')render(detail);
     else if(detail?.type==='omniboxClosing')fold(detail.duration);
-    else if(detail?.type==='omniboxHidden'){folded=true;model=null;signature='';pressed=-1;hoverSent=-1;statusText='';clearTimeout(openTimer);card.classList.remove('folding','opening');card.style.removeProperty('--rooted-fold-duration');list.replaceChildren();}
+    else if(detail?.type==='omniboxHidden'){folded=true;model=null;signature='';pressed=-1;statusText='';clearTimeout(openTimer);card.classList.remove('folding','opening');card.style.removeProperty('--rooted-fold-duration');list.replaceChildren();}
     else if(detail?.type==='settingsChanged')scheduleMeasure();
   });
   addEventListener('rooted-design',scheduleMeasure);addEventListener('resize',scheduleMeasure);
