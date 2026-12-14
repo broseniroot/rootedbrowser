@@ -237,9 +237,16 @@
         pos += size;
       }
     }
-    async function session(st) {
+    async function session(st, epoch) {
       if (st.sid !== null) return st.sid;
       const sid = await native.open(0);
+      // While open was pending the buffer could be removed, its source
+      // detached, or a later append started after abort(). Only this reply
+      // owns sid: do not overwrite or close a newer session on the buffer.
+      if (epoch !== st.epoch) {
+        try { native.close(sid); } catch (_) { /* context gone */ }
+        return null;
+      }
       st.sid = sid;
       if (st.reopened && st.init) await feed(st, await native.append(sid, st.init.buffer, st.init.byteOffset, st.init.byteLength));
       st.reopened = false;
@@ -284,8 +291,9 @@
       if (epoch !== st.epoch) return;
       fire(st, 'updatestart');
       try {
+        if (epoch !== st.epoch) return; // an updatestart listener cancelled us
         rememberInit(st, bytes);
-        const sid = await session(st);
+        const sid = await session(st, epoch);
         if (epoch !== st.epoch) return;
         if (st.needReset) { st.needReset = false; st.offsetDirty = false; await native.reset(sid); for (const sb of reals(st)) apply(sbSet('timestampOffset'), sb, [st.offset]); }
         await applyOffset(st, sid);

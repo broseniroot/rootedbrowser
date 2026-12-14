@@ -50,10 +50,16 @@ Object.assign(globalThis, {MediaSource, SourceBuffer, TimeRanges, MediaCapabilit
 
 const log = [];
 let nextId = 0, crash = false, outputs = [];
+let pendingOpens = null;
 const bytes = (...v) => new Uint8Array(v).buffer;
 const native = {
   sites: 'twitch.tv', caps: 'h264,aac',
-  open: async () => { log.push('open'); return ++nextId; },
+  open: async () => {
+    log.push('open');
+    const id = ++nextId;
+    if (pendingOpens) await new Promise(resolve => pendingOpens.push(resolve));
+    return id;
+  },
   append: async (sid, buf, off, len) => {
     log.push(`append:${sid}:${len}`);
     if (crash) { crash = false; throw new Error('codec: host-crashed'); }
@@ -222,6 +228,48 @@ await test('removeSourceBuffer closes the session and both real buffers', async 
   assert.throws(() => v.appendBuffer(new Uint8Array(1)), {name: 'InvalidStateError'});
   assert.throws(() => ms2.removeSourceBuffer(v), {name: 'NotFoundError'});
 });
+
+for (const action of ['remove', 'sourceclose', 'abort and reappend']) {
+  await test('late open is released once after ' + action, async () => {
+    const source = new MediaSource();
+    const buffer = source.addSourceBuffer('video/mp4; codecs="avc1.64001f"');
+    const from = log.length, seen = [];
+    for (const name of ['update', 'error', 'abort', 'updateend']) buffer.addEventListener(name, () => seen.push(name));
+    pendingOpens = [];
+    try {
+      buffer.appendBuffer(new Uint8Array(2));
+      await tick();
+      const old = nextId;
+      assert.equal(pendingOpens.length, 1);
+      if (action === 'remove') source.removeSourceBuffer(buffer);
+      else if (action === 'sourceclose') {
+        source._state = 'closed';
+        source.dispatchEvent(new Event('sourceclose'));
+      } else {
+        buffer.abort();
+        buffer.appendBuffer(new Uint8Array(4));
+        await tick();
+        // Resolve the new open first. The old reply must never overwrite its id.
+        assert.equal(pendingOpens.length, 2);
+        pendingOpens[1]();
+        await tick();
+      }
+      pendingOpens[0]();
+      await tick();
+      if (action === 'abort and reappend') {
+        buffer.appendBuffer(new Uint8Array(6));
+        await tick();
+        source.removeSourceBuffer(buffer);
+        assert.deepEqual(log.slice(from), ['open', 'open', 'reset:' + nextId, 'append:' + nextId + ':4',
+          'close:' + old, 'append:' + nextId + ':6', 'close:' + nextId]);
+        assert.deepEqual(seen, ['abort', 'updateend', 'update', 'updateend', 'update', 'updateend']);
+      } else {
+        assert.deepEqual(log.slice(from), ['open', 'close:' + old]);
+        assert.deepEqual(seen, action === 'remove' ? ['abort', 'updateend'] : []);
+      }
+    } finally { pendingOpens = null; }
+  });
+}
 
 await test('slow host lowers the smooth limit', async () => {
   const hd = {type: 'media-source', video: {contentType: 'video/mp4; codecs="avc1.640028"', width: 1920, height: 1080, framerate: 30}};
