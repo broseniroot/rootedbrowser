@@ -25,6 +25,16 @@ def document(token, name):
     frame = "" if name == "frame" else '<iframe src="frame" title="Subframe"></iframe>'
     return f'''<!doctype html><meta charset="utf-8"><title>Fixture {name}</title>
 <h1>Page {name}</h1>{frame}<script>
+// The context-menu test clicks empty page space, not a link. Report only
+// trusted input and Chromium's navigation type, never any selected text.
+if (window === top && "{name}" === "two") {{
+  addEventListener("contextmenu", event => {{
+    if (event.isTrusted && event.button === 2)
+      fetch("/{token}/seen/two/context", {{cache:"no-store"}});
+  }});
+  if (performance.getEntriesByType("navigation")[0]?.type === "reload")
+    fetch("/{token}/seen/two/reloaded", {{cache:"no-store"}});
+}}
 addEventListener("pageshow", () => {{
   let isolated = typeof window.cefQuery === "undefined" &&
                  typeof window.cefQueryCancel === "undefined" &&
@@ -135,6 +145,9 @@ def fixture_test(server):
         body = result.read()
         if result.status != code or (code == 200 and b"typeof window.cefQuery" not in body):
             raise RuntimeError("Invalid local fixture: " + path)
+        if path == "two" and not all(x in body for x in
+                (b"event.isTrusted", b"/seen/two/context", b"/seen/two/reloaded")):
+            raise RuntimeError("Missing context menu fixture")
         if code == 302 and result.getheader("Location") != "/" + server.token + "/two":
             raise RuntimeError("Unexpected redirect destination")
     conn.request("GET", "/" + server.token + "/downloads")
@@ -153,7 +166,7 @@ def fixture_test(server):
     print("PASS loopback fixture routes, responses and plain-text attachments (no browser)")
 
 
-def run(pilot, locale, server, home, local_profile=False, private_window=False):
+def run(pilot, locale, server, home, local_profile=False, private_window=False, web_menu=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -219,6 +232,25 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False):
         action()
         wait(lambda: server.seen[top] > count, label)
 
+    def check_web_menu():
+        # This fixture runs on its own Xvfb. Fail closed on a focus change:
+        # do not send input to an arbitrary popup or fall back to Ctrl+R.
+        geometry = tool("getwindowgeometry", "--shell", wid)
+        size = dict(line.split("=", 1) for line in geometry.splitlines()
+                    if line.startswith(("WIDTH=", "HEIGHT=")))
+        width, height = int(size["WIDTH"]), int(size["HEIGHT"])
+        if width < 700 or height < 480:
+            raise RuntimeError("Fixture window too small for the page target")
+        before = server.seen.copy()
+        send("mousemove", "--window", wid, str(width * 3 // 4), str(height * 2 // 3))
+        send("click", "3")
+        wait(lambda: server.seen["seen/two/context"] > before["seen/two/context"],
+             "trusted web right click")
+        key("End")  # Reload is the last item in both locales.
+        expect("two", lambda: key("Return"), "menu reload in isolated page")
+        wait(lambda: server.seen["seen/two/reloaded"] > before["seen/two/reloaded"],
+             "navigation type reload")
+
     def check_private_windows():
         original = wid
         key("ctrl+shift+n")
@@ -252,6 +284,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False):
         expect("one", lambda: navigate("one"), "typed navigation")
         wait(lambda: server.seen["seen/frame/isolated"], "subframe isolation")
         expect("two", lambda: navigate("redirect"), "HTTP redirect")
+        if web_menu:
+            check_web_menu()
         expect("one", lambda: key("alt+Left"), "back")
         expect("two", lambda: key("alt+Right"), "forward")
         expect("two", lambda: key("ctrl+r"), "reload")
@@ -310,6 +344,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False):
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
         if private_window:
             print(f"ROOTED_PRIVATE_PASS {locale} new/switch/cookies/storage/reopen/both-close-orders")
+        if web_menu:
+            print(f"ROOTED_WEB_MENU_PASS {locale} right-click/reload/isolated")
         print(f"ROOTED_BROWSE_PASS {locale} typed/redirect/back/forward/reload/tabs/isolated/exit")
     finally:
         if proc.poll() is None:
@@ -331,9 +367,10 @@ def main():
     mode.add_argument("--serve-downloads", action="store_true",
                       help="serve manual local download checks for three minutes")
     parser.add_argument("--private-window", action="store_true")
+    parser.add_argument("--web-menu", action="store_true")
     args = parser.parse_args()
-    if args.private_window and (args.fixture_only or args.serve_downloads):
-        parser.error("--private-window requires a browser")
+    if (args.private_window or args.web_menu) and (args.fixture_only or args.serve_downloads):
+        parser.error("--private-window and --web-menu require a browser")
     if not args.fixture_only and not args.serve_downloads:
         if not args.pilot or not args.pilot.is_file():
             parser.error("supply the installed Linux pilot")
@@ -367,7 +404,7 @@ def main():
             else:
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
                     run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
-                        args.private_window)
+                        args.private_window, args.web_menu)
         finally:
             server.shutdown()
             thread.join()

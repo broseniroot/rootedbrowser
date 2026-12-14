@@ -39,7 +39,7 @@ add_subdirectory("${CEF_LIBCEF_DLL_WRAPPER_PATH}" libcef_dll_wrapper)
 ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
 
 add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc window_layout.cc
-  browse_window.cc browse_policy.cc browse_find.cc profile_store.cc
+  browse_window.cc browse_policy.cc browse_find.cc profile_store.cc browse_context_menu.cc
   browse_downloads.cc download_path.cc
   tab_page.cc tab_window.cc tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(rooted-linux-pilot)
@@ -230,3 +230,7 @@ set_tests_properties(linux_download_path PROPERTIES TIMEOUT 30)
 add_test(NAME linux_embedded_build_paths
   COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/test_build_paths.py"
     "$<TARGET_FILE:rooted-linux-pilot>" "${PROJECT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}" "${CEF_ROOT}")
+
+add_executable(test_context_menu test_context_menu.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_context_menu)
+add_test(NAME linux_web_context_menu COMMAND test_context_menu)

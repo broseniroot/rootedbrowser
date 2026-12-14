@@ -10,12 +10,15 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <set>
 #include <utility>
 
 #include "../../src/omnibox_policy.h"
+#include "browse_context_menu.h"
 #include "browse_downloads.h"
+#include "browse_tab_menu.h"
 #include "browse_find.h"
 #include "browse_keys.h"
 #include "offline_view.h"
@@ -173,7 +176,8 @@ class BrowseWindow final : public CefWindowDelegate {
   WebTab* Page(TabId id, Browser browser);
   TabId ActiveSlot() const;
   bool Apply(const Effects& out, const std::string& url = {});
-  bool Open(const std::string& target, bool foreground = true, TabId opener = 0);
+  bool Open(const std::string& target, bool foreground = true, TabId opener = 0,
+            TabId after = 0);
   bool Navigate(const std::string& target);
   bool Action(Key key, int code = 0);
   bool Shortcut(TabId slot, Browser browser, const CefKeyEvent& key);
@@ -185,7 +189,10 @@ class BrowseWindow final : public CefWindowDelegate {
   void Changed(bool settings = false);
   void Refresh(bool focus);
   void Location();
-  bool TabCommand(const CefString& raw, Dict d);
+  bool TabCommand(const CefString& raw, Dict d, bool refresh = true);
+  bool CloseTab(TabId id, bool refresh = true);
+  bool ToggleAudio(TabId id);
+  void RunTabAction(const TabSelection& selection, TabAction action);
   void HideSuggestions(bool grace);
   void PositionSuggestions();
   void PositionDownloads();
@@ -196,6 +203,7 @@ class BrowseWindow final : public CefWindowDelegate {
   const std::shared_ptr<Workspace> shared_;
   FindBar find_;
   TabModel model_;
+  StripContext tab_context_;
   TabLedger ledger_;
   std::set<TabId> local_slots_;
   std::map<TabId, View> views_;
@@ -359,7 +367,66 @@ class LocalClient final : public CommonClient, public Router::Handler {
     cb->Cancel();
     return true;
   }
+  void OnBeforeContextMenu(Browser browser, Frame frame, CefRefPtr<CefContextMenuParams> params,
+                           CefRefPtr<CefMenuModel> menu) override {
+    enabled_.clear();
+    omnibox_.Clear();
+    if (!menu || !menu->Clear() || slot_ != kStrip) return;
+    auto& context = owner_->tab_context_;
+    if (!StripFrame(browser, frame) || !params || params->IsCustomMenu()) {
+      context.Reset();
+      return;
+    }
+    const bool ru = owner_->shared_->session->locale() == "ru-RU";
+    if (params->IsEditable()) {
+      context.Reset();
+      omnibox_.Prepare(browser, frame, params, menu, true, ru);
+      return;
+    }
+    const auto& model = owner_->model_;
+    const auto id = context.Begin(model, Clock::now());
+    const auto it = owner_->pages_.find(id);
+    if (!id || it == owner_->pages_.end()) return;
+    const bool web = it->second.surface == S::Web;
+    const auto view = owner_->Get(web ? id : -id);
+    if (!view) return;
+    const TabMenuInput state{web, web && view->GetHost()->IsAudioMuted(),
+                             owner_->ledger_.CanCreate(), model.tabs().size() < kTabLimit,
+                             model.tabs().size() > 1, model.tabs().back().id != id,
+                             !owner_->closed_.empty()};
+    for (const auto& item : TabOptions(state, ru)) {
+      const int command = MENU_ID_USER_FIRST + 100 + static_cast<int>(item.action);
+      if ((item.separator && !menu->AddSeparator()) || !menu->AddItem(command, item.label) ||
+          (!item.enabled && !menu->SetEnabled(command, false))) {
+        menu->Clear();
+        ResetMenu();
+        return;
+      }
+      if (item.key)
+        menu->SetAccelerator(command, item.key, item.action == TabAction::Reopen, true, false);
+      if (item.enabled) enabled_.emplace(command, item.action);
+    }
+  }
+  bool OnContextMenuCommand(Browser browser, Frame frame, CefRefPtr<CefContextMenuParams> params,
+                            int command, EventFlags) override {
+    if (slot_ != kStrip) return true;
+    const auto offered = std::move(enabled_);
+    const auto selection = owner_->tab_context_.Take(owner_->model_);
+    const bool valid = StripFrame(browser, frame) && params && !params->IsCustomMenu();
+    if (valid && params->IsEditable()) {
+      omnibox_.Execute(browser, frame, params, command, true);
+    } else if (valid && selection && offered.count(command)) {
+      // Do not tear down a view or change focus inside Chromium's menu callback.
+      owner_->Post([owner = owner_, snapshot = *selection, action = offered.at(command)] {
+        owner->RunTabAction(snapshot, action);
+      });
+    }
+    ResetMenu();
+    return true;  // no fallthrough to an implicit Chromium command
+  }
+  void OnContextMenuDismissed(Browser, Frame) override { ResetMenu(); }
   void OnBeforeClose(Browser browser) override {
+    ResetMenu();
     router_->OnBeforeClose(browser);
     router_->RemoveHandler(this);
     owner_->Closed(slot_);
@@ -368,7 +435,10 @@ class LocalClient final : public CommonClient, public Router::Handler {
                       bool, bool redirect) override {
     if (!frame || !frame->IsMain() || redirect || request->GetMethod() != "GET" ||
         request->GetURL() != document_) return true;
-    if (slot_ == kStrip) owner_->ready_ = false;
+    if (slot_ == kStrip) {
+      ResetMenu();
+      owner_->ready_ = false;
+    }
     if (slot_ == kPopup) owner_->popup_ready_ = false;
     if (slot_ == kCard) owner_->card_ready_ = false;
     router_->OnBeforeBrowse(browser, frame);
@@ -433,6 +503,21 @@ class LocalClient final : public CommonClient, public Router::Handler {
   }
 
  private:
+  bool StripFrame(Browser browser, Frame frame) const {
+    if (slot_ != kStrip || page_ != S::Chrome || !owner_->ready_ || !owner_->Owns(slot_, browser) ||
+        !frame || !frame->IsValid() || !frame->IsMain() || frame->GetURL() != document_)
+      return false;
+    const auto main = browser->GetMainFrame();
+    return main && main->IsValid() && main->GetIdentifier() == frame->GetIdentifier() &&
+           main->GetURL() == document_;
+  }
+  void ResetMenu() {
+    if (slot_ == kStrip) owner_->tab_context_.Reset();
+    enabled_.clear();
+    omnibox_.Clear();
+  }
+  std::map<int, TabAction> enabled_;
+  WebContextMenu omnibox_{true};
   const S page_;
   const std::string document_;
   const std::shared_ptr<const Files> files_;
@@ -445,6 +530,17 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
  public:
   WebClient(CefRefPtr<BrowseWindow> owner, TabId slot) : CommonClient(owner, slot) {}
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+  void OnBeforeContextMenu(Browser browser, Frame frame, CefRefPtr<CefContextMenuParams> params,
+                           CefRefPtr<CefMenuModel> menu) override {
+    context_.Prepare(browser, frame, params, menu, MenuActive(browser),
+                     owner_->shared_->session->locale() == "ru-RU");
+  }
+  bool OnContextMenuCommand(Browser browser, Frame frame, CefRefPtr<CefContextMenuParams> params,
+                            int command, EventFlags) override {
+    context_.Execute(browser, frame, params, command, MenuActive(browser));
+    return true;
+  }
+  void OnContextMenuDismissed(Browser, Frame) override { context_.Clear(); }
   bool CanDownload(Browser browser, const CefString& url, const CefString& method) override {
     return owner_->ready_ && owner_->window_ && owner_->window_->IsActive() &&
            slot_ == owner_->ActiveSlot() && owner_->Page(slot_, browser) &&
@@ -468,6 +564,7 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
       owner_->shared_->downloads->Updated(slot_, item, callback);
   }
   bool OnBeforeBrowse(Browser, Frame, CefRefPtr<CefRequest> request, bool, bool) override {
+    context_.Clear();
     return !HttpURL(request->GetURL());
   }
   CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(
@@ -529,6 +626,11 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
   }
 
  private:
+  WebContextMenu context_;
+  bool MenuActive(Browser browser) const {
+    return owner_->ready_ && owner_->window_ && !owner_->model_.stopping() &&
+           slot_ == owner_->ActiveSlot() && owner_->Page(slot_, browser);
+  }
   void Error(Browser browser) {
     if (auto* page = owner_->Page(slot_, browser)) {
       page->loading = false;
@@ -751,12 +853,13 @@ bool BrowseWindow::Apply(const Effects& out, const std::string& url) {
   return true;
 }
 
-bool BrowseWindow::Open(const std::string& target, bool foreground, TabId opener) {
+bool BrowseWindow::Open(const std::string& target, bool foreground, TabId opener, TabId after) {
   if (model_.stopping() || model_.tabs().size() >= kTabLimit || !ledger_.CanCreate()) return false;
   const auto page = LocalDocument(target);
   if (page == S::Chrome || page == S::Suggestions || page == S::DownloadCard ||
       (page == S::Web && !target.empty() && !HttpURL(target))) return false;
-  const bool ok = Apply(model_.Open(foreground, opener), target);
+  const auto out = after ? model_.OpenAfter(after) : model_.Open(foreground, opener);
+  const bool ok = out.create && Apply(out, target);
   Refresh(ok && foreground);
   return ok;
 }
@@ -858,7 +961,8 @@ void BrowseWindow::Location() {
   Send(kStrip, R"({"type":"focusOmnibox"})");
 }
 
-bool BrowseWindow::TabCommand(const CefString& raw, Dict d) {
+bool BrowseWindow::TabCommand(const CefString& raw, Dict d, bool refresh) {
+  if (!d) return false;
   const auto closing = d->GetString("cmd") == "closeTab" ? d->GetInt("id") : 0;
   auto reply = DispatchTab(model_, raw, ledger_.CanCreate());
   if (!reply) return false;
@@ -883,8 +987,63 @@ bool BrowseWindow::TabCommand(const CefString& raw, Dict d) {
     if (closed_.size() == 20) closed_.erase(closed_.begin());
     closed_.push_back(saved);
   }
-  Refresh(ok && reply->focus);
+  if (refresh) Refresh(ok && reply->focus);
   return ok;
+}
+
+bool BrowseWindow::CloseTab(TabId id, bool refresh) {
+  if (!id) return false;
+  const std::string raw = R"({"cmd":"closeTab","id":)" + std::to_string(id) + "}";
+  return TabCommand(raw, BrowseCommand(S::Chrome, raw), refresh);
+}
+
+bool BrowseWindow::ToggleAudio(TabId id) {
+  const auto browser = Get(id);
+  auto* tab = Page(id, browser);
+  if (!tab) return false;
+  tab->muted = !browser->GetHost()->IsAudioMuted();
+  browser->GetHost()->SetAudioMuted(tab->muted);
+  Publish();
+  return true;
+}
+
+void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action) {
+  if (!window_ || !ready_ || !selection.Matches(model_)) return;
+  const auto id = selection.target;
+  const auto it = pages_.find(id);
+  if (it == pages_.end()) return;
+  const auto& page = it->second;
+  const bool web = page.surface == S::Web;
+  const auto browser = Get(web ? id : -id);
+  if (!browser) return;
+  switch (action) {
+    case TabAction::NewRight:
+      Open("", true, 0, id);
+      break;
+    case TabAction::Duplicate: {
+      // New navigation to the same address, not a copy of page form data,
+      // the POST body, browser history, or a renderer's JS state.
+      const std::string url = web ? page.url : Document(page.surface);
+      if (!web || HttpURL(url)) Open(url, true, 0, id);
+      break;
+    }
+    case TabAction::Reload: browser->Reload(); break;
+    case TabAction::Mute: ToggleAudio(id); break;
+    case TabAction::Close: CloseTab(id); break;
+    case TabAction::CloseOthers:
+    case TabAction::CloseRight: {
+      const auto closing = selection.ToClose(action);
+      const bool others = action == TabAction::CloseOthers;
+      if (others) model_.Activate(id);
+      const auto before = model_.active();
+      for (const auto tab : closing) {
+        if (!CloseTab(tab, false)) break;
+      }
+      Refresh(others || before != model_.active());
+      break;
+    }
+    case TabAction::Reopen: Action(Key::ReopenTab); break;
+  }
 }
 
 bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& event) {
@@ -958,11 +1117,7 @@ bool BrowseWindow::Action(Key key, int code) {
       return Post([self = CefRefPtr<BrowseWindow>(this)] {
         if (self->window_) self->window_->Close();
       });
-    case Key::CloseTab: {
-      if (!id) return false;
-      const std::string raw = "{\"cmd\":\"closeTab\",\"id\":" + std::to_string(id) + "}";
-      return TabCommand(raw, BrowseCommand(S::Chrome, raw));
-    }
+    case Key::CloseTab: return CloseTab(id);
     case Key::ReopenTab: {
       if (closed_.empty()) return false;
       const auto target = closed_.back();
@@ -1219,16 +1374,16 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
     }
   } else if (cmd == "activateTab" || cmd == "closeTab") {
     ok = TabCommand(raw, request);
-  } else if (cmd == "tabAudioToggle") {
-    const int id = request->GetInt("id");
-    const auto target = Get(id);
-    if (auto* tab = Page(id, target)) {
-      tab->muted = !target->GetHost()->IsAudioMuted();
-      target->GetHost()->SetAudioMuted(tab->muted);
-      Publish();
-      ok = true;
-    }
-  } else if (cmd == "back") ok = Action(Key::Back);
+  } else if (cmd == "tabContextTarget" && slot == kStrip) {
+    ok = tab_context_.Point(model_, request->GetInt("id"), Clock::now());
+  } else if (cmd == "reorderTabs" && slot == kStrip) {
+    const auto ids = request->GetList("order");
+    std::vector<TabId> order;
+    for (size_t i = 0; i < ids->GetSize(); ++i) order.push_back(ids->GetInt(i));
+    ok = model_.Reorder(order);
+    Publish();  // also reconcile a stale optimistic UI after close/create
+  } else if (cmd == "tabAudioToggle") ok = ToggleAudio(request->GetInt("id"));
+  else if (cmd == "back") ok = Action(Key::Back);
   else if (cmd == "forward") ok = Action(Key::Forward);
   else if (cmd == "reload") ok = Action(Key::Reload);
   else if (cmd == "stop") ok = Action(Key::Stop);

@@ -2,6 +2,7 @@
 // real user profile, HTTP listener or external connection is used by this test.
 #include "browse_policy.h"
 #include "browse_downloads.h"
+#include "browse_tab_menu.h"
 
 #include <algorithm>
 #include <array>
@@ -42,6 +43,106 @@ Dict Ask(BrowseSession& session, S surface, const std::string& message, bool mut
   auto answer = session.Query(request, changed);
   REQUIRE(answer && changed == mutation);
   return Parse(*answer);
+}
+
+void TabMenus() {
+  using Action = TabAction;
+  using Order = std::vector<TabId>;
+  const auto target = R"({"cmd":"tabContextTarget","id":2})";
+  const auto reorder = R"({"cmd":"reorderTabs","order":[3,1,2]})";
+  for (const auto page : {S::Chrome, S::NewTab, S::Suggestions, S::History, S::Bookmarks,
+                          S::Web, S::Downloads, S::DownloadCard}) {
+    for (const auto raw : {target, reorder, R"({"cmd":"tabContextTarget","id":0})",
+                           R"({"cmd":"reorderTabs","order":[1,2,3,4,5,6,7,8,9,10,11,12]})"})
+      REQUIRE(!!BrowseCommand(page, raw) == (page == S::Chrome));
+    for (const auto raw : {R"({"cmd":"moveTabOut","id":2,"x":1,"y":1})",
+                           R"({"cmd":"beginTabDrag","id":2})", R"({"cmd":"cancelTabDrag"})",
+                           R"({"cmd":"tabContextTarget","id":2,"command":26604})",
+                           R"({"cmd":"tabContextTarget","id":-2})",
+                           R"({"cmd":"tabContextTarget","id":1,"id":2})",
+                           R"({"cmd":"tabContextTarget","id":true})",
+                           R"({"cmd":"tabContextTarget","id":"2"})",
+                           R"({"cmd":"closeOthers","id":2})", R"({"cmd":"tabMenu","id":1})",
+                           R"({"cmd":"reorderTabs","order":[1,2,3,4,5,6,7,8,9,10,11,12,13]})",
+                           R"({"cmd":"reorderTabs","order":[1,1]})",
+                           R"({"cmd":"reorderTabs","order":[null]})",
+                           R"({"cmd":"reorderTabs","order":"123"})",
+                           R"({"cmd":"reorderTabs","order":[1,2],"order":[2,1]})",
+                           R"({"cmd":"reorderTabs","order":[1,2],"id":2})",
+                           R"({"cmd":"reorderTabs","order":[false]})",
+                           R"({"cmd":"reorderTabs","order":[1.5]})",
+                           R"({"cmd":"reorderTabs","order":["2"]})",
+                           R"({"cmd":"reorderTabs","order":[]})",
+                           R"({"cmd":"reorderTabs","order":[0,2]})",
+                           R"({"cmd":"reorderTabs","order":[-1,3]})"})
+      REQUIRE(!BrowseCommand(page, raw));
+  }
+  TabIds ids;
+  TabModel model(ids), other(ids);
+  const auto a = model.Open().create, b = model.Open().create, c = model.Open().create;
+  const auto foreign = other.Open().create;
+  REQUIRE(!DispatchTab(model, target, true) && !DispatchTab(model, reorder, true));
+  StripContext menu;
+  using namespace std::chrono_literals;
+  const auto t = StripContext::Clock::now();
+  REQUIRE(!menu.Point(model, b, t));  // no uncreated targets
+  for (auto id : {a, b, c}) model.Created(id);
+  other.Created(foreign);
+  REQUIRE(!menu.Point(model, foreign, t) && !menu.Begin(model, t));
+  REQUIRE(menu.Point(model, b, t) && menu.Point(model, 0, t) && !menu.Begin(model, t));
+  REQUIRE(menu.Point(model, b, t) && !menu.Begin(model, t + 5s));
+  REQUIRE(menu.Point(model, b, t) && !menu.Begin(model, t - 1ms));
+  REQUIRE(menu.Point(model, b, t) && !menu.Take(model));
+  REQUIRE(menu.Point(model, b, t) && menu.Begin(model, t + 4999ms) == b);
+  menu.Reset();
+  REQUIRE(!menu.Take(model));
+  REQUIRE(menu.Point(model, b, t) && menu.Begin(model, t) == b);
+  REQUIRE(!menu.Begin(model, t) && !menu.Take(model));
+  REQUIRE(menu.Point(model, b, t) && menu.Begin(model, t) == b);
+  REQUIRE(model.Reorder({c, a, b}) && !menu.Take(model));
+  REQUIRE(menu.Point(model, a, t) && menu.Begin(model, t) == a);
+  REQUIRE(model.Activate(b));  // right-click did not mutate selection
+  auto selection = menu.Take(model);
+  REQUIRE(selection && selection->target == a && selection->Matches(model));
+  REQUIRE(!menu.Take(model));  // not replayable
+  REQUIRE(selection->ToClose(Action::Close) == Order{a});
+  REQUIRE(selection->ToClose(Action::CloseRight) == Order{b});
+  REQUIRE(selection->ToClose(Action::CloseOthers) == (Order{c, b}));
+  REQUIRE(selection->ToClose(Action::Duplicate).empty());
+  REQUIRE(model.Reorder({b, c, a}) && !selection->Matches(model));
+  REQUIRE(menu.Point(model, a, t) && menu.Begin(model, t) == a);
+  const auto d = model.OpenAfter(a).create;
+  REQUIRE(d && !menu.Take(model));
+  model.Failed(d);
+  REQUIRE(menu.Point(model, a, t));
+  model.Close(a);
+  REQUIRE(!menu.Begin(model, t) && !menu.Point(model, a, t));
+  REQUIRE(menu.Point(model, c, t) && menu.Begin(model, t) == c);
+  model.Shutdown();
+  REQUIRE(!menu.Take(model) && !menu.Point(model, c, t));
+  REQUIRE(menu.Point(other, foreign, t) && menu.Begin(other, t) == foreign);
+  const auto replacement = other.Close(foreign, LastTab::Keep).create;
+  REQUIRE(replacement && !menu.Take(other) && !menu.Point(other, foreign, t));
+  other.Failed(replacement);
+  REQUIRE(menu.Point(other, foreign, t));
+
+  for (const bool ru : {true, false}) {
+    const auto items = TabOptions({true, true, true, true, true, true, true}, ru);
+    REQUIRE(items.size() == 8);
+    for (const auto& item : items) REQUIRE(item.enabled && item.label && item.label[0]);
+    REQUIRE(items[3].action == Action::Mute && std::string(items[3].label) ==
+            (ru ? "Включить звук на вкладке" : "Unmute tab"));
+    const auto alone = TabOptions({false, false, true, true, false, false, false}, ru);
+    for (const auto& item : alone)
+      REQUIRE(item.enabled == (item.action == Action::NewRight || item.action == Action::Reload ||
+                               item.action == Action::Duplicate || item.action == Action::Close));
+    const auto full = TabOptions({true, false, true, false, true, false, true}, ru);
+    for (const auto& item : full)
+      REQUIRE(item.enabled == (item.action == Action::Reload || item.action == Action::Mute ||
+                               item.action == Action::Close || item.action == Action::CloseOthers));
+    const auto busy = TabOptions({false, false, false, true, false, false, true}, ru);
+    for (const auto& item : busy) REQUIRE(item.enabled == (item.action == Action::Reload));
+  }
 }
 
 void Routes() {
@@ -158,6 +259,11 @@ void Session(const std::string& lang) {
   REQUIRE(site->GetString("title") == live.title && site->GetBool("star") && site->GetBool("canBack"));
   REQUIRE(event->GetList("tabs")->GetDictionary(0)->GetString("title") ==
           (lang == "ru-RU" ? "Новая вкладка" : "New tab"));
+  REQUIRE(model.Reorder({second, first}));
+  const auto reordered = Parse(session.Snapshot(model, tabs));
+  REQUIRE(reordered->GetInt("active") == second);
+  REQUIRE(reordered->GetList("tabs")->GetDictionary(0)->GetString("title") == live.title);
+  REQUIRE(reordered->GetList("tabs")->GetDictionary(1)->GetInt("id") == first);
   auto transport = EventScript(message);
   REQUIRE(transport.find("site.test") == std::string::npos && transport.find("quote") == std::string::npos);
   const auto pos = transport.find("atob('") + 6;
@@ -780,6 +886,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   Routes();
+  TabMenus();
   Isolation();
   Session("en-US");
   Session("ru-RU");

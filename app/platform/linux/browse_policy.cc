@@ -37,6 +37,30 @@ bool Once(const std::string& html, const std::string& mark) {
   return p != std::string::npos && html.find(mark, p + mark.size()) == std::string::npos;
 }
 
+// Reuse ROOTED's existing captured-pointer gesture, edge scrolling, FLIP
+// animation and accessible keyboard path. Only the native Win32 drag/drop
+// transport is removed from the in-memory copy. Leaving the strip cancels.
+bool BindStrip(std::string& js) {
+  const std::string native = " if(window.RootedUI.native){\n   ctx.native=true;";
+  const std::string after = "\n }\n}\nfunction paintTabDrag(ctx)";
+  const std::string detach = "cmd({cmd:'moveTabOut',id:ctx.id,x:Math.round(ctx.screenX),y:Math.round(ctx.screenY)});";
+  const std::string click = "cmd({cmd:'activateTab',id:ctx.id});clearTabGesture(ctx);";
+  if (!Once(js, native) || !Once(js, after) || !Once(js, detach) || !Once(js, click) ||
+      !Once(js, "cmd({cmd:'tabContextTarget',id:tab?+tab.dataset.id:0})") ||
+      !Once(js, "cmd({cmd:'reorderTabs',order})") ||
+      !Once(js, "cmd({cmd:'activateTab',id:ctx.id,focus:false})")) return false;
+  const auto begin = js.find(native);
+  const auto end = js.find(after);
+  if (end <= begin || end - begin > 2048) return false;
+  js.erase(begin, end - begin + 3);  // through the Win32 if's closing brace
+  if (!Once(js, detach) || !Once(js, click)) return false;
+  js.erase(js.find(detach), detach.size());
+  js.replace(js.find(click), click.size(),
+             "cmd({cmd:'activateTab',id:ctx.id,focus:true});clearTabGesture(ctx);");
+  return js.find("cmd:'beginTabDrag'") == std::string::npos &&
+         js.find("cmd:'moveTabOut'") == std::string::npos;
+}
+
 // Bind only the Linux in-memory copy. Keep the shared Windows progress,
 // pause/resume, cancel, list and grouping renderer. Fail closed on template
 // drift rather than presenting open/copy/delete/retry commands we do not own.
@@ -241,6 +265,7 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("omnibox-popup.html"), R"(id="suggestion-card")") ||
       !Once(files.at("downloads-popup.html"), R"(<script src="downloads.js"></script>)") ||
       !Once(files.at("downloads.html"), R"(<script src="rooted://app/downloads.js"></script>)") ||
+      !BindStrip(files.at("app.js")) ||
       !BindDownloads(files.at("downloads.js"), files.at("common.js")) ||
       !Once(files.at("omnibox-worker.js"), "importScripts('omnibox-core.js');"))
     return false;
@@ -390,6 +415,18 @@ Dict BrowseCommand(Surface page, const CefString& request) {
   if (n == 1 && (cmd == "ready" || cmd == "back" || cmd == "forward" || cmd == "stop" ||
                  cmd == "reload" || cmd == "omniboxCancel" || cmd == "omniboxSources" ||
                  cmd == "newWindow" || cmd == "newPrivateWindow")) return d;
+  if (cmd == "tabContextTarget" && n == 2 && d->GetType("id") == VTYPE_INT &&
+      d->GetInt("id") >= 0) return d;
+  if (cmd == "reorderTabs" && n == 2 && d->GetType("order") == VTYPE_LIST) {
+    const auto order = d->GetList("order");
+    if (!order->GetSize() || order->GetSize() > kTabLimit) return nullptr;
+    std::set<TabId> seen;
+    for (size_t i = 0; i < order->GetSize(); ++i) {
+      if (order->GetType(i) != VTYPE_INT || order->GetInt(i) <= 0 ||
+          !seen.insert(order->GetInt(i)).second) return nullptr;
+    }
+    return d;
+  }
   if (cmd == "downloadsToggle") {
     if (n == 1) return d;
     if (n != 2 || d->GetType("anchor") != VTYPE_DICTIONARY) return nullptr;

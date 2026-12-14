@@ -68,6 +68,10 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("omnibox-popup.html", b'id="suggestion-card"'),
                          ("downloads-popup.html", b'<script src="downloads.js"></script>'),
                          ("downloads.html", b'<script src="rooted://app/downloads.js"></script>'),
+                         ("app.js", b"cmd({cmd:'reorderTabs',order})"),
+                         ("app.js", b"ctx.native=true;"),
+                         ("app.js", b"cmd({cmd:'moveTabOut',id:ctx.id,"),
+                         ("app.js", b"cmd({cmd:'tabContextTarget',id:tab?+tab.dataset.id:0})"),
                          ("downloads.js", b'view.openable=done&&!gone;')):
         path = ui / name
         saved = path.read_bytes()

@@ -56,6 +56,60 @@ void CreationOrder() {
   std::cout << "PASS six creation orders, activation and wraparound without reorder\n";
 }
 
+void StripOrder() {
+  TabIds ids;
+  TabModel m(ids), other(ids);
+  const auto foreign = other.Open().create;
+  CHECK(!m.Reorder({}) && !m.OpenAfter(0).create);
+  const auto a = m.Open().create, b = m.Open(true, a).create, c = m.Open(false).create;
+  m.Created(a);
+  m.Created(b);
+  const auto d = m.OpenAfter(a).create;
+  CHECK(d > c && !m.OpenAfter(foreign).create);
+  Expect(m, d, {a, d, b, c});
+  Order order{a, b, c, d};
+  do {
+    CHECK(m.Reorder(order));
+    Expect(m, d, order);
+    for (const auto& tab : m.tabs()) {
+      CHECK(tab.opener == (tab.id == b ? a : 0));
+      CHECK(tab.phase == ((tab.id == a || tab.id == b) ? Phase::Ready : Phase::Creating));
+      if (tab.id == d) CHECK(tab.previous == b);
+    }
+  } while (std::next_permutation(order.begin(), order.end()));
+  CHECK(m.Reorder({d, c, a, b}));
+  for (const Order& invalid : std::vector<Order>{{}, {a, b, c}, {a, b, c, c}, {a, b, c, 0},
+                                                 {a, b, c, foreign}, {a, b, c, d, foreign}}) {
+    CHECK(!m.Reorder(invalid));
+    Expect(m, d, {d, c, a, b});
+  }
+  m.Failed(d);
+  Expect(m, b, {c, a, b});
+  CHECK(m.Cycle(1));
+  Expect(m, c, {c, a, b});
+  const auto e = m.OpenAfter(b).create;
+  Expect(m, e, {c, a, b, e});
+  CHECK(m.Reorder({a, e, b, c}));
+  CHECK(m.Activate(b) && m.Close(b).defer_close == Order{b});
+  Expect(m, a, {a, e, c});  // opener wins over neighbours
+  CHECK(!m.Reorder({b, e, c}) && !m.OpenAfter(b).create);
+  m.Closed(b);
+  m.Close(c);
+  CHECK(m.Created(c).defer_close == Order{c});
+  m.Closed(c);
+  m.Failed(e);
+  const auto ticket = m.Close(a).confirm;
+  CHECK(ticket && !m.Reorder({a}) && !m.OpenAfter(a).create);
+  m.Answer(ticket, false);
+  const auto replacement = m.Close(a, LastTab::Keep).create;
+  CHECK(replacement && !m.Reorder({a}) && !m.OpenAfter(a).create);
+  m.Failed(replacement);
+  CHECK(m.Reorder({a}));
+  m.Shutdown();
+  CHECK(!m.Reorder({a}) && !m.OpenAfter(a).create);
+  std::cout << "PASS all strip permutations, adjacency, rollback, opener, retirement and stale orders\n";
+}
+
 void Failures() {
   TabIds ids;
   TabModel m(ids), other(ids);
@@ -269,6 +323,7 @@ void LastReplacement() {
 
 int main() {
   CreationOrder();
+  StripOrder();
   Failures();
   Neighbours();
   LastAndShutdown();

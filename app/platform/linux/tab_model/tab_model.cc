@@ -30,6 +30,32 @@ Effects TabModel::Open(bool activate, TabId opener) {
   return out;
 }
 
+Effects TabModel::OpenAfter(TabId anchor) {
+  if (!CanChangeOrder() || Find(anchor) == tabs_.end()) return {};
+  const auto out = Open();
+  // Open may have invalidated iterators. Preserve the ordinary previous-tab
+  // fallback if the new CEF view subsequently fails to attach.
+  if (out.create) std::rotate(std::next(Find(anchor)), std::prev(tabs_.end()), tabs_.end());
+  return out;
+}
+
+bool TabModel::Reorder(const std::vector<TabId>& order) {
+  if (!CanChangeOrder() || order.empty() || order.size() != tabs_.size())
+    return false;
+  std::vector<Tab> next;
+  next.reserve(order.size());
+  for (const auto id : order) {
+    const auto tab = Find(id);
+    if (tab == tabs_.end() ||
+        std::any_of(next.begin(), next.end(), [id](const Tab& t) { return t.id == id; }))
+      return false;
+    next.push_back(*tab);
+  }
+  // Swap only after validating a full permutation, including pending creates.
+  tabs_.swap(next);
+  return true;
+}
+
 bool TabModel::Activate(TabId id) {
   if (id == active_ || Find(id) == tabs_.end()) return false;
   active_ = id;

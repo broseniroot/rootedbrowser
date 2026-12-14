@@ -51,6 +51,11 @@ class TabModel {
   bool drained() const { return stopping_ && retired_.empty(); }
 
   Effects Open(bool activate = true, TabId opener = 0);
+  // The browsing strip may change order, not tab ownership. The offline
+  // protocol does not expose either operation.
+  bool CanChangeOrder() const { return !stopping_ && !replacing_ && !ticket_; }
+  Effects OpenAfter(TabId anchor);
+  bool Reorder(const std::vector<TabId>& order);
   bool Activate(TabId id);
   bool Cycle(int direction);
   Effects Close(TabId id, LastTab last = LastTab::Confirm);

@@ -48,7 +48,7 @@
     }
     return;
   }
-  const tabs = byId("tabs"), add = byId("newtab"), controls = byId("wincontrols");
+  const add = byId("newtab"), controls = byId("wincontrols");
   const limit = Number(document.documentElement.dataset.rootedTabLimit);
   // The native host selects this exact document and its request contexts.
   // The query only drives the Windows strip's private badge, never privileges.
@@ -180,32 +180,10 @@
       R.send({cmd:"stop"});
     }
   }, true);
-  // The shared app owns chip rendering and closure. The Windows drag path
-  // requires HWNDs, so dispatch only direct activation on the Linux host.
-  tabs.addEventListener("pointerdown", event => {
-    if (event.button === 0 && !event.target.closest("button")) event.stopPropagation();
-  }, true);
-  tabs.addEventListener("click", event => {
-    const tab = event.target.closest(".tab");
-    if (!event.detail || !tab || event.target.closest("button")) return;
-    R.send({cmd:"activateTab", id:Number(tab.dataset.id), focus:true});
-  });
-  tabs.addEventListener("auxclick", event => {
-    const tab = event.target.closest(".tab");
-    if (event.button === 1 && tab && !event.target.closest("button")) {
-      event.preventDefault();
-      R.send({cmd:"closeTab", id:Number(tab.dataset.id)});
-    }
-  }, true);
+  // The generated strip owns pointer capture, keyboard activation, middle
+  // click, right-click targeting and drag animation. CEF owns window chrome.
   for (const type of ["mousedown", "dblclick"]) addEventListener(type, event => {
     if (!event.target.closest(".tab,button,select,input")) event.stopPropagation();
-  }, true);
-  addEventListener("contextmenu", event => {
-    if (!event.target.closest("input")) event.preventDefault();
-    event.stopPropagation();
-  }, true);
-  addEventListener("pointerdown", event => {
-    if (event.button === 2) event.stopPropagation();
   }, true);
   addEventListener("keydown", event => {
     if (event.key === "F12" || (event.ctrlKey && event.key.toLowerCase() === "t" && add.disabled)) {
