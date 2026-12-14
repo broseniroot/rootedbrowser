@@ -21,6 +21,12 @@ const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://localhost'),name=url.pathname.slice(1)||'settings.html';
   if(name==='favicon.ico'){res.writeHead(204);res.end();return;}
+  // scheme.cc resolves only this fixed URL dynamically. Use the fixture icon,
+  // independent of revision query parameters and the generated ui/ directory.
+  if(name==='current-logo.ico'){
+   const icon=await fs.readFile(path.join(app,'rooted.ico'));
+   res.writeHead(200,{'Content-Type':'image/x-icon'});res.end(icon);return;
+  }
   if(name.includes('..'))throw Error('invalid path');
   const concept=name.startsWith('concepts/');
   let body=name==='picker.html'?fixture:await fs.readFile(concept?path.join(app,'ui-source/newtab-concepts',name.slice(9)):path.join(app,'ui',name));
@@ -65,6 +71,10 @@ try{
  await command('Page.enable');
  await test('settings: themed canvas before body, one category, search preserves conditional fields',async()=>{
   await page('settings.html');
+  assert.ok(await evaluate(`(async()=>{
+   const r=await fetch('/current-logo.ico?v=fixture');
+   return r.ok && r.headers.get('Content-Type')==='image/x-icon' && (await r.arrayBuffer()).byteLength>0;
+  })()`));
   assert.deepEqual(await evaluate('earlyTheme'),{bg:'rgb(51, 34, 68)',hidden:''});
   assert.equal(await evaluate('document.querySelectorAll(".settings-group:not([hidden])").length'),1);
   assert.equal(await evaluate('document.getElementById("logoColorRow").hidden'),true);
@@ -160,20 +170,34 @@ try{
  for(const name of ['downloads-popup.html','shields-popup.html'])await test(name+': readiness, exit acknowledgment, rapid reopen',async()=>{
   await page(name,400,540);
   assert.ok(await evaluate('calls.some(c=>c.cmd==="popupReady")'));
-  const count=await evaluate(`window.dispatchEvent(new CustomEvent('rooted-native',{detail:{type:'toolbarMotion',show:true,serial:1}}));document.body.getAnimations().length`);assert.ok(count>0);
-  await sleep(260);
-  await evaluate(`window.dispatchEvent(new CustomEvent('rooted-native',{detail:{type:'toolbarMotion',show:false,serial:2}}))`);
-  assert.equal(await evaluate('calls.some(c=>c.cmd==="toolbarMotionDone"&&c.serial===2)'),false);
-  await sleep(260);assert.ok(await evaluate('calls.some(c=>c.cmd==="toolbarMotionDone"&&c.serial===2)'));
-  await evaluate(`window.dispatchEvent(new CustomEvent('rooted-native',{detail:{type:'toolbarMotion',show:true,serial:3}}))`);await sleep(35);
-  await evaluate(`window.dispatchEvent(new CustomEvent('rooted-native',{detail:{type:'toolbarMotion',show:false,serial:4}}))`);await sleep(20);
-  await evaluate(`window.dispatchEvent(new CustomEvent('rooted-native',{detail:{type:'toolbarMotion',show:true,serial:5}}))`);await sleep(300);
+  const send=(show,serial,owner)=>evaluate(`(()=>{
+   dispatchEvent(new CustomEvent('rooted-native',{detail:${JSON.stringify({type:'toolbarMotion',show,serial,owner})}}));
+   return document.body.getAnimations({subtree:true}).filter(a=>a.playState==='running' &&
+     a.effect.target.parentElement===document.body && a.effect.getKeyframes().some(f=>f.transform)).length;
+  })()`);
+  const done=()=>evaluate('calls.filter(c=>c.cmd==="toolbarMotionDone").map(c=>c.serial)');
+  // Preview fallback animates direct children on open. Closing hides immediately.
+  assert.ok(await send(true,1)>0);
+  await until('!document.body.getAnimations({subtree:true}).some(a=>a.playState==="running" && a.effect.target.parentElement===document.body)');
+  assert.deepEqual(await done(),[]);
+  await send(false,2);
+  await until('document.body.classList.contains("toolbar-popup-hidden")');
+  assert.deepEqual(await done(),[2]);
+  // Production ToolbarMotion (OSR or HWND) owns motion outside the DOM.
+  // A quick reversal may neither queue another web animation nor lose the ACK.
+  for(const [show,serial] of [[true,3],[false,4],[true,5],[true,6]]){
+   assert.equal(await send(show,serial,'native'),0);
+   assert.equal(await evaluate('document.body.classList.contains("toolbar-popup-hidden")'),false);
+  }
+  assert.deepEqual(await done(),[2,4]);
   assert.equal(await evaluate('getComputedStyle(document.body).opacity'),'1');
   assert.deepEqual(await evaluate('pageErrors'),[]);
  });
  for(const name of ['menu.html','session.html'])await test(name+': themed initial frame, entry/exit and reduced motion',async()=>{
   await page(name,name==='menu.html'?340:1100,name==='menu.html'?480:160);
-  assert.equal((await evaluate('earlyTheme')).bg,'rgb(51, 34, 68)');
+  // workspace.css paints html:has(>body.session-banner) with --surface,
+  // while the menu inherits the fixture's internal canvas.
+  assert.equal((await evaluate('earlyTheme')).bg,name==='session.html'?'rgb(48, 37, 63)':'rgb(51, 34, 68)');
   await evaluate('RootedUI.panelMotion(true)');
   await evaluate('RootedUI.panelMotion(false)');
   await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
