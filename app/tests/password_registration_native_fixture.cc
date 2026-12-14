@@ -13,13 +13,19 @@ template<class T>using CefRefPtr=std::shared_ptr<T>;
 #define CEF_REQUIRE_RENDERER_THREAD() ((void)0)
 constexpr int PID_BROWSER=0,TID_RENDERER=1;
 constexpr char kSaveOpen[]="RootedPassword.SaveOpen",kPasswordPageAgent[]="TEST_SOURCE";
-struct CefV8Context;struct CefV8Value;struct CefV8Exception{};
+struct CefV8Context;struct CefV8Value;struct CefV8Exception{std::string GetMessage(){return {};}};
+constexpr int V8_PROPERTY_ATTRIBUTE_NONE=0;
+struct MockString{std::string value;std::string ToString(){return value;}};
 using CefV8ValueList=std::vector<CefRefPtr<CefV8Value>>;
 struct SaveHandler {explicit SaveHandler(std::string){}};
 struct CefV8Value {
- enum Type {String,Function,Bool};Type type=Bool;std::string text;bool boolean=false,factory=false;CefV8Context* owner=nullptr;
+ enum Type {String,Function,Bool};Type type=Bool;std::string text;bool boolean=false;CefV8Context* owner=nullptr;
  static CefRefPtr<CefV8Value> CreateString(const std::string& text){auto v=std::make_shared<CefV8Value>();v->type=String;v->text=text;return v;}
  static CefRefPtr<CefV8Value> CreateFunction(const char*,SaveHandler* handler){delete handler;auto v=std::make_shared<CefV8Value>();v->type=Function;return v;}
+ std::map<std::string,CefRefPtr<CefV8Value>> properties;
+ bool SetValue(const char* key,CefRefPtr<CefV8Value> fn,int){return properties.emplace(key,fn).second;}
+ bool DeleteValue(const char* key){return properties.erase(key)==1;}
+ bool IsValid(){return true;}bool IsString(){return type==String;}MockString GetStringValue(){return {text};}
  bool IsFunction(){return type==Function;}bool IsBool(){return type==Bool;}bool GetBoolValue(){return boolean;}
  CefRefPtr<CefV8Value> ExecuteFunction(void*,const CefV8ValueList& args);
 };
@@ -33,13 +39,15 @@ struct CefFrame {bool valid=true,main=true;std::string url="https://site.test/lo
 struct CefBrowser{int id=1;int GetIdentifier(){return id;}};
 int evaluations=0;std::string reason;
 struct CefV8Context {
+ CefRefPtr<CefV8Value> global=std::make_shared<CefV8Value>();
+ CefRefPtr<CefV8Value> GetGlobal(){return global;}
  bool valid=true,enter=true,eval_ok=true;std::string js_origin="https://site.test",captured_origin;
  bool IsValid(){return valid;}bool IsSame(CefRefPtr<CefV8Context> other){return other.get()==this;}bool Enter(){return enter;}void Exit(){}
- bool Eval(const char*,const char*,int,CefRefPtr<CefV8Value>& listener,CefRefPtr<CefV8Exception>&){++evaluations;listener=std::make_shared<CefV8Value>();listener->type=CefV8Value::Function;listener->factory=true;listener->owner=this;return eval_ok;}
+ bool Eval(const char*,const char*,int,CefRefPtr<CefV8Value>& listener,CefRefPtr<CefV8Exception>&){++evaluations;listener=std::make_shared<CefV8Value>();listener->type=CefV8Value::Function;listener->owner=this;
+  return eval_ok&&global->properties.at("__rnmNativeSave")->IsFunction();}
 };
 CefRefPtr<CefV8Value> CefV8Value::ExecuteFunction(void*,const CefV8ValueList& args){
  auto out=std::make_shared<CefV8Value>();
- if(factory){out->type=Function;out->owner=owner;return out;}
  out->type=Bool;out->boolean=args.size()==2&&args[0]->text=="activate"&&(owner->js_origin.rfind("https://",0)==0||owner->js_origin.rfind("http://",0)==0)&&args[1]->text==owner->js_origin&&(owner->captured_origin.empty()||owner->captured_origin==owner->js_origin);
  if(out->boolean)owner->captured_origin=owner->js_origin;
  return out;
@@ -58,7 +66,7 @@ void CefPostDelayedTask(int,std::function<void()> callback,int delay){timers.emp
 void check(bool value){if(!value)throw std::runtime_error("assertion failed: "+reason);}
 int main(){
  int passed=0,failed=0;CefRefPtr<CefBrowser> b;CefRefPtr<CefFrame> frame;CefRefPtr<CefV8Context> context;
- auto test=[&](const char* name,std::function<void()> f){try{SaveContexts().clear();timers.clear();evaluations=0;reason.clear();b=std::make_shared<CefBrowser>();frame=std::make_shared<CefFrame>();context=std::make_shared<CefV8Context>();frame->context=context;f();++passed;std::cout<<"PASS "<<name<<'\n';}catch(const std::exception& e){++failed;std::cout<<"FAIL "<<name<<": "<<e.what()<<'\n';}};
+ auto test=[&](const char* name,std::function<void()> f){try{SaveContexts().clear();timers.clear();evaluations=0;reason.clear();b=std::make_shared<CefBrowser>();frame=std::make_shared<CefFrame>();context=std::make_shared<CefV8Context>();frame->context=context;f();check(context->global->properties.empty());++passed;std::cout<<"PASS "<<name<<'\n';}catch(const std::exception& e){++failed;std::cout<<"FAIL "<<name<<": "<<e.what()<<'\n';}};
  auto create=[&]{RootedPasswordManagerContextCreated(b,frame,context);};
  auto retry=[&]{auto tasks=std::move(timers);timers.clear();for(auto& task:tasks)task.second();};
  test("HTTPS context captures once and schedules bounded retries",[&]{create();check(evaluations==1&&frame->sent.size()==1&&SaveContexts().size()==1);check(timers.size()==3&&timers[0].first==100&&timers[1].first==500&&timers[2].first==1500);});
@@ -79,6 +87,6 @@ int main(){
  test("sibling contexts have independent tokens and origins",[&]{create();auto sibling=std::make_shared<CefFrame>();sibling->main=false;sibling->url="https://other.test/login";sibling->context=std::make_shared<CefV8Context>();sibling->context->js_origin="https://other.test";RootedPasswordManagerContextCreated(b,sibling,sibling->context);check(SaveContexts().size()==2);check(frame->sent[0]->args->strings.at(0)!=sibling->sent[0]->args->strings.at(0));check(RefreshSaveContext(b,frame));check(frame->sent.back()->args->strings.at(1)=="https://site.test/login");});
  test("browser identity remains bound",[&]{create();auto other=std::make_shared<CefBrowser>();other->id=2;check(!RefreshSaveContext(other,frame));check(frame->sent.size()==1);});
  test("V8 entry failure never registers",[&]{context->enter=false;create();check(evaluations==0&&frame->sent.empty());});
- test("bootstrap failure is logged and not retried by late injection",[&]{context->eval_ok=false;create();check(SaveContexts().empty()&&timers.empty()&&reason=="registration-bootstrap-failed-or-ineligible");check(!RefreshSaveContext(b,frame));check(evaluations==1);});
+ test("bootstrap failure is logged and not retried by late injection",[&]{context->eval_ok=false;create();check(SaveContexts().empty()&&timers.empty()&&reason=="registration-bootstrap-failed");check(!RefreshSaveContext(b,frame));check(evaluations==1);});
  std::cout<<passed<<"/"<<passed+failed<<" production registration scenarios passed (CEF/V8 mocked)\n";return failed?1:0;
 }

@@ -18,7 +18,10 @@ async function test(name,run) {
 async function fixture(body,{url='https://fixture.test/login',install=true}={}) {
   const context=await browser.newContext({viewport:{width:1100,height:760}});
   await context.route('**/*',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><style>body{font:16px sans-serif;padding:30px}input,button{display:block;margin:12px;padding:8px}form{padding:12px}</style></head><body>${body}</body></html>`}));
-  if(install)await context.addInitScript({content:`window.__signals=[]; window.__verify=(${agent})(function(...args){window.__signals.push(args);return true;});`});
+  if(install)await context.addInitScript({content:`window.__signals=[];
+    window.__rnmNativeSave=(...args)=>{window.__signals.push(args);return true;};
+    try { window.__verify=(${agent}); }
+    finally { delete window.__rnmNativeSave; }`});
   const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(url);await page.bringToFront();
   if(install)assert.equal(await page.evaluate(()=>typeof window.__verify),'function','private closure initialized');
@@ -70,19 +73,30 @@ await test('Focused field picker: fill username/password with framework events, 
     assert.equal(await f.page.inputValue('#user'),'bob@example.test');assert.equal(await f.page.inputValue('#pass'),'TEST_ONLY_filled');assert.equal(await f.page.evaluate(()=>submits),0);assert.deepEqual(await f.page.evaluate(()=>events),['user','pass']);
   }finally{await f.close()}
 });
-await test('Username focus offers accounts and fills its own login form',async()=>{
-  const f=await fixture(form);try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
+async function chooseUsername(f) {
+  await f.page.click('#user');
+  assert.equal((await f.signals()).some(x=>x[0]==='suggest'),false,'prefilled fields do not auto-open');
+  await f.page.press('#user','ArrowDown');
+  assert.equal((await f.signals()).some(x=>x[0]==='suggest'),false);
+  await f.page.fill('#user','');
+  await f.page.click('#user');
+  const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];
+  assert.ok(id);
+  return id;
+}
+await test('An empty username offers accounts and fills its own login form',async()=>{
+  const f=await fixture(form);try{const id=await chooseUsername(f);
     assert.equal(await f.page.evaluate(id=>__verify('fill',id,'bob','TEST_ONLY_login'),id),true);
     assert.equal(await f.page.inputValue('#user'),'bob');assert.equal(await f.page.inputValue('#pass'),'TEST_ONLY_login');
   }finally{await f.close()}
 });
 await test('Formless username in a separate wrapper finds the matching password',async()=>{
-  const f=await fixture(`<section><div>${user}</div><div>${secret}</div></section>`);try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
+  const f=await fixture(`<section><div>${user}</div><div>${secret}</div></section>`);try{const id=await chooseUsername(f);
     assert.equal(await f.page.evaluate(id=>__verify('fill',id,'bob','TEST_ONLY_wrapped'),id),true);assert.equal(await f.page.inputValue('#pass'),'TEST_ONLY_wrapped');
   }finally{await f.close()}
 });
 await test('Username-only step never receives the password in a text field',async()=>{
-  const f=await fixture(`<form>${user}<button>Continue</button></form>`);try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
+  const f=await fixture(`<form>${user}<button>Continue</button></form>`);try{const id=await chooseUsername(f);
     assert.equal(await f.page.evaluate(id=>__verify('fill',id,'bob','TEST_ONLY_never_text'),id),true);
     assert.equal(await f.page.inputValue('#user'),'bob');assert.equal(await f.page.locator('input[type=password]').count(),0);
   }finally{await f.close()}
@@ -91,7 +105,7 @@ await test('Unrelated search field does not offer accounts',async()=>{
   const f=await fixture('<input id="search" type="text"><input id="otp" autocomplete="one-time-code">');try{await f.page.click('#search');await f.page.click('#otp');assert.equal((await f.signals()).filter(x=>x[0]==='suggest').length,0)}finally{await f.close()}
 });
 await test('Form replacement between picker and fill invalidates the selected pair',async()=>{
-  const f=await fixture(form);try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
+  const f=await fixture(form);try{const id=await chooseUsername(f);
     await f.page.evaluate(()=>{const p=document.querySelector('#pass');p.replaceWith(p.cloneNode())});
     assert.equal(await f.page.evaluate(id=>__verify('fill',id,'bob','TEST_ONLY_stale'),id),false);assert.equal(await f.page.inputValue('#pass'),'');
   }finally{await f.close()}

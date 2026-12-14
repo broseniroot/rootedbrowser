@@ -64,7 +64,10 @@ function makeEl(tag = 'div') {
 const docListeners = {};
 let matchReduced = false;
 
-globalThis.getComputedStyle = () => ({opacity: '1', transform: 'none'});
+globalThis.getComputedStyle = el => ({
+  opacity: '1', transform: 'none',
+  getPropertyValue: name => el.style[name] ?? '',
+});
 globalThis.innerWidth = 1280;
 globalThis.innerHeight = 800;
 globalThis.matchMedia = () => ({matches: matchReduced});
@@ -103,6 +106,18 @@ function makePicker() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('popup respects view width and alignment, including the viewport gutter', () => {
+  const {picker, modelButton} = makePicker();
+  Object.assign(picker.popup.style, {'--picker-width': '120px', '--picker-align': 'center'});
+  modelButton.onclick();
+  assert.equal(picker.popup.style.width, '120px');
+  assert.equal(picker.popup.style.left, '40px');
+  picker.popup.style['--picker-align'] = 'start';
+  picker.position();
+  assert.equal(picker.popup.style.left, '12px');
+  modelButton.onclick();
+});
 
 test('open shows with the open class, toggle closes with a fade then hides', async () => {
   const {picker, modelButton} = makePicker();

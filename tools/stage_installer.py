@@ -51,6 +51,10 @@ OPTIONAL_GLOBS = ["*.dll", "*.bin", "*.pak", "*.dat", "vk_swiftshader_icd.json",
                   "rooted_stt.exe"]
 CODEC_NOTICES = REPO / "tools" / "codec" / "THIRD-PARTY-NOTICES.txt"
 STT_NOTICES = REPO / "tools" / "stt" / "THIRD-PARTY-NOTICES.txt"
+HOST_NOTICES = (
+    ("rooted_codec_host.exe", CODEC_NOTICES, "codec-THIRD-PARTY-NOTICES.txt"),
+    ("rooted_stt.exe", STT_NOTICES, "stt-THIRD-PARTY-NOTICES.txt"),
+)
 NEVER = re.compile(r"(\.pdb|\.ilk|\.lib|\.exp|\.log|\.obj|\.iobj|\.ipdb)$", re.I)
 REQUIRED_DIRS = ["ui", "mcp"]
 REQUIRED_UI = ["ui/settings.html", "ui/import.html"]
@@ -162,20 +166,20 @@ def stage_extras(out: Path, cef_root: Path | None) -> None:
     copy_file(APP / "ui-source/assets/Inter-LICENSE.txt", lic / "Inter-LICENSE.txt")
     node_license = out / "runtime" / "node" / "LICENSE"
     if node_license.is_file():
-        shutil.copy2(node_license, lic / "node-LICENSE.txt")
-    if (out / "rooted_codec_host.exe").is_file() and CODEC_NOTICES.is_file():
-        shutil.copy2(CODEC_NOTICES, lic / "codec-THIRD-PARTY-NOTICES.txt")
-    if (out / "rooted_stt.exe").is_file() and STT_NOTICES.is_file():
-        shutil.copy2(STT_NOTICES, lic / "stt-THIRD-PARTY-NOTICES.txt")
-    if cef_root:
-        for name in ("LICENSE.txt", "CREDITS.html"):
-            if (cef_root / name).is_file():
-                shutil.copy2(cef_root / name, lic / ("cef-" + name))
-    else:
-        for name in ("LICENSE.txt", "CREDITS.html"):
-            for candidate in (APP / "licenses" / ("cef-" + name),):
-                if candidate.is_file():
-                    shutil.copy2(candidate, lic / candidate.name)
+        copy_file(node_license, lic / "node-LICENSE.txt")
+    for host, source, name in HOST_NOTICES:
+        if (out / host).is_file():
+            copy_file(source, lic / name)
+
+    # The minimal SDK may omit credits. Keep the pinned project notices
+    # available for local and stub builds, preferring the actual SDK license.
+    copy_file(APP / "licenses/chromium-LICENSE.txt", lic / "chromium-LICENSE.txt")
+    for name in ("LICENSE.txt", "CREDITS.html"):
+        source = cef_root / name if cef_root else None
+        if not source or not source.is_file():
+            source = APP / "licenses" / ("cef-" + name)
+        if source.is_file():
+            copy_file(source, lic / ("cef-" + name))
 
 
 def build_manifest(out: Path, ver: str) -> dict:
@@ -259,8 +263,11 @@ def check_complete(out: Path, manifest: dict, require_node: bool) -> list[str]:
     have = {f["path"].replace("\\", "/").casefold() for f in manifest["files"]}
     want = REQUIRED + REQUIRED_UI + ["transfer-extension/manifest.json", "rooted-version.txt", "rooted-logo.ico",
                                      "installer/mcp-packages.txt"]
+    want += ["licenses/" + name for name in ("rooted-LICENSE.txt", "markdown-it-LICENSE.txt",
+             "Inter-LICENSE.txt", "cef-LICENSE.txt", "chromium-LICENSE.txt")]
+    want += ["licenses/" + name for host, _, name in HOST_NOTICES if host in have]
     if require_node:
-        want += NODE_REQUIRED
+        want += NODE_REQUIRED + ["licenses/node-LICENSE.txt"]
     problems = [f"missing: {w}" for w in want if w.casefold() not in have]
     for entry in manifest["files"]:
         p = PurePosixPath(entry["path"].replace("\\", "/"))

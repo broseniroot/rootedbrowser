@@ -72,6 +72,10 @@ switch ($Step) {
     if (-not $configured) { cmake -S app -B app/build -A x64; Check-Exit "cmake configure" }
     cmake --build app/build --config Release --parallel; Check-Exit "cmake build"
     if (-not (Test-Path app/build/Release/rooted.exe)) { throw "rooted.exe was not built" }
+    # Exercise the Windows branch of the workspace test with installed Edge.
+    # This complements the Windows smoke test of the native build.
+    npm ci --prefix app/tests --no-audit --no-fund; Check-Exit "Playwright dependencies"
+    node app/tests/workspace_edge_browser.mjs; Check-Exit "Edge workspace"
     if (Test-Path app/build/Release/rooted_codec_host.exe) {
       & tools/ci/codec-tests.ps1 -HostExe app/build/Release/rooted_codec_host.exe -Work "$env:RUNNER_TEMP/codec-tests"
       if ($LASTEXITCODE -ne 0) {

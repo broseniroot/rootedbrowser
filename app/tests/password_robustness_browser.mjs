@@ -12,7 +12,10 @@ async function test(name,body,run){
  const context=await browser.newContext(); const page=await context.newPage();page.setDefaultTimeout(4000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await context.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><style>input,button{margin:12px;padding:10px;display:block}</style>'+body}));
- await context.addInitScript({content:`window.signals=[];window.verify=(${source})((...a)=>{signals.push(a);return true;});`});
+ await context.addInitScript({content:`window.signals=[];
+    window.__rnmNativeSave=(...args)=>{window.signals.push(args);return true;};
+    try { window.verify=(${source}); }
+    finally { delete window.__rnmNativeSave; }`});
  try{await page.goto('https://login.fixture.test/');await page.bringToFront();await run(page);assert.deepEqual(errors,[]);results.push({name,ok:true});console.log('PASS',name)}
  catch(e){results.push({name,ok:false,error:e.message});console.log('FAIL',name,e.message)}finally{await context.close()}
 }
@@ -50,8 +53,8 @@ await test('HTTPS root with explicit default port normalizes in the real DOM','<
 {
  const context=await browser.newContext();const page=await context.newPage();
  try {
-  const state=await page.evaluate(source=>{let signals=[];const verify=eval(source)((...args)=>{signals.push(args);return true;});return {installed:typeof verify==='function',activated:verify('activate','https://login.fixture.test'),prepared:verify('prepare'),filled:verify('fill',1,'user','TEST_ONLY_SECRET'),signals};},source);
-  assert.deepEqual(state,{installed:true,activated:false,prepared:0,filled:false,signals:[]});
+  const state=await page.evaluate(source=>{let signals=[];window.__rnmNativeSave=(...args)=>{signals.push(args);return true;};const verify=eval(source);delete window.__rnmNativeSave;return {installed:typeof verify==='function',activated:verify('activate','https://login.fixture.test'),prepared:verify('prepare'),filled:verify('fill',1,'user','TEST_ONLY_SECRET'),signals};},source);
+  assert.deepEqual(state,{installed:true,activated:false,prepared:-1,filled:false,signals:[]});
   results.push({name:'about:blank bootstrap is dormant and cannot authorize HTTPS fill',ok:true});console.log('PASS about:blank bootstrap remains dormant');
  }catch(e){results.push({name:'about:blank bootstrap is dormant and cannot authorize HTTPS fill',ok:false,error:e.stack});console.log('FAIL about:blank bootstrap',e.message)}finally{await context.close()}
 }

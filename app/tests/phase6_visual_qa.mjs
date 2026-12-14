@@ -51,6 +51,9 @@ try {
   }
   for (const [suffix,viewport] of [["desktop",{width:1440,height:1000}],["mobile",{width:390,height:844}]]) {
     const {page,frame}=await openPreview("settings",viewport,suffix);
+    const category=frame.locator('[data-snav="s-ai"]:visible');
+    await category.click();
+    await frame.locator("#moduleSettingsRoot").waitFor({state:"visible"});
     check(!(await frame.locator("#moduleSettingsRoot").isHidden()),`settings/${suffix}: module settings section visible`);
     check((await frame.locator(".settings-module-card").count())===1,`settings/${suffix}: namespaced module card rendered`);
     check((await frame.locator(".settings-module-card .module-setting").count())===5,`settings/${suffix}: all controls rendered`);
@@ -72,8 +75,9 @@ try {
   await ai.locator("#agentOptions").click();
   await ai.locator("#agentSettings[open]").waitFor({state:"visible"});
   check(!(await ai.locator("#subagentsEnabled").isChecked()),"AI: subagents are disabled by default");
-  check((await ai.locator("#subagentSteps").inputValue())==="20","AI: subagent step cap defaults to 20");
-  check((await ai.locator("#subagentSteps").getAttribute("max"))==="20","AI: subagent control has hard max 20");
+  check((await ai.locator("#subagentSteps").inputValue())==="150","AI: subagent step cap defaults to 150");
+  check((await ai.locator("#subagentSteps").getAttribute("max"))==="500","AI: subagent control has hard max 500");
+  check((await ai.locator("#subagentSteps").getAttribute("min"))==="1","AI: subagent step minimum is 1");
   await page.screenshot({path:path.join(output,"ai-subagents-desktop.png")});
   await page.close();
   check(runtimeErrors.length===0,`preview has no uncaught runtime errors${runtimeErrors.length?`: ${runtimeErrors.join(" | ")}`:""}`);

@@ -350,8 +350,8 @@ void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> c
     auto out=CefDictionaryValue::Create();out->SetInt("tabId",static_cast<int>(id));out->SetBool("background",background);out->SetString("note","Tab created; navigation is asynchronous. Refresh snapshot; do not create another tab as a loading retry.");cb->Success(J(out));return;
   }
   if(op=="closeTab"){
-    // BUGS-r8955 §14: agents may close ONLY tabs they opened via openTab in
-    // this browser session. User tabs are refused, never silently closed.
+    // Automatic cleanup is limited to agent tabs. A direct user request
+    // needs explicit IDs and force, and still respects the access mode.
     // 8.9.9.0: scope:"task" = this task's tabs (main task includes its
     // subagents). Tabs marked local/acted/handoff/keep stay open unless force.
     if(state.mode=="read"){cb->Failure(-3,"Read-only mode");return;}
@@ -397,7 +397,7 @@ void Tool(RootedShell* s,CefRefPtr<CefDictionaryValue> d,CefRefPtr<AiCallback> c
   if(op=="keepTab"){
     // Marks an agent tab so cleanup never closes it (keep / handoff), or clears keep.
     const int id=a->GetInt("tabId");auto it=agentTabs.find(id);
-    if(it==agentTabs.end()||it->second.chat!=state.chatId){cb->Failure(-2,"Only tabs opened by this chat's agent can be marked; user tabs are never closed by the agent anyway");return;}
+    if(it==agentTabs.end()||it->second.chat!=state.chatId){cb->Failure(-2,"Only tabs opened by this chat's agent can be marked; user tabs are excluded from automatic cleanup");return;}
     std::string mark=a->GetString("mark");if(mark.empty())mark="keep";
     if(mark!="keep"&&mark!="handoff"){cb->Failure(-2,"mark must be keep or handoff");return;}
     if(a->HasKey("keep")&&!a->GetBool("keep"))it->second.marks.erase(mark);else it->second.marks.insert(mark);

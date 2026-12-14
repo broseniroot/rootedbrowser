@@ -6958,27 +6958,27 @@
     },
     {
       "name": "closeTab",
-      "description": "Close tabs this agent opened with openTab (tabId, tabIds, or scope:\"task\" = tabs of this task; the main task includes its subagents). User tabs are refused. Tabs marked local (page modified for the user), acted (forms/cart/result), handoff or keep are returned in kept and stay open unless force:true. Close read-only research tabs as soon as they are read.",
+      "description": "Close research tabs opened by this task when finished. The main task includes its subagents. By default user tabs and tabs from another chat are refused, and local, acted, handoff and keep tabs stay open. Only on a direct user request to close specific tabs, pass their explicit tabId or tabIds with force:true. Never combine that override with bulk cleanup. Read-only mode forbids closing. Ask first mode requires confirmation. Check closed, kept and refused before reporting success.",
       "parameters": {
         "type": "object",
         "properties": {
           "tabId": {
             "type": "integer",
-            "description": "Tab ID returned by openTab"
+            "description": "Explicit tab ID. For a user tab or a tab from another chat, require a direct user request and force:true."
           },
           "tabIds": {
             "type": "array",
             "items": {
               "type": "integer"
             },
-            "description": "Up to 100 tab IDs returned by openTab"
+            "description": "Up to 100 explicit tab IDs. Apply the same user-request rule to each ID."
           },
           "scope": {
             "type": "string",
             "enum": [
               "task"
             ],
-            "description": "task = every tab this agent opened and has not closed yet"
+            "description": "task selects only tabs of this task, including its subagents for the main task. It never selects user tabs."
           },
           "task": {
             "type": "string",
@@ -6986,7 +6986,7 @@
           },
           "force": {
             "type": "boolean",
-            "description": "Close marked tabs too; only when the user asked to close them"
+            "description": "Only when the user explicitly requests closure. Overrides keep marks and permits other tabs only by explicit ID. Does not bypass read-only or confirmation."
           }
         },
         "additionalProperties": false,

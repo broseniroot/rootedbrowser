@@ -7,14 +7,29 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const A=require('../ui-source/agent-runtime.js'),C=require('../ui-source/ai-core.js');
 const src=fs.readFileSync(new URL('../ui-source/ai.js',import.meta.url),'utf8');
-const production=src.slice(src.indexOf('  async function runSubagent('),src.indexOf('  async function pump('));
+function section(start, end) {
+  const from = src.indexOf(start), to = src.indexOf(end, from + 1);
+  assert.ok(from >= 0 && to > from, 'Missing ai.js section: ' + start);
+  return src.slice(from, to);
+}
+const production = [
+  section('  async function runSubagent(', '  async function pump('),
+  section('  const RESULT_CAP =', '  const pause ='),
+  section('  function uiPrefs(', '  function autoModel('),
+  section('  function syncRegistry(', '  const AGENT_STATUS='),
+].join('\n');
+assert.equal(A.options().subagents, false);
+assert.equal(A.options().subagentSteps, 150);
+assert.equal(A.options({subagentSteps: -1}).subagentSteps, 1);
+assert.equal(A.options({subagentSteps: 501}).subagentSteps, 500);
 const tick=()=>new Promise(r=>setImmediate(r));
 const native=[],bodies=[],gates=[];
-const context=vm.createContext({A,C,AbortController,console,agentOptions:{subagents:true,subagentSteps:3,interaction:'background',memory:false},RootedUI:{getPreferences:()=>({})},S:{toWire:m=>m,estimate:()=>10},M:{requestedOutput:()=>1000},R:{retry:fn=>fn()},recordUsage(){},renderSubagents(){},busy(){},rpc:async call=>{if(String(call?.cmd||"").startsWith("mcp"))return {tools:[],errors:[]};native.push(call);return {ok:true};},stream:async(id,body,kind,delta,status,signal)=>{
+const context=vm.createContext({A,C,AbortController,console,chat:null,persist(){},agentOptions:{subagents:true,subagentSteps:3,interaction:'background',memory:false},RootedUI:{getPreferences:()=>({})},S:{toWire:m=>m,estimate:()=>10},M:{requestedOutput:()=>1000},R:{retry:fn=>fn()},recordUsage(){},renderSubagents(){},busy(){},rpc:async call=>{if(String(call?.cmd||"").startsWith("mcp"))return {tools:[],errors:[]};native.push(call);return {ok:true};},stream:async(id,body,kind,delta,status,signal)=>{
  bodies.push(body);return new Promise((resolve,reject)=>{gates.push(resolve);signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true});});
 }});
 vm.runInContext(production+';globalThis.spawn=runSubagent;',context);
-function run(){return {depth:0,abort:new AbortController(),allowedTools:new Set(['tabs','snapshot','runSubagent']),modelMeta:{tools:true,vision:false,context:10000},provider:{id:'fixture',kind:'openai'},item:{model:'fixture',mode:'read'},chat:{}};}
+let chatSeq=0;
+function run(){return {depth:0,abort:new AbortController(),allowedTools:new Set(['tabs','snapshot','runSubagent']),modelMeta:{tools:true,vision:false,context:10000},provider:{id:'fixture',kind:'openai'},item:{model:'fixture',mode:'read'},chat:{id:'test-'+(++chatSeq)}};}
 const parent=run();
 const first=await context.spawn({args:{task:'Read tabs',tools_allowlist:['tabs','modulesWrite','madeUp']}},parent);
 assert.equal(first.background,true);await tick();assert.equal(parent.pool.running.length,1);
@@ -22,10 +37,15 @@ assert.deepEqual(bodies[0].tools.map(t=>t.function.name),['tabs']);
 // A hallucinated unavailable tool must become an error, never native dispatch.
 gates[0]({text:'',calls:[{id:'bad',name:'madeUp',args:{}},{id:'good',name:'tabs',args:{}}],assistant:{}});await tick();
 assert.deepEqual(native.map(c=>c.op),['tabs']);
+assert.equal(native[0].memory,false);
+assert.equal(native[0].taskId,parent.chat.id+':'+first.id);
 const secondWire=bodies[1].messages;
 assert.ok(JSON.stringify(secondWire).includes('availableTools'));
 gates[1]({text:'Tabs verified',calls:[],assistant:{}});await tick();
 assert.equal(parent.pool.snapshot(first.id)[0].report,'Tabs verified');
+assert.equal(parent.chat.subagents[0].status,'completed');
+assert.equal(native.at(-1).cmd,'aiNetTaskEnd');
+assert.equal(native.at(-1).taskId,native[0].taskId);
 assert.equal((await context.spawn({args:{action:'status',id:first.id}},parent)).status,'completed');
 assert.equal((await context.spawn({args:{action:'list'}},parent)).tasks.length,1);
 await assert.rejects(()=>context.spawn({args:{task:'No tools',tools_allowlist:[]}},parent),/Allowlist/);

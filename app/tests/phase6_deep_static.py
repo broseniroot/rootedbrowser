@@ -238,7 +238,7 @@ for setting_type in ["bool", "select", "number", "color", "text"]:
 # Skills/subagents and AI write boundaries.
 ai = read("ui-source/ai.js") + read("ui-source/ai-core.js")
 agent = read("ui-source/agent-runtime.js")
-for token in ["subagents:false", "subagentSteps:20", "clamp(v.subagentSteps,1,20,20)"]:
+for token in ["subagents:false", "subagentSteps:150", "clamp(v.subagentSteps,1,500,150)"]:
     check(token in agent, f"subagent safe default: {token}")
 for token in ["tools_allowlist", "max_steps", 'name!=="modulesCreate"', 'name!=="modulesWrite"', "controller.abort"]:
     check(token in ai, f"subagent isolation: {token}")

@@ -250,6 +250,9 @@ class Staging(unittest.TestCase):
                 ("rooted-LICENSE.txt", REPO / "LICENSE"),
                 ("markdown-it-LICENSE.txt", APP / "ui-source/vendor/markdown-it.LICENSE"),
                 ("Inter-LICENSE.txt", APP / "ui-source/assets/Inter-LICENSE.txt"),
+                ("cef-LICENSE.txt", APP / "licenses/cef-LICENSE.txt"),
+                ("chromium-LICENSE.txt", APP / "licenses/chromium-LICENSE.txt"),
+                ("node-LICENSE.txt", out / "runtime/node/LICENSE"),
             ]:
                 self.assertIn("licenses\\" + name, names)
                 self.assertEqual((out / "licenses" / name).read_bytes(), source.read_bytes())
@@ -277,6 +280,29 @@ class Staging(unittest.TestCase):
                 with self.assertRaises(stage_installer.StageError):
                     stage_installer.stage(build, foreign, z, clean=True)
             self.assertTrue((foreign / "keep.txt").is_file())
+
+    def test_sdk_and_optional_host_notices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build = self.fake_build(root)
+            for host, _, _ in stage_installer.HOST_NOTICES:
+                (build / host).write_bytes(b"fixture")
+            sdk = root / "sdk"
+            sdk.mkdir()
+            for name in ("LICENSE.txt", "CREDITS.html"):
+                (sdk / name).write_text("SDK " + name)
+            out = root / "stage"
+            manifest = stage_installer.stage(build, out, None, cef_root=sdk, allow_no_node=True)
+            notices = {name: source for _, source, name in stage_installer.HOST_NOTICES}
+            notices.update({"cef-LICENSE.txt": sdk / "LICENSE.txt", "cef-CREDITS.html": sdk / "CREDITS.html"})
+            names = {entry["path"] for entry in manifest["files"]}
+            for name, source in notices.items():
+                self.assertIn("licenses\\" + name, names)
+                self.assertEqual((out / "licenses" / name).read_bytes(), source.read_bytes())
+            manifest["files"] = [item for item in manifest["files"] if not item["path"].startswith("licenses\\")]
+            problems = stage_installer.check_complete(out, manifest, require_node=False)
+            for name in ("cef-LICENSE.txt", "chromium-LICENSE.txt", "codec-THIRD-PARTY-NOTICES.txt", "stt-THIRD-PARTY-NOTICES.txt"):
+                self.assertIn("missing: licenses/" + name, problems)
 
     def test_stage_rejects_bad_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:

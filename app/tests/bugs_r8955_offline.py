@@ -79,7 +79,10 @@ check("§11 open state stored in data", "subagentOpen" in ai_js)
 check("§12 no '· отвечает' header", "· отвечает" not in view)
 # §14: automatic cleanup is task-scoped. Since 8.9.10.1 a direct request
 # can target other tabs using explicit IDs and force, subject to the mode.
-check("§14 closeTab in contract", any(t["name"] == "closeTab" for t in contract["aiTools"]))
+close_api = next(t for t in contract["aiTools"] if t["name"] == "closeTab")
+check("§14 closeTab documents direct requests and mode restrictions",
+      all(term in close_api["description"] for term in
+          ("direct user request", "tabId", "tabIds", "force:true", "Read-only", "confirmation")))
 close_tab = ai_cc.partition('if(op=="closeTab"){')[2].partition('if(op=="keepTab"){')[0]
 check("§14 native cleanup respects task ownership",
       'agentTabs[static_cast<int>(id)]=AgentTab{state.chatId,taskKey,' in ai_cc

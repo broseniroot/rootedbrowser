@@ -16,9 +16,9 @@ async function fixture({native=true,optional=true,scan={browsers:[]}}={}) {
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('https://import.test');
   await page.evaluate(({native,section,scan})=>{
     window.calls=[];window.pending=[];window.complete=()=>({completed:true,ok:true,partial:false,bookmarks:0,history:0,cookies:0,passwords:0,unsupportedCookies:0,unsupportedPasswords:0});
-    const dispatch=(d,resolve,reject)=>{calls.push(d);if(d.cmd==='importScan')resolve(scan);else pending.push({d,resolve,reject});};
+    const dispatch=(d,resolve,reject)=>{calls.push(d);if(d.cmd==='setupHandoff')resolve({present:false});else if(d.cmd==='importScan')resolve(scan);else pending.push({d,resolve,reject});};
     if(native)window.cefQuery=q=>dispatch(JSON.parse(q.request),v=>q.onSuccess(JSON.stringify(v)),e=>q.onFailure(-1,e));
-    const R={sectionActive(){},toast(){},json:(cmd,args)=>new Promise((resolve,reject)=>dispatch({cmd,...args},resolve,reject))};
+    const R={sectionActive(){},toast(){},json:(cmd,args)=>new Promise((resolve,reject)=>dispatch(typeof cmd==="string"?{cmd,...args}:cmd,resolve,reject))};
     const $=id=>document.getElementById(id),page='import',esc=s=>String(s||'');eval(section);
   },{native,section,scan});
   return {context,page,errors,close:async()=>{assert.deepEqual(errors,[]);await context.close();}};
@@ -34,8 +34,8 @@ try {
       assert.equal(await f.page.locator('#importStart').isDisabled(),true);
       await f.page.evaluate(()=>pending[0].resolve({...complete(),ok:false,partial:true,readErrors:1,errors:[{type:'cookies',code:'wrong_transfer_password_or_damaged_file'}]}));
       await f.page.waitForFunction(()=>!document.querySelector('#importStart').disabled);
-      assert.match(await f.page.locator('#importResult').textContent(),/wrong_transfer_password_or_damaged_file/);
-      assert.doesNotMatch(await f.page.locator('#importResult').textContent(),/^Import completed/);count++;
+      assert.match(await f.page.locator('#importResult').textContent(),/Неверный пароль файла переноса или файл повреждён/);
+      assert.match(await f.page.locator('#importResult').textContent(),/^Импорт завершён с пропусками или ошибками/);count++;
     }finally{await f.close()}
   }
   {
@@ -44,7 +44,7 @@ try {
       await f.page.locator('dialog input[type="checkbox"]').check();await f.page.getByRole('button',{name:'Выбрать файл и импортировать'}).click();
       assert.deepEqual(await f.page.evaluate(()=>pending[0].d),{cmd:'importPasswordsCsv',consent:true,passphrase:''});
       await f.page.evaluate(()=>pending[0].resolve({...complete(),cancelled:true}));await f.page.waitForFunction(()=>!document.querySelector('#importStart').disabled);
-      assert.match(await f.page.locator('#importResult').textContent(),/^Import cancelled/);count++;
+      assert.match(await f.page.locator('#importResult').textContent(),/^Импорт отменён/);count++;
     }finally{await f.close()}
   }
   {
@@ -60,7 +60,7 @@ try {
     const f=await fixture({scan:{browsers:[{id:'fixture',name:'Chrome',kind:'chromium',version:'144.0.7559.261',profile:'Synthetic profile',bookmarks:0,bookmarksStatus:'source_missing',history:null,historyError:'database_open_failed',cookies:42,passwords:null,passwordsError:'firefox_nss_unsupported'}],dbErrors:1,cookieNotice:'Прямой импорт App-Bound v20 не поддерживается'}});try{
       await f.page.waitForSelector('.import-card');const text=await f.page.locator('#importBrowsers').textContent();
       assert.match(text,/144\.0\.7559\.261/);assert.match(text,/Файл ещё не создан/);assert.match(text,/закройте исходный браузер/);assert.match(text,/используйте CSV/);assert.doesNotMatch(text,/Unknown/);
-      assert.equal(await f.page.locator('.import-counts strong').nth(0).textContent(),'0');assert.equal(await f.page.locator('.import-counts strong').nth(1).textContent(),'Недоступно');assert.equal(await f.page.locator('.import-counts strong').nth(2).textContent(),'42');count++;
+      assert.equal(await f.page.locator('.import-counts strong').nth(0).textContent(),'0');assert.equal(await f.page.locator('.import-counts strong').nth(1).textContent(),'—');assert.equal(await f.page.locator('.import-counts strong').nth(2).textContent(),'42');count++;
     }finally{await f.close()}
   }
   console.log(`${count}/5 production import UI Chromium checks passed. Native import not executed.`);

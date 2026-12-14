@@ -4,7 +4,7 @@ from pathlib import Path
 import os, shlex, subprocess, tempfile
 ROOT=Path(__file__).resolve().parents[1]
 source=(ROOT/'src/import_wizard.cc').read_text(encoding='utf-8')
-helpers=source[source.index('std::filesystem::path SourcePath('):source.index('struct Issue {')]
+helpers=source[source.index('std::filesystem::path SourcePath('):source.index('std::wstring BrowserExePath(')]
 fixture=r'''
 #include <algorithm>
 #include <cassert>
