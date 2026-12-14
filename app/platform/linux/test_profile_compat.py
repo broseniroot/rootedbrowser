@@ -28,8 +28,13 @@ int main() {
 #ifdef CURRENT_STORE
   std::string prefs;
   if (!std::getline(std::cin, prefs) || !store->ReadAppearance(data, error)) return 4;
+  if (expected.empty()) {
+    // An interrupted first run needs no marker and must still be new on reopen.
+    if (!data.empty() || !store->ReadUiPrefs(data, error) || !data.empty()) return 11;
+    return store->Fresh() ? 0 : 12;
+  }
   if (data.empty() ? !store->WriteAppearance(next, error) : data != next) return 5;
-  if (!store->ReadUiPrefs(data, error)) return 6;
+  if (!store->ReadUiPrefs(data, error) || store->Fresh()) return 6;
   if (data.empty()) return store->WriteUiPrefs(prefs, error) ? 0 : 8;
   return data == prefs ? 0 : 9;
 #else
@@ -79,6 +84,9 @@ def fixture(work, previous):
     second = json.dumps({**data, "showBar": False}, ensure_ascii=False)
     theme = '{"schema":1,"theme":"light","accent":"lilac"}'
     prefs = '{"schema":1,"uiScale":"125","lastTabClose":"keep"}'
+    for _ in range(2):
+        use("current", "", "")
+        require(not any(state.parent.iterdir()), "First-run eligibility wrote profile data")
     use("previous", "", first)
     require(not colors.exists() and not ui.exists(), "Unexpected optional data in the initial profile")
     baseline = snapshot(state)
@@ -106,7 +114,8 @@ def fixture(work, previous):
     require(snapshot(state) == after and snapshot(colors) == style and snapshot(ui) == settings,
             "Reopen rewrote data")
     print("PASS previous → current → previous → current: native XDG stores, shared lock,"
-          " bookmarks, history, changed bar, unchanged colors, scale and last-tab rule; no browser")
+          " first-use check, no setup marker, bookmarks, history, changed bar, unchanged colors,"
+          " scale and last-tab rule; no browser")
 
 
 if __name__ == "__main__":

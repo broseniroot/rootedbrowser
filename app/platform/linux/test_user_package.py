@@ -105,7 +105,13 @@ def exercise(current, previous, home):
         return record(saved), record(colors), record(prefs)
 
     baseline = snapshot()
-    require(b"--local-profile" in invoke(cli, "--help"), "Missing profile help")
+    help_text = invoke(cli, "--help")
+    require(b"--local-profile" in help_text and b"--browse --welcome" in help_text,
+            "Missing profile or wizard help")
+    require(set(path.name for path in saved.parent.iterdir()) ==
+            {saved.name, colors.name, prefs.name}, "Unexpected profile marker")
+    wizard = Path("usr/lib") / NAME / "ui/first-run.html"
+    require((managed / wizard).read_bytes() == (current / wizard).read_bytes(), "Missing wizard")
     require(sum("--local-profile" in line for line in menu.read_text().splitlines()) == 1,
             "Missing or repeated profile action")
     for locale in ("ru-RU", "en-US"):
@@ -114,6 +120,11 @@ def exercise(current, previous, home):
             require(f'data-locale="{locale}"'.encode() in page, "Wrong offline template locale")
         invoke(cli, "--browse", "--local-profile", "--locale=" + locale, code=3)
         invoke(current / "Rooted", "--local-profile", "--locale=" + locale, code=3)
+        invoke(current / "Rooted", "--welcome", "--local-profile", "--locale=" + locale, code=3)
+    invoke(cli, "--welcome", code=2)
+    invoke(cli, "--browse", "--first-run", code=2)
+    invoke(cli, "--browse", "--welcome", code=3)
+    invoke(cli, "--browse", "--local-profile", "--welcome", code=3)
     invoke(cli, "--local-profile", code=2)
     require(snapshot() == baseline, "CLI or unavailable display changed profile")
     manage("install")
@@ -129,6 +140,8 @@ def exercise(current, previous, home):
     manage("rollback")
     active(previous)
     require(snapshot() == baseline, "Rollback changed profile")
+    require((managed / wizard).exists() == (previous / wizard).exists(),
+            "Rollback mixed first-run resources from different builds")
     manage("rollback")
     active(current)
     require(snapshot() == baseline, "Reactivation changed profile")
@@ -147,6 +160,8 @@ def exercise(current, previous, home):
     for path in (cli, menu, managed, managed.parent / "previous", managed.parent / "builds"):
         require(not os.path.lexists(path), f"Managed entry remains: {path}")
     require(snapshot() == baseline, "Uninstall changed the synthetic profile")
+    require(set(path.name for path in saved.parent.iterdir()) ==
+            {saved.name, colors.name, prefs.name}, "Installer left a first-run marker")
     require((current / native).is_file() and (previous / native).is_file(),
             "Uninstall affected an unpacked source archive")
     print("PASS real install/upgrade/reinstall, reject damaged rollback, rollback/reactivate,"

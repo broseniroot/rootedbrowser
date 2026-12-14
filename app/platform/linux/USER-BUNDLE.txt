@@ -28,7 +28,14 @@ From this directory:
   ./usr/bin/rooted-linux-pilot --check-host   Host hints, not a renderer test
   ./Rooted                              Experimental web navigation
   ./Rooted --locale=ru-RU               Russian UI
+  ./Rooted --local-profile              Language and theme on first use
+  ./Rooted --welcome                    Open the wizard for this run
+  ./Rooted --local-profile --welcome    Revisit language and theme
   ./usr/bin/rooted-linux-pilot --help   Other modes
+
+Passing --locale skips automatic setup. Cancelling the wizard closes the
+window without saving profile files. It never imports data or changes your
+default browser.
 
 Downloads require an explicit Save As choice of a new name in an existing
 user-owned folder inside HOME. No symlink paths, system destinations, desktop
@@ -80,6 +87,11 @@ RU
 Проверка: python3 -I -B install.py verify
 Диагностика (не проверяет отрисовку): ./usr/bin/rooted-linux-pilot --check-host
 Запуск без установки: ./Rooted --locale=ru-RU
+Новый локальный профиль с выбором языка и темы: ./Rooted --local-profile
+Показать мастер на один сеанс: ./Rooted --welcome
+Снова выбрать язык и тему профиля: ./Rooted --local-profile --welcome
+С --locale автоматического показа нет. Отмена закрывает окно без записи
+файлов профиля. Импорта и смены браузера по умолчанию нет.
 Остальные режимы: ./usr/bin/rooted-linux-pilot --help
 
 Загрузка возможна только с явным выбором нового имени в существующей

@@ -371,7 +371,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
         live_data=False, ui_scale=False, page_error=False,
         confirm_close=False, confirm_wm_close=False, last_tab_close=False, ui_prefs_profile=False,
-        home_key=False):
+        home_key=False, first_run=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -382,7 +382,10 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
     command = [str(pilot), "--browse", "--ozone-platform=x11"]
     if local_profile:
         command.append("--local-profile")
-    proc = subprocess.Popen([*command, "--locale=" + locale], env=env)
+    initial_env = dict(env, XDG_STATE_HOME=home + "/first-state")
+    # Omit the application locale only for an automatic first-run offer.
+    proc = (subprocess.Popen(command, env=initial_env) if first_run else
+            subprocess.Popen([*command, "--locale=" + locale], env=env))
     base = "http://127.0.0.1:" + str(server.server_port) + "/" + server.token + "/"
 
     def tool(*args, required=True):
@@ -539,6 +542,111 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
                               capture_output=True, check=True, timeout=4).stdout
         return xwd_colors(data, content)
+
+    def check_first_run():
+        nonlocal proc, wid
+        directory = Path(initial_env["XDG_STATE_HOME"]) / "rooted-linux-pilot" / "profile-v1"
+        profile = directory / "state.json"
+        palette = directory / "appearance-v1.json"
+        seen = server.seen.copy()
+
+        def wizard():
+            matches = tool("search", "--onlyvisible", "--all", "--pid", str(proc.pid),
+                           "--name", "^ROOTED Browser [|] Linux [|] Welcome$",
+                           required=False).splitlines()
+            return matches[0] if len(matches) == 1 else None
+
+        def begin(light=False):
+            front(wait(wizard, "first-run language choice", 15))
+            foreground = 0x25262a if light else 0xf2f3f5
+            wait(lambda: window_colors()[foreground] > 2000, "visible first-run controls")
+            time.sleep(.35)
+            if window() or window(True):
+                raise RuntimeError("A normal or private browser appeared behind first run")
+
+        def russian_light():
+            begin()
+            key("Down")  # en-US -> ru-RU
+            time.sleep(.35)
+            language = window_colors()
+            key("Return")
+            time.sleep(.35)
+            wait(lambda: library_changed(language, window_colors()), "theme step")
+            key("Right")  # dark -> light
+            wait(lambda: window_colors()[0x25262a] > 2000, "light theme preview")
+            if wizard() != wid or any(directory.iterdir()):
+                raise RuntimeError("Preview left setup or wrote profile data")
+
+        def stop():
+            if proc.wait(timeout=12) != 0:
+                raise RuntimeError("First-run fixture did not exit cleanly")
+
+        def saved():
+            # Read only this script's throwaway profile, after its process exits.
+            if set(directory.iterdir()) != {profile, palette}:
+                raise RuntimeError("Unexpected first-run files")
+            return [(file.stat().st_ino, file.stat().st_mtime_ns, file.read_bytes())
+                    for file in (profile, palette)]
+
+        russian_light()
+        key("Tab")  # the cancel button follows the checked radio
+        key("Return")
+        stop()
+        if any(directory.iterdir()):
+            raise RuntimeError("Cancelled first run persisted a draft")
+
+        proc = subprocess.Popen(command, env=initial_env)
+        russian_light()
+        first_window = wid
+        key("Return")
+        wait(lambda: window() == first_window and not wizard(), "same window after welcome", 15)
+        front(first_window)
+        wait(lambda: window_colors()[0xf3f5ef] > 4000, "ordinary light start page")
+        key("ctrl+shift+n")
+        front(wait(lambda: window(True), "private start without welcome", 15))
+        if wizard() or tool("getwindowname", wid) != "ROOTED Browser | Linux | Приватно":
+            raise RuntimeError("Private launch did not use the selected language")
+        wait(lambda: window_colors()[0x131916] > 4000, "independent dark private start page")
+        key("ctrl+shift+w")
+        wait(lambda: not window(True), "private closed")
+        front(first_window)
+        if any(directory.iterdir()):
+            raise RuntimeError("Profile was written before normal exit")
+        key("ctrl+shift+w")
+        stop()
+        initial = saved()
+        data = json.loads(initial[0][-1])
+        if (data["locale"] != "ru-RU" or data["history"] or data["bookmarks"] or
+                json.loads(initial[1][-1]) != {"schema": 1, "theme": "light", "accent": "mint"}):
+            raise RuntimeError("First-run choices did not survive ordinary exit")
+
+        proc = subprocess.Popen(command, env=initial_env)
+        front(wait(window, "automatic setup skipped for existing profile", 15))
+        wait(lambda: window_colors()[0xf3f5ef] > 4000, "reopened light start page")
+        key("ctrl+shift+w")
+        stop()
+        before = saved()
+        proc = subprocess.Popen([*command, "--welcome"], env=initial_env)
+        begin(light=True)
+        key("Up")  # draft English over the existing Russian setting
+        time.sleep(.35)
+        key("Return")
+        time.sleep(.5)
+        key("Escape")
+        stop()
+        if before != saved():
+            raise RuntimeError("Cancelled explicit setup rewrote the existing profile")
+
+        temporary = [arg for arg in command if arg != "--local-profile"]
+        proc = subprocess.Popen([*temporary, "--welcome", "--locale=en-US"], env=initial_env)
+        begin()
+        key("ctrl+shift+w")
+        stop()
+        if saved() != before or server.seen != seen:
+            raise RuntimeError("Temporary setup changed stored data or contacted the fixture")
+        # Run the ordinary explicit-locale profile contract in a second,
+        # pristine directory. It must not be interrupted by setup.
+        proc = subprocess.Popen([*command, "--locale=" + locale], env=env)
 
     def check_home():
         original = wid
@@ -1028,6 +1136,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         expect("private-next", lambda: navigate("private-next"), "surviving private window")
 
     try:
+        if first_run:
+            check_first_run()
         wid = wait(window, "shared ROOTED controls and ready IPC", 15)
         focus(wid)
         expect("one", lambda: navigate("one"), "typed navigation")
@@ -1176,6 +1286,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
         elif state.exists() or appearance.exists() or prefs.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
+        if first_run:
+            print(f"ROOTED_FIRST_RUN_PASS {locale} cancel/finish/reopen/explicit/private")
         if home_key:
             print(f"ROOTED_HOME_PASS {locale} page/omnibox/same-slot/back/private")
         if last_tab_close:
@@ -1243,7 +1355,13 @@ def main():
                         help="verify appearance in a disposable --local-profile, including a restart")
     parser.add_argument("--ui-prefs-profile", action="store_true",
                         help="verify saved scale and last-tab mode in a disposable --local-profile")
+    parser.add_argument("--first-run", action="store_true",
+                        help="verify welcome in a dedicated disposable English profile run")
     args = parser.parse_args()
+    if args.first_run and (args.locale != "en-US" or not args.local_profile or args.private_window or
+                           args.web_menu or args.main_menu or args.settings or
+                           args.ui_prefs_profile or args.design_profile):
+        parser.error("--first-run requires a dedicated --local-profile --locale=en-US run")
     if args.home and (args.private_window or args.web_menu or args.main_menu or args.settings):
         parser.error("--home requires a dedicated run")
     if args.ui_prefs_profile and (not args.local_profile or args.design_profile or args.private_window or
@@ -1283,7 +1401,7 @@ def main():
             print("Window-manager check requires xprop", file=sys.stderr)
             return 3
         if ((args.design or args.design_profile or args.ui_prefs_profile or args.live_data or
-             args.ui_scale or args.home or args.page_error or confirm)
+             args.ui_scale or args.home or args.first_run or args.page_error or confirm)
                 and not shutil.which("xwd")):
             print("Window palette test requires xwd", file=sys.stderr)
             return 3
@@ -1325,7 +1443,7 @@ def main():
                             args.private_window, args.web_menu, args.main_menu, args.settings,
                             args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
                             args.confirm_close, args.confirm_wm_close, args.last_tab_close, args.ui_prefs_profile,
-                            args.home)
+                            args.home, args.first_run)
         finally:
             server.shutdown()
             thread.join()

@@ -14,6 +14,9 @@ ROOTED Linux pilot (experimental, temporary by default)
   rooted-linux-pilot --browse         Browser window; network requests possible
   rooted-linux-pilot --browse --local-profile
       Keep settings, history and bookmarks on disk in plain text (opt-in)
+      First use without --locale offers language and theme
+  rooted-linux-pilot --browse --welcome [--local-profile]
+      Open the two-step wizard explicitly; no data import
   rooted-linux-pilot                  Offline New Tab
   rooted-linux-pilot --tabs           Offline local tabs
   rooted-linux-pilot --setup          Language and theme for this session

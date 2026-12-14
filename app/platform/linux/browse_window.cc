@@ -65,6 +65,7 @@ constexpr TabId kMenu = kPopup + 2;
 // not a tab, does not navigate the web browser and is never an opener.
 constexpr TabId kError = kPopup + 3;
 constexpr TabId kConfirm = kPopup + 4;
+constexpr TabId kWelcome = kPopup + 5;  // startup only, not a tab or overlay
 bool Overlay(TabId slot) {
   return slot == kPopup || slot == kCard || slot == kMenu || slot == kConfirm;
 }
@@ -94,7 +95,9 @@ struct Workspace {
   }
 
   const std::shared_ptr<BrowseSession> session;
-  const std::shared_ptr<const Files> files;
+  // Replaced once on the UI thread after choosing a language. Existing
+  // readers keep their own immutable snapshot; no shared buffer is edited.
+  std::shared_ptr<const Files> files;
   const std::shared_ptr<WindowLifetime> lifetime;
   const Context network;
   const Context local;
@@ -153,7 +156,10 @@ class BrowseWindow final : public CefWindowDelegate {
     return Action(key, event.windows_key_code);
   }
   bool CanClose(Window window) override;
-  void OnWindowClosing(Window) override { Stop(); }
+  void OnWindowClosing(Window) override {
+    if (!model_.stopping()) shared_->session->CancelWelcome();
+    Stop();
+  }
   void OnWindowDestroyed(Window) override;
   void OnWindowActivationChanged(Window, bool active) override {
     if (!active) {
@@ -176,6 +182,8 @@ class BrowseWindow final : public CefWindowDelegate {
     std::cerr << "ROOTED UI task was rejected\n";
     return false;
   }
+  void StartBrowser(Window window);
+  void FinishWelcome();
   void Stop();
   void Fail(const char* reason);
   void MaybeQuit();
@@ -577,6 +585,11 @@ class LocalClient final : public CommonClient, public Router::Handler {
     // Assets were prepared for the startup locale. A newly opened document
     // must also see any newer settings from its own workspace.
     if (frame && frame->IsMain() && frame->GetURL() == document_ && owner_->Owns(slot_, browser)) {
+      if (slot_ == kWelcome) {
+        owner_->ApplyUiZoom(slot_, browser);
+        owner_->views_.at(kWelcome)->RequestFocus();
+        return;
+      }
       owner_->SyncSettings(slot_);
       owner_->SyncLibrary(slot_);
       if (slot_ == kConfirm) {
@@ -591,12 +604,14 @@ class LocalClient final : public CommonClient, public Router::Handler {
   }
   void OnLoadError(Browser, Frame frame, ErrorCode error, const CefString&, const CefString&) override {
     if (!frame || !frame->IsMain() || error == ERR_ABORTED) return;
+    if (slot_ == kWelcome && !owner_->shared_->session->pending_welcome()) return;
     if (slot_ == kConfirm) owner_->ConfirmUnavailable();
     else if (slot_ == kError) owner_->ErrorUnavailable();
     else owner_->Fail("bundled document unavailable");
   }
   void OnRenderProcessTerminated(Browser browser, TerminationStatus, int, const CefString&) override {
     router_->OnRenderProcessTerminated(browser);
+    if (slot_ == kWelcome && !owner_->shared_->session->pending_welcome()) return;
     if (slot_ == kConfirm) owner_->ConfirmUnavailable();
     else if (slot_ == kError) owner_->ErrorUnavailable();
     else owner_->Fail("bundled renderer terminated");
@@ -786,6 +801,40 @@ void BrowseWindow::OnWindowCreated(Window window) {
   window_ = window;
   window_id_ = shared_->lifetime->Register(shared_->session->private_window());
   shared_->windows.insert(this);
+  if (!shared_->session->pending_welcome()) return StartBrowser(window);
+
+  // A single local view. There is no chrome, tab or paired network browser
+  // until the user finishes. No tab URL can revisit this surface.
+  window->SetTitle("ROOTED Browser | Linux | Welcome");
+  if (!window->SetToFillLayout() || !Attach(kWelcome, S::Welcome, Document(S::Welcome))) {
+    Fail("cannot attach welcome");
+    return;
+  }
+  CenterPilotWindow(window);
+  window->Show();
+  views_.at(kWelcome)->RequestFocus();
+}
+
+void BrowseWindow::FinishWelcome() {
+  if (!window_ || model_.stopping() || shared_->session->pending_welcome() ||
+      !views_.count(kWelcome)) return;
+  if (shared_->session->cancelled_welcome()) {
+    window_->Close();
+    return;
+  }
+  auto localized = std::make_shared<Files>(*shared_->files);
+  if (!SetPreparedLocale(*localized, shared_->session->locale())) {
+    Fail("cannot bind welcome language");
+    return;
+  }
+  shared_->files = std::move(localized);
+  auto view = std::move(views_.at(kWelcome));
+  views_.erase(kWelcome);
+  if (view->IsAttached()) window_->RemoveChildView(view);
+  if (window_ && !model_.stopping()) StartBrowser(window_);
+}
+
+void BrowseWindow::StartBrowser(Window window) {
   window->SetTitle("ROOTED Browser");
   CefBoxLayoutSettings settings;
   settings.horizontal = false;
@@ -810,8 +859,13 @@ void BrowseWindow::OnWindowCreated(Window window) {
     Fail("cannot attach initial browser views");
     return;
   }
-  CenterPilotWindow(window);
-  window->Show();
+  if (!window->IsVisible()) {
+    CenterPilotWindow(window);
+    window->Show();
+  } else {
+    // Preserve the window's position and size if the user moved it in setup.
+    window->Layout();
+  }
   Refresh(true);
 }
 
@@ -826,6 +880,7 @@ CloseContents BrowseWindow::ClosingContents() const {
 bool BrowseWindow::CanClose(Window window) {
   if (model_.stopping()) return true;  // teardown of a failed or closing window
   if (!window_ || !window || !window_->IsSame(window)) return false;
+  if (views_.count(kWelcome)) return true;
   const auto action = close_gate_.Request(ClosingContents());
   if (action == CloseGate::Action::Allow) return true;
   // Do not construct or destroy a child view inside a window-manager
@@ -1007,6 +1062,9 @@ void BrowseWindow::MaybeQuit() {
 
 bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
   if (!window_ || model_.stopping() || views_.count(slot)) return false;
+  if ((slot == kWelcome) != (page == S::Welcome) ||
+      shared_->session->pending_welcome() != (slot == kWelcome) ||
+      shared_->session->cancelled_welcome()) return false;
   const bool local = page != S::Web;
   if (local != (slot <= 0) ||
       (local ? url != Document(page, shared_->session->private_window()) :
@@ -1036,7 +1094,7 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
                                    scale_.Dip(360), scale_.Dip(160)));
         return true;
       }
-    } else if (slot == kStrip) {
+    } else if (slot == kStrip || slot == kWelcome) {
       window_->AddChildView(view);
     } else {
       view->SetVisible(slot == ActiveSlot());
@@ -1058,6 +1116,7 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
 }
 
 void BrowseWindow::Created(TabId slot) {
+  if (slot == kWelcome) return;
   if (slot >= 0 && !ledger_.Created(slot)) return;
   if (slot > 0) Apply(model_.Created(slot));
   if (!model_.stopping() && !Overlay(slot)) {
@@ -1109,6 +1168,8 @@ void BrowseWindow::Closed(TabId slot) {
       });
       if (!posted && out.create) model_.Failed(out.create);
     }
+  } else if (slot == kWelcome) {
+    if (!model_.stopping() && shared_->session->pending_welcome()) Fail("welcome closed unexpectedly");
   } else if (slot == kConfirm) {
     confirm_ = nullptr;
     if (!model_.stopping()) ConfirmUnavailable();
@@ -1156,7 +1217,7 @@ bool BrowseWindow::Apply(const Effects& out, const std::string& url) {
   for (auto id : out.defer_close) Retire(id);
   if (!out.create) return !out.exhausted;
   const auto id = out.create;
-  if (Overlay(-id) || -id == kError) { model_.Failed(id); return false; }
+  if (Overlay(-id) || -id == kError || -id == kWelcome) { model_.Failed(id); return false; }
   auto& page = pages_[id];
   if (!url.empty()) page.surface = LocalDocument(url);
   const bool local = page.surface != S::Web;
@@ -1181,7 +1242,7 @@ bool BrowseWindow::Open(const std::string& target, bool foreground, TabId opener
       model_.tabs().size() >= kTabLimit || !ledger_.CanCreate()) return false;
   const auto page = LocalDocument(target);
   if (page == S::Chrome || page == S::Suggestions || page == S::DownloadCard || page == S::MainMenu ||
-      page == S::PageError || page == S::CloseConfirm ||
+      page == S::PageError || page == S::CloseConfirm || page == S::Welcome ||
       (page == S::Web && !target.empty() && !HttpURL(target))) return false;
   const auto out = after ? model_.OpenAfter(after) : model_.Open(foreground, opener);
   const bool ok = out.create && Apply(out, target);
@@ -1595,6 +1656,19 @@ void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action)
 }
 
 bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& event) {
+  if (slot == kWelcome) {
+    if (!Owns(slot, browser) || !shared_->session->pending_welcome()) return true;
+    const auto action = BrowseShortcut(event);
+    if ((event.type == KEYEVENT_RAWKEYDOWN && event.windows_key_code == 0x1b) ||
+        action == Key::CloseTab || action == Key::CloseWindow) {
+      if (window_->IsActive()) {
+        shared_->session->CancelWelcome();
+        Post([self = CefRefPtr<BrowseWindow>(this)] { self->FinishWelcome(); });
+      }
+      return true;
+    }
+    return action != Key::Pass;
+  }
   if (close_gate_.pending()) {
     if (!Owns(slot, browser)) return true;
     if (event.type == KEYEVENT_RAWKEYDOWN && event.windows_key_code == 0x1b) {
@@ -1991,6 +2065,15 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   if (!CanQuery(page, Owns(slot, browser), current, persistent, frame->GetURL(), raw.length(),
                 shared_->session->private_window()))
     return std::nullopt;
+  if (slot == kWelcome || page == S::Welcome) {
+    if (slot != kWelcome || page != S::Welcome) return std::nullopt;
+    auto response = shared_->session->WelcomeQuery(raw, window_->IsActive());
+    if (response && !shared_->session->pending_welcome()) {
+      // Return the IPC acknowledgement before tearing down its sender.
+      Post([self = CefRefPtr<BrowseWindow>(this)] { self->FinishWelcome(); });
+    }
+    return response;
+  }
   const auto request = BrowseCommand(page, raw);
   if (!request) return std::nullopt;
   const auto cmd = request->GetString("cmd").ToString();

@@ -73,6 +73,10 @@ set(error_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_error.py")
 set(confirm_input "${ui_build}/ui/confirm.html")
 set(confirm_output "${CMAKE_CURRENT_BINARY_DIR}/ui/confirm.html")
 set(confirm_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_confirm.py")
+# welcome.html remains byte-identical for the standalone offline setup.
+set(first_input "${ui_build}/ui/welcome.html")
+set(first_output "${CMAKE_CURRENT_BINARY_DIR}/ui/first-run.html")
+set(first_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_first_run.py")
 add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" --check-api
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
@@ -82,16 +86,17 @@ add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -I -B "${design_tool}" "${design_input}" "${design_output}"
   COMMAND "${Python3_EXECUTABLE}" -I -B "${error_tool}" "${error_input}" "${error_output}"
   COMMAND "${Python3_EXECUTABLE}" -I -B "${confirm_tool}" "${confirm_input}" "${confirm_output}"
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${first_tool}" "${first_input}" "${first_output}"
   BYPRODUCTS ${shared_ui} ${staged_ui} "${settings_input}" "${settings_output}"
     "${design_input}" "${design_output}" "${error_input}" "${error_output}"
-    "${confirm_input}" "${confirm_output}"
+    "${confirm_input}" "${confirm_output}" "${first_output}"
   VERBATIM)
 add_dependencies(rooted-linux-pilot rooted_linux_assets)
 
 set(pilot_dir lib/rooted-linux-pilot)
 install(TARGETS rooted-linux-pilot RUNTIME DESTINATION "${pilot_dir}")
 install(FILES ${pilot_assets} "${settings_output}" "${design_output}" "${error_output}"
-  "${confirm_output}" DESTINATION "${pilot_dir}/ui")
+  "${confirm_output}" "${first_output}" DESTINATION "${pilot_dir}/ui")
 add_test(NAME linux_settings_stage
   COMMAND "${Python3_EXECUTABLE}" -I -B "${settings_tool}" --test "${settings_input}")
 add_test(NAME linux_settings_readback
@@ -112,9 +117,15 @@ add_test(NAME linux_confirm_stage
 add_test(NAME linux_confirm_readback
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_confirm_package.py"
     "${confirm_input}" "${confirm_output}")
+add_test(NAME linux_first_run_stage
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${first_tool}" --test "${first_input}")
+add_test(NAME linux_first_run_readback
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_first_run_package.py"
+    "${first_input}" "${first_output}")
 set_tests_properties(linux_settings_stage linux_settings_readback
   linux_design_stage linux_design_readback linux_error_stage linux_error_readback
-  linux_confirm_stage linux_confirm_readback PROPERTIES TIMEOUT 30)
+  linux_confirm_stage linux_confirm_readback linux_first_run_stage linux_first_run_readback
+  PROPERTIES TIMEOUT 30)
 foreach(binary IN LISTS CEF_BINARY_FILES)
   if(binary STREQUAL "chrome-sandbox")
     # No privileged helper installation or setuid bit. This build depends on

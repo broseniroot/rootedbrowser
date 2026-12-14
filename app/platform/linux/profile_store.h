@@ -26,6 +26,10 @@ class ProfileStore {
   bool Read(std::string& json, std::string& error);
   bool Write(const std::string& json, std::string& error);
 
+  // Call after all three reads, under this store's lock. Only a verified
+  // empty directory is a first run. This never creates a "wizard done" file.
+  bool Fresh() const;
+
   // The independent sidecar is optional: a failure must not block the v1
   // profile. Read the profile first, then explicitly read this file. On
   // first use, write the main state before saving an opted-in color change.

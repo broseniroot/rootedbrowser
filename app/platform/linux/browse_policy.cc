@@ -24,6 +24,7 @@ constexpr char kDesign[] = "rooted://app/design.html";
 constexpr char kSettings[] = "rooted://app/settings.html";
 constexpr char kMainMenu[] = "rooted://app/menu.html";
 constexpr char kPageError[] = "rooted://app/error.html";
+constexpr char kWelcome[] = "rooted://app/first-run.html";
 constexpr char kCloseConfirm[] = "rooted://app/confirm.html";
 constexpr char kPopup[] = "rooted://app/omnibox-popup.html";
 constexpr size_t kMaxURL = 8192;
@@ -436,6 +437,7 @@ const char* Document(Surface page, bool private_window) {
     case Surface::MainMenu: return kMainMenu;
     case Surface::PageError: return kPageError;
     case Surface::CloseConfirm: return kCloseConfirm;
+    case Surface::Welcome: return private_window ? "" : kWelcome;
     case Surface::Design: return kDesign;
     case Surface::Settings: return kSettings;
     case Surface::NewTab: return SetupSession::kHome;
@@ -451,7 +453,7 @@ Surface LocalDocument(const std::string& url) {
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
                     Surface::Bookmarks, Surface::Suggestions, Surface::Downloads,
                     Surface::DownloadCard, Surface::MainMenu, Surface::PageError, Surface::CloseConfirm,
-                    Surface::Settings, Surface::Design})
+                    Surface::Settings, Surface::Design, Surface::Welcome})
     if (url == Document(page)) return page;
   return Surface::Web;
 }
@@ -462,7 +464,7 @@ const std::vector<std::string>& BrowseFiles() {
       "inter-rooted.woff2", "omnibox-core.js", "omnibox-worker.js", "omnibox.js",
       "omnibox.css", "omnibox-popup.html", "omnibox-popup.js", "common.js",
       "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js",
-      "menu.html", "settings.html", "design.html", "error.html", "confirm.html"};
+      "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html"};
   return files;
 }
 
@@ -472,7 +474,7 @@ const char* AssetMime(Surface page, const std::string& file) {
   if (file == "browse.css" && page != Surface::Suggestions) return "text/css";
   if (file == "browse.js" && page != Surface::Suggestions) return "text/javascript";
   if ((page == Surface::Settings || page == Surface::Design || page == Surface::PageError ||
-       page == Surface::CloseConfirm) &&
+       page == Surface::CloseConfirm || page == Surface::Welcome) &&
       file == "common.js") return "text/javascript";
   if (page == Surface::NewTab && file == "greeting.js") return "text/javascript";
   if (page == Surface::Downloads || page == Surface::DownloadCard) {
@@ -527,6 +529,15 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("confirm.html"), R"(id="no" type="button" disabled>)") ||
       !Once(files.at("confirm.html"), R"(id="yes" type="button" disabled>)") ||
       !Once(files.at("confirm.html"), R"(<script src="common.js"></script>)") ||
+      !Once(files.at("first-run.html"), R"(<body data-rooted-first-run="1" class="welcome-page" data-page="welcome">)") ||
+      !Once(files.at("first-run.html"), R"(id="welcomeForm")") ||
+      !Once(files.at("first-run.html"), R"(id="welcomeChoices")") ||
+      !Once(files.at("first-run.html"), R"(id="welcomeThemes")") ||
+      !Once(files.at("first-run.html"), R"(id="welcomeNext")") ||
+      !Once(files.at("first-run.html"), R"(id="welcomeCancel" hidden>)") ||
+      !Once(files.at("first-run.html"), R"(<script src="common.js"></script>)") ||
+      files.at("first-run.html").find(R"(id="welcomeImport")") != std::string::npos ||
+      files.at("first-run.html").find(R"(src="welcome.js")") != std::string::npos ||
       !BindMainMenu(files.at("menu.html")) ||
       !Once(files.at("design.html"), R"(<body data-rooted-design-page="1" class="design-page" data-page="design">)") ||
       !Once(files.at("design.html"), R"(<script src="common.js"></script>)") ||
@@ -552,7 +563,7 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
     return false;
   for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html",
                            "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html",
-                           "error.html", "confirm.html"}) {
+                           "error.html", "confirm.html", "first-run.html"}) {
     auto& html = files.at(name);
     const std::string tag = R"(<html lang="ru")";
     const auto pos = html.find(tag);
@@ -570,6 +581,25 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
   auto& worker = files.at("omnibox-worker.js");
   worker.insert(worker.find("importScripts('omnibox-core.js');") +
                 sizeof("importScripts('omnibox-core.js');") - 1, "\nimportScripts('browse.js');");
+  return true;
+}
+
+bool SetPreparedLocale(Files& files, const std::string& locale) {
+  if (locale != "en-US" && locale != "ru-RU") return false;
+  const auto marker = [](const std::string& lang) {
+    return "<html lang=\"" + lang + "\" data-locale=\"" + lang + "\" data-rooted-browse=\"1\"";
+  };
+  const auto wanted = marker(locale);
+  const auto other = marker(locale == "en-US" ? "ru-RU" : "en-US");
+  for (const auto& name : BrowseFiles()) {
+    if (name.size() < 5 || name.compare(name.size() - 5, 5, ".html") != 0) continue;
+    const auto it = files.find(name);
+    if (it == files.end()) return false;
+    auto& html = it->second;
+    if (html.find(wanted) <= 32 && Once(html, wanted) && html.find(other) == std::string::npos) continue;
+    if (html.find(other) > 32 || !Once(html, other) || html.find(wanted) != std::string::npos) return false;
+    html.replace(html.find(other), other.size(), wanted);
+  }
   return true;
 }
 
@@ -659,6 +689,7 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
 
 bool CanQuery(Surface page, bool owned, bool current_main, bool persistent,
               const std::string& url, size_t size, bool private_window) {
+  if (page == Surface::Welcome && (private_window || size > 1024)) return false;
   return page != Surface::Web && owned && current_main && !persistent && size &&
          size <= kMaxQuery && url == Document(page, private_window);
 }
@@ -683,7 +714,7 @@ std::optional<BrowseKey> MenuShortcut(Dict d) {
 Dict BrowseCommand(Surface page, const CefString& request) {
   if (page == Surface::Web || request.empty() || request.length() > kMaxQuery) return nullptr;
   const auto raw = request.ToString();
-  if (raw.size() > kMaxQuery) return nullptr;
+  if (raw.size() > kMaxQuery || (page == Surface::Welcome && raw.size() > 1024)) return nullptr;
   auto obj = CefParseJSON(request, JSON_PARSER_RFC);
   if (!obj || obj->GetType() != VTYPE_DICTIONARY) return nullptr;
   auto d = obj->GetDictionary();
@@ -696,6 +727,16 @@ Dict BrowseCommand(Surface page, const CefString& request) {
   const auto num = [&](const char* key) {
     return d->GetType(key) == VTYPE_INT || d->GetType(key) == VTYPE_DOUBLE;
   };
+  if (page == Surface::Welcome) {
+    if (n == 1 && (cmd == "welcomeStatus" || cmd == "designGet" || cmd == "settingsData")) return d;
+    if (d->GetType("revision") != VTYPE_INT || d->GetInt("revision") < 1) return nullptr;
+    if (n == 2 && (cmd == "welcomeBack" || cmd == "welcomeCancel")) return d;
+    if (n == 3 && cmd == "welcomeNext" && str("locale", 5) &&
+        (d->GetString("locale") == "en-US" || d->GetString("locale") == "ru-RU")) return d;
+    if (n == 3 && cmd == "welcomeDone" && str("theme", 6) &&
+        ValidTheme(d->GetString("theme").ToString())) return d;
+    return nullptr;
+  }
   if (n == 1 && (cmd == "designGet" || cmd == "settingsData")) return d;
   if (page == Surface::CloseConfirm) {
     if ((cmd == "confirmPresented" || cmd == "closeYes" || cmd == "closeNo") && n == 2 &&
@@ -863,6 +904,68 @@ bool WindowLifetime::Drained(Id id) {
 
 BrowseSession::BrowseSession(std::string locale) : locale_(std::move(locale)) {}
 
+bool BrowseSession::BeginWelcome(bool requested, bool fresh, bool explicit_locale) {
+  if (private_window_ || welcome_ != Welcome::Off ||
+      (!requested && (!local_profile_ || !fresh || explicit_locale))) return false;
+  draft_locale_ = locale_;
+  welcome_ = Welcome::Language;
+  return true;
+}
+
+void BrowseSession::CancelWelcome() {
+  if (!pending_welcome()) return;
+  draft_locale_.clear();
+  welcome_ = Welcome::Cancelled;
+}
+
+std::optional<std::string> BrowseSession::WelcomeQuery(const CefString& raw, bool active) {
+  if (private_window_ || !pending_welcome()) return std::nullopt;
+  const auto d = BrowseCommand(Surface::Welcome, raw);
+  if (!d) return std::nullopt;
+  const auto cmd = d->GetString("cmd");
+  if (cmd == "designGet") return Json(Design());
+  auto out = CefDictionaryValue::Create();
+  if (cmd == "settingsData") {
+    // common.js only needs the language, not history or profile settings.
+    out->SetString("locale", draft_locale_);
+    return Json(out);
+  }
+  if (cmd != "welcomeStatus") {
+    if (!active || d->GetInt("revision") != welcome_revision_) return std::nullopt;
+    if (cmd == "welcomeCancel") {
+      CancelWelcome();
+      return "{}";
+    }
+    if (welcome_revision_ == std::numeric_limits<int>::max()) return std::nullopt;
+    if (cmd == "welcomeNext" && welcome_ == Welcome::Language) {
+      draft_locale_ = d->GetString("locale").ToString();
+      welcome_ = Welcome::Theme;
+    } else if (cmd == "welcomeBack" && welcome_ == Welcome::Theme) {
+      welcome_ = Welcome::Language;
+    } else if (cmd == "welcomeDone" && welcome_ == Welcome::Theme) {
+      const auto theme = d->GetString("theme").ToString();
+      if (theme != theme_ && design_revision_ == std::numeric_limits<int>::max()) return std::nullopt;
+      if (theme != theme_) {
+        theme_ = theme;
+        ++design_revision_;
+      }
+      locale_ = std::move(draft_locale_);
+      welcome_ = Welcome::Done;
+      return "{}";
+    } else {
+      return std::nullopt;
+    }
+    ++welcome_revision_;
+  }
+  out->SetInt("revision", welcome_revision_);
+  out->SetString("step", welcome_ == Welcome::Language ? "language" : "theme");
+  out->SetString("locale", draft_locale_);
+  out->SetString("theme", theme_);
+  out->SetBool("localProfile", local_profile_);
+  out->SetBool("localAppearance", local_appearance());
+  return Json(out);
+}
+
 std::shared_ptr<BrowseSession> BrowseSession::NewPrivateSession() const {
   // The language matches the immutable UI resources. Never seed private
   // history, bookmarks, suggestions or settings from the opener.
@@ -901,7 +1004,8 @@ bool BrowseSession::LoadProfile(const std::string& json, bool keep_locale) {
 }
 
 std::optional<std::string> BrowseSession::EncodeProfile() const {
-  if (private_window_ || !local_profile_ || (locale_ != "en-US" && locale_ != "ru-RU") ||
+  if (pending_welcome() || cancelled_welcome() || private_window_ || !local_profile_ ||
+      (locale_ != "en-US" && locale_ != "ru-RU") ||
       !engines.count(engine_)) return std::nullopt;
   auto data = CefDictionaryValue::Create();
   data->SetInt("schema", 1);
@@ -1088,7 +1192,7 @@ std::string BrowseSession::Settings(bool event) const {
 std::optional<std::string> BrowseSession::Query(Dict d, bool& changed,
                                                 const std::string& omit_from_start) {
   changed = false;
-  if (!d) return std::nullopt;
+  if (!d || pending_welcome() || cancelled_welcome()) return std::nullopt;
   auto out = CefDictionaryValue::Create();
   const auto cmd = d->GetString("cmd").ToString();
   if (cmd == "settingsData") return Settings();

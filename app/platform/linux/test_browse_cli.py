@@ -25,13 +25,14 @@ def invoke(binary, *args, code, contains=b""):
 for option in ("--setup", "--tabs", "--print-setup", "--print-newtab", "--version",
                "--smoke-test", "--expect-dpr=1", "--locale=de-DE", "--ozone-platform=auto",
                "--browse=https://example.test/", "https://example.test/", "--page-error", "--confirm-close", "--confirm-wm-close",
-               "--last-tab-close", "--ui-prefs-profile", "--home", "--no-sandbox"):
+               "--last-tab-close", "--ui-prefs-profile", "--home", "--first-run", "--welcome=import", "--no-sandbox"):
     invoke(pilot, "--browse", option, code=2)
 
 for mode in ([], ["--tabs"], ["--smoke-test"], ["--setup"], ["--print-setup"],
              ["--print-newtab"], ["--version"], ["--browse", "--tabs"],
              ["--browse", "--print-newtab"]):
     invoke(pilot, "--local-profile", *mode, code=2)
+    invoke(pilot, "--welcome", *mode, code=2)
 
 with tempfile.TemporaryDirectory(prefix="rooted-no-display-") as unavailable:
     state = Path(unavailable) / "state"
@@ -39,6 +40,8 @@ with tempfile.TemporaryDirectory(prefix="rooted-no-display-") as unavailable:
     env = dict(env, HOME=unavailable, XDG_STATE_HOME=str(state))
     for extra in ([], ["--locale=ru-RU"], ["--locale=en-US", "--ozone-platform=wayland"]):
         invoke(pilot, "--browse", "--local-profile", *extra, code=3)
+        invoke(pilot, "--browse", "--welcome", *extra, code=3)
+        invoke(pilot, "--browse", "--welcome", "--local-profile", *extra, code=3)
     if state.exists():
         raise SystemExit("Headless launch touched the local browser store")
     env = previous
@@ -65,7 +68,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     if not panel or not re.search(r"overflow-y\s*:\s*auto\s*!important\s*;", panel.group(1)):
         raise SystemExit("Short downloads popup must scroll over the shared overflow lock")
     for name in ("app.js", "common.js", "app.css", "data.html", "greeting.js", "browse.js",
-                 "browse.css", "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "downloads.js", "downloads.html", "downloads-popup.html",
+                 "browse.css", "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html", "downloads.js", "downloads.html", "downloads-popup.html",
                  "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
                  "omnibox-popup.js", "omnibox.css", "omnibox.js", "inter-rooted.woff2"):
         path = ui / name
@@ -133,6 +136,13 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("error.html", b'id="errorRetry" type="button" disabled>'),
                          ("error.html", b'id="errorCode"'),
                          ("confirm.html", b'<body data-rooted-confirm="1" class="popup" data-page="confirm">'),
+                         ("first-run.html", b'<body data-rooted-first-run="1" class="welcome-page" data-page="welcome">'),
+                         ("first-run.html", b'id="welcomeForm"'),
+                         ("first-run.html", b'id="welcomeChoices"'),
+                         ("first-run.html", b'id="welcomeThemes"'),
+                         ("first-run.html", b'id="welcomeNext"'),
+                         ("first-run.html", b'id="welcomeCancel" hidden>'),
+                         ("first-run.html", b'<script src="common.js"></script>'),
                          ("confirm.html", b'id="count"'),
                          ("confirm.html", b'id="downloadsNote" hidden>'),
                          ("confirm.html", b'id="downloads"'),
@@ -160,6 +170,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     (ui / "design.html").unlink()
     (ui / "error.html").unlink()
     (ui / "confirm.html").unlink()
+    (ui / "first-run.html").unlink()
     invoke(copy, "--tabs", code=3)
     for flag in ("--print-newtab", "--print-setup"):
         for locale in ("en-US", "ru-RU"):
@@ -177,11 +188,21 @@ if policy.exists():
         raise SystemExit("Unexpected diagnostic handler in the close or downloads popup")
     for lang in ("en-US", "ru-RU"):
         for name in ("index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "error.html", "confirm.html"):
+                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html"):
             page = invoke(policy, pilot.parent / "ui", lang, name, code=0).stdout.decode()
             if (f'data-locale="{lang}" data-rooted-browse="1"' not in page or
                     "local-tabs.js" in page or "local-page.js" in page):
                 raise SystemExit(f"Unexpected browsing template {lang}/{name}")
+            if name == "first-run.html":
+                body = page.split('<body data-rooted-first-run="1"', 1)[1]
+                if (body.count("<button ") != 4 or
+                        re.findall(r'id="welcome(Back|Next|Cancel|Retry)"', body) != ["Back", "Cancel", "Next", "Retry"] or
+                        re.findall(r'data-stage="([^"]+)"', body) != ["language", "theme"] or
+                        re.findall(r'<input type="radio" value="([^"]+)"', body) !=
+                        ["en-US", "ru-RU", "dark", "light", "system"] or
+                        "rooted://" in body or "cmd:" in body or 'id="welcomeImport"' in body or
+                        re.findall(r'<script src="([^"]+)"', page) != ["common.js", "browse.js"]):
+                    raise SystemExit("Unexpected privileges in startup UI")
             if name == "confirm.html":
                 body = page.split('<body data-rooted-confirm="1"', 1)[1]
                 if (body.count("<button ") != 2 or

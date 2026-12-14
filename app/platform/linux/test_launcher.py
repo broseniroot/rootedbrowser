@@ -36,15 +36,22 @@ with tempfile.TemporaryDirectory(prefix="ROOTED тест ") as tmp:
         raise SystemExit("Web mode missing from the launcher help")
     if b"--local-profile" not in call(link, "--help"):
         raise SystemExit("Local profile opt-in is undocumented")
+    if b"--browse --welcome" not in call(link, "--help"):
+        raise SystemExit("Browser wizard missing from the launcher help")
     for args in [("--version",), ("--print-newtab", "--locale=ru-RU"),
                  ("--print-newtab", "--locale=en-US")]:
         if call(link, *args) != call(exe, *args):
             raise SystemExit(f"Launcher altered response for {args}")
     for entry in (launcher, link):
         call(entry, "--browse", "--local-profile", expected=3)
+        call(entry, "--browse", "--welcome", expected=3)
+        call(entry, "--browse", "--welcome", "--local-profile", "--locale=ru-RU", expected=3)
     if state.exists():
         raise SystemExit("Unavailable desktop must not create a local profile")
-    for args in [("--local-profile",), ("--local-profile", "--tabs"),
+    for args in [("--welcome",), ("--welcome", "--local-profile"), ("--setup", "--welcome"),
+                 ("--tabs", "--welcome"), ("--print-setup", "--welcome"),
+                 ("--browse", "--first-run"), ("--browse", "--welcome=other"),
+                 ("--local-profile",), ("--local-profile", "--tabs"),
                  ("--browse", "--local-profile=/tmp/test"), ("--browse", "--setup"), ("--browse", "https://example.invalid"),
                  ("--browse", "--check-host"), ("--help", "--version")]:
         call(link, *args, expected=2)

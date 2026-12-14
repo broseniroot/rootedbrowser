@@ -387,6 +387,7 @@ int main(int argc, char** argv) {
   bool tabs = false;
   bool browse = false;
   bool local_profile = false;
+  bool explicit_welcome = false;
   bool explicit_locale = false;
   bool smoke = false;
   std::string expected_dpr = "0";
@@ -403,6 +404,7 @@ int main(int argc, char** argv) {
     else if (arg == "--tabs") tabs = true;
     else if (arg == "--browse") browse = true;
     else if (arg == "--local-profile") local_profile = true;
+    else if (arg == "--welcome") explicit_welcome = true;
     else if (arg == "--locale=en-US" || arg == "--locale=ru-RU") {
       locale = arg.substr(9);
       explicit_locale = true;
@@ -411,13 +413,13 @@ int main(int argc, char** argv) {
     else if (arg == "--ozone-platform=wayland") app->backend = "wayland";
     else {
       std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
-                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile] | --setup | --print-setup | "
+                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile] [--welcome] | --setup | --print-setup | "
                    "--smoke-test [--expect-dpr=1|1.5|2]]\n";
       return 2;
     }
   }
   if (print_page + print_setup + setup + smoke + tabs + browse > 1 ||
-      (local_profile && !browse) || (expected_dpr != "0" && !smoke)) return 2;
+      ((local_profile || explicit_welcome) && !browse) || (expected_dpr != "0" && !smoke)) return 2;
   if (smoke) {
     // Both strings come from exact allow-lists above. Measure, never force, desktop scale.
     smoke_script = std::string(kTest) + "('" + locale + "'," + expected_dpr + ");";
@@ -535,6 +537,10 @@ int main(int argc, char** argv) {
               << (app->browse_session->local_appearance() ? ", theme and accent" : "")
               << (app->browse_session->local_ui_prefs() ? ", UI scale and last-tab setting" : "") << '\n';
   }
+  // Offer only on a verified empty store, or when explicitly requested.
+  // A missing main file alone does not prove that this is a new profile.
+  if (browse)
+    app->browse_session->BeginWelcome(explicit_welcome, store && store->Fresh(), explicit_locale);
   // Never give CEF the store path, even in explicit local profile mode.
   char profile[] = "/tmp/rooted-linux-pilot-XXXXXX";
   if (!mkdtemp(profile)) {
@@ -557,11 +563,13 @@ int main(int argc, char** argv) {
             << app->backend << " " << locale << std::endl;
   if (CefInitialize(args, settings, app, nullptr)) {
     CefRunMessageLoop();
-    code = !opened || (smoke && !passed) ? 1 : 0;
+    const bool cancelled = browse && app->browse_session->cancelled_welcome();
+    code = (!opened && !cancelled) || (smoke && !passed) ? 1 : 0;
     // The CEF JSON APIs are only used while CEF is still available. Commit
     // after orderly shutdown, and never overwrite state on an init/UI error.
     std::optional<rooted::linux_pilot::PendingProfile> pending;
-    if (store && !code) pending.emplace(*app->browse_session);
+    if (store && !code && opened && !cancelled && !app->browse_session->pending_welcome())
+      pending.emplace(*app->browse_session);
     CefShutdown();
     if (pending && !pending->Commit(*store, std::cerr)) code = 5;
   } else {

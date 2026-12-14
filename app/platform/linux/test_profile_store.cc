@@ -296,12 +296,71 @@ bool IndependentSidecars(const fs::path& temp) {
   CHECK(Contents(colors) == light && Contents(prefs) == ask);
   return true;
 }
+
+bool FreshProfile(const fs::path& temp) {
+  const auto base = temp / "первый запуск";
+  const auto dir = base / "rooted-linux-pilot/profile-v1";
+  const auto main = dir / "state.json";
+  const auto colors = dir / "appearance-v1.json";
+  const auto prefs = dir / "ui-prefs-v1.json";
+  std::string json, error;
+  CHECK(setenv("XDG_STATE_HOME", base.c_str(), 1) == 0);
+  auto store = ProfileStore::Open(error);
+  CHECK(store && !store->Fresh());
+  CHECK(store->Read(json, error) && json.empty() && !store->Fresh());
+  CHECK(store->ReadAppearance(json, error) && json.empty() && !store->Fresh());
+  CHECK(store->ReadUiPrefs(json, error) && json.empty());
+  CHECK(store->Fresh() && store->Fresh() && fs::is_empty(dir));
+  // Canceling a new setup must be able to offer the same choices next time.
+  store.reset();
+  CHECK(fs::is_empty(dir));
+  store = ProfileStore::Open(error);
+  CHECK(store);
+  const auto absent = [&] {
+    return store->Read(json, error) && json.empty() &&
+           store->ReadUiPrefs(json, error) && json.empty() &&
+           store->ReadAppearance(json, error) && json.empty();
+  };
+  CHECK(absent() && store->Fresh());
+  CHECK(store->Read(json, error) && !store->Fresh());
+  CHECK(absent() && store->Fresh());
+  CHECK(Place(dir / ".new-stale", "unchanged") && !store->Fresh());
+  CHECK(!store->Fresh() && Contents(dir / ".new-stale") == "unchanged");
+  CHECK(fs::remove(dir / ".new-stale") && fs::create_directory(dir / "other"));
+  CHECK(!store->Fresh() && fs::remove(dir / "other"));
+  CHECK(symlink("missing", (dir / "link").c_str()) == 0 && !store->Fresh());
+  CHECK(fs::remove(dir / "link") && store->Fresh());
+  CHECK(chmod(dir.c_str(), 0755) == 0 && !store->Fresh());
+  CHECK(chmod(dir.c_str(), 0700) == 0 && store->Fresh());
+
+  for (const auto& file : {colors, prefs}) {
+    CHECK(Place(file, "{}") && !store->Fresh() && !absent() && !store->Fresh());
+    CHECK(Contents(file) == "{}" && !fs::exists(main));
+    CHECK(fs::remove(file) && !store->Fresh());
+    CHECK(absent() && store->Fresh());
+  }
+  // A zero-byte file is not a successful empty read. Any nonempty record
+  // is existing data even before the caller checks its JSON schema.
+  CHECK(Place(main, "") && !store->Fresh());
+  CHECK(!store->Read(json, error) && json.empty() && !store->Fresh());
+  CHECK(!store->Write("{}", error) && fs::file_size(main) == 0);
+  for (const auto& value : {"not JSON", R"({"schema":404})", R"({"schema":1})"}) {
+    CHECK(Place(main, value) && store->Read(json, error) && json == value);
+    CHECK(store->ReadAppearance(json, error) && store->ReadUiPrefs(json, error));
+    CHECK(!store->Fresh() && Contents(main) == value);
+  }
+  CHECK(fs::remove(main) && !store->Fresh());
+  CHECK(absent() && store->Fresh());
+  CHECK(store->Write(R"({"schema":1})", error) && !store->Fresh());
+  return true;
+}
 }  // namespace
 
 int main() {
   char temp[] = "/tmp/rooted-profile-test-XXXXXX";
   if (!mkdtemp(temp)) return 1;
-  const bool ok = Run(temp) && Sidecar(temp, false) && Sidecar(temp, true) && IndependentSidecars(temp);
+  const bool ok = Run(temp) && Sidecar(temp, false) && Sidecar(temp, true) &&
+                  IndependentSidecars(temp) && FreshProfile(temp);
   std::error_code error;
   fs::remove_all(temp, error);
   if (!ok || error) return 1;

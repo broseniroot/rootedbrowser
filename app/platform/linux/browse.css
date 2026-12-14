@@ -9,6 +9,15 @@ html[data-rooted-browse] .sidebar :is(.nav-group,[data-palette-open]),
 html[data-rooted-browse] .sidebar .nav-link:not([data-go="history"],[data-go="bookmarks"],[data-go="downloads"],[data-go="settings"],[data-go="design"]) {
   display: none !important;
 }
+/* Keep the shared first-run illustration inert and omit unsupported controls.
+   At high UI scale, keep both steps and all actions reachable by scrolling. */
+body[data-rooted-first-run] #welcomePreview :is(.w-toolbar b,[data-icon="shield"]) { display:none; }
+body[data-rooted-first-run] { overflow-y:auto !important; }
+@media (max-width:420px), (max-height:400px) {
+  body[data-rooted-first-run] #welcomeForm { min-height:0; margin-block:12px; }
+  body[data-rooted-first-run] #welcomeWizard .w-actions { flex-wrap:wrap; padding-top:12px; }
+  body[data-rooted-first-run] #welcomeWizard .w-top { gap:8px; }
+}
 /* Keep the shared error card usable at 200% on shorter displays. */
 html[data-rooted-browse] body[data-rooted-error] .error-overlay {
   align-items: safe center;

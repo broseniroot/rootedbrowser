@@ -1,5 +1,6 @@
 #include "profile_store.h"
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/random.h>
@@ -8,6 +9,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <utility>
 #include <vector>
 
@@ -161,6 +163,33 @@ bool ProfileStore::Read(std::string& json, std::string& error) {
 
 bool ProfileStore::Write(const std::string& json, std::string& error) {
   return WriteSlot(state_, json, error);
+}
+
+bool ProfileStore::Fresh() const {
+  if (!state_.ready || state_.existed || !appearance_.ready || appearance_.existed ||
+      !ui_prefs_.ready || ui_prefs_.existed || !SafeDirectory(directory_, true))
+    return false;
+
+  // A partial restore, a leftover save or an unknown file is not proof of
+  // first use. Inspect names only until the first entry; do not follow
+  // links or disturb the locked descriptor's directory offset.
+  Fd scan(openat(directory_, ".", kDirectory));
+  if (scan.Get() < 0) return false;
+  DIR* entries = fdopendir(scan.Get());
+  if (!entries) return false;
+  scan.Release();  // closedir owns the scan descriptor
+  bool empty = false;
+  for (;;) {
+    errno = 0;
+    const auto* entry = readdir(entries);
+    if (!entry) {
+      empty = errno == 0;
+      break;
+    }
+    if (std::strcmp(entry->d_name, ".") && std::strcmp(entry->d_name, "..")) break;
+  }
+  return closedir(entries) == 0 && empty && Unchanged(state_) &&
+         Unchanged(appearance_) && Unchanged(ui_prefs_);
 }
 
 bool ProfileStore::ReadAppearance(std::string& json, std::string& error) {

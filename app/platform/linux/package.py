@@ -12,7 +12,7 @@ import subprocess
 
 HERE = Path(__file__).resolve().parent
 NAME = "rooted-linux-pilot"
-RELEASE = "13"  # Packaging revision. Product version stays in app/src/version.h.
+RELEASE = "14"  # Packaging revision. Product version stays in app/src/version.h.
 APP_ID = "org.rooted.LinuxPilot"
 VERSION = re.search(r'^#define ROOTED_VERSION_STRING "([0-9.]+)"',
                     (HERE.parent.parent / "src/version.h").read_text(), re.M).group(1)
@@ -27,7 +27,7 @@ BUNDLE = {
         "ui/index.html", "ui/app.css", "ui/app.js", "ui/local-tabs.css", "ui/local-tabs.js", "ui/local-page.js",
         "ui/omnibox-core.js", "ui/browse.js", "ui/browse.css", "ui/common.js", "ui/data.html",
         "ui/downloads-popup.html", "ui/downloads.html", "ui/downloads.js", "ui/menu.html",
-        "ui/settings.html", "ui/design.html", "ui/error.html", "ui/confirm.html",
+        "ui/settings.html", "ui/design.html", "ui/error.html", "ui/confirm.html", "ui/first-run.html",
         "ui/omnibox.js", "ui/omnibox.css", "ui/omnibox-popup.js",
         "ui/omnibox-popup.html", "ui/omnibox-worker.js",
         "libcef.so", "libEGL.so",
@@ -138,6 +138,13 @@ def confirm_receipt(text):
                         {"labels.settings.cancel", "labels.index.close"})
 
 
+def first_run_receipt(text):
+    """Accept the two-step browser wizard, not the offline setup or its importer."""
+    from stage_first_run import Controls, MARKER, MOUNT, REQUIRED, verify_head
+    verify_head(text.partition(MARKER)[0])
+    return form_receipt(text, MARKER, Controls, MOUNT, set(REQUIRED))
+
+
 def form_receipt(text, marker, parser, mount_marker, required, controller=""):
     head, tag, body = text.partition(marker)
     controls, mount, tail = body.partition(mount_marker)
@@ -212,8 +219,9 @@ def check(prefix):
         design_receipt((prefix / LIB / "ui/design.html").read_text(encoding="utf-8"))
         error_receipt((prefix / LIB / "ui/error.html").read_text(encoding="utf-8"))
         confirm_receipt((prefix / LIB / "ui/confirm.html").read_text(encoding="utf-8"))
+        first_run_receipt((prefix / LIB / "ui/first-run.html").read_text(encoding="utf-8"))
     except (ValueError, KeyError) as error:
-        raise SystemExit(f"Invalid Linux settings, design, error or confirmation document: {error}") from None
+        raise SystemExit(f"Invalid Linux settings, design, error, confirmation or first-run document: {error}") from None
     for elf in [prefix / LIB / NAME, prefix / LIB / "libcef.so"]:
         with elf.open("rb") as stream:
             header = stream.read(20)

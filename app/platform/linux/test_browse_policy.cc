@@ -333,6 +333,174 @@ void Routes() {
   REQUIRE(!BrowseTarget(std::string("bad\0input", 9), "ddg"));
 }
 
+void WelcomeContract() {
+  constexpr auto page = S::Welcome;
+  constexpr char status[] = R"({"cmd":"welcomeStatus"})";
+  constexpr char next[] = R"({"cmd":"welcomeNext","locale":"ru-RU","revision":1})";
+  constexpr char back[] = R"({"cmd":"welcomeBack","revision":2})";
+  constexpr char done[] = R"({"cmd":"welcomeDone","theme":"light","revision":2})";
+  constexpr char cancel[] = R"({"cmd":"welcomeCancel","revision":1})";
+  const std::string route = "rooted://app/first-run.html";
+  REQUIRE(Document(page) == route && LocalDocument(route) == page);
+  REQUIRE(std::string(Document(page, true)).empty());
+  REQUIRE(CanQuery(page, true, true, false, route, 1024));
+  REQUIRE(!CanQuery(page, true, true, false, route, 1025));
+  REQUIRE(!CanQuery(page, true, true, false, route, 64, true));
+  REQUIRE(!CanQuery(page, true, true, false, "", 64, true));
+  for (const auto& file : BrowseFiles())
+    REQUIRE(!!AssetMime(page, file) == (file == "common.js" || file == "browse.js" ||
+              file == "browse.css" || file == "inter-rooted.woff2"));
+  for (const auto* url : {"rooted://app/first-run.html", "rooted://welcome", "rooted://first-run",
+                           "rooted://app/welcome.html", "rooted://app/first-run.html?skip=1"})
+    REQUIRE(!BrowseTarget(url, "ddg"));
+  for (const auto* cmd : {status, next, back, done, cancel}) {
+    REQUIRE(BrowseCommand(page, cmd));
+    for (const auto other : {S::Web, S::Chrome, S::NewTab, S::History, S::Bookmarks,
+                             S::Downloads, S::DownloadCard, S::Suggestions, S::MainMenu,
+                             S::Settings, S::Design, S::PageError, S::CloseConfirm})
+      REQUIRE(!BrowseCommand(other, cmd));
+  }
+  for (const auto* raw : {
+      R"({"cmd":"setSetting","k":"locale","v":"ru-RU"})",
+      R"({"cmd":"appearanceSet","k":"theme","v":"dark"})",
+      R"({"cmd":"welcomeDone","action":"skip"})",
+      R"({"cmd":"welcomeDone","revision":2,"theme":"system","action":"import"})",
+      R"({"cmd":"welcomeDone","revision":2,"theme":"auto"})",
+      R"({"cmd":"welcomeDone","revision":2,"theme":"dark","theme":"light"})",
+      R"({"cmd":"welcomeNext","revision":1,"locale":"de-DE"})",
+      R"({"cmd":"welcomeNext","revision":1,"locale":"ru-RU","locale":"en-US"})",
+      R"({"cmd":"welcomeNext","revision":1.5,"locale":"ru-RU"})",
+      R"({"cmd":"welcomeNext","revision":"1","locale":"ru-RU"})",
+      R"({"cmd":"welcomeBack","revision":0})", R"({"cmd":"welcomeCancel","revision":true})",
+      R"({"cmd":"welcomeCancel","revision":1,"revision":2})", R"({"cmd":"welcomeStatus","id":0})",
+      R"({"cmd":"historyList"})", R"({"cmd":"bookmarksList"})", R"({"cmd":"newtabData"})",
+      R"({"cmd":"newPrivateWindow"})", R"({"cmd":"welcomeTheme","theme":"light"})",
+      R"({"cmd":"import"})", R"({"cmd":"makeDefault"})", R"({"cmd":"ready"})",
+      R"({"cmd":"navigate","url":"rooted://settings"})"})
+    REQUIRE(!BrowseCommand(page, raw));
+  REQUIRE(!BrowseCommand(page, std::string(1024, ' ') + status));
+
+  for (bool profile : {false, true}) for (bool fresh : {false, true})
+    for (bool explicit_locale : {false, true}) for (bool requested : {false, true}) {
+      BrowseSession session("en-US");
+      if (profile) {
+        REQUIRE(session.LoadProfile("", explicit_locale));
+        REQUIRE(session.LoadAppearance("") && session.LoadUiPrefs(""));
+      }
+      auto isolated = session.NewPrivateSession();
+      REQUIRE(!isolated->BeginWelcome(requested, fresh, explicit_locale));
+      REQUIRE(!isolated->WelcomeQuery(status, true) && !isolated->WelcomeQuery(next, true));
+      const bool offer = requested || (profile && fresh && !explicit_locale);
+      REQUIRE(!session.WelcomeQuery(status, true));
+      REQUIRE(session.BeginWelcome(requested, fresh, explicit_locale) == offer);
+      REQUIRE(session.pending_welcome() == offer);
+      if (!offer) continue;
+      REQUIRE(!session.BeginWelcome(true, true, false));
+      REQUIRE(!session.EncodeProfile());
+      auto initial = Parse(*session.WelcomeQuery(status, false));
+      REQUIRE(initial->GetInt("revision") == 1 && initial->GetString("step") == "language");
+      REQUIRE(initial->GetBool("localProfile") == profile && initial->GetBool("localAppearance") == profile);
+      bool changed = true;
+      REQUIRE(!session.Query(BrowseCommand(S::Chrome, R"({"cmd":"settingsData"})"), changed) && !changed);
+      for (const auto* raw : {next, cancel}) REQUIRE(!session.WelcomeQuery(raw, false));
+      REQUIRE(!session.WelcomeQuery(R"({"cmd":"welcomeDone","theme":"light","revision":1})", true));
+      auto theme = Parse(*session.WelcomeQuery(next, true));
+      REQUIRE(theme->GetInt("revision") == 2 && theme->GetString("step") == "theme");
+      REQUIRE(theme->GetString("locale") == "ru-RU" && session.locale() == "en-US");
+      for (const auto* raw : {next, cancel, done, back}) REQUIRE(!session.WelcomeQuery(raw, false));
+      REQUIRE(!session.WelcomeQuery(next, true) && !session.WelcomeQuery(cancel, true));
+      REQUIRE(session.WelcomeQuery(back, true));
+      REQUIRE(!session.WelcomeQuery(done, true) && !session.WelcomeQuery(back, true));
+      REQUIRE(session.WelcomeQuery(R"({"cmd":"welcomeNext","revision":3,"locale":"ru-RU"})", true));
+      REQUIRE(!session.WelcomeQuery(done, true));
+      REQUIRE(session.WelcomeQuery(R"({"cmd":"welcomeDone","revision":4,"theme":"system"})", true));
+      REQUIRE(!session.pending_welcome() && !session.cancelled_welcome());
+      REQUIRE(session.locale() == "ru-RU" && session.theme() == "system");
+      REQUIRE(!!session.EncodeProfile() == profile && !!session.EncodeAppearance() == profile);
+      REQUIRE(isolated->locale() == "en-US" && isolated->theme() == "dark");
+      auto child = session.NewPrivateSession();
+      REQUIRE(child->locale() == "ru-RU" && child->theme() == "dark");
+      REQUIRE(!child->BeginWelcome(true, true, true) && !child->EncodeProfile());
+      session.CancelWelcome();
+      REQUIRE(!session.cancelled_welcome() && !session.BeginWelcome(true, true, true));
+      for (const auto* cmd : {status, next, back, done, cancel}) REQUIRE(!session.WelcomeQuery(cmd, true));
+    }
+
+  for (const auto* locale : {"en-US", "ru-RU"})
+    for (const auto* theme : {"light", "system", "dark"}) {
+      BrowseSession saved("en-US");
+      REQUIRE(saved.LoadProfile("", false));
+      saved.Visit("https://sample.test/old", "History", 101);
+      Ask(saved, S::Chrome, R"({"cmd":"bookmarkToggle","url":"https://sample.test/star","title":"Private data"})", true);
+      REQUIRE(saved.LoadUiPrefs(R"({"schema":1,"uiScale":"175","lastTabClose":"keep"})"));
+      REQUIRE(saved.LoadAppearance(R"({"schema":1,"theme":"light","accent":"ice"})"));
+      REQUIRE(saved.BeginWelcome(true, false, false));
+      for (const auto* raw : {status, R"({"cmd":"designGet"})", R"({"cmd":"settingsData"})"}) {
+        auto json = saved.WelcomeQuery(raw, false);
+        REQUIRE(json && json->find("sample.test") == std::string::npos &&
+                json->find("Private data") == std::string::npos && json->find("search") == std::string::npos &&
+                json->find("uiScale") == std::string::npos && json->find("lastTabClose") == std::string::npos);
+      }
+      REQUIRE(saved.WelcomeQuery(std::string(R"({"cmd":"welcomeNext","revision":1,"locale":")") + locale + "\"}", true));
+      REQUIRE(saved.WelcomeQuery(std::string(R"({"cmd":"welcomeDone","revision":2,"theme":")") + theme + "\"}", true));
+      REQUIRE(saved.locale() == locale && saved.theme() == theme && saved.accent() == "ice");
+      REQUIRE(saved.ui_scale() == "175" && saved.last_tab_close() == LastTab::Keep && !saved.EncodeUiPrefs());
+      REQUIRE(saved.Starred("https://sample.test/star") && saved.EncodeProfile()->find("sample.test/old") != std::string::npos);
+    }
+}
+
+void WelcomeRoundTrip() {
+  namespace fs = std::filesystem;
+  char base[] = "/tmp/rooted-test-first-XXXXXX";
+  REQUIRE(mkdtemp(base));
+  const fs::path path = fs::path(base) / "state";
+  REQUIRE(setenv("HOME", base, 1) == 0 && setenv("XDG_STATE_HOME", path.c_str(), 1) == 0);
+  const auto dir = path / "rooted-linux-pilot/profile-v1";
+  std::string error, raw, colours, prefs, original, palette;
+  for (int turn = 0; turn < 6; ++turn) {
+    const bool fresh = turn < 3;
+    auto store = ProfileStore::Open(error);
+    BrowseSession session("en-US");
+    REQUIRE(store && store->Read(raw, error) && session.LoadProfile(raw, false));
+    REQUIRE(store->ReadAppearance(colours, error) && session.LoadAppearance(colours));
+    REQUIRE(store->ReadUiPrefs(prefs, error) && session.LoadUiPrefs(prefs));
+    REQUIRE(store->Fresh() == fresh && prefs.empty());
+    if (!fresh) {
+      REQUIRE(raw == original && colours == palette);
+      REQUIRE(session.locale() == "ru-RU" && session.theme() == "light");
+      REQUIRE(!session.BeginWelcome(false, store->Fresh(), false));
+      if (turn == 5) break;
+    }
+    REQUIRE(session.BeginWelcome(!fresh, store->Fresh(), false));
+    std::ostringstream errors;
+    if (turn == 2) {
+      REQUIRE(session.WelcomeQuery(R"({"cmd":"welcomeNext","revision":1,"locale":"ru-RU"})", true));
+      REQUIRE(session.WelcomeQuery(R"({"cmd":"welcomeDone","revision":2,"theme":"light"})", true));
+      REQUIRE(fs::is_empty(dir));
+      original = *session.EncodeProfile();
+      palette = *session.EncodeAppearance();
+      REQUIRE(PendingProfile(session).Commit(*store, errors) && errors.str().empty());
+      REQUIRE(!fs::exists(dir / "ui-prefs-v1.json"));
+      continue;
+    }
+    if (turn == 0 || turn == 3) {
+      REQUIRE(session.WelcomeQuery(R"({"cmd":"welcomeCancel","revision":1})", true));
+    } else {
+      REQUIRE(session.WelcomeQuery(R"({"cmd":"welcomeNext","revision":1,"locale":"en-US"})", true));
+      session.CancelWelcome();  // closing the window on the theme step
+    }
+    REQUIRE(session.cancelled_welcome() && !session.pending_welcome());
+    REQUIRE(session.locale() == (fresh ? "en-US" : "ru-RU") && !session.appearance_changed());
+    REQUIRE(!session.EncodeProfile() && !session.EncodeUiPrefs() && !session.EncodeAppearance());
+    REQUIRE(!session.WelcomeQuery(R"({"cmd":"welcomeDone","revision":2,"theme":"light"})", true));
+    // Even an accidental commit attempt cannot create or rewrite a profile.
+    REQUIRE(!PendingProfile(session).Commit(*store, errors) && !errors.str().empty());
+    REQUIRE(fs::is_empty(dir) == fresh);
+  }
+  fs::remove_all(base);
+  std::cout << "PASS first run: cancellation is write-free, completion reopens without a marker\n";
+}
+
 void Confirmation() {
   constexpr auto page = S::CloseConfirm;
   REQUIRE(std::string(Document(page)) == "rooted://app/confirm.html");
@@ -661,7 +829,7 @@ void Isolation() {
   REQUIRE(!HasOfflineViewInfo(CefDictionaryValue::Create()));
   REQUIRE(HasOfflineViewInfo(OfflineViewInfo()));
   for (const auto page : {S::Chrome, S::NewTab, S::Suggestions, S::History, S::Bookmarks, S::Settings,
-                          S::PageError, S::CloseConfirm}) {
+                          S::PageError, S::CloseConfirm, S::Welcome}) {
     REQUIRE(LocalDocument(Document(page)) == page);
     REQUIRE(CanQuery(page, true, true, false, Document(page), 64));
     REQUIRE(!CanQuery(page, false, true, false, Document(page), 64));
@@ -2091,6 +2259,15 @@ int main(int argc, char** argv) {
       files[name] = std::string(std::istreambuf_iterator<char>(in), {});
     }
     if (!PrepareBrowseFiles(files, argv[2]) || !files.count(argv[3])) return 2;
+    if (std::string(argv[3]) == "first-run.html") {
+      auto copy = files;
+      const bool ru = std::string(argv[2]) == "ru-RU";
+      REQUIRE(!SetPreparedLocale(copy, "bad"));
+      REQUIRE(SetPreparedLocale(copy, ru ? "en-US" : "ru-RU"));
+      REQUIRE(copy != files && SetPreparedLocale(copy, argv[2]) && copy == files);
+      copy.at("index.html").clear();
+      REQUIRE(!SetPreparedLocale(copy, argv[2]));
+    }
     std::cout << files.at(argv[3]);
     return 0;
   }
@@ -2103,6 +2280,8 @@ int main(int argc, char** argv) {
   InterfaceScale();
   LastTabSettings();
   HomeNavigation();
+  WelcomeContract();
+  WelcomeRoundTrip();
   NetworkErrors();
   Confirmation();
   Appearance();

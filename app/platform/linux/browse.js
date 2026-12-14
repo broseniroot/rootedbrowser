@@ -30,6 +30,133 @@
   const byId = id => document.getElementById(id);
   const input = byId("omnibox");
   const warn = () => tr("Use a web address or a search phrase", "Введите адрес сайта или поисковый запрос");
+  if (document.body.dataset.rootedFirstRun === "1") {
+    // This is a startup-only client. Do not run the regular tab controller or
+    // save individual settings during a preview. Reuse the two Windows steps,
+    // design engine, sample UI and catalogue without offering an import.
+    const root = byId("welcomeWizard"), form = byId("welcomeForm");
+    const choices = byId("welcomeChoices"), themes = byId("welcomeThemes");
+    const progress = byId("welcomeProgress"), error = byId("welcomeError");
+    const back = byId("welcomeBack"), cancel = byId("welcomeCancel");
+    const next = byId("welcomeNext"), retry = byId("welcomeRetry");
+    const i18n = window.RootedI18n, design = window.RootedDesign;
+    const t = key => i18n.t("welcome." + key);
+    let state, original, busy = false;
+    function sample() {
+      const preview = byId("welcomePreview");
+      const locale = form.elements.locale.value;
+      preview.lang = locale;
+      for (const node of preview.querySelectorAll("[data-sample]"))
+        node.textContent = i18n.tFor(locale, "welcome.sample." + node.dataset.sample);
+      const now = new Date(), hour = now.getHours();
+      const period = hour >= 5 && hour < 12 ? "Morning" : hour >= 12 && hour < 18
+        ? "Afternoon" : hour >= 18 && hour < 23 ? "Evening" : "Night";
+      byId("welcomeGreeting").textContent = i18n.tFor(locale, "common.good" + period) + ".";
+      byId("welcomeDate").textContent = now.toLocaleDateString(locale,
+        {weekday: "long", month: "long", day: "numeric"}) + "  ·  " +
+        now.toLocaleTimeString(locale, {hour: "2-digit", minute: "2-digit"});
+    }
+    function show(result) {
+      if (!Number.isSafeInteger(result?.revision) || result.revision < 1 ||
+          !["language", "theme"].includes(result.step) ||
+          !["en-US", "ru-RU"].includes(result.locale) ||
+          !["dark", "light", "system"].includes(result.theme) ||
+          typeof result.localProfile !== "boolean" || typeof result.localAppearance !== "boolean")
+        throw new Error("Welcome is unavailable");
+      const language = result.step === "language";
+      if (i18n.locale !== result.locale) i18n.setLocale(result.locale);
+      design.preview(original);
+      root.dataset.step = result.step;
+      document.title = t("title");
+      progress.setAttribute("aria-label", t("progress"));
+      for (const item of root.querySelectorAll("[data-stage]")) {
+        item.setAttribute("aria-label", t(item.dataset.stage));
+        if (item.dataset.stage === result.step) item.setAttribute("aria-current", "step");
+        else item.removeAttribute("aria-current");
+      }
+      for (const item of root.querySelectorAll("[data-w]")) item.textContent = t(item.dataset.w);
+      byId("welcomeTitle").textContent = t(result.step);
+      const saved = language ? result.localProfile : result.localAppearance;
+      byId("welcomeHint").textContent = t((saved ? "" : "session.") + result.step + "Hint") +
+        (!saved && !language ? tr(" This theme is for this session only.", " Тема действует только в этом сеансе.") : "");
+      cancel.textContent = i18n.t("common.cancel");
+      next.querySelector("[data-w]").textContent = t(language ? "next" : "start");
+      form.elements.locale.value = result.locale;
+      form.elements.theme.value = result.theme;
+      sample();
+      choices.hidden = !language;
+      back.hidden = themes.hidden = language;
+      next.hidden = progress.hidden = cancel.hidden = false;
+      error.hidden = retry.hidden = true;
+      state = result;
+    }
+    async function run(cmd, fields = {}) {
+      if (busy || (!state && cmd !== "welcomeStatus")) return;
+      busy = true;
+      root.setAttribute("aria-busy", "true");
+      error.hidden = true;
+      for (const control of form.elements) control.disabled = true;
+      let focus;
+      try {
+        const request = cmd === "welcomeStatus" ? {cmd} : {cmd, revision: state.revision, ...fields};
+        const result = await R.json(request);
+        // Finish in native code, after the IPC acknowledgement. Never issue
+        // a second command from this renderer, even if the key is held down.
+        if (cmd === "welcomeDone" || cmd === "welcomeCancel") return;
+        if (!design.loaded()) await design.load();
+        original ||= design.get();
+        show(result);
+        focus = (choices.hidden ? themes : choices).querySelector("input:checked");
+      } catch {
+        // The reply could have been lost *after* a draft step committed.
+        // Resynchronise on retry instead of replaying a stale action.
+        error.textContent = t(state ? "error" : "loadError");
+        retry.textContent = t("retry");
+        if (!state) byId("welcomeTitle").textContent = t("title");
+        next.hidden = back.hidden = true;
+        retry.hidden = error.hidden = false;
+        focus = retry;
+      }
+      for (const control of form.elements) control.disabled = false;
+      root.removeAttribute("aria-busy");
+      busy = false;
+      focus?.focus();
+    }
+    choices.onchange = () => { if (!busy && state?.step === "language") sample(); };
+    themes.onchange = () => {
+      if (busy || state?.step !== "theme") return;
+      design.preview({...original, appearance: {...original.appearance, theme: form.elements.theme.value}});
+    };
+    function advance(event) {
+      if (!event.isTrusted || busy || next.hidden) return;
+      if (state?.step === "language") run("welcomeNext", {locale: form.elements.locale.value});
+      else if (state?.step === "theme") run("welcomeDone", {theme: form.elements.theme.value});
+    }
+    // A double click on Continue must not also submit the next step.
+    form.addEventListener("click", event => {
+      if (event.detail > 1 && event.target.closest("button")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, true);
+    form.addEventListener("keydown", event => {
+      if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+      } else if (event.key === "Enter" && event.target.type === "radio" && !event.isComposing) {
+        event.preventDefault();
+        advance(event);
+      }
+    });
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (event.submitter === next) advance(event);
+    };
+    retry.onclick = e => { if (e.isTrusted && !retry.hidden) run("welcomeStatus"); };
+    cancel.onclick = e => { if (e.isTrusted && !cancel.hidden) run("welcomeCancel"); };
+    back.onclick = e => { if (e.isTrusted && !back.hidden) run("welcomeBack"); };
+    run("welcomeStatus");
+    return;
+  }
   if (document.body.dataset.rootedConfirm === "1") {
     const card = document.querySelector(".popup-body");
     const title = document.querySelector(".popup-copy h1");

@@ -464,6 +464,102 @@ for (const reason of ["escape","blur","pointercancel","lostpointercapture","outs
 }
 console.log("PASS shared strip click/target, both directions, skipped slots and six drag cancellation paths");
 
+// A first run is one local view, not a normal tab or a settings page.
+// Exercise form events against delayed replies without a native window.
+for (const lang of ["en-US", "ru-RU"]) for (const persistent of [false, true]) {
+  const other = lang === "en-US" ? "ru-RU" : "en-US";
+  const calls = [], responses = [], preview = [], elements = [];
+  const nodes = Object.fromEntries(["Wizard", "Form", "Choices", "Themes", "Next", "Back",
+    "Cancel", "Retry", "Progress", "Preview", "Greeting", "Date", "Error", "Title", "Hint"].map(id => [
+    "welcome" + id, {hidden: true, dataset: {}, textContent: "",
+      setAttribute(k,v) { this[k] = v; }, removeAttribute(k) { delete this[k]; },
+      querySelectorAll: () => [], querySelector() { return this; },
+      addEventListener(k,v) { this[k] = v; },
+      focus() { if (!this.disabled) document.activeElement = this; }}
+  ]));
+  const {welcomeForm: form, welcomeNext: next, welcomeBack: back, welcomeCancel: cancel,
+    welcomeRetry: retry, welcomeChoices: choices, welcomeThemes: themes, welcomeError: error} = nodes;
+  elements.push(choices, themes, cancel, next, back, retry);
+  form.elements = Object.assign(elements, {locale: {value:lang}, theme: {value:"dark"}});
+  const document = {documentElement:{dataset:{rootedBrowse:"1"},lang},
+    body:{dataset:{rootedFirstRun:"1"}}, getElementById:k=>nodes[k]};
+  const R = {json(query) {
+    calls.push(JSON.parse(JSON.stringify(query)));
+    const answer = deferred();
+    responses.push(answer);
+    return answer.promise;
+  }};
+  const i18n = {locale:lang, t:k=>k, tFor:(l,k)=>l+k,
+    setLocale(l) { this.locale = document.documentElement.lang = l; }};
+  const design = {loaded:()=>true, get:()=>({appearance:{theme:preview.at(-1) || "dark",accent:"ice"}}),
+    preview(d) { assert.equal(d.appearance.accent,"ice"); preview.push(d.appearance.theme); }};
+  vm.runInContext(files["browse.js"], vm.createContext({document,
+    window:{RootedUI:R,RootedI18n:i18n,RootedDesign:design}}));
+  const event = {isTrusted:true,submitter:next,preventDefault(){this.prevented=true;}};
+  const reply = async value => { responses.shift().resolve(value); await tick(); };
+  const state = {step:"language",locale:lang,theme:"dark",revision:1,
+    localProfile:persistent,localAppearance:false};
+  assert.deepEqual(calls,[{cmd:"welcomeStatus"}]);
+  await reply({...state,locale:"unknown"});
+  assert.ok(!error.hidden && !retry.hidden && next.hidden);
+  retry.onclick(event);
+  retry.onclick(event);
+  assert.equal(calls.length,2);
+  await reply(state);
+  assert.equal(document.activeElement,choices);
+  assert.ok(!cancel.hidden && !next.hidden && back.hidden && themes.hidden && !choices.hidden);
+  const fake={...event,isTrusted:false};
+  form.onsubmit(fake);
+  cancel.onclick(fake);
+  assert.ok(fake.prevented && calls.length===2);
+  const repeated={...event,key:"Enter",target:{type:"radio"},repeat:true};
+  form.keydown(repeated);
+  assert.ok(repeated.prevented && calls.length===2);
+  const dbl={...event,detail:2,target:{closest:()=>next},stopPropagation(){this.stopped=true;}};
+  form.click(dbl);
+  assert.ok(dbl.prevented && dbl.stopped);
+  elements.locale.value=other;
+  choices.onchange();
+  assert.equal(nodes.welcomePreview.lang,other);
+  assert.equal(document.documentElement.lang,lang);
+  form.keydown({...repeated,repeat:false});
+  form.onsubmit(event);
+  cancel.onclick(event);
+  assert.ok(calls.length===3 && next.disabled && cancel.disabled);
+  assert.deepEqual(calls.at(-1),{cmd:"welcomeNext",locale:other,revision:1});
+  // A delayed or lost acknowledgement can leave native state ahead. Retry
+  // reads the current step, never replays a mutation or guesses a revision.
+  responses.shift().reject(new Error("lost reply"));
+  await tick();
+  assert.ok(!error.hidden && !retry.hidden && next.hidden);
+  retry.onclick(event);
+  assert.deepEqual(calls.at(-1),{cmd:"welcomeStatus"});
+  await reply({...state,step:"theme",revision:2,locale:other});
+  assert.equal(document.activeElement,themes);
+  assert.equal(document.documentElement.lang,other);
+  assert.match(nodes.welcomeHint.textContent,/session only|этом сеансе/);
+  elements.theme.value="light";
+  themes.onchange();
+  assert.equal(preview.at(-1),"light");
+  back.onclick(event);
+  assert.deepEqual(calls.at(-1),{cmd:"welcomeBack",revision:2});
+  await reply({...state,revision:3,locale:other});
+  assert.equal(preview.at(-1),"dark");
+  form.onsubmit(event);
+  await reply({...state,step:"theme",revision:4,locale:other});
+  elements.theme.value="system";
+  themes.onchange();
+  if (persistent) form.onsubmit(event); else cancel.onclick(event);
+  assert.deepEqual(calls.at(-1),persistent ? {cmd:"welcomeDone",theme:"system",revision:4}
+                                           : {cmd:"welcomeCancel",revision:4});
+  await reply({});
+  form.onsubmit(event);
+  cancel.onclick(event);
+  assert.equal(calls.length,7);
+  assert.ok(next.disabled && cancel.disabled && !responses.length);
+}
+console.log("PASS first run: EN/RU, preview, back, retry, duplicate submit, cancellation and finish");
+
 // The close prompt starts inert. A delayed acknowledgment for the previous
 // snapshot must never activate a question with different consequences.
 for (const locale of ["en-US", "ru-RU"]) {

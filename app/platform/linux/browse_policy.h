@@ -16,7 +16,7 @@ namespace rooted::linux_pilot {
 // No page value is inferred from the command payload.
 enum class Surface {
   Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu, Settings, Design,
-  PageError, CloseConfirm
+  PageError, CloseConfirm, Welcome
 };
 enum class LibraryChange { History, Bookmarks };
 // Re-read through the ordinary page-specific query gate. No records or URLs
@@ -33,6 +33,9 @@ const char* AssetMime(Surface surface, const std::string& file);
 const std::vector<std::string>& BrowseFiles();
 // Validate the actual generated templates and bind only the in-memory copy.
 bool PrepareBrowseFiles(Files& files, const std::string& locale);
+// Change the initial language in an isolated copy of the validated bundle.
+// No file is reopened after the user finishes the welcome wizard.
+bool SetPreparedLocale(Files& files, const std::string& locale);
 std::string SafeTitle(const CefString& title);
 std::optional<std::string> HttpURL(const std::string& input);
 // A prebuilt search URL must still match the confirmed session provider
@@ -106,6 +109,13 @@ class BrowseSession {
   BrowseSession(BrowseSession&&) = default;
   BrowseSession& operator=(BrowseSession&&) = default;
   std::shared_ptr<BrowseSession> NewPrivateSession() const;
+  // Startup gate only. Never allow any tab, site or private workspace to
+  // create this surface. The draft isn't a settings or profile transaction.
+  bool BeginWelcome(bool requested, bool fresh, bool explicit_locale);
+  bool pending_welcome() const { return welcome_ == Welcome::Language || welcome_ == Welcome::Theme; }
+  bool cancelled_welcome() const { return welcome_ == Welcome::Cancelled; }
+  void CancelWelcome();
+  std::optional<std::string> WelcomeQuery(const CefString& raw, bool active);
   bool private_window() const { return private_window_; }
   const std::string& locale() const { return locale_; }
   const std::string& engine() const { return engine_; }
@@ -147,6 +157,10 @@ class BrowseSession {
                                    const std::string& omit_from_start = {});
 
  private:
+  enum class Welcome { Off, Language, Theme, Done, Cancelled };
+  Welcome welcome_ = Welcome::Off;
+  int welcome_revision_ = 1;
+  std::string draft_locale_;
   Dict Design() const;
   std::string initial_theme_, initial_accent_;
   std::string theme_ = "dark";
