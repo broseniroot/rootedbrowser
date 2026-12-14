@@ -9,17 +9,23 @@ const output=process.env.ROOTED_TEST_OUTPUT||'/tmp/rooted-download-tests';await 
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});const results=[];
 async function test(name,run){try{await run();results.push({name,ok:true});console.log('PASS',name)}catch(e){results.push({name,ok:false,error:e.stack});console.log('FAIL',name,e.message)}}
 const start={id:1,name:'fixture.zip',path:'C:\\Downloads\\fixture.zip',state:'progress',percent:20,received:200,total:1000,speed:100,remaining:8};
-async function fixture(popup,{delayed=false,saved=[],live=[start],removeResult={removed:true}}={}){
+async function fixture(popup,{delayed=false,manualIcons=false,saved=[],live=[start],removeResult={removed:true}}={}){
  const context=await browser.newContext({viewport:{width:popup?460:1100,height:760}});
  await context.route('**/*',async route=>{const file=new URL(route.request().url()).pathname.slice(1)||'downloads.html';try{let body=await fs.readFile(path.join(app,'ui',file));if(file.endsWith('.html'))body=Buffer.from(body.toString().replaceAll('rooted://app/downloads.js','/downloads.js'));await route.fulfill({body,contentType:file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'})}catch{await route.fulfill({status:404,body:''})}});
- await context.addInitScript(({delayed,saved,live,removeResult})=>{
-  window.calls=[];window.downloadRequests=[];window.snapshot={d:saved,live};
+ await context.addInitScript(({delayed,manualIcons,saved,live,removeResult})=>{
+  window.calls=[];window.downloadRequests=[];window.iconRequests=[];
+  window.finishIcon=(index,tag='ok')=>{
+   const q=iconRequests[index];
+   if(tag==='error')q.onFailure(-1,'fixture');
+   else q.onSuccess(JSON.stringify({icon:tag?'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==#'+tag:''}));
+  };window.snapshot={d:saved,live};
   window.cefQuery=q=>{const d=JSON.parse(q.request);calls.push(d);if(d.cmd==='downloadsList'&&delayed){downloadRequests.push(q);return}
+   if(d.cmd==='downloadIcon'&&manualIcons){iconRequests.push(q);return}
    let result=d.cmd==='downloadsList'?snapshot:d.cmd==='downloadRemove'?removeResult:{};
    if(d.cmd==='settingsData')result={motion:'none',theme:'dark',accent:'mint'};
    queueMicrotask(()=>q.onSuccess?.(JSON.stringify(result)));
   };
- },{delayed,saved,live,removeResult});
+ },{delayed,manualIcons,saved,live,removeResult});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('https://downloads.test/'+(popup?'downloads-popup.html':'downloads.html'));
  await page.waitForFunction(()=>calls.some(d=>d.cmd==='downloadsList'));
  const emit=async d=>{await page.evaluate(d=>dispatchEvent(new CustomEvent('rooted-native',{detail:{type:'download',...d}})),d);await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))};
@@ -51,6 +57,81 @@ await test('Page: empty search, first download and clear under a filter',async()
 });
 for(const popup of [false,true]){
  const prefix=popup?'Popup: ':'Page: ';
+ await test(prefix+'a cold ZIP batch shares one request; progress, focus and cache survive',async()=>{
+  const live=Array.from({length:30},(_,i)=>({...start,id:i+1,name:i+'.'+(i%2?'ZIP':'zip')}));
+  const f=await fixture(popup,{manualIcons:true,live});try{
+   const p=f.page;await p.waitForFunction(()=>document.querySelectorAll('progress').length===30);
+   assert.equal(await p.evaluate(()=>iconRequests.length),1);
+   const pause=p.locator('[data-download-id="1"] button[aria-label="Пауза"]');
+   await pause.focus();await f.emit({...live[0],percent:61});
+   assert.equal(await p.evaluate(()=>iconRequests.length),1);
+   await p.evaluate(()=>finishIcon(0));
+   assert.equal(await p.locator('.file img').count(),30);
+   assert.equal(await pause.evaluate(b=>b===document.activeElement),true);
+   await f.emit({...live[0],id:31,name:'warm.zip'});
+   assert.equal(await p.locator('.file img').count(),31);
+   assert.equal(await p.evaluate(()=>iconRequests.length),1);
+   await pause.click();
+   assert.equal(await p.evaluate(()=>calls.filter(d=>d.cmd==='downloadControl'&&d.action==='pause'&&d.id===1).length),1);
+   assert.deepEqual(f.errors,[]);
+  }finally{await f.close()}
+ });
+ await test(prefix+'per-file icons are independent, including rename and late reply',async()=>{
+  const live=['a.exe','b.exe','a.ICO','b.ico','a.lnk','b.lnk'].map((name,i)=>({id:i+1,name,path:'C:\\Test\\'+name,state:'completed'}));
+  const f=await fixture(popup,{manualIcons:true,live});try{
+   const p=f.page;await p.waitForSelector('[data-download-id]');
+   assert.equal(await p.evaluate(()=>iconRequests.length),6);
+   const row=p.locator('[data-download-id="1"]'),img=row.locator('.file img');
+   await f.emit({...live[0],path:'C:\\New\\a.exe'});
+   assert.equal(await p.evaluate(()=>iconRequests.length),7);
+   await p.evaluate(()=>{finishIcon(6,'new');for(let i=0;i<6;i++)finishIcon(i,String(6-i))});
+   assert.match(await img.getAttribute('src'),/#new$/);
+   for(let id=2;id<=6;id++)assert.ok((await p.locator('[data-download-id="'+id+'"] .file img').getAttribute('src')).endsWith('#'+id));
+   await f.emit({id:1,name:'a.txt',path:'C:\\New\\a.txt',state:'completed'});
+   assert.equal(await img.count(),0);
+   await p.evaluate(()=>finishIcon(7,'txt'));assert.match(await img.getAttribute('src'),/#txt$/);
+   assert.deepEqual(f.errors,[]);
+  }finally{await f.close()}
+ });
+ await test(prefix+'a removed row ignores the reply without dropping its peers',async()=>{
+  const live=[1,2].map(id=>({id,name:id+'.zip',state:'completed'}));
+  const f=await fixture(popup,{manualIcons:true,live});try{
+   const p=f.page;await p.waitForSelector('[data-download-id="2"]');
+   await p.evaluate(()=>window.removedRow=document.querySelector('[data-download-id="2"]'));
+   await p.locator('[data-download-id="2"] button[aria-label="Убрать"]').click();
+   await p.waitForFunction(()=>!removedRow.isConnected);
+   await p.evaluate(()=>finishIcon(0));assert.equal(await p.evaluate(()=>!!removedRow.querySelector('.file img')),false);
+   assert.equal(await p.locator('[data-download-id="1"] .file img').count(),1);
+   assert.deepEqual(f.errors,[]);
+  }finally{await f.close()}
+ });
+ await test(prefix+'failed and empty icon responses can retry without flooding the bridge',async()=>{
+  const f=await fixture(popup,{manualIcons:true});try{
+   const p=f.page;await p.waitForSelector('progress');
+   await p.evaluate(()=>{window.iconClock=Date.now();Date.now=()=>iconClock});
+   for(const [index,tag] of ['error',''].entries()){
+    await p.evaluate(([i,t])=>finishIcon(i,t),[index,tag]);
+    await f.emit(start);assert.equal(await p.evaluate(()=>iconRequests.length),index+1);
+    await p.evaluate(()=>{iconClock+=2000});
+    await f.emit(start);assert.equal(await p.evaluate(()=>iconRequests.length),index+2);
+   }
+   await p.evaluate(()=>finishIcon(2));assert.equal(await p.locator('.file img').count(),1);
+   assert.deepEqual(f.errors,[]);
+  }finally{await f.close()}
+ });
+ await test(prefix+'the icon cache evicts its oldest entry past 256 keys',async()=>{
+  const live=Array.from({length:257},(_,i)=>({id:i+1,name:i+'.ico',state:'progress'}));
+  const f=await fixture(popup,{manualIcons:true,live});try{
+   const p=f.page;await p.waitForSelector('progress');assert.equal(await p.evaluate(()=>iconRequests.length),257);
+   await p.evaluate(()=>{for(let i=0;i<257;i++)finishIcon(i);snapshot.live=[]});
+   await f.emit({});await p.waitForSelector('[data-empty]');
+   await f.emit(live[0]);assert.equal(await p.evaluate(()=>iconRequests.length),257); // newest cached
+   await f.emit(live.at(-1));assert.equal(await p.evaluate(()=>iconRequests.length),258);
+   assert.equal(await p.evaluate(()=>calls.filter(c=>c.cmd==='downloadIcon').at(-1).id),257);
+   await p.evaluate(()=>finishIcon(257));assert.equal(await p.locator('.file img').count(),2);
+   assert.deepEqual(f.errors,[]);
+  }finally{await f.close()}
+ });
  await test(prefix+'progress retains button identity, focus and working pause',async()=>{
   const f=await fixture(popup);try{
    const pause=f.page.getByRole('button',{name:'Пауза',exact:true});await pause.waitFor();await pause.focus();await f.page.evaluate(()=>window.originalPause=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||b.textContent)==='Пауза'));
