@@ -1,7 +1,6 @@
 name: checks
 
-# Linux-side gates for every push and pull request. The Windows/MSVC build and
-# live CEF checks stay manual (see BUILD-MANUAL.md); this catches the rest:
+# Linux checks complement the separate Windows installer workflow.
 # stale generated resources, JS syntax, offline contracts and Playwright UI tests.
 # Pull requests are checked on their own; direct pushes are checked on main
 # (this avoids a duplicate push+pull_request run for every PR commit).
@@ -40,7 +39,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg
-          python -m pip install --quiet beautifulsoup4
+          python -m pip install --quiet beautifulsoup4 pillow
           cd app/tests && npm ci --no-audit --no-fund
 
       # Zip archives embed checkout mtimes, so they are compared by member
