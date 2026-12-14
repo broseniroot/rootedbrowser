@@ -25,6 +25,30 @@ async function fixture(popup,{delayed=false,saved=[],live=[start],removeResult={
  const emit=async d=>{await page.evaluate(d=>dispatchEvent(new CustomEvent('rooted-native',{detail:{type:'download',...d}})),d);await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))};
  return {page,errors,emit,close:()=>context.close()};
 }
+await test('Page: empty search, first download and clear under a filter',async()=>{
+ const f=await fixture(false,{live:[]});
+ try{
+  const p=f.page,q=p.locator('#q'),empty=p.locator('#downloadsEmpty');
+  const filter=async value=>{
+   await q.fill(value);
+   await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+   return empty.textContent();
+  };
+  assert.equal(await empty.textContent(),'Загрузок пока нет');
+  assert.equal(await filter('xxx'),'Ничего не найдено');
+  assert.equal(await filter(''),'Загрузок пока нет');
+  await f.emit({...start,state:'completed'});
+  assert.equal(await empty.count(),0);
+  assert.equal(await filter('xxx'),'Ничего не найдено');
+  await q.fill('fixture');await p.waitForSelector('[data-download-id="1"]');
+  await p.getByRole('button',{name:'Очистить завершённые',exact:true}).click();
+  await p.getByRole('button',{name:'Очистить',exact:true}).click();
+  assert.equal(await empty.textContent(),'Ничего не найдено');
+  assert.deepEqual(await p.evaluate(()=>calls.filter(c=>c.cmd==='downloadsClear')),[{cmd:'downloadsClear',deleteFiles:false}]);
+  assert.equal(await filter(''),'Загрузок пока нет');
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close()}
+});
 for(const popup of [false,true]){
  const prefix=popup?'Popup: ':'Page: ';
  await test(prefix+'progress retains button identity, focus and working pause',async()=>{

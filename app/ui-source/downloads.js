@@ -121,7 +121,15 @@
     if(popup)summary.hidden=!active.length;
     const ids=new Set(rows.map(d=>d.id));
     for(const [id,v] of nodes)if(!ids.has(id)){v.row.remove();nodes.delete(id)}
-    if(!rows.length){if(!list.querySelector('[data-empty]')){list.replaceChildren();const p=document.createElement('p');p.dataset.empty='true';p.id=popup?'empty':'downloadsEmpty';p.textContent=q?'Ничего не найдено':'Загрузок пока нет';list.append(p)}return}
+    if(!rows.length){
+      let empty=list.querySelector('[data-empty]');
+      if(!empty){
+        empty=document.createElement('p');empty.dataset.empty='true';empty.id=popup?'empty':'downloadsEmpty';
+        list.replaceChildren(empty);
+      }
+      empty.textContent=q?'Ничего не найдено':'Загрузок пока нет';
+      return;
+    }
     list.querySelector('[data-empty]')?.remove();let cursor=list.firstElementChild;
     if(!popup)for(const h of list.querySelectorAll(':scope > .dl-day'))h.remove();
     cursor=list.firstElementChild;
