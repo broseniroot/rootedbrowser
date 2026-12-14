@@ -24,11 +24,23 @@ if(NOT USE_SANDBOX)
 endif()
 # Resolve libcef relative to the installed binary, not the working directory.
 list(REMOVE_ITEM CEF_LINKER_FLAGS "-Wl,-rpath,.")
+# CEF's generated C++ wrappers embed __FILE__ in diagnostic strings. Map the
+# build roots before adding the wrapper so local paths do not ship in the ELF
+# or change the package identity when rebuilding in another directory.
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag("-ffile-prefix-map=/old=/new" ROOTED_HAS_PREFIX_MAP)
+if(NOT ROOTED_HAS_PREFIX_MAP)
+  message(FATAL_ERROR "A compiler supporting -ffile-prefix-map is required on Linux")
+endif()
+add_compile_options("-ffile-prefix-map=${PROJECT_SOURCE_DIR}=app"
+                    "-ffile-prefix-map=${PROJECT_BINARY_DIR}=build"
+                    "-ffile-prefix-map=${CEF_ROOT}=cef")
 add_subdirectory("${CEF_LIBCEF_DLL_WRAPPER_PATH}" libcef_dll_wrapper)
 ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
 
 add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc window_layout.cc
   browse_window.cc browse_policy.cc browse_find.cc profile_store.cc
+  browse_downloads.cc download_path.cc
   tab_page.cc tab_window.cc tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(rooted-linux-pilot)
 set_target_properties(rooted-linux-pilot PROPERTIES
@@ -39,7 +51,8 @@ target_link_libraries(rooted-linux-pilot PRIVATE libcef_dll_wrapper libcef_lib "
 set(ui_build "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(shared_ui newtab.html greeting.js welcome.html inter-rooted.woff2 index.html
   app.css app.js common.js data.html omnibox-core.js omnibox.js omnibox.css
-  omnibox-popup.js omnibox-popup.html omnibox-worker.js)
+  omnibox-popup.js omnibox-popup.html omnibox-worker.js
+  downloads-popup.html downloads.html downloads.js)
 set(linux_ui local-tabs.css local-tabs.js local-page.js browse.js browse.css)
 set(staged_ui ${shared_ui} ${linux_ui})
 list(TRANSFORM staged_ui PREPEND "${CMAKE_CURRENT_BINARY_DIR}/ui/")
@@ -170,6 +183,7 @@ SET_EXECUTABLE_TARGET_PROPERTIES(test_window_layout)
 add_test(NAME linux_window_layout COMMAND test_window_layout)
 
 add_executable(test_browse_policy browse_policy.cc test_browse_policy.cc profile_store.cc
+  browse_downloads.cc download_path.cc
   tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_policy)
 target_link_libraries(test_browse_policy PRIVATE libcef_dll_wrapper libcef_lib)
@@ -204,3 +218,15 @@ add_executable(test_profile_store profile_store.cc test_profile_store.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_profile_store)
 add_test(NAME linux_profile_store COMMAND test_profile_store)
 set_tests_properties(linux_profile_store PROPERTIES TIMEOUT 30)
+
+find_package(Threads REQUIRED)
+add_executable(test_download_path download_path.cc test_download_path.cc)
+target_link_libraries(test_download_path PRIVATE Threads::Threads)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_download_path)
+add_test(NAME linux_download_path COMMAND test_download_path)
+set_tests_properties(linux_download_path PROPERTIES TIMEOUT 30)
+
+
+add_test(NAME linux_embedded_build_paths
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/test_build_paths.py"
+    "$<TARGET_FILE:rooted-linux-pilot>" "${PROJECT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}" "${CEF_ROOT}")

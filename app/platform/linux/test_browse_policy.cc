@@ -1,6 +1,7 @@
 // Use the actual CEF URL/JSON parsers and UI transport. No browser, display,
 // real user profile, HTTP listener or external connection is used by this test.
 #include "browse_policy.h"
+#include "browse_downloads.h"
 
 #include <algorithm>
 #include <array>
@@ -484,6 +485,285 @@ void WindowOrder() {
   REQUIRE(!opened && tracker.live() == 3);
   REQUIRE(!tracker.Drained(three) && !tracker.Drained(two) && tracker.Drained(one));
 }
+
+// Use the real CEF handler interfaces with deterministic item and picker
+// doubles. These classes link only into the test executable. No production
+// command or flag accepts a path, URL, grant or picker result.
+class TestItem final : public CefDownloadItem {
+ public:
+  bool valid = true, finished = false, cancelled = false, interrupted = false, paused = false;
+  std::uint32_t native = 7;
+  std::string url = "https://fixture.test/sample.txt", original, path;
+  bool IsValid() override { return valid; }
+  bool IsInProgress() override { return !finished && !cancelled && !interrupted; }
+  bool IsComplete() override { return finished; }
+  bool IsCanceled() override { return cancelled; }
+  bool IsInterrupted() override { return interrupted; }
+  bool IsPaused() override { return paused; }
+  cef_download_interrupt_reason_t GetInterruptReason() override {
+    return CEF_DOWNLOAD_INTERRUPT_REASON_NETWORK_TIMEOUT;
+  }
+  std::int64_t GetCurrentSpeed() override { return 42; }
+  int GetPercentComplete() override { return finished ? 100 : 50; }
+  std::int64_t GetTotalBytes() override { return 64; }
+  std::int64_t GetReceivedBytes() override { return finished ? 64 : 32; }
+  CefBaseTime GetStartTime() override { return CefBaseTime(); }
+  CefBaseTime GetEndTime() override { return CefBaseTime(); }
+  CefString GetFullPath() override { return path; }
+  std::uint32_t GetId() override { return native; }
+  CefString GetURL() override { return url; }
+  CefString GetOriginalUrl() override { return original; }
+  CefString GetSuggestedFileName() override { return "sample.txt"; }
+  CefString GetContentDisposition() override { return "attachment"; }
+  CefString GetMimeType() override { return "text/plain"; }
+ private:
+  IMPLEMENT_REFCOUNTING(TestItem);
+};
+
+class TestDecision final : public CefBeforeDownloadCallback {
+ public:
+  unsigned count = 0;
+  std::string path;
+  void Continue(const CefString& download_path, bool show_dialog) override {
+    REQUIRE(!show_dialog && !download_path.empty());
+    REQUIRE(++count == 1);
+    path = download_path;
+  }
+ private:
+  IMPLEMENT_REFCOUNTING(TestDecision);
+};
+
+class TestControl final : public CefDownloadItemCallback {
+ public:
+  unsigned cancel = 0, pause = 0, resume = 0;
+  void Cancel() override { ++cancel; }
+  void Pause() override { ++pause; }
+  void Resume() override { ++resume; }
+ private:
+  IMPLEMENT_REFCOUNTING(TestControl);
+};
+
+void DownloadCommands() {
+  REQUIRE(BrowseTarget("rooted://downloads", "ddg") == Document(S::Downloads));
+  REQUIRE(!BrowseTarget(Document(S::DownloadCard), "ddg"));
+  REQUIRE(AssetMime(S::Downloads, "downloads.js") && AssetMime(S::DownloadCard, "downloads.js"));
+  REQUIRE(!AssetMime(S::Downloads, "app.js") && !AssetMime(S::NewTab, "downloads.js"));
+  REQUIRE(!AssetMime(S::Web, "downloads.html") && !AssetMime(S::Chrome, "downloads.js"));
+  REQUIRE(BrowseCommand(S::Chrome, R"({"cmd":"downloadsToggle","anchor":{"x":10,"y":25,"w":24,"h":24}})"));
+  REQUIRE(!BrowseCommand(S::Chrome, R"({"cmd":"downloadsToggle","anchor":{"x":1,"x":2,"y":2,"w":1,"h":1}})"));
+  REQUIRE(!BrowseCommand(S::Chrome, R"({"cmd":"downloadsToggle","path":"/tmp/ignored"})"));
+  REQUIRE(BrowseCommand(S::DownloadCard, R"({"cmd":"downloadsClose"})"));
+  REQUIRE(BrowseCommand(S::DownloadCard, R"({"cmd":"popupReady","page":"downloadsPopup"})"));
+  REQUIRE(!BrowseCommand(S::DownloadCard, R"({"cmd":"popupReady","page":"shieldsPopup"})"));
+  REQUIRE(!BrowseCommand(S::DownloadCard, R"({"cmd":"osrLog","line":"click"})"));
+  REQUIRE(!BrowseCommand(S::Downloads, R"({"cmd":"downloadsClose"})"));
+  REQUIRE(BrowseCommand(S::DownloadCard, R"({"cmd":"navigate","url":"rooted://downloads"})"));
+  REQUIRE(!BrowseCommand(S::DownloadCard, R"({"cmd":"navigate","url":"https://fixture.test/"})"));
+  REQUIRE(BrowseCommand(S::Downloads, R"({"cmd":"downloadsClear","deleteFiles":false})"));
+  REQUIRE(!BrowseCommand(S::DownloadCard, R"({"cmd":"downloadsClear","deleteFiles":false})"));
+  for (auto page : {S::Chrome, S::Downloads, S::DownloadCard, S::NewTab, S::Bookmarks,
+                    S::History, S::Suggestions, S::Web}) {
+    const bool transfer = page == S::Downloads || page == S::DownloadCard;
+    REQUIRE(bool(BrowseCommand(page, R"({"cmd":"downloadsList"})")) == transfer);
+    REQUIRE(bool(BrowseCommand(page, R"({"cmd":"downloadRemove","id":1,"deleteFile":false})")) == transfer);
+    for (const auto* action : {"pause", "resume", "cancel"})
+      REQUIRE(bool(BrowseCommand(page, std::string(R"({"cmd":"downloadControl","id":1,"action":")") +
+                                         action + "\"}")) == transfer);
+    for (const auto* request : {
+        R"({"cmd":"downloadControl","id":1,"action":"retry"})",
+        R"({"cmd":"downloadControl","id":0,"action":"cancel"})",
+        R"({"cmd":"downloadControl","id":1,"action":"cancel","url":"https://fixture.test/"})",
+        R"({"cmd":"downloadRemove","id":1,"deleteFile":true})",
+        R"({"cmd":"downloadsClear","deleteFiles":true})",
+        R"({"cmd":"downloadSaveAs","id":1,"path":"/tmp/file"})",
+        R"({"cmd":"openDownload","id":1})", R"({"cmd":"downloadCopyPath","id":1})",
+        R"({"cmd":"downloadShowInFolder","id":1})", R"({"cmd":"downloadsOpenFolder"})",
+        R"({"cmd":"downloadIcon","id":1,"name":"fixture"})"})
+      REQUIRE(!BrowseCommand(page, request));
+  }
+}
+
+void Downloads() {
+  namespace fs = std::filesystem;
+  using D = BrowseDownloads;
+  char base[] = "/tmp/rooted-browse-files-XXXXXX";
+  REQUIRE(mkdtemp(base));
+  REQUIRE(setenv("HOME", base, 1) == 0);
+  const std::string chosen = std::string(base) + "/chosen.txt";
+  const std::string other = std::string(base) + "/other.txt";
+  const std::string bytes(64, 'R');
+  const auto write = [&](const std::string& path, const std::string& text) {
+    std::ofstream out(path, std::ios::binary);
+    REQUIRE(out && (out << text));
+  };
+  const auto read = [&](const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  std::vector<std::string> events;
+  unsigned reveals = 0;
+  auto list = std::make_shared<D>([&](TabId, const std::string& event, bool reveal) {
+    REQUIRE(event.find(base) == std::string::npos && event.find("fixture.test") == std::string::npos);
+    REQUIRE(Parse(event)->GetString("type") == "download");
+    events.push_back(event);
+    if (reveal) ++reveals;
+  });
+  auto separate = std::make_shared<D>(D::Notify{});
+  CefRefPtr<TestItem> item = new TestItem();
+  CefRefPtr<TestControl> ctl = new TestControl();
+  CefRefPtr<TestDecision> answer = new TestDecision();
+  D::Dialog picker;
+  std::string suggestion;
+  const auto choose = [&](const std::string& name, D::Dialog cb) {
+    suggestion = name;
+    picker = cb;
+  };
+  const auto list_request = BrowseCommand(S::Downloads, R"({"cmd":"downloadsList"})");
+  const auto snapshot = [&] { return Parse(*list->Query(list_request)); };
+  const auto control = [&](int id, const std::string& action) {
+    auto cmd = BrowseCommand(S::DownloadCard, "{\"cmd\":\"downloadControl\",\"id\":" +
+                             std::to_string(id) + ",\"action\":\"" + action + "\"}");
+    REQUIRE(cmd);
+    return list->Query(cmd).has_value();
+  };
+  const auto next = [&](int source = 17) {
+    ++item->native;
+    item->finished = item->paused = item->cancelled = item->interrupted = false;
+    item->path.clear();
+    answer = new TestDecision();
+    ctl = new TestControl();
+    REQUIRE(list->Offer(source, item->url, "GET"));
+    list->Updated(source, item, ctl);
+    REQUIRE(list->Before(source, item, "safe.txt", answer, choose));
+    REQUIRE(suggestion == "safe.txt" && picker && !answer->count);
+    return Parse(events.back())->GetInt("id");
+  };
+  REQUIRE(!list->Before(17, item, "file", answer, choose));
+  REQUIRE(!list->Offer(0, item->url, "GET"));
+  REQUIRE(!list->Offer(-2, item->url, "GET"));
+  REQUIRE(!list->Offer(17, item->url, "POST"));
+  REQUIRE(!list->Offer(17, "file:///tmp/example", "GET"));
+  REQUIRE(!list->Offer(17, "rooted://app/newtab.html", "GET"));
+  REQUIRE(!list->Offer(17, "https://id:pw@example.test/", "GET"));
+  const auto now = D::Clock::now();
+  REQUIRE(list->Offer(17, item->url, "GET", now));
+  REQUIRE(!list->Before(17, item, "file", answer, choose, now + std::chrono::seconds(31)));
+  REQUIRE(list->Offer(17, item->url, "GET"));
+  REQUIRE(!list->Before(18, item, "file", answer, choose));
+  item->valid = false;
+  REQUIRE(!list->Before(17, item, "file", answer, choose));
+  item->valid = true;
+  item->original = item->url;
+  item->url = "file:///tmp/refused";
+  REQUIRE(!list->Before(17, item, "file", answer, choose));
+  item->url = "https://fixture.test/redirected.txt";
+  REQUIRE(!picker && !answer->count && fs::is_empty(base));
+  list->Updated(17, item, ctl);  // progress can precede the before-download callback
+  REQUIRE(list->Before(17, item, "../server-name.txt", answer, choose));
+  REQUIRE(suggestion == "download" && list->Choosing(17) && !list->Choosing(18));
+  REQUIRE(!list->Offer(18, item->url, "GET") && !list->Before(17, item, "x", answer, choose));
+  REQUIRE(!answer->count && fs::is_empty(base));
+  picker->OnFileDialogDismissed({});
+  REQUIRE(!list->Choosing(17) && !answer->count && ctl->cancel == 1 && fs::is_empty(base));
+  picker->OnFileDialogDismissed({chosen});  // a stale dialog must never save
+  REQUIRE(!answer->count && !fs::exists(chosen));
+  item->original.clear();
+  next();
+  picker->OnFileDialogDismissed({chosen, other});
+  REQUIRE(!answer->count && ctl->cancel == 1 && fs::is_empty(base));
+  next();
+  picker->OnFileDialogDismissed({"relative.txt"});
+  REQUIRE(!answer->count && ctl->cancel == 1 && fs::is_empty(base));
+  next();
+  list->Leave(17);
+  picker->OnFileDialogDismissed({chosen});
+  REQUIRE(!answer->count && ctl->cancel == 1 && fs::is_empty(base));
+  int id = next();
+  picker->OnFileDialogDismissed({chosen});
+  REQUIRE(answer->count == 1 && !answer->path.empty() && answer->path != chosen);
+  REQUIRE(!fs::exists(chosen) && fs::is_directory(fs::path(answer->path).parent_path()));
+  REQUIRE(list->Active() == 1 && reveals >= 1);
+  list->Updated(17, item, ctl);
+  auto current = snapshot();
+  REQUIRE(current->GetList("live")->GetSize() == 1);
+  auto live = current->GetList("live")->GetDictionary(0);
+  REQUIRE(live->GetInt("id") == id && live->GetString("name") == "chosen.txt");
+  REQUIRE(live->GetInt("percent") == 50 && live->GetDouble("received") == 32);
+  REQUIRE(!live->HasKey("path") && !live->HasKey("url"));
+  REQUIRE(!control(id, "resume") && control(id, "pause") && ctl->pause == 1);
+  item->paused = true;
+  list->Updated(17, item, ctl);
+  REQUIRE(Parse(events.back())->GetString("state") == "paused");
+  REQUIRE(!control(id, "pause") && control(id, "resume") && ctl->resume == 1);
+  item->paused = false;
+  write(answer->path, bytes);
+  item->finished = true;
+  item->path = answer->path;
+  list->Updated(18, item, ctl);
+  REQUIRE(!fs::exists(chosen) && list->Active() == 1);  // wrong source cannot complete it
+  list->Updated(17, item, ctl);
+  REQUIRE(list->Active() == 0 && read(chosen) == bytes && !fs::exists(answer->path));
+  REQUIRE(Parse(events.back())->GetString("state") == "complete");
+  REQUIRE(!control(id, "cancel") && ctl->cancel == 0);
+  REQUIRE(Parse(*separate->Query(list_request))->GetList("d")->GetSize() == 0);
+  REQUIRE(!separate->Query(BrowseCommand(S::DownloadCard,
+      "{\"cmd\":\"downloadControl\",\"id\":" + std::to_string(id) + ",\"action\":\"cancel\"}")));
+  auto forget = BrowseCommand(S::DownloadCard,
+      "{\"cmd\":\"downloadRemove\",\"id\":" + std::to_string(id) + ",\"deleteFile\":false}");
+  REQUIRE(list->Query(forget) && !list->Query(forget) && read(chosen) == bytes);
+  next();
+  picker->OnFileDialogDismissed({chosen});
+  REQUIRE(!answer->count && ctl->cancel == 1 && read(chosen) == bytes);
+  id = next();
+  picker->OnFileDialogDismissed({other});
+  write(answer->path, "partial");
+  REQUIRE(control(id, "cancel") && ctl->cancel == 1 && !fs::exists(answer->path));
+  item->finished = true;
+  item->path = answer->path;
+  list->Updated(17, item, ctl);
+  REQUIRE(!fs::exists(other) && list->Active() == 0);
+  next();
+  picker->OnFileDialogDismissed({other});
+  write(answer->path, "partial");
+  item->interrupted = true;
+  list->Updated(17, item, ctl);
+  REQUIRE(Parse(events.back())->GetString("reason") == "network");
+  REQUIRE(!fs::exists(other) && !fs::exists(answer->path));
+  next();
+  picker->OnFileDialogDismissed({other});
+  write(answer->path, bytes);
+  write(other, "existing");
+  item->finished = true;
+  item->path = answer->path;
+  list->Updated(17, item, ctl);
+  REQUIRE(Parse(events.back())->GetString("state") == "interrupted");
+  REQUIRE(read(other) == "existing" && !fs::exists(answer->path));
+  const auto clear = BrowseCommand(S::Downloads, R"({"cmd":"downloadsClear","deleteFiles":false})");
+  REQUIRE(list->Query(clear));
+  REQUIRE(snapshot()->GetList("d")->GetSize() == 0 && read(chosen) == bytes && read(other) == "existing");
+  for (int i = 1; i <= 4; ++i) {
+    next(i);
+    picker->OnFileDialogDismissed({std::string(base) + "/file-" + std::to_string(i) + ".txt"});
+    REQUIRE(answer->count && list->Active() == static_cast<size_t>(i));
+  }
+  REQUIRE(!list->Offer(5, item->url, "GET"));
+  REQUIRE(list->Query(clear) && list->Active() == 4);
+  for (int i = 1; i <= 4; ++i) list->Detach(i);
+  REQUIRE(list->Active() == 0);
+  for (int i = 0; i < 26; ++i) {
+    next();
+    picker->OnFileDialogDismissed({});
+  }
+  REQUIRE(snapshot()->GetList("d")->GetSize() == 24);
+  next();
+  list.reset();
+  picker->OnFileDialogDismissed({std::string(base) + "/stale.txt"});
+  REQUIRE(!answer->count && ctl->cancel == 1);
+  REQUIRE(std::distance(fs::directory_iterator(base), fs::directory_iterator()) == 2);
+  std::error_code ec;
+  fs::remove_all(base, ec);
+  REQUIRE(!ec);
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -508,5 +788,7 @@ int main(int argc, char** argv) {
   PrivateWindows("en-US");
   PrivateWindows("ru-RU");
   WindowOrder();
+  DownloadCommands();
+  Downloads();
   std::cout << "PASS " << checks << " browse checks (CEF parser, no window or network)\n";
 }

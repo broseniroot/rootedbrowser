@@ -1,15 +1,29 @@
 /* Keep the generated Windows strip, toolbar, theme, fonts and bookmark bar.
    Window decorations are provided by the Linux compositor. Do not advertise
    a protection service, download manager or AI provider that is not present. */
-html[data-rooted-browse] .chrome :is(#minbtn,#maxbtn,#closebtn,#menubtn,#aibtn,#shieldsbtn,#downloadsbtn),
+html[data-rooted-browse] .chrome :is(#minbtn,#maxbtn,#closebtn,#menubtn,#aibtn,#shieldsbtn),
 html[data-rooted-browse][data-hide-lock] .chrome #security-icon.secure,
 html[data-rooted-browse][data-not-web] .chrome #star,
-html[data-rooted-browse] .native-link:not([href="rooted://history"],[href="rooted://bookmarks"]),
+html[data-rooted-browse] .native-link:not([href="rooted://history"],[href="rooted://bookmarks"],[href="rooted://downloads"]),
 html[data-rooted-browse] .sidebar :is(.nav-group,[data-palette-open]),
-html[data-rooted-browse] .sidebar .nav-link:not([data-go="history"],[data-go="bookmarks"]) {
+html[data-rooted-browse] .sidebar .nav-link:not([data-go="history"],[data-go="bookmarks"],[data-go="downloads"]) {
   display: none !important;
 }
 html[data-rooted-browse] .chrome #newtab:disabled { visibility: hidden; }
+html[data-rooted-browse] .chrome #downloadsbtn[data-transfers] { position: relative; }
+html[data-rooted-browse] .chrome #downloadsbtn[data-transfers]::after {
+  content: attr(data-transfers);
+  position: absolute;
+  right: -3px;
+  top: -2px;
+  min-width: 12px;
+  line-height: 12px;
+  font-size: 10px;
+  color: var(--bg);
+  background: var(--accent);
+  border-radius: 6px;
+  pointer-events: none;
+}
 html[data-rooted-browse] .chrome #browse-engine {
   min-width: 72px;
   width: clamp(84px, 12vw, 128px);

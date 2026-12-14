@@ -7,7 +7,7 @@ namespace rooted::linux_pilot {
 enum class BrowseKey {
   Pass, Consume, Location, NewTab, CloseTab, NextTab, PreviousTab, Back, Forward,
   Reload, Stop, ZoomIn, ZoomOut, ZoomReset, Bookmark, History, Bookmarks,
-  NewWindow, NewPrivateWindow, CloseWindow, SelectTab, ReopenTab, ToggleBar, Find, Fullscreen
+  NewWindow, NewPrivateWindow, Downloads, CloseWindow, SelectTab, ReopenTab, ToggleBar, Find, Fullscreen
 };
 
 // Mirror app/src/hotkeys.cc defaults that the Linux shell implements. CEF's
@@ -42,6 +42,7 @@ inline BrowseKey BrowseShortcut(const CefKeyEvent& key) {
       case '0': action = K::ZoomReset; break;
       case 'D': action = K::Bookmark; break;
       case 'H': action = K::History; break;
+      case 'J': action = K::Downloads; break;
       case 'B': action = K::Bookmarks; break;
       case 'N': action = K::NewWindow; break;
     }

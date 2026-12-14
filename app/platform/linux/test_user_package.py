@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -156,6 +157,15 @@ if __name__ == "__main__":
     require(os.geteuid() != 0, "Use a normal user")
     with tempfile.TemporaryDirectory(prefix="rooted-upgrade-") as temp:
         work = Path(temp).resolve()
+        # Two installed copies plus, for a source comparison, the older
+        # unpacked payload and its compressed archive. Diagnose a small tmpfs
+        # before building the old version or touching any temporary profile.
+        size = sum(p.stat().st_size for p in (args.current / "usr").rglob("*")
+                   if p.is_file() and not p.is_symlink())
+        require(size > 0, "Expected an unpacked ROOTED directory")
+        estimate = size * (3 if args.previous_source else 2) + size // 3
+        require(shutil.disk_usage(work).free >= estimate,
+                f"Set TMPDIR to a build disk with at least {estimate} free bytes")
         home = work / "ROOTED тест"
         home.mkdir(mode=0o700)
         baseline = (args.previous.resolve() if args.previous else

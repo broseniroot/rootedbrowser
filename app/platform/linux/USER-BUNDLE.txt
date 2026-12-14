@@ -20,6 +20,11 @@ From this directory:
   ./Rooted --locale=ru-RU               Russian UI
   ./usr/bin/rooted-linux-pilot --help   Other modes
 
+Downloads require an explicit Save As choice of a new name in an existing
+user-owned folder inside HOME. No symlink paths, system destinations, desktop
+launchers, overwriting or automatic file opening. A failed or cancelled
+transfer is not a saved file. Review content before opening it yourself.
+
 Optional per-user desktop shortcut, CLI and updates (no root, no downloads):
 Close the running app. Run "python3 -I -B install.py install" from this folder.
 To update, repeat from a newer verified archive. The active link is switched
@@ -46,6 +51,10 @@ RU
 Диагностика (не проверяет отрисовку): ./usr/bin/rooted-linux-pilot --check-host
 Запуск без установки: ./Rooted --locale=ru-RU
 Остальные режимы: ./usr/bin/rooted-linux-pilot --help
+
+Загрузка возможна только с явным выбором нового имени в существующей
+собственной папке внутри HOME. Ссылки, служебные пути, файлы запуска
+и перезапись не разрешены. Браузер не открывает загруженный файл сам.
 
 Для установки в меню текущего пользователя закройте браузер и выполните:
   python3 -I -B install.py install

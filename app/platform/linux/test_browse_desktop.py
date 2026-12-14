@@ -5,6 +5,7 @@ originates in normal UI actions; the native product has no automation switch.
 """
 import argparse
 from collections import Counter
+from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -53,6 +54,17 @@ addEventListener("pageshow", () => {{
 </script>'''.encode()
 
 
+# No HTML auto-downloads and no product option to supply a saving path.
+# The manual fixture requires an actual click and native Save As selection.
+DOWNLOADS = b'''<!doctype html><meta charset="utf-8"><title>ROOTED local downloads</title>
+<h1>ROOTED: local download test</h1>
+<p>Click a link. Select a new name in the native dialog or cancel.</p>
+<a href="sample.txt">Small plain text</a><br>
+<a href="slow.txt">Slow plain text (pause / resume / cancel)</a>'''
+BLOCK = b"ROOTED Linux local text fixture.\n" * 512
+CHUNKS = {"sample.txt": 2, "slow.txt": 256}
+
+
 class Fixture(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -63,6 +75,31 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         name = self.path[len(prefix):]
+        if name == "downloads":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'none'; base-uri 'none'; form-action 'none'")
+            self.send_header("Content-Length", str(len(DOWNLOADS)))
+            self.end_headers()
+            self.wfile.write(DOWNLOADS)
+            return
+        if name in CHUNKS:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="rooted-{name}"')
+            self.send_header("Content-Length", str(len(BLOCK) * CHUNKS[name]))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            try:
+                for _ in range(CHUNKS[name]):
+                    self.wfile.write(BLOCK)
+                    if self.server.throttle and name == "slow.txt":
+                        time.sleep(.10)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # a deliberate cancellation is a normal part of this fixture
+            return
         if name == "redirect":
             self.send_response(302)
             self.send_header("Location", prefix + "two")
@@ -100,8 +137,20 @@ def fixture_test(server):
             raise RuntimeError("Invalid local fixture: " + path)
         if code == 302 and result.getheader("Location") != "/" + server.token + "/two":
             raise RuntimeError("Unexpected redirect destination")
+    conn.request("GET", "/" + server.token + "/downloads")
+    result = conn.getresponse()
+    if result.status != 200 or result.read() != DOWNLOADS:
+        raise RuntimeError("Download fixture index unavailable")
+    for name, chunks in CHUNKS.items():
+        conn.request("GET", "/" + server.token + "/" + name)
+        result = conn.getresponse()
+        data = result.read()
+        if (result.status != 200 or data != BLOCK * chunks or
+                result.getheader("Content-Disposition") != f'attachment; filename="rooted-{name}"' or
+                result.getheader("Content-Length") != str(len(data))):
+            raise RuntimeError("Invalid local text fixture")
     conn.close()
-    print("PASS loopback fixture routes and responses (no browser)")
+    print("PASS loopback fixture routes, responses and plain-text attachments (no browser)")
 
 
 def run(pilot, locale, server, home, local_profile=False, private_window=False):
@@ -279,11 +328,13 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fixture-only", action="store_true")
     mode.add_argument("--local-profile", action="store_true")
+    mode.add_argument("--serve-downloads", action="store_true",
+                      help="serve manual local download checks for three minutes")
     parser.add_argument("--private-window", action="store_true")
     args = parser.parse_args()
-    if args.private_window and args.fixture_only:
+    if args.private_window and (args.fixture_only or args.serve_downloads):
         parser.error("--private-window requires a browser")
-    if not args.fixture_only:
+    if not args.fixture_only and not args.serve_downloads:
         if not args.pilot or not args.pilot.is_file():
             parser.error("supply the installed Linux pilot")
         try:
@@ -298,11 +349,21 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         server.token = secrets.token_hex(8)
         server.seen = Counter()
+        server.throttle = args.serve_downloads
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
             if args.fixture_only:
                 fixture_test(server)
+            elif args.serve_downloads:
+                for name, chunks in CHUNKS.items():
+                    data = BLOCK * chunks
+                    print(f"{name}: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}")
+                print(f"http://127.0.0.1:{server.server_port}/{server.token}/downloads", flush=True)
+                try:
+                    thread.join(timeout=180)
+                except KeyboardInterrupt:
+                    pass
             else:
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
                     run(args.pilot.resolve(), args.locale, server, home, args.local_profile,

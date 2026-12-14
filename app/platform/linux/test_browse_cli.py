@@ -55,7 +55,8 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     ui = Path(temp) / "ui"
     shutil.copytree(pilot.parent / "ui", ui)
     for name in ("app.js", "common.js", "app.css", "data.html", "greeting.js", "browse.js",
-                 "browse.css", "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
+                 "browse.css", "downloads.js", "downloads.html", "downloads-popup.html",
+                 "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
                  "omnibox-popup.js", "omnibox.css", "omnibox.js", "inter-rooted.woff2"):
         path = ui / name
         saved = path.read_bytes()
@@ -64,7 +65,10 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
         path.write_bytes(saved)
     for name, marker in (("index.html", b'id="omnibox"'), ("browse.js", b"rooted-browse-v1"),
                          ("newtab.html", b'id="searchForm"'), ("data.html", b'id="list"'),
-                         ("omnibox-popup.html", b'id="suggestion-card"')):
+                         ("omnibox-popup.html", b'id="suggestion-card"'),
+                         ("downloads-popup.html", b'<script src="downloads.js"></script>'),
+                         ("downloads.html", b'<script src="rooted://app/downloads.js"></script>'),
+                         ("downloads.js", b'view.openable=done&&!gone;')):
         path = ui / name
         saved = path.read_bytes()
         if saved.count(marker) != 1:
@@ -87,7 +91,8 @@ policy = pilot.with_name("test_browse_policy")
 if policy.exists():
     # The test binary, not the browser, exposes the prepared templates.
     for lang in ("en-US", "ru-RU"):
-        for name in ("index.html", "newtab.html", "data.html", "omnibox-popup.html"):
+        for name in ("index.html", "newtab.html", "data.html", "omnibox-popup.html",
+                     "downloads.html", "downloads-popup.html"):
             page = invoke(policy, pilot.parent / "ui", lang, name, code=0).stdout.decode()
             if (f'data-locale="{lang}" data-rooted-browse="1"' not in page or
                     "local-tabs.js" in page or "local-page.js" in page):

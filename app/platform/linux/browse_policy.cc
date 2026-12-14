@@ -17,6 +17,8 @@ namespace {
 constexpr char kPrivateStrip[] = "rooted://app/index.html?private=1";
 constexpr char kHistory[] = "rooted://app/data.html?tab=history";
 constexpr char kBookmarks[] = "rooted://app/data.html?tab=bookmarks";
+constexpr char kDownloads[] = "rooted://app/downloads.html";
+constexpr char kDownloadCard[] = "rooted://app/downloads-popup.html";
 constexpr char kPopup[] = "rooted://app/omnibox-popup.html";
 constexpr size_t kMaxURL = 8192;
 constexpr size_t kHistoryLimit = 500;
@@ -33,6 +35,34 @@ bool Data(Surface page) { return page == Surface::History || page == Surface::Bo
 bool Once(const std::string& html, const std::string& mark) {
   const auto p = html.find(mark);
   return p != std::string::npos && html.find(mark, p + mark.size()) == std::string::npos;
+}
+
+// Bind only the Linux in-memory copy. Keep the shared Windows progress,
+// pause/resume, cancel, list and grouping renderer. Fail closed on template
+// drift rather than presenting open/copy/delete/retry commands we do not own.
+bool BindDownloads(std::string& js, std::string& common) {
+  // The Windows OSR diagnostic logger has no counterpart in CEF Views.
+  const std::string pages = R"(["menu", "confirm", "downloadsPopup", "shieldsPopup", "session"])";
+  if (!Once(common, pages)) return false;
+  common.replace(common.find(pages), pages.size(),
+                 R"(["menu", "confirm", "shieldsPopup", "session"])");
+  for (const auto* marker : {"if(done&&!gone)controls.push(", "if(retry)controls.push(",
+                             "if(!popup&&!gone&&(done||active))controls.push("}) {
+    if (!Once(js, marker)) return false;
+    const auto start = js.find(marker);
+    const auto end = js.find('\n', start);
+    if (end == std::string::npos || js[end - 1] != ';') return false;
+    js.erase(start, end - start);
+  }
+  const std::pair<std::string, std::string> edits[] = {
+      {"view.openable=done&&!gone;", "view.openable=false;"},
+      {"tools.append(open,clear);", "tools.append(clear);"},
+      {"fileIcon(view,d);", "/* no file-system icon request */"}};
+  for (const auto& [from, to] : edits) {
+    if (!Once(js, from)) return false;
+    js.replace(js.find(from), from.size(), to);
+  }
+  return true;
 }
 
 bool HasControl(const std::string& input) {
@@ -135,6 +165,7 @@ CefRefPtr<CefListValue> EncodeSites(const std::vector<Site>& sites, bool history
 }
 
 std::string PageTitle(Surface page, bool ru) {
+  if (page == Surface::Downloads) return ru ? "Загрузки" : "Downloads";
   if (page == Surface::History) return ru ? "История" : "History";
   if (page == Surface::Bookmarks) return ru ? "Закладки" : "Bookmarks";
   return ru ? "Новая вкладка" : "New tab";
@@ -145,6 +176,8 @@ const char* Document(Surface page, bool private_window) {
   switch (page) {
     case Surface::Chrome: return private_window ? kPrivateStrip : kStripUrl;
     case Surface::Suggestions: return kPopup;
+    case Surface::Downloads: return kDownloads;
+    case Surface::DownloadCard: return kDownloadCard;
     case Surface::NewTab: return SetupSession::kHome;
     case Surface::History: return kHistory;
     case Surface::Bookmarks: return kBookmarks;
@@ -156,7 +189,8 @@ const char* Document(Surface page, bool private_window) {
 Surface LocalDocument(const std::string& url) {
   if (url == kPrivateStrip) return Surface::Chrome;
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
-                    Surface::Bookmarks, Surface::Suggestions})
+                    Surface::Bookmarks, Surface::Suggestions, Surface::Downloads,
+                    Surface::DownloadCard})
     if (url == Document(page)) return page;
   return Surface::Web;
 }
@@ -166,7 +200,7 @@ const std::vector<std::string>& BrowseFiles() {
       "index.html", "newtab.html", "data.html", "app.css", "app.js", "greeting.js",
       "inter-rooted.woff2", "omnibox-core.js", "omnibox-worker.js", "omnibox.js",
       "omnibox.css", "omnibox-popup.html", "omnibox-popup.js", "common.js",
-      "browse.css", "browse.js"};
+      "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js"};
   return files;
 }
 
@@ -176,6 +210,12 @@ const char* AssetMime(Surface page, const std::string& file) {
   if (file == "browse.css" && page != Surface::Suggestions) return "text/css";
   if (file == "browse.js" && page != Surface::Suggestions) return "text/javascript";
   if (page == Surface::NewTab && file == "greeting.js") return "text/javascript";
+  if (page == Surface::Downloads || page == Surface::DownloadCard) {
+    if (file == "downloads.js") return "text/javascript";
+    if (page == Surface::DownloadCard && file == "app.css") return "text/css";
+    if (page == Surface::DownloadCard && file == "common.js") return "text/javascript";
+    return nullptr;
+  }
   if (page != Surface::Chrome && page != Surface::Suggestions) return nullptr;
   if (file == "app.css") return "text/css";
   if (page == Surface::Chrome) {
@@ -199,9 +239,13 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("newtab.html"), R"(id="searchForm")") ||
       !Once(files.at("data.html"), R"(id="list")") ||
       !Once(files.at("omnibox-popup.html"), R"(id="suggestion-card")") ||
+      !Once(files.at("downloads-popup.html"), R"(<script src="downloads.js"></script>)") ||
+      !Once(files.at("downloads.html"), R"(<script src="rooted://app/downloads.js"></script>)") ||
+      !BindDownloads(files.at("downloads.js"), files.at("common.js")) ||
       !Once(files.at("omnibox-worker.js"), "importScripts('omnibox-core.js');"))
     return false;
-  for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html"}) {
+  for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html",
+                           "downloads.html", "downloads-popup.html"}) {
     auto& html = files.at(name);
     const std::string tag = R"(<html lang="ru")";
     const auto pos = html.find(tag);
@@ -256,8 +300,9 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
   const auto start = input.find_first_not_of(' ');
   if (start == std::string::npos) return std::nullopt;
   input = input.substr(start, input.find_last_not_of(' ') - start + 1);
-  for (const auto page : {Surface::NewTab, Surface::History, Surface::Bookmarks})
+  for (const auto page : {Surface::NewTab, Surface::History, Surface::Bookmarks, Surface::Downloads})
     if (input == Document(page)) return input;
+  if (input == "rooted://downloads" || input == "rooted://downloads/") return kDownloads;
   if (input == "rooted://history" || input == "rooted://history/") return kHistory;
   if (input == "rooted://bookmarks" || input == "rooted://bookmarks/") return kBookmarks;
   if (input == "rooted://newtab" || input == "rooted://newtab/") return SetupSession::kHome;
@@ -296,6 +341,30 @@ Dict BrowseCommand(Surface page, const CefString& request) {
     return d->GetType(key) == VTYPE_INT || d->GetType(key) == VTYPE_DOUBLE;
   };
   if (n == 1 && (cmd == "designGet" || cmd == "settingsData")) return d;
+  if (page == Surface::DownloadCard || page == Surface::Downloads) {
+    if (n == 1 && cmd == "downloadsList") return d;
+    if (page == Surface::DownloadCard && cmd == "popupReady" && n == 2 &&
+        str("page", 14) && d->GetString("page") == "downloadsPopup") return d;
+    if (n == 1 && cmd == "downloadsClose" && page == Surface::DownloadCard) return d;
+    if (cmd == "navigate" && n == 2 && str("url", 64)) {
+      const auto target = d->GetString("url");
+      if (target == "rooted://downloads" || (page == Surface::Downloads &&
+          (target == "rooted://bookmarks" || target == "rooted://history"))) return d;
+    }
+    if (page == Surface::Downloads) {
+      if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;
+      if (cmd == "downloadsClear" && n == 2 && d->GetType("deleteFiles") == VTYPE_BOOL &&
+          !d->GetBool("deleteFiles")) return d;
+    }
+    if (n != 3 || d->GetType("id") != VTYPE_INT || d->GetInt("id") <= 0) return nullptr;
+    if (cmd == "downloadRemove" && d->GetType("deleteFile") == VTYPE_BOOL &&
+        !d->GetBool("deleteFile")) return d;
+    if (cmd == "downloadControl" && str("action", 6)) {
+      const auto action = d->GetString("action");
+      if (action == "pause" || action == "resume" || action == "cancel") return d;
+    }
+    return nullptr;
+  }
   if (page == Surface::Suggestions) {
     if (n == 1 && cmd == "omniboxReady") return d;
     if (d->GetType("model") != VTYPE_INT || d->GetInt("model") < 1) return nullptr;
@@ -321,6 +390,15 @@ Dict BrowseCommand(Surface page, const CefString& request) {
   if (n == 1 && (cmd == "ready" || cmd == "back" || cmd == "forward" || cmd == "stop" ||
                  cmd == "reload" || cmd == "omniboxCancel" || cmd == "omniboxSources" ||
                  cmd == "newWindow" || cmd == "newPrivateWindow")) return d;
+  if (cmd == "downloadsToggle") {
+    if (n == 1) return d;
+    if (n != 2 || d->GetType("anchor") != VTYPE_DICTIONARY) return nullptr;
+    const auto anchor = d->GetDictionary("anchor");
+    if (anchor->GetSize() != 4 || Members(raw, true) != 6) return nullptr;
+    for (const char* key : {"x", "y", "w", "h"})
+      if (anchor->GetType(key) != VTYPE_INT) return nullptr;
+    return d;  // placement is computed by the native window, not the payload
+  }
   if (cmd == "setSetting" && n == 3 && str("k", 6) && d->GetString("k") == "search" &&
       str("v", 6) && engines.count(d->GetString("v"))) return d;
   if (cmd == "newTab" && n == 2 && str("url", kMaxURL)) return d;

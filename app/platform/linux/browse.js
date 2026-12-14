@@ -9,7 +9,7 @@
   function blocked(value) {
     const text = String(value || "").trim();
     return /^(?:javascript|data|vbscript|file|about|chrome|devtools):/i.test(text) ||
-      /^rooted:/i.test(text) && !/^rooted:\/\/(?:history|bookmarks|newtab)\/?$/i.test(text) ||
+      /^rooted:/i.test(text) && !/^rooted:\/\/(?:history|bookmarks|newtab|downloads)\/?$/i.test(text) ||
       /^https?:\/\/[^/?#]*@/i.test(text) || text.startsWith("? ") ||
       (!/^https?:\/\//i.test(text) && (/^[\\\/]/.test(text) || text.includes("@")));
   }
@@ -35,13 +35,13 @@
     // Route only the supported internal links; never navigate this view to a site.
     for (const a of document.querySelectorAll(".native-link")) {
       const url = a.getAttribute("href");
-      if (url !== "rooted://history" && url !== "rooted://bookmarks") continue;
+      if (!["rooted://history", "rooted://bookmarks", "rooted://downloads"].includes(url)) continue;
       a.addEventListener("click", event => {
         event.preventDefault();
         R.send({cmd: "navigate", url});
       });
     }
-    if (document.body.dataset.page === "data") {
+    if (["data", "downloads"].includes(document.body.dataset.page)) {
       addEventListener("keydown", event => {
         if (event.ctrlKey && event.key.toLowerCase() === "k") event.stopImmediatePropagation();
       }, true);
@@ -97,6 +97,10 @@
   engine.setAttribute("aria-label", engine.title);
   for (const [key, [name]] of Object.entries(core.engines)) engine.add(new Option(name, key));
   byId("url-wrap").before(engine);
+  const downloads = byId("downloadsbtn");
+  const downloadsLabel = tr("Downloads (Ctrl+J)", "Загрузки (Ctrl+J)");
+  downloads.title = downloadsLabel;
+  downloads.setAttribute("aria-label", downloadsLabel);
   const status = document.createElement("span");
   status.id = "browse-status";
   status.setAttribute("role", "status");
@@ -135,6 +139,18 @@
     }
   }, true);
   addEventListener("rooted-native", ({detail}) => {
+    if (["download", "downloadSummary"].includes(detail?.type) && Number.isInteger(detail.active)) {
+      if (detail.active) downloads.dataset.transfers = String(detail.active);
+      else delete downloads.dataset.transfers;
+      downloads.title = downloadsLabel + (detail.active ?
+        tr(" · Active: ", " · Активно: ") + detail.active : "");
+      downloads.setAttribute("aria-label", downloads.title);
+      if (detail.state === "interrupted" && detail.reason === "access") {
+        status.textContent = tr("Choose a new file in Home", "Укажите новое имя в домашней папке");
+        status.title = status.textContent;
+      }
+      return;
+    }
     if (detail?.type === "windowFailed") {
       status.textContent = tr("Could not open window", "Не удалось открыть окно");
       status.title = status.textContent;

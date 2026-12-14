@@ -16,7 +16,7 @@ int main() {
       {0, 0x74, K::Reload}, {0, 0x1B, K::Stop}, {c, 0xBB, K::ZoomIn},
       {c|s, 0xBB, K::ZoomIn}, {c, 0x6B, K::ZoomIn}, {c, 0xBD, K::ZoomOut},
       {c, 0x6D, K::ZoomOut}, {c, '0', K::ZoomReset}, {c, 'D', K::Bookmark},
-      {c, 'H', K::History}, {c, 'B', K::Bookmarks}, {c, 'N', K::NewWindow},
+      {c, 'H', K::History}, {c, 'J', K::Downloads}, {c, 'B', K::Bookmarks}, {c, 'N', K::NewWindow},
       {c|s, 'N', K::NewPrivateWindow},
       {c|s, 'W', K::CloseWindow}, {c|s, 'B', K::ToggleBar}, {c|s, 'T', K::ReopenTab},
       {c, '1', K::SelectTab}, {c, '2', K::SelectTab}, {c, '3', K::SelectTab},

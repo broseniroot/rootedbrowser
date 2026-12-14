@@ -13,7 +13,9 @@
 namespace rooted::linux_pilot {
 
 // No page value is inferred from the command payload.
-enum class Surface { Web, Chrome, NewTab, History, Bookmarks, Suggestions };
+enum class Surface {
+  Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard
+};
 using Dict = CefRefPtr<CefDictionaryValue>;
 using Files = std::map<std::string, std::string>;
 inline constexpr int kChromeHeight = 90;  // app/ui-source/chrome.css: 34 + 30 + 26
