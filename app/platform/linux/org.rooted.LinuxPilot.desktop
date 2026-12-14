@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ROOTED Linux Pilot
+Comment=Try the offline ROOTED New Tab, without your browser profile
+Comment[ru]=Откройте новую вкладку ROOTED без сети и существующего профиля
+Exec=rooted-linux-pilot
+Icon=org.rooted.LinuxPilot
+StartupWMClass=org.rooted.LinuxPilot
+Terminal=false
+Categories=Utility;

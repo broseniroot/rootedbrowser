@@ -1,0 +1,30 @@
+Name: rooted-linux-pilot
+Version: @VERSION@
+Release: 1
+Summary: ROOTED Linux pilot (offline New Tab only)
+License: MIT AND BSD-3-Clause
+ExclusiveArch: x86_64
+Requires: wayland-libs
+
+# Keep the vendor libraries byte-identical, private and unrelated to system CEF.
+%global _build_id_links none
+%global debug_package %{nil}
+%global __os_install_post %{nil}
+%global _binary_payload w3.zstdio
+%global __provides_exclude_from ^/usr/lib/rooted-linux-pilot/.*$
+%global __requires_exclude ^libcef[.]so.*$
+
+%description
+Isolated local CEF UI experiment. Not a default web browser.
+
+%install
+mkdir -p "%{buildroot}/usr"
+cp -a "$PILOT_PREFIX/." "%{buildroot}/usr/"
+
+%files
+%defattr(-,root,root,-)
+/usr/bin/%{name}
+/usr/lib/%{name}
+/usr/share/applications/org.rooted.LinuxPilot.desktop
+/usr/share/icons/hicolor/256x256/apps/org.rooted.LinuxPilot.png
+%license /usr/share/licenses/%{name}

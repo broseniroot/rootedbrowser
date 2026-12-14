@@ -240,6 +240,10 @@ cmake --build build --config Release --parallel
 
 Close any running copy before rebuilding. Optional components include the codec host (libvpx and Opus via vcpkg) and local voice transcription (whisper.cpp). See the [Windows build steps](tools/ci/installer-ci.ps1) for the installer configuration.
 
+### Linux pilot
+
+The [Linux x86_64 pilot](docs/linux-pilot.md) is a build experiment, **not a browser release**. It requires `-DROOTED_LINUX_PILOT=ON`. It uses real CEF for the internal New Tab page only, with no external navigation or access to your existing profile. DEB and RPM packages were built locally. Other package formats are only partially prepared. Window display on X11 or Wayland has not been confirmed.
+
 ## Development and testing
 
 Linux is a test environment here, not a supported desktop build. Run these commands from the repository root on Linux with Python 3.12, Node.js 22+, npm, g++, FFmpeg and ffprobe available. Install the libvpx and Opus development packages for the local media tests (`libvpx-dev` and `libopus-dev` on Debian or Ubuntu). Use a Python virtual environment.

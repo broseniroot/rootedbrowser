@@ -1,6 +1,19 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(rooted LANGUAGES CXX)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  option(ROOTED_LINUX_PILOT "Build only the experimental offline Linux New Tab" OFF)
+  if(NOT ROOTED_LINUX_PILOT)
+    message(FATAL_ERROR
+      "ROOTED Browser is not available on Linux yet. "
+      "For the experimental offline New Tab only, use -DROOTED_LINUX_PILOT=ON "
+      "and follow docs/linux-pilot.md.")
+  endif()
+  enable_language(C)
+  enable_testing()
+  add_subdirectory(platform/linux)
+  return()
+endif()
 if(NOT WIN32)
   message(FATAL_ERROR "ROOTED requires Windows x64 and the matching CEF Windows distribution")
 endif()

@@ -1,0 +1,16 @@
+{
+  "app-id": "org.rooted.LinuxPilot",
+  "runtime": "org.freedesktop.Platform",
+  "runtime-version": "25.08",
+  "sdk": "org.freedesktop.Sdk",
+  "command": "rooted-linux-pilot",
+  "finish-args": ["--socket=wayland", "--socket=fallback-x11", "--share=ipc", "--device=dri"],
+  "modules": [
+    {
+      "name": "rooted-linux-pilot",
+      "buildsystem": "simple",
+      "build-commands": ["cp -a bin lib share /app/"],
+      "sources": [{"type": "dir", "path": "usr"}]
+    }
+  ]
+}

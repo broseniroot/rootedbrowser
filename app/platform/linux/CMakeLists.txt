@@ -1,0 +1,97 @@
+if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$" OR
+   NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "The Linux pilot supports x86_64 only")
+endif()
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_CONFIGURATION_TYPES)
+  message(FATAL_ERROR "Use a single-config generator and -DCMAKE_BUILD_TYPE=Release")
+endif()
+set(CEF_ROOT "" CACHE PATH "Unpacked CEF Linux x86_64 minimal SDK")
+set(required_cef "144.0.34+g8fc21c8+chromium-144.0.7559.261")
+if(NOT EXISTS "${CEF_ROOT}/include/cef_version.h" OR
+   NOT EXISTS "${CEF_ROOT}/Release/libcef.so")
+  message(FATAL_ERROR "Set -DCEF_ROOT to CEF Linux x64 ${required_cef}; see docs/linux-pilot.md")
+endif()
+file(STRINGS "${CEF_ROOT}/include/cef_version.h" version_line REGEX "^#define CEF_VERSION ")
+if(NOT version_line STREQUAL "#define CEF_VERSION \"${required_cef}\"")
+  message(FATAL_ERROR "Expected the pinned CEF Linux x64 SDK ${required_cef}")
+endif()
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+find_library(ROOTED_X11 NAMES X11 libX11.so.6 REQUIRED)
+list(APPEND CMAKE_MODULE_PATH "${CEF_ROOT}/cmake")
+find_package(CEF REQUIRED)
+if(NOT USE_SANDBOX)
+  message(FATAL_ERROR "This pilot requires the CEF sandbox")
+endif()
+# Resolve libcef relative to the installed binary, not the working directory.
+list(REMOVE_ITEM CEF_LINKER_FLAGS "-Wl,-rpath,.")
+add_subdirectory("${CEF_LIBCEF_DLL_WRAPPER_PATH}" libcef_dll_wrapper)
+ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
+
+add_executable(rooted-linux-pilot main.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(rooted-linux-pilot)
+set_target_properties(rooted-linux-pilot PROPERTIES
+  BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN")
+target_link_libraries(rooted-linux-pilot PRIVATE libcef_dll_wrapper libcef_lib "${ROOTED_X11}")
+
+# Rebuild from common sources without using the committed Windows UI snapshot.
+set(ui_build "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_custom_target(rooted_linux_assets
+  COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" --check-api
+  COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
+  BYPRODUCTS "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
+  VERBATIM)
+add_dependencies(rooted-linux-pilot rooted_linux_assets)
+
+set(pilot_dir lib/rooted-linux-pilot)
+install(TARGETS rooted-linux-pilot RUNTIME DESTINATION "${pilot_dir}")
+install(FILES "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
+  DESTINATION "${pilot_dir}/ui")
+foreach(binary IN LISTS CEF_BINARY_FILES)
+  if(binary STREQUAL "chrome-sandbox")
+    # No privileged helper installation or setuid bit. This build depends on
+    # the host supporting Chromium's user-namespace sandbox.
+    continue()
+  endif()
+  install(FILES "${CEF_BINARY_DIR}/${binary}" DESTINATION "${pilot_dir}")
+endforeach()
+foreach(resource IN LISTS CEF_RESOURCE_FILES)
+  if(IS_DIRECTORY "${CEF_RESOURCE_DIR}/${resource}")
+    install(DIRECTORY "${CEF_RESOURCE_DIR}/${resource}" DESTINATION "${pilot_dir}")
+  else()
+    install(FILES "${CEF_RESOURCE_DIR}/${resource}" DESTINATION "${pilot_dir}")
+  endif()
+endforeach()
+install(FILES "${PROJECT_SOURCE_DIR}/../LICENSE" "${CEF_ROOT}/LICENSE.txt" "${CEF_ROOT}/CREDITS.html"
+  DESTINATION share/licenses/rooted-linux-pilot)
+
+add_test(NAME linux_cef_runtime
+  COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
+    "$<TARGET_FILE:rooted-linux-pilot>" --version)
+set_tests_properties(linux_cef_runtime PROPERTIES PASS_REGULAR_EXPRESSION "Linux pilot .* CEF 144[.]0[.]34")
+add_test(NAME linux_reject_unknown_option
+  COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
+    "$<TARGET_FILE:rooted-linux-pilot>" --ozone-platform=invalid)
+set_tests_properties(linux_reject_unknown_option PROPERTIES WILL_FAIL TRUE)
+
+set(desktop_id org.rooted.LinuxPilot)
+set(icon "${CMAKE_CURRENT_BINARY_DIR}/${desktop_id}.png")
+add_custom_command(OUTPUT "${icon}"
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/icon.py"
+    "${PROJECT_SOURCE_DIR}/icons/rooted-logo.ico.b64" "${icon}"
+  DEPENDS icon.py "${PROJECT_SOURCE_DIR}/icons/rooted-logo.ico.b64"
+  VERBATIM)
+add_custom_target(rooted_linux_icon DEPENDS "${icon}")
+add_dependencies(rooted-linux-pilot rooted_linux_icon)
+install(FILES "${icon}" DESTINATION share/icons/hicolor/256x256/apps)
+install(FILES "${desktop_id}.desktop" DESTINATION share/applications)
+install(PROGRAMS launcher.sh DESTINATION bin RENAME rooted-linux-pilot)
+
+find_program(desktop_validator desktop-file-validate)
+if(desktop_validator)
+  add_test(NAME linux_desktop_entry
+    COMMAND "${desktop_validator}" "${CMAKE_CURRENT_SOURCE_DIR}/${desktop_id}.desktop")
+endif()
+
+add_test(NAME linux_requires_opt_in
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_default.py"
+    "${CMAKE_COMMAND}" "${PROJECT_SOURCE_DIR}" "${CMAKE_GENERATOR}" "${CEF_ROOT}")

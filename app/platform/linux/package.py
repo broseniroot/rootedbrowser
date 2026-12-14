@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Build local, unsigned Linux pilot artifacts from one isolated CMake prefix."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+NAME = "rooted-linux-pilot"
+APP_ID = "org.rooted.LinuxPilot"
+VERSION = re.search(r'^#define ROOTED_VERSION_STRING "([0-9.]+)"',
+                    (HERE.parent.parent / "src/version.h").read_text(), re.M).group(1)
+ICON = f"share/icons/hicolor/256x256/apps/{APP_ID}.png"
+DESKTOP = f"share/applications/{APP_ID}.desktop"
+LIB = f"lib/{NAME}"
+BUNDLE = {
+    f"bin/{NAME}", ICON, DESKTOP,
+    *(f"share/licenses/{NAME}/{f}" for f in ("LICENSE", "LICENSE.txt", "CREDITS.html")),
+    *(f"{LIB}/{f}" for f in (
+        NAME, "ui/greeting.js", "ui/newtab.html", "libcef.so", "libEGL.so",
+        "libGLESv2.so", "libvk_swiftshader.so", "libvulkan.so.1", "icudtl.dat",
+        "resources.pak", "chrome_100_percent.pak", "chrome_200_percent.pak",
+        "v8_context_snapshot.bin", "vk_swiftshader_icd.json",
+        "locales/en-US.pak", "locales/ru.pak")),
+}
+
+
+def run(*args, **options):
+    subprocess.run(args, check=True, **options)
+
+
+def digest(path):
+    sha = hashlib.sha256()
+    with path.open("rb") as stream:
+        for data in iter(lambda: stream.read(1024 * 1024), b""):
+            sha.update(data)
+    return sha.hexdigest()
+
+
+def check(prefix):
+    files = set()
+    for file in prefix.rglob("*"):
+        rel = file.relative_to(prefix).as_posix()
+        if file.is_symlink() or file.stat().st_mode & 0o6000:
+            raise SystemExit(f"Unexpected link/privilege bits: {rel}")
+        if file.is_dir():
+            if not any(s.startswith(rel + "/") for s in BUNDLE):
+                raise SystemExit(f"Unexpected directory: {rel}")
+            continue
+        if not file.is_file() or not file.stat().st_size:
+            raise SystemExit(f"Not a regular, populated file: {rel}")
+        if rel not in BUNDLE and not re.fullmatch(f"{LIB}/locales/[a-zA-Z0-9_-]+[.]pak", rel):
+            raise SystemExit(f"Unexpected file in staging: {rel}")
+        files.add(rel)
+    missing = BUNDLE - files
+    if missing:
+        raise SystemExit(f"Missing: {sorted(missing)}")
+    for elf in [prefix / LIB / NAME, prefix / LIB / "libcef.so"]:
+        with elf.open("rb") as stream:
+            header = stream.read(20)
+        if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b"\x3e\x00":
+            raise SystemExit(f"Expected ELF x86-64: {elf}")
+    if shutil.which("desktop-file-validate"):
+        run("desktop-file-validate", prefix / DESKTOP)
+    version = subprocess.check_output([prefix / "bin" / NAME, "--version"], text=True)
+    if not version.startswith(f"ROOTED Linux pilot {VERSION} | CEF 144."):
+        raise SystemExit(f"Unexpected runtime: {version}")
+    print(f"{version.strip()}: {len(files)} files", flush=True)
+
+
+def generate(template, dest, **pairs):
+    body = (HERE / template).read_text(encoding="utf-8").replace("@VERSION@", VERSION)
+    for key, value in pairs.items():
+        body = body.replace(f"@{key}@", str(value))
+    dest.write_text(body, encoding="utf-8")
+
+
+def deb(prefix, dest):
+    root = dest / "package"
+    shutil.copytree(prefix, root / "usr")
+    (root / "DEBIAN").mkdir()
+    generate("control.in", root / "DEBIAN/control")
+    package = dest / f"{NAME}_{VERSION}-1_amd64.deb"
+    run("dpkg-deb", "--root-owner-group", "-Zzstd", "-z3", "--build", root, package)
+    run("dpkg-deb", "--info", package)
+
+
+def rpm(prefix, dest):
+    if re.search(r"[^a-zA-Z0-9_./+-]", str(dest)):
+        raise SystemExit("RPM requires a simple output path without spaces")
+    spec = dest / f"{NAME}.spec"
+    generate("pilot.spec.in", spec)
+    run("rpmbuild", "-bb", "--define", f"_topdir {dest}", spec,
+        env={**os.environ, "PILOT_PREFIX": str(prefix)})
+
+
+def arch(prefix, dest):
+    archive = dest / f"{NAME}-{VERSION}.tar.zst"
+    run("tar", "--sort=name", "--owner=0", "--group=0", "--numeric-owner",
+        "--mtime=@0", "-I", "zstd -T2 -3", "-cf", archive,
+        "-C", prefix, "bin", "lib", "share")
+    generate("PKGBUILD.in", dest / "PKGBUILD", SHA256=digest(archive))
+
+
+def appdir(prefix, dest):
+    root = dest / f"{NAME}.AppDir"
+    shutil.copytree(prefix, root / "usr")
+    shutil.copy2(prefix / DESKTOP, root)
+    shutil.copy2(prefix / ICON, root)
+    (root / ".DirIcon").symlink_to(f"{APP_ID}.png")
+    (root / "AppRun").symlink_to(f"usr/bin/{NAME}")
+    run(root / "AppRun", "--version")
+
+
+def flatpak(prefix, dest):
+    manifest = HERE / f"{APP_ID}.json"
+    spec = json.loads(manifest.read_text())
+    if (spec["command"] != NAME or spec["app-id"] != APP_ID or
+            set(spec["finish-args"]) != {
+                "--socket=wayland", "--socket=fallback-x11", "--share=ipc", "--device=dri"}):
+        raise SystemExit("Review Flatpak identity and desktop permissions")
+    shutil.copytree(prefix, dest / "usr")
+    shutil.copy2(manifest, dest)
+
+
+if __name__ == "__main__":
+    tasks = {"deb": deb, "rpm": rpm, "arch": arch, "appdir": appdir, "flatpak": flatpak}
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("prefix", type=Path, help="Private CMake staging prefix ending in usr")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--formats", nargs="+", choices=tasks, default=[])
+    args = parser.parse_args()
+    source = args.prefix.resolve()
+    if source.name != "usr" or source == Path("/usr"):
+        parser.error("Supply the private CMake install prefix, not the system root")
+    check(source)
+    for kind in args.formats:
+        if not args.out or args.out.resolve().is_relative_to(source):
+            parser.error("Choose a separate --out directory outside the install tree")
+        target = args.out.resolve() / kind
+        target.mkdir(parents=True, exist_ok=False)
+        print(kind, target, flush=True)
+        tasks[kind](source, target)
