@@ -397,16 +397,17 @@ class FixtureSemantics(unittest.TestCase):
 NODE_TEST = r'''
 const assert=require('node:assert/strict'), vm=require('node:vm');
 const source=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
-const nodes=new Map(), calls=[];
+const nodes=new Map(), calls=[], commands=[];
 class Element{
   constructor(){this.disabled=false;this.hidden=false;this.dataset={};this.attrs={};this.textContent='';this.innerHTML='';this.checked=true;
     this.parentNode={append:(...elements)=>elements.forEach(e=>nodes.set(e.id,e))};}
   addEventListener(type,fn){this["on"+type]=fn}
   setAttribute(k,v){this.attrs[k]=v} removeAttribute(k){delete this.attrs[k]}
   querySelector(k){return this.children[k]}
+  querySelectorAll(k){assert.equal(k,'img[data-icon]');return []}
 }
 for(const id of ['importBrowsers','importResult','importProgress','importStart','importRefresh','importHtml','importNotice','importSummary','importCookieTransfer','importPasswordsCsv'])nodes.set(id,new Element());
-nodes.get('importProgress').children={progress:new Element(),span:new Element()};
+nodes.get('importProgress').children={progress:new Element(),span:new Element(),'progress + span':new Element()};
 const profile=new Element();profile.dataset.id='scan1-p0';
 const type=new Element();type.dataset.importType='cookies';
 const unsupported=new Element();unsupported.dataset.importType='autofill';unsupported.disabled=true;unsupported.checked=false;
@@ -417,7 +418,12 @@ const document={visibilityState:'visible',addEventListener(){},removeEventListen
   if(selector==='[data-import-type]:checked')return[type];
   throw new Error('Unexpected selector '+selector);
 }};
-const R={sectionActive:()=>{},toast:()=>{},json:(cmd,params,options)=>new Promise((resolve,reject)=>calls.push({cmd,params,options,resolve,reject}))};
+const R={sectionActive:()=>{},toast:()=>{},json:(payload,params,options)=>new Promise((resolve,reject)=>{
+  const cmd=typeof payload==='string'?payload:payload.cmd;
+  commands.push(cmd);
+  if(cmd==='setupHandoff')resolve({present:false});
+  else calls.push({cmd,params,options,resolve,reject});
+})};
 const context={R,document,window:{addEventListener(){},removeEventListener(){}},$:id=>nodes.get(id),page:'import',esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))};
 vm.runInNewContext(source,context);
 const drain=()=>new Promise(setImmediate);
@@ -430,34 +436,39 @@ const complete=(extra={})=>Object.assign({completed:true,ok:true,partial:false,c
 (async()=>{
   assert.equal(last().cmd,'importScan');assert.equal(last().options.timeout,120000);
   assert(nodes.get('importStart').disabled);
-  click('importRefresh');click('importStart');click('importHtml');assert.equal(calls.length,1);
+  click('importRefresh');click('importStart');click('importHtml');
+  assert.deepEqual(commands,['setupHandoff','importScan']);assert.equal(calls.length,1);
   last().resolve({browsers:[{id:'scan1-p0',name:'<unsafe>',kind:'chromium',profile:'synthetic',bookmarks:0,history:0,cookies:null,passwords:0}],dbErrors:1});
   await drain();assert(!nodes.get('importStart').disabled);assert(unsupported.disabled);
-  assert(nodes.get('importBrowsers').innerHTML.includes('Недоступно'));assert(nodes.get('importBrowsers').innerHTML.includes('&lt;unsafe&gt;'));
+  assert(nodes.get('importBrowsers').innerHTML.includes('Часть данных недоступна'));
+  assert(nodes.get('importBrowsers').innerHTML.includes('<strong>—</strong><small>Cookies</small>'));assert(nodes.get('importBrowsers').innerHTML.includes('&lt;unsafe&gt;'));
   click('importStart');const first=last();assert.equal(first.cmd,'importRun');assert.equal(first.options.timeout,600000);
   assert(Object.isFrozen(first.params.profiles));assert(Object.isFrozen(first.params.types));
   profile.dataset.id='mutated';assert.equal(first.params.profiles[0],'scan1-p0');
-  click('importStart');click('importRefresh');click('importHtml');assert.equal(calls.length,2);
+  click('importStart');click('importRefresh');click('importHtml');
+  assert.deepEqual(commands,['setupHandoff','importScan','importRun']);assert.equal(calls.length,2);
   click('importCancel');const cancel=last();assert.equal(cancel.cmd,'importCancel');cancel.resolve({cancelRequested:true});
-  await drain();assert(nodes.get('importStart').disabled);assert(nodes.get('importResult').textContent.includes('Cancellation requested'));
+  await drain();assert(nodes.get('importStart').disabled);assert(nodes.get('importResult').textContent.includes('Отмена запрошена'));
   click('importStatus');last().resolve({completed:false,phase:'flushing',cookies:1});await drain();assert(nodes.get('importStart').disabled);
   click('importStatus');last().resolve(complete({cancelled:true,ok:false,partial:true}));await drain();assert(!nodes.get('importStart').disabled);
-  assert(nodes.get('importResult').textContent.includes('not rolled back'));
+  assert(nodes.get('importResult').textContent.includes('Принятые ранее изменения не откатываются'));
   click('importStart');const second=last();first.reject(new Error('old query timed out'));await drain();
   assert(nodes.get('importStart').disabled);assert.equal(second.cmd,'importRun');
   second.reject(new Error('transport timeout'));await drain();assert(nodes.get('importStart').disabled);
-  assert(nodes.get('importResult').textContent.includes('Completion is unknown'));assert(!nodes.get('importStatus').hidden);
+  assert(nodes.get('importResult').textContent.includes('Неизвестное состояние завершения'));assert(!nodes.get('importStatus').hidden);
   click('importStatus');last().resolve(complete({ok:false,partial:true,flushFailed:true,cookiesFlushed:false,dbErrors:1,decryptErrorsCookies:2,unsupportedCookies:3}));await drain();
   const text=nodes.get('importResult').textContent;
-  assert(text.includes('skipped records or errors'));assert(text.includes('do not confirm persistence'));assert(text.includes('Database errors: 1'));
-  assert(!text.startsWith('Import completed'));assert(!nodes.get('importStart').disabled);
+  assert(text.startsWith('Импорт завершён с пропусками или ошибками'));
+  assert(text.includes('Счётчик принятых cookies не гарантирует запись на диск'));
+  assert(text.includes('Ошибки базы: 1'));
+  assert.notEqual(text.split('\n')[0],'Импорт завершён');assert(!nodes.get('importStart').disabled);
   click('importStart');last().resolve({cookies:99});await drain();assert(nodes.get('importStart').disabled);
-  assert(nodes.get('importResult').textContent.includes('not confirmed'));
+  assert(nodes.get('importResult').textContent.includes('Нативное завершение не подтверждено'));
   click('importCancel');last().resolve({error:'not integrated'});await drain();assert(nodes.get('importResult').textContent.includes('not integrated'));
   click('importStatus');last().resolve(complete({cookies:0,cookiesQueued:0,cookiesFlushed:false}));await drain();
   click('importHtml');assert.equal(last().cmd,'importBookmarksHtml');
   last().resolve(complete({cancelled:true,ok:false,partial:true,cookies:0,cookiesQueued:0,cookiesFlushed:false}));await drain();
-  assert(nodes.get('importResult').textContent.startsWith('Import cancelled;'));assert(unsupported.disabled);
+  assert(nodes.get('importResult').textContent.startsWith('Импорт отменён.'));assert(unsupported.disabled);
   click('importHtml');last().reject(new Error('HTML timeout'));await drain();
   assert(nodes.get('importStart').disabled);assert(!nodes.get('importStatus').hidden);
   click('importCancel');assert.equal(last().cmd,'importCancel');last().resolve({cancelRequested:true});await drain();
