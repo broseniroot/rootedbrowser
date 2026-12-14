@@ -1,0 +1,46 @@
+ROOTED Linux Pilot | x86_64 | EXPERIMENTAL, UNSIGNED
+
+EN
+Verify the archive SHA-256 against the trusted source before running anything.
+The manifest detects damage, not a forged download. Test with a dedicated normal
+desktop account on a Linux host supporting the stock Chromium user-namespace
+sandbox. Do not enter private data or disable OS security. This is not the
+Windows release. Profiles are temporary; a crash can leave temporary data.
+
+From this directory:
+  python3 -I -B install.py verify       Check files and versions (Python 3.9+)
+  ./usr/bin/rooted-linux-pilot --check-host   Host hints, not a renderer test
+  ./Rooted                              Experimental web navigation
+  ./Rooted --locale=ru-RU               Russian UI
+  ./usr/bin/rooted-linux-pilot --help   Other modes
+
+Optional per-user desktop shortcut, CLI and updates (no root, no downloads):
+Close the running app. Run "python3 -I -B install.py install" from this folder.
+To update, repeat from a newer verified archive. The active link is switched
+only after checking the installed files. Use "python3 -I -B install.py rollback"
+to return to the preceding installation. "python3 -I -B install.py unlink"
+removes only the menu and CLI links. Builds are deliberately retained under
+$XDG_DATA_HOME/rooted-linux-pilot (default ~/.local/share/rooted-linux-pilot).
+No URL or default browser associations are changed.
+
+RU
+Сначала сверьте SHA-256 архива с доверенным источником. Манифест обнаруживает
+повреждение, но не подделку. Это неподписанная экспериментальная сборка,
+а не релиз для Windows. Нужна отдельная учётная запись обычного пользователя
+с рабочим столом Linux и поддержкой штатной песочницы Chromium. Не отключайте
+защиту ОС и не вводите личные данные. Профиль временный; после аварии файлы
+могут остаться на диске.
+
+Проверка: python3 -I -B install.py verify
+Диагностика (не проверяет отрисовку): ./usr/bin/rooted-linux-pilot --check-host
+Запуск без установки: ./Rooted --locale=ru-RU
+Остальные режимы: ./usr/bin/rooted-linux-pilot --help
+
+Для установки в меню текущего пользователя закройте браузер и выполните:
+  python3 -I -B install.py install
+Для обновления повторите команду из нового проверенного архива.
+Откат: python3 -I -B install.py rollback
+Убрать только ярлыки из меню и ~/.local/bin: python3 -I -B install.py unlink
+Сборки остаются в $XDG_DATA_HOME/rooted-linux-pilot, по умолчанию в
+~/.local/share/rooted-linux-pilot. Права root не нужны. Привязки URL и
+браузер по умолчанию не меняются.

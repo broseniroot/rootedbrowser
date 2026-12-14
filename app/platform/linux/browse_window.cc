@@ -1,0 +1,1062 @@
+// Opt-in ROOTED Linux browsing session. The native host owns all tab IDs,
+// commands, context boundaries and view lifetimes. A web client is NEVER
+// upgraded to a bundled client or vice versa, even on back/forward navigation.
+#include "browse_window.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <ctime>
+#include <functional>
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <set>
+#include <utility>
+
+#include "../../src/omnibox_policy.h"
+#include "browse_find.h"
+#include "browse_keys.h"
+#include "offline_view.h"
+#include "tab_cycle.h"
+#include "window_layout.h"
+
+#include "include/cef_app.h"
+#include "include/cef_client.h"
+#include "include/cef_request_context.h"
+#include "include/cef_task.h"
+#include "include/views/cef_box_layout.h"
+#include "include/views/cef_browser_view.h"
+#include "include/views/cef_browser_view_delegate.h"
+#include "include/views/cef_fill_layout.h"
+#include "include/views/cef_overlay_controller.h"
+#include "include/views/cef_panel.h"
+#include "include/views/cef_window.h"
+#include "include/views/cef_window_delegate.h"
+#include "include/wrapper/cef_byte_read_handler.h"
+#include "include/wrapper/cef_message_router.h"
+#include "include/wrapper/cef_stream_resource_handler.h"
+
+namespace rooted::linux_pilot {
+namespace {
+using Browser = CefRefPtr<CefBrowser>;
+using Frame = CefRefPtr<CefFrame>;
+using View = CefRefPtr<CefBrowserView>;
+using Window = CefRefPtr<CefWindow>;
+using Router = CefMessageRouterBrowserSide;
+using S = Surface;
+using Key = BrowseKey;
+using Clock = std::chrono::steady_clock;
+
+// Positive slots are network browsers. A new tab may additionally own one
+// *separate* negative slot containing an immutable local start/data page.
+// Zero is the local strip, INT_MIN the local, non-activating suggestions view.
+constexpr TabId kStrip = 0;
+constexpr TabId kPopup = std::numeric_limits<TabId>::min();
+class BrowseWindow;
+
+struct Workspace {
+  Workspace(std::string locale, Files assets, bool& opened)
+      : session(std::move(locale)), files(std::make_shared<const Files>(std::move(assets))),
+        opened(opened), network(CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr)) {}
+  BrowseSession session;
+  std::shared_ptr<const Files> files;
+  bool& opened;
+  CefRefPtr<CefRequestContext> network;
+  TabIds ids;
+  std::set<BrowseWindow*> windows;  // UI-thread only, registered until drained.
+};
+
+class Later final : public CefTask {
+ public:
+  explicit Later(std::function<void()> fn) : fn_(std::move(fn)) {}
+  void Execute() override { fn_(); }
+ private:
+  std::function<void()> fn_;
+  IMPLEMENT_REFCOUNTING(Later);
+};
+
+class BrowseView final : public CefBrowserViewDelegate {
+ public:
+  explicit BrowseView(S page) : page_(page) {}
+  cef_runtime_style_t GetBrowserRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
+  CefSize GetPreferredSize(CefRefPtr<CefView>) override {
+    return page_ == S::Chrome ? CefSize(640, height) : CefSize(640, 360);
+  }
+  int height = kChromeHeight;
+ private:
+  S page_;
+  IMPLEMENT_REFCOUNTING(BrowseView);
+};
+
+class BrowseWindow final : public CefWindowDelegate {
+ public:
+  explicit BrowseWindow(std::shared_ptr<Workspace> shared)
+      : shared_(std::move(shared)), model_(shared_->ids) {}
+  cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
+  CefSize GetMinimumSize(CefRefPtr<CefView>) override { return CefSize(640, 420); }
+  bool GetLinuxWindowProperties(Window, CefLinuxWindowProperties& props) override {
+    constexpr char id[] = "org.rooted.LinuxPilot";
+    CefString(&props.wayland_app_id) = id;
+    CefString(&props.wm_class_class) = id;
+    CefString(&props.wm_class_name) = id;
+    return true;
+  }
+  void OnWindowCreated(Window window) override;
+  void OnWindowFullscreenTransition(Window window, bool completed) override {
+    auto active = Get(ActiveSlot());
+    if (completed && !window->IsFullscreen() && active && active->GetHost()->IsFullscreen())
+      active->GetHost()->ExitFullscreen(false);
+  }
+  bool OnKeyEvent(Window, const CefKeyEvent& event) override {
+    // A native Find textfield is outside CefKeyboardHandler.
+    const auto key = BrowseShortcut(event);
+    if (!find_.visible() || key == Key::Pass || key == Key::Stop) return false;
+    return Action(key, event.windows_key_code);
+  }
+  void OnWindowClosing(Window) override { Stop(); }
+  void OnWindowDestroyed(Window) override;
+  void OnWindowActivationChanged(Window, bool active) override {
+    if (!active) HideSuggestions(false);
+  }
+  void OnLayoutChanged(CefRefPtr<CefView>, const CefRect&) override { PositionSuggestions(); }
+
+ private:
+  friend class CommonClient;
+  friend class LocalClient;
+  friend class WebClient;
+  bool Post(std::function<void()> fn) {
+    if (CefPostTask(TID_UI, new Later(std::move(fn)))) return true;
+    shared_->opened = false;
+    std::cerr << "ROOTED UI task was rejected\n";
+    return false;
+  }
+  void Stop();
+  void Fail(const char* reason);
+  void MaybeQuit();
+  bool Attach(TabId slot, S page, const std::string& url);
+  void Drop(TabId slot);
+  void Created(TabId slot);
+  void Retire(TabId id);
+  void Closed(TabId slot);
+  bool Owns(TabId slot, Browser browser) const;
+  Browser Get(TabId slot) const;
+  WebTab* Page(TabId id, Browser browser);
+  TabId ActiveSlot() const;
+  bool Apply(const Effects& out, const std::string& url = {});
+  bool Open(const std::string& target, bool foreground = true, TabId opener = 0);
+  bool Navigate(const std::string& target);
+  bool Action(Key key, int code = 0);
+  bool Shortcut(TabId slot, Browser browser, const CefKeyEvent& key);
+  void Follow(TabId id, Browser browser, const CefString& url, bool foreground);
+  std::optional<std::string> Query(TabId slot, S page, Browser browser, Frame frame,
+                                   bool persistent, const CefString& raw);
+  void Send(TabId slot, const std::string& json);
+  void Publish();
+  void Changed(bool settings = false);
+  void Refresh(bool focus);
+  void Location();
+  bool TabCommand(const CefString& raw, Dict d);
+  void HideSuggestions(bool grace);
+  void PositionSuggestions();
+  std::optional<std::string> Suggestions(Dict request);
+
+  const std::shared_ptr<Workspace> shared_;
+  FindBar find_;
+  TabModel model_;
+  TabLedger ledger_;
+  std::set<TabId> local_slots_;
+  std::map<TabId, View> views_;
+  std::map<TabId, WebTab> pages_;
+  std::vector<std::string> closed_;
+  Window window_;
+  CefRefPtr<CefPanel> content_;
+  CefRefPtr<BrowseView> strip_;
+  CefRefPtr<CefOverlayController> popup_;
+  Dict suggestions_;
+  Dict dismissed_;
+  Clock::time_point dismissed_at_{};
+  TabId suggestion_owner_ = 0;
+  TabId displayed_ = 0;
+  int popup_height_ = 0;
+  bool show_bar_ = true;
+  bool ready_ = false;
+  bool popup_ready_ = false;
+  bool publish_pending_ = false;
+  bool drained_ = false;
+  IMPLEMENT_REFCOUNTING(BrowseWindow);
+};
+
+// Common denials are deliberate: no OS handlers, downloads, client certs,
+// chooser dialogs, file drops, elevated permissions or script-controlled UI.
+class CommonClient : public CefClient, public CefLifeSpanHandler,
+                     public CefRequestHandler, public CefResourceRequestHandler,
+                     public CefLoadHandler, public CefContextMenuHandler,
+                     public CefKeyboardHandler, public CefFocusHandler, public CefFindHandler,
+                     public CefPermissionHandler, public CefDialogHandler,
+                     public CefDownloadHandler, public CefDragHandler,
+                     public CefJSDialogHandler {
+ public:
+  CommonClient(CefRefPtr<BrowseWindow> owner, TabId slot) : owner_(owner), slot_(slot) {}
+  CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return this; }
+  CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+  CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
+  CefRefPtr<CefFindHandler> GetFindHandler() override { return this; }
+  void OnFindResult(Browser browser, int identifier, int count, const CefRect&,
+                    int active, bool final_update) override {
+    owner_->find_.Result(browser, count, active, final_update, identifier);
+  }
+  CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
+  CefRefPtr<CefPermissionHandler> GetPermissionHandler() override { return this; }
+  CefRefPtr<CefDialogHandler> GetDialogHandler() override { return this; }
+  CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
+  CefRefPtr<CefDragHandler> GetDragHandler() override { return this; }
+  CefRefPtr<CefJSDialogHandler> GetJSDialogHandler() override { return this; }
+  void OnAfterCreated(Browser) override { owner_->Created(slot_); }
+  void OnBeforeClose(Browser) override { owner_->Closed(slot_); }
+  bool DoClose(Browser) override {
+    if (slot_ <= 0) return false;
+    owner_->Retire(slot_);
+    return true;
+  }
+  bool OnSetFocus(Browser, FocusSource source) override {
+    return slot_ == kPopup || source == FOCUS_SOURCE_NAVIGATION;
+  }
+  bool OnPreKeyEvent(Browser browser, const CefKeyEvent& event, CefEventHandle, bool*) override {
+    return owner_->Shortcut(slot_, browser, event);
+  }
+  void OnBeforeContextMenu(Browser, Frame, CefRefPtr<CefContextMenuParams>,
+                           CefRefPtr<CefMenuModel> menu) override { menu->Clear(); }
+  bool OnBeforePopup(Browser browser, Frame, int, const CefString& url, const CefString&,
+                     CefLifeSpanHandler::WindowOpenDisposition disposition, bool user_gesture,
+                     const CefPopupFeatures&, CefWindowInfo&, CefRefPtr<CefClient>&,
+                     CefBrowserSettings&, Dict&, bool*) override {
+    if (slot_ > 0 && user_gesture && disposition != CEF_WOD_SAVE_TO_DISK &&
+        disposition != CEF_WOD_IGNORE_ACTION)
+      owner_->Follow(slot_, browser, url, disposition != CEF_WOD_NEW_BACKGROUND_TAB);
+    return true;  // never create a popup or grant opener access
+  }
+  bool OnOpenURLFromTab(Browser browser, Frame, const CefString& url,
+                        CefRequestHandler::WindowOpenDisposition disposition, bool gesture) override {
+    if (slot_ > 0 && gesture && (disposition == CEF_WOD_NEW_FOREGROUND_TAB ||
+                                disposition == CEF_WOD_NEW_BACKGROUND_TAB))
+      owner_->Follow(slot_, browser, url, disposition == CEF_WOD_NEW_FOREGROUND_TAB);
+    return true;
+  }
+  void OnProtocolExecution(Browser, Frame, CefRefPtr<CefRequest>, bool& allow) override {
+    allow = false;
+  }
+  bool OnRequestMediaAccessPermission(Browser, Frame, const CefString&, uint32_t,
+                                      CefRefPtr<CefMediaAccessCallback> callback) override {
+    callback->Cancel();
+    return true;
+  }
+  bool OnShowPermissionPrompt(Browser, uint64_t, const CefString&, uint32_t,
+                              CefRefPtr<CefPermissionPromptCallback> callback) override {
+    callback->Continue(CEF_PERMISSION_RESULT_DENY);
+    return true;
+  }
+  bool OnFileDialog(Browser, FileDialogMode, const CefString&, const CefString&,
+                    const std::vector<CefString>&, const std::vector<CefString>&,
+                    const std::vector<CefString>&, CefRefPtr<CefFileDialogCallback> callback) override {
+    callback->Cancel();
+    return true;
+  }
+  bool CanDownload(Browser, const CefString&, const CefString&) override { return false; }
+  bool OnBeforeDownload(Browser, CefRefPtr<CefDownloadItem>, const CefString&,
+                        CefRefPtr<CefBeforeDownloadCallback>) override { return false; }
+  bool OnDragEnter(Browser, CefRefPtr<CefDragData>, DragOperationsMask) override { return true; }
+  bool OnSelectClientCertificate(Browser, bool, const CefString&, int,
+                                 const X509CertificateList&,
+                                 CefRefPtr<CefSelectClientCertificateCallback> cb) override {
+    cb->Select(nullptr);
+    return true;
+  }
+  bool OnJSDialog(Browser, const CefString&, JSDialogType, const CefString&, const CefString&,
+                  CefRefPtr<CefJSDialogCallback>, bool& suppress) override {
+    suppress = true;
+    return false;
+  }
+
+ protected:
+  CefRefPtr<BrowseWindow> owner_;
+  const TabId slot_;
+};
+
+class LocalClient final : public CommonClient, public Router::Handler {
+ public:
+  LocalClient(CefRefPtr<BrowseWindow> owner, TabId slot, S page)
+      : CommonClient(owner, slot), page_(page), files_(owner->shared_->files),
+        router_(Router::Create(CefMessageRouterConfig())) {
+    router_->AddHandler(this, false);
+  }
+  void OnBeforeClose(Browser browser) override {
+    router_->OnBeforeClose(browser);
+    router_->RemoveHandler(this);
+    owner_->Closed(slot_);
+  }
+  bool OnBeforeBrowse(Browser browser, Frame frame, CefRefPtr<CefRequest> request,
+                      bool, bool redirect) override {
+    if (!frame || !frame->IsMain() || redirect || request->GetMethod() != "GET" ||
+        request->GetURL() != Document(page_)) return true;
+    if (slot_ == kStrip) owner_->ready_ = false;
+    if (slot_ == kPopup) owner_->popup_ready_ = false;
+    router_->OnBeforeBrowse(browser, frame);
+    return false;
+  }
+  CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(
+      Browser, Frame, CefRefPtr<CefRequest>, bool, bool, const CefString&, bool& disable) override {
+    disable = true;
+    return this;
+  }
+  CefRefPtr<CefResourceHandler> GetResourceHandler(
+      Browser, Frame, CefRefPtr<CefRequest> request) override {
+    // IO thread. No UI state, no file paths derived from a URL, no fallback.
+    if (request->GetMethod() != "GET") return nullptr;
+    const auto url = request->GetURL().ToString();
+    const std::string prefix = "rooted://app/";
+    if (url.compare(0, prefix.size(), prefix) != 0) return nullptr;
+    auto name = url.substr(prefix.size());
+    const char* mime = nullptr;
+    if (url == Document(page_) && request->GetResourceType() == RT_MAIN_FRAME) {
+      mime = "text/html";
+      name = name.substr(0, name.find('?'));
+    } else {
+      if (request->GetResourceType() == RT_MAIN_FRAME || request->GetResourceType() == RT_SUB_FRAME)
+        return nullptr;
+      mime = AssetMime(page_, name);
+    }
+    const auto it = files_->find(name);
+    if (!mime || it == files_->end()) return nullptr;
+    const auto& bytes = it->second;
+    auto stream = CefStreamReader::CreateForHandler(new CefByteReadHandler(
+        reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size(), this));
+    if (!stream) return nullptr;
+    std::string csp = "default-src 'none'; script-src 'self' 'unsafe-inline'; "
+                      "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                      "font-src 'self'; base-uri 'none'; form-action 'none'; "
+                      "frame-ancestors 'none'; worker-src ";
+    csp += page_ == S::Chrome ? "'self'" : "'none'";
+    return new CefStreamResourceHandler(
+        200, "OK", mime, {{"Content-Security-Policy", csp}, {"X-Content-Type-Options", "nosniff"},
+                          {"Cache-Control", "no-store"}}, stream);
+  }
+  bool OnProcessMessageReceived(Browser browser, Frame frame, CefProcessId source,
+                                CefRefPtr<CefProcessMessage> message) override {
+    return source == PID_RENDERER && frame && frame->IsMain() &&
+           router_->OnProcessMessageReceived(browser, frame, source, message);
+  }
+  bool OnQuery(Browser browser, Frame frame, int64_t, const CefString& request,
+               bool persistent, CefRefPtr<Router::Callback> cb) override {
+    auto response = owner_->Query(slot_, page_, browser, frame, persistent, request);
+    if (response) cb->Success(*response);
+    else cb->Failure(403, owner_->shared_->session.locale() == "ru-RU"
+        ? "Действие недоступно в этой сессии" : "Unavailable in this session");
+    return true;
+  }
+  void OnLoadError(Browser, Frame frame, ErrorCode error, const CefString&, const CefString&) override {
+    if (frame && frame->IsMain() && error != ERR_ABORTED) owner_->Fail("bundled document unavailable");
+  }
+  void OnRenderProcessTerminated(Browser browser, TerminationStatus, int, const CefString&) override {
+    router_->OnRenderProcessTerminated(browser);
+    owner_->Fail("bundled renderer terminated");
+  }
+
+ private:
+  const S page_;
+  const std::shared_ptr<const Files> files_;
+  CefRefPtr<Router> router_;
+  IMPLEMENT_REFCOUNTING(LocalClient);
+};
+
+// No router, scheme handler, app assets, script injection or message consumer.
+class WebClient final : public CommonClient, public CefDisplayHandler {
+ public:
+  WebClient(CefRefPtr<BrowseWindow> owner, TabId slot) : CommonClient(owner, slot) {}
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+  bool OnBeforeBrowse(Browser, Frame, CefRefPtr<CefRequest> request, bool, bool) override {
+    return !HttpURL(request->GetURL());
+  }
+  CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(
+      Browser, Frame, CefRefPtr<CefRequest> request, bool, bool download,
+      const CefString&, bool& disable) override {
+    disable = disable || download || !HttpURL(request->GetURL());
+    return this;
+  }
+  ReturnValue OnBeforeResourceLoad(Browser, Frame, CefRefPtr<CefRequest> request,
+                                   CefRefPtr<CefCallback>) override {
+    return HttpURL(request->GetURL()) ? RV_CONTINUE : RV_CANCEL;
+  }
+  void OnAddressChange(Browser browser, Frame frame, const CefString& url) override {
+    if (!frame || !frame->IsMain()) return;
+    if (auto* page = owner_->Page(slot_, browser)) {
+      const auto address = HttpURL(url);
+      if (!address) return;
+      page->url = *address;
+      owner_->Publish();
+    }
+  }
+  void OnTitleChange(Browser browser, const CefString& title) override {
+    if (auto* page = owner_->Page(slot_, browser)) {
+      auto text = title.length() > 1024 ? std::wstring() : title.ToWString();
+      text.erase(std::remove_if(text.begin(), text.end(), [](wchar_t c) {
+        return c < 32 || c == 127 || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
+      }), text.end());
+      page->title = CefString(text).ToString();
+      owner_->Publish();
+    }
+  }
+  void OnLoadingStateChange(Browser browser, bool loading, bool back, bool forward) override {
+    if (auto* page = owner_->Page(slot_, browser)) {
+      page->loading = loading;
+      page->back = back;
+      page->forward = forward;
+      if (loading) {
+        page->failed = false;
+        page->secure = false;
+      }
+      owner_->Publish();
+    }
+  }
+  void OnLoadEnd(Browser browser, Frame frame, int code) override {
+    if (!frame || !frame->IsMain()) return;
+    auto* page = owner_->Page(slot_, browser);
+    auto url = HttpURL(frame->GetURL());
+    if (!page || !url || page->failed) return;
+    page->url = *url;
+    const auto entry = browser->GetHost()->GetVisibleNavigationEntry();
+    const auto ssl = entry && entry->GetURL() == *url ? entry->GetSSLStatus() : nullptr;
+    page->secure = ssl && ssl->IsSecureConnection() && !CefIsCertStatusError(ssl->GetCertStatus()) &&
+                   ssl->GetContentStatus() == SSL_CONTENT_NORMAL_CONTENT;
+    if (code >= 200 && code < 400) owner_->shared_->session.Visit(*url, page->title, std::time(nullptr));
+    owner_->Publish();
+  }
+  void OnLoadError(Browser browser, Frame frame, ErrorCode error,
+                   const CefString&, const CefString&) override {
+    if (frame && frame->IsMain() && error != ERR_ABORTED) Error(browser);
+  }
+  void OnRenderProcessTerminated(Browser browser, TerminationStatus, int, const CefString&) override {
+    Error(browser);  // explicit reload only
+  }
+
+ private:
+  void Error(Browser browser) {
+    if (auto* page = owner_->Page(slot_, browser)) {
+      page->loading = false;
+      page->failed = true;
+      page->secure = false;
+      owner_->Publish();
+    }
+  }
+  IMPLEMENT_REFCOUNTING(WebClient);
+};
+
+void BrowseWindow::OnWindowCreated(Window window) {
+  window_ = window;
+  shared_->windows.insert(this);
+  window->SetTitle("ROOTED Browser");
+  CefBoxLayoutSettings settings;
+  settings.horizontal = false;
+  settings.cross_axis_alignment = CEF_AXIS_ALIGNMENT_STRETCH;
+  auto layout = window->SetToBoxLayout(settings);
+  content_ = CefPanel::CreatePanel(nullptr);
+  if (!layout || !content_ || !content_->SetToFillLayout() ||
+      !Attach(kStrip, S::Chrome, Document(S::Chrome))) {
+    Fail("cannot create browser controls");
+    return;
+  }
+  layout->SetFlexForView(views_.at(kStrip), 0);
+  if (!find_.Attach(window, shared_->session.locale() == "ru-RU")) {
+    Fail("cannot attach page search");
+    return;
+  }
+  window->AddChildView(content_);
+  layout->SetFlexForView(content_, 1);
+  if (!Open("") || !Attach(kPopup, S::Suggestions, Document(S::Suggestions))) {
+    Fail("cannot attach initial browser views");
+    return;
+  }
+  CenterPilotWindow(window);
+  window->Show();
+  shared_->opened = true;
+  Refresh(true);
+}
+
+void BrowseWindow::Stop() {
+  if (model_.stopping()) return;
+  find_.Close();
+  ready_ = popup_ready_ = false;
+  ledger_.Stop();
+  model_.Shutdown();
+}
+
+void BrowseWindow::Fail(const char* reason) {
+  if (model_.stopping()) return;
+  std::cerr << "ROOTED Linux browsing session: " << reason << '\n';
+  shared_->opened = false;
+  Stop();
+  Post([self = CefRefPtr<BrowseWindow>(this)] {
+    if (self->window_) self->window_->Close();
+  });
+}
+
+void BrowseWindow::OnWindowDestroyed(Window) {
+  Stop();
+  window_ = nullptr;
+  content_ = nullptr;
+  popup_ = nullptr;
+  strip_ = nullptr;
+  auto releasing = std::move(views_);
+  releasing.clear();
+  MaybeQuit();
+}
+
+void BrowseWindow::MaybeQuit() {
+  if (drained_ || window_ || !local_slots_.empty() || !ledger_.drained() || !model_.drained()) return;
+  drained_ = true;
+  shared_->windows.erase(this);
+  if (shared_->windows.empty()) CefQuitMessageLoop();
+}
+
+bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
+  if (!window_ || model_.stopping() || views_.count(slot)) return false;
+  const bool local = page != S::Web;
+  if (local != (slot <= 0) || (local ? url != Document(page) : !url.empty() && !HttpURL(url)))
+    return false;
+  if (slot >= 0 ? !ledger_.Reserve(slot) : !local_slots_.insert(slot).second) return false;
+  CefRefPtr<CefClient> client;
+  if (local) client = new LocalClient(this, slot, page);
+  else client = new WebClient(this, slot);
+  CefRefPtr<BrowseView> delegate = new BrowseView(page);
+  if (slot == kStrip) strip_ = delegate;
+  auto view = CefBrowserView::CreateBrowserView(
+      client, url, CefBrowserSettings(), local ? OfflineViewInfo() : nullptr,
+      local ? nullptr : shared_->network, delegate);
+  if (view) {
+    // AddedToWidget may call OnAfterCreated synchronously.
+    views_.emplace(slot, view);
+    if (slot == kPopup) {
+      popup_ = window_->AddOverlayView(view, CEF_DOCKING_MODE_CUSTOM, false);
+      if (popup_ && popup_->IsValid()) {
+        popup_->SetBounds(CefRect(0, kChromeHeight, 360, 160));
+        return true;
+      }
+    } else if (slot == kStrip) {
+      window_->AddChildView(view);
+    } else {
+      view->SetVisible(slot == ActiveSlot());
+      content_->AddChildView(view);
+    }
+    if (slot != kPopup && view->IsAttached()) return true;
+    views_.erase(slot);
+  }
+  if (slot >= 0) ledger_.Release(slot);
+  else local_slots_.erase(slot);
+  return false;
+}
+
+void BrowseWindow::Created(TabId slot) {
+  if (slot >= 0 && !ledger_.Created(slot)) return;
+  if (slot > 0) Apply(model_.Created(slot));
+  if (!model_.stopping() && slot != kPopup)
+    Post([self = CefRefPtr<BrowseWindow>(this)] { self->Refresh(false); });
+}
+
+void BrowseWindow::Drop(TabId slot) {
+  auto it = views_.find(slot);
+  if (it == views_.end() || !content_) return;
+  auto view = std::move(it->second);
+  views_.erase(it);
+  if (view->IsAttached()) content_->RemoveChildView(view);
+}
+
+void BrowseWindow::Retire(TabId id) {
+  if (id <= 0 || model_.stopping() || !ledger_.Retire(id)) return;
+  Post([self = CefRefPtr<BrowseWindow>(this), id] {
+    if (self->model_.stopping()) return;
+    self->Drop(-id);
+    self->Drop(id);
+  });
+}
+
+void BrowseWindow::Closed(TabId slot) {
+  if (slot >= 0 ? !ledger_.Release(slot) : !local_slots_.erase(slot)) return;
+  views_.erase(slot);
+  if (slot > 0) {
+    pages_.erase(slot);
+    const auto out = model_.Closed(slot);
+    if (!model_.stopping()) {
+      const bool posted = Post([self = CefRefPtr<BrowseWindow>(this), slot, out] {
+        if (self->model_.stopping()) return;
+        self->Drop(-slot);
+        if (out.create && self->ledger_.ContinuePostedOpen(self->model_, out.create))
+          self->Apply(out);
+        self->Refresh(false);
+      });
+      if (!posted && out.create) model_.Failed(out.create);
+    }
+  } else if ((slot == kStrip || slot == kPopup) && !model_.stopping()) {
+    Fail("controls closed unexpectedly");
+  }
+  MaybeQuit();
+}
+
+Browser BrowseWindow::Get(TabId slot) const {
+  auto it = views_.find(slot);
+  if (!window_ || model_.stopping() || it == views_.end() || !it->second->IsValid() ||
+      (slot >= 0 && !ledger_.Live(slot))) return nullptr;
+  auto browser = it->second->GetBrowser();
+  return browser && browser->IsValid() ? browser : nullptr;
+}
+
+bool BrowseWindow::Owns(TabId slot, Browser browser) const {
+  const auto expected = Get(slot);
+  return expected && browser && browser->IsSame(expected);
+}
+
+WebTab* BrowseWindow::Page(TabId id, Browser browser) {
+  auto it = pages_.find(id);
+  return it != pages_.end() && it->second.surface == S::Web && Owns(id, browser)
+             ? &it->second : nullptr;
+}
+
+TabId BrowseWindow::ActiveSlot() const {
+  const auto it = pages_.find(model_.active());
+  if (it == pages_.end()) return kStrip;
+  return it->second.surface == S::Web ? it->first : -it->first;
+}
+
+bool BrowseWindow::Apply(const Effects& out, const std::string& url) {
+  for (auto id : out.defer_close) Retire(id);
+  if (!out.create) return !out.exhausted;
+  const auto id = out.create;
+  auto& page = pages_[id];
+  if (!url.empty()) page.surface = LocalDocument(url);
+  const bool local = page.surface != S::Web;
+  if (!local) {
+    page.url = url;
+    page.loading = true;
+  }
+  // A trusted document never shares a browser/renderer capability with a
+  // web page. The empty network view starts without any destination.
+  if ((local && !Attach(-id, page.surface, Document(page.surface))) ||
+      !Attach(id, S::Web, local ? "" : url)) {
+    Drop(-id);
+    pages_.erase(id);
+    model_.Failed(id);
+    return false;
+  }
+  return true;
+}
+
+bool BrowseWindow::Open(const std::string& target, bool foreground, TabId opener) {
+  if (model_.stopping() || model_.tabs().size() >= kTabLimit || !ledger_.CanCreate()) return false;
+  const auto page = LocalDocument(target);
+  if (page == S::Chrome || page == S::Suggestions ||
+      (page == S::Web && !target.empty() && !HttpURL(target))) return false;
+  const bool ok = Apply(model_.Open(foreground, opener), target);
+  Refresh(ok && foreground);
+  return ok;
+}
+
+bool BrowseWindow::Navigate(const std::string& target) {
+  if (LocalDocument(target) != S::Web) return Open(target);
+  const auto url = HttpURL(target);
+  if (!url) return false;
+  const auto id = model_.active();
+  auto browser = Get(id);
+  if (!browser || !id) return false;
+  auto frame = browser->GetMainFrame();
+  if (!frame || !frame->IsValid()) return false;
+  const bool leaving_local = pages_.at(id).surface != S::Web;
+  if (leaving_local) {
+    auto& page = pages_.at(id);
+    page.surface = S::Web;
+    page.url = *url;
+    page.loading = true;
+    // Keep the sender alive until its in-flight IPC acknowledgement returns.
+    Post([self = CefRefPtr<BrowseWindow>(this), id] { self->Drop(-id); });
+  }
+  // For existing web documents the committed address stays in the strip
+  // until OnAddressChange. A blocked load must not relabel the old document.
+  HideSuggestions(false);
+  find_.Close();
+  frame->LoadURL(*url);
+  Refresh(true);
+  return true;
+}
+
+void BrowseWindow::Follow(TabId id, Browser browser, const CefString& address, bool foreground) {
+  auto url = HttpURL(address);
+  if (!url || id != ActiveSlot() || !Page(id, browser)) return;
+  Post([self = CefRefPtr<BrowseWindow>(this), id, url = *url, foreground] {
+    if (self->ActiveSlot() == id && self->ledger_.Live(id)) self->Open(url, foreground, id);
+  });
+}
+
+void BrowseWindow::Send(TabId slot, const std::string& json) {
+  if (slot != kStrip && slot != kPopup) return;
+  const auto browser = Get(slot);
+  const auto frame = browser ? browser->GetMainFrame() : nullptr;
+  const auto url = Document(slot == kStrip ? S::Chrome : S::Suggestions);
+  if (frame && frame->IsValid() && frame->IsMain() && frame->GetURL() == url)
+    frame->ExecuteJavaScript(EventScript(json), url, 0);
+}
+
+void BrowseWindow::Publish() {
+  if (publish_pending_ || !ready_ || model_.stopping()) return;
+  // Coalesce the address, title and loading callbacks into one fresh event.
+  publish_pending_ = Post([self = CefRefPtr<BrowseWindow>(this)] {
+    self->publish_pending_ = false;
+    if (self->ready_ && !self->model_.stopping())
+      self->Send(kStrip, self->shared_->session.Snapshot(self->model_, self->pages_,
+                 self->ledger_.CanCreate(), self->show_bar_));
+  });
+}
+
+void BrowseWindow::Changed(bool settings) {
+  for (auto* window : shared_->windows) {
+    if (settings && window->ready_) window->Send(kStrip, R"({"type":"settingsChanged"})");
+    window->Publish();
+  }
+}
+
+void BrowseWindow::Refresh(bool focus) {
+  if (!window_ || model_.stopping()) return;
+  const auto active = ActiveSlot();
+  if (active != displayed_) {
+    find_.Close();
+    HideSuggestions(false);
+    displayed_ = active;
+  }
+  for (const auto& [slot, view] : views_) {
+    if (slot == kPopup || slot == kStrip) continue;
+    const bool visible = slot == active && ledger_.Live(model_.active());
+    if (view->IsVisible() != visible) view->SetVisible(visible);
+  }
+  window_->Layout();
+  if (focus && active && Get(active)) views_.at(active)->RequestFocus();
+  Publish();
+}
+
+void BrowseWindow::Location() {
+  if (!ready_ || !Get(kStrip)) return;
+  views_.at(kStrip)->RequestFocus();
+  Send(kStrip, R"({"type":"focusOmnibox"})");
+}
+
+bool BrowseWindow::TabCommand(const CefString& raw, Dict d) {
+  const auto closing = d->GetString("cmd") == "closeTab" ? d->GetInt("id") : 0;
+  auto reply = DispatchTab(model_, raw, ledger_.CanCreate());
+  if (!reply) return false;
+  if (reply->ready) {
+    ready_ = true;
+    window_->SetTitle("ROOTED Browser | Linux");
+  }
+  std::string saved;
+  if (closing && pages_.count(closing)) {
+    const auto& tab = pages_.at(closing);
+    saved = tab.surface == S::Web ? tab.url : Document(tab.surface);
+  }
+  const bool ok = Apply(reply->effects);
+  if (ok && !saved.empty()) {
+    if (closed_.size() == 20) closed_.erase(closed_.begin());
+    closed_.push_back(saved);
+  }
+  Refresh(ok && reply->focus);
+  return ok;
+}
+
+bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& event) {
+  if (!ready_ || !Owns(slot, browser) || (slot != kStrip && slot != ActiveSlot())) return false;
+  if (event.type == KEYEVENT_RAWKEYDOWN && event.windows_key_code == 0x1b &&
+      !(event.modifiers & (EVENTFLAG_SHIFT_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN |
+                           EVENTFLAG_ALTGR_DOWN | EVENTFLAG_COMMAND_DOWN))) {
+    if (window_->IsFullscreen()) {
+      window_->SetFullscreen(false);
+      return true;
+    }
+    if (browser->GetHost()->IsFullscreen()) {
+      browser->GetHost()->ExitFullscreen(false);
+      return true;
+    }
+    if (find_.visible()) {
+      find_.Close();
+      return true;
+    }
+  }
+  auto key = BrowseShortcut(event);
+  if (key == Key::Pass || (key == Key::Stop && slot == kStrip)) return false;
+  if (key == Key::NextTab || key == Key::PreviousTab) {
+    const auto result = CycleShortcut(model_, ledger_, slot == 0 ? 0 : model_.active(),
+                                      ready_, true, event);
+    if (result == TabCycle::Switched) Refresh(true);
+    return result != TabCycle::Pass;
+  }
+  Action(key, event.windows_key_code);
+  return true;
+}
+
+bool BrowseWindow::Action(Key key, int code) {
+  if (!window_ || model_.stopping()) return false;
+  const auto id = model_.active();
+  const auto slot = ActiveSlot();
+  auto browser = Get(slot);
+  switch (key) {
+    case Key::Find:
+      if (!slot || !browser) return false;
+      HideSuggestions(false);
+      find_.Open(browser);
+      return true;
+    case Key::Fullscreen:
+      HideSuggestions(false);
+      window_->SetFullscreen(!window_->IsFullscreen());
+      return true;
+    case Key::Location: Location(); return true;
+    case Key::NewTab: return Open("");
+    case Key::NewWindow:
+      return Post([self = CefRefPtr<BrowseWindow>(this)] {
+        if (self->window_ && !self->model_.stopping())
+          CefWindow::CreateTopLevelWindow(new BrowseWindow(self->shared_));
+      });
+    case Key::CloseWindow:
+      return Post([self = CefRefPtr<BrowseWindow>(this)] {
+        if (self->window_) self->window_->Close();
+      });
+    case Key::CloseTab: {
+      if (!id) return false;
+      const std::string raw = "{\"cmd\":\"closeTab\",\"id\":" + std::to_string(id) + "}";
+      return TabCommand(raw, BrowseCommand(S::Chrome, raw));
+    }
+    case Key::ReopenTab: {
+      if (closed_.empty()) return false;
+      const auto target = closed_.back();
+      if (!Open(target)) return false;
+      closed_.pop_back();
+      return true;
+    }
+    case Key::SelectTab: {
+      const auto& tabs = model_.tabs();
+      if (tabs.empty()) return false;
+      const size_t index = code == '9' ? tabs.size() - 1 : static_cast<size_t>(code - '1');
+      if (index >= tabs.size() || !ledger_.Live(tabs[index].id)) return false;
+      model_.Activate(tabs[index].id);
+      Refresh(true);
+      return true;
+    }
+    case Key::ToggleBar:
+      show_bar_ = !show_bar_;
+      strip_->height = kChromeHeight - (show_bar_ ? 0 : 26);
+      views_.at(kStrip)->InvalidateLayout();
+      Refresh(false);
+      return true;
+    case Key::History: return Open(Document(S::History));
+    case Key::Bookmarks: return Open(Document(S::Bookmarks));
+    case Key::Bookmark: {
+      if (slot <= 0) return false;
+      const auto& page = pages_.at(slot);
+      auto request = CefDictionaryValue::Create();
+      request->SetString("cmd", "bookmarkToggle");
+      request->SetString("url", page.url);
+      request->SetString("title", page.title);
+      bool changed;
+      const auto result = shared_->session.Query(request, changed);
+      if (changed) Changed();
+      return result.has_value();
+    }
+    default: break;
+  }
+  if (!browser || !slot) return false;
+  switch (key) {
+    case Key::Back:
+      if (slot <= 0 || !browser->CanGoBack()) return false;
+      browser->GoBack();
+      break;
+    case Key::Forward:
+      if (slot <= 0 || !browser->CanGoForward()) return false;
+      browser->GoForward();
+      break;
+    case Key::Reload: browser->Reload(); break;
+    case Key::Stop: browser->StopLoad(); break;
+    case Key::ZoomIn:
+    case Key::ZoomOut:
+    case Key::ZoomReset: {
+      if (slot <= 0) return false;
+      auto host = browser->GetHost();
+      const double zoom = key == Key::ZoomReset ? 0.0 :
+          std::clamp(host->GetZoomLevel() + (key == Key::ZoomIn ? 0.5 : -0.5), -5.0, 5.0);
+      host->SetZoomLevel(zoom);
+      const int percent = static_cast<int>(std::lround(std::pow(1.2, zoom) * 100));
+      Send(kStrip, "{\"type\":\"zoom\",\"percent\":" + std::to_string(percent) + "}");
+      break;
+    }
+    default: return false;
+  }
+  Refresh(true);
+  return true;
+}
+
+void BrowseWindow::HideSuggestions(bool grace) {
+  if (suggestions_ && grace) {
+    dismissed_ = suggestions_;
+    dismissed_at_ = Clock::now();
+  } else if (!grace) {
+    dismissed_ = nullptr;
+    suggestion_owner_ = 0;
+  }
+  if (!suggestions_) return;
+  suggestions_ = nullptr;
+  popup_height_ = 0;
+  if (popup_ && popup_->IsValid()) popup_->SetVisible(false);
+  if (popup_ready_) Send(kPopup, R"({"type":"omniboxHidden"})");
+}
+
+void BrowseWindow::PositionSuggestions() {
+  if (!suggestions_ || !window_ || !popup_ || !popup_->IsValid()) return;
+  const auto size = window_->GetClientAreaBoundsInScreen();
+  if (size.width <= 0 || size.height <= 0) return;
+  const auto number = [&](const char* name) {
+    const auto v = suggestions_->GetType(name) == VTYPE_INT ? suggestions_->GetInt(name)
+                                                          : suggestions_->GetDouble(name);
+    return static_cast<int>(std::round(std::clamp(v, -10000.0, 10000.0)));
+  };
+  const auto box = rooted::PlaceOmnibox(size.width, size.height, number("x"), number("bottom"),
+                                         number("width"));
+  const auto count = static_cast<int>(suggestions_->GetList("rows")->GetSize());
+  const int height = std::min(box.height, popup_height_ > 0 ? popup_height_ : 48 + count * 44);
+  popup_->SetBounds(CefRect(box.x, box.y, box.width, height));
+}
+
+std::optional<std::string> BrowseWindow::Suggestions(Dict d) {
+  const auto cmd = d->GetString("cmd");
+  if (cmd == "omniboxHide") {
+    HideSuggestions(!d->GetBool("immediate"));
+    return "{}";
+  }
+  if (cmd == "omniboxReady") {
+    popup_ready_ = true;
+    if (suggestions_) {
+      PositionSuggestions();
+      Send(kPopup, Json(suggestions_->Copy(false)));
+      popup_->SetVisible(true);
+    }
+    return "{}";
+  }
+  if (cmd == "omniboxPresent") {
+    if (!ready_ || !Get(kStrip) || !views_.at(kStrip)->HasFocus() || !window_->IsActive() ||
+        !popup_ || !popup_->IsValid() || !model_.active()) return R"({"shown":false})";
+    if (!suggestions_ || suggestions_->GetInt("model") != d->GetInt("model")) popup_height_ = 0;
+    dismissed_ = nullptr;
+    suggestion_owner_ = model_.active();
+    suggestions_ = d->Copy(false);
+    suggestions_->SetString("type", "omniboxModel");
+    PositionSuggestions();
+    if (popup_ready_) {
+      Send(kPopup, Json(suggestions_->Copy(false)));
+      popup_->SetVisible(true);
+    }
+    return R"({"shown":true})";
+  }
+  const int wanted = d->GetInt("model");
+  const bool live = suggestions_ && wanted == suggestions_->GetInt("model");
+  if (cmd == "omniboxMeasure") {
+    if (live) {
+      popup_height_ = std::clamp(d->GetInt("height"), 1, 392);
+      PositionSuggestions();
+    }
+    return "{}";
+  }
+  // Like Windows, a pointer press may land just after blur. Only the same
+  // tab, model and a valid index can use this single-consumption grace slot.
+  const bool grace = cmd == "omniboxChoose" && !live && dismissed_ &&
+                     dismissed_->GetInt("model") == wanted &&
+                     Clock::now() - dismissed_at_ <= std::chrono::milliseconds(700);
+  auto model = live ? suggestions_ : (grace ? dismissed_ : nullptr);
+  if (!model || !window_->IsActive() || suggestion_owner_ != model_.active() ||
+      static_cast<size_t>(d->GetInt("index")) >= model->GetList("rows")->GetSize())
+    return std::nullopt;
+  if (grace) dismissed_ = nullptr;
+  auto event = CefDictionaryValue::Create();
+  event->SetString("type", cmd);
+  event->SetInt("model", wanted);
+  event->SetInt("index", d->GetInt("index"));
+  event->SetBool("newTab", d->GetBool("newTab"));
+  Send(kStrip, Json(event));
+  return "{}";
+}
+
+std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser browser, Frame frame,
+                                               bool persistent, const CefString& raw) {
+  if (!CefCurrentlyOn(TID_UI) || !window_ || model_.stopping() || !browser || !frame ||
+      !frame->IsValid() || !frame->GetBrowser() || !frame->GetBrowser()->IsSame(browser) ||
+      (slot != kStrip && slot != kPopup && slot != ActiveSlot())) return std::nullopt;
+  auto main = browser->GetMainFrame();
+  const bool current = main && main->IsValid() && frame->IsMain() &&
+                       frame->GetIdentifier() == main->GetIdentifier() && frame->GetURL() == main->GetURL();
+  if (!CanQuery(page, Owns(slot, browser), current, persistent, frame->GetURL(), raw.length()))
+    return std::nullopt;
+  const auto request = BrowseCommand(page, raw);
+  if (!request) return std::nullopt;
+  const auto cmd = request->GetString("cmd").ToString();
+  if (cmd == "bookmarkToggle" && page == S::Chrome &&
+      (ActiveSlot() <= 0 || pages_.at(model_.active()).url != request->GetString("url").ToString()))
+    return std::nullopt;
+  bool changed;
+  auto result = shared_->session.Query(request, changed);
+  if (result) {
+    if (changed) {
+      if (cmd == "historyClear" || cmd == "historyRemove") {
+        for (auto* window : shared_->windows) {
+          auto& recent = window->closed_;
+          if (cmd == "historyClear") recent.clear();
+          else recent.erase(std::remove(recent.begin(), recent.end(), request->GetString("url").ToString()),
+                            recent.end());
+        }
+      }
+      Changed(cmd == "setSetting");
+    }
+    return result;
+  }
+  if (cmd == "ready") return TabCommand(raw, request) ? std::optional<std::string>("{}") : std::nullopt;
+  if (cmd == "omniboxReady") return Suggestions(request);
+  if (!ready_) return std::nullopt;
+  bool ok = false;
+  if (cmd == "navigate" || cmd == "newTab") {
+    const auto input = request->GetString("url").ToString();
+    if (input.empty() && cmd == "newTab") ok = Open("");
+    else if (const auto target = BrowseTarget(input, shared_->session.engine()))
+      ok = cmd == "newTab" ? Open(*target) : Navigate(*target);
+  } else if (cmd == "activateTab" || cmd == "closeTab") {
+    ok = TabCommand(raw, request);
+  } else if (cmd == "tabAudioToggle") {
+    const int id = request->GetInt("id");
+    const auto target = Get(id);
+    if (auto* tab = Page(id, target)) {
+      tab->muted = !target->GetHost()->IsAudioMuted();
+      target->GetHost()->SetAudioMuted(tab->muted);
+      Publish();
+      ok = true;
+    }
+  } else if (cmd == "back") ok = Action(Key::Back);
+  else if (cmd == "forward") ok = Action(Key::Forward);
+  else if (cmd == "reload") ok = Action(Key::Reload);
+  else if (cmd == "stop") ok = Action(Key::Stop);
+  else if (cmd == "newWindow") ok = Action(Key::NewWindow);
+  else if (cmd == "omniboxPresent" || cmd == "omniboxHide" || cmd == "omniboxMeasure" ||
+           cmd == "omniboxChoose" || cmd == "omniboxHover") return Suggestions(request);
+  return ok ? std::optional<std::string>("{}") : std::nullopt;
+}
+
+}  // namespace
+
+void OpenBrowseWindow(std::string locale, Files files, bool& opened) {
+  auto shared = std::make_shared<Workspace>(std::move(locale), std::move(files), opened);
+  if (!shared->network || !CefWindow::CreateTopLevelWindow(new BrowseWindow(shared))) {
+    std::cerr << "Cannot create isolated browsing window\n";
+    CefQuitMessageLoop();
+  }
+}
+
+}  // namespace rooted::linux_pilot

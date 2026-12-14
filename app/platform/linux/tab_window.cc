@@ -7,12 +7,14 @@
 #include <map>
 #include <utility>
 
+#include "offline_view.h"
 #include "tab_cycle.h"
 #include "tab_ledger.h"
 
 #include "include/cef_app.h"
 #include "include/cef_client.h"
 #include "include/cef_task.h"
+#include "window_layout.h"
 #include "include/views/cef_box_layout.h"
 #include "include/views/cef_browser_view.h"
 #include "include/views/cef_browser_view_delegate.h"
@@ -78,7 +80,7 @@ class TabWindow final : public CefWindowDelegate {
       Fail("cannot create initial tab views");
       return;
     }
-    window->CenterWindow(CefSize(1080, 740));
+    CenterPilotWindow(window);
     window->Show();
     opened_ = true;
     Refresh(true);
@@ -403,7 +405,7 @@ bool TabWindow::Add(TabId id) {
   auto client = new TabClient(this, id, directory_, id ? route_->Current()->html : strip_, script_);
   auto view = CefBrowserView::CreateBrowserView(
       client, id ? SetupSession::kHome : kStripUrl, CefBrowserSettings(),
-      nullptr, nullptr, new TabView(!id));
+      OfflineViewInfo(), nullptr, new TabView(!id));
   if (!view) {
     ledger_.Release(id);
     return false;

@@ -1,0 +1,407 @@
+#include "browse_policy.h"
+
+#include <algorithm>
+#include <limits>
+#include <utility>
+
+#include "../../src/omnibox_policy.h"
+#include "include/cef_parser.h"
+#include "setup_session.h"
+#include "tab_page.h"
+
+namespace rooted::linux_pilot {
+namespace {
+constexpr char kHistory[] = "rooted://app/data.html?tab=history";
+constexpr char kBookmarks[] = "rooted://app/data.html?tab=bookmarks";
+constexpr char kPopup[] = "rooted://app/omnibox-popup.html";
+constexpr size_t kMaxURL = 8192;
+constexpr size_t kHistoryLimit = 500;
+constexpr size_t kBookmarkLimit = 200;
+const std::map<std::string, std::string> engines = {
+    {"ddg", "https://duckduckgo.com/?q="},
+    {"google", "https://www.google.com/search?q="},
+    {"bing", "https://www.bing.com/search?q="},
+    {"brave", "https://search.brave.com/search?q="}};
+
+bool Data(Surface page) { return page == Surface::History || page == Surface::Bookmarks; }
+
+bool Once(const std::string& html, const std::string& mark) {
+  const auto p = html.find(mark);
+  return p != std::string::npos && html.find(mark, p + mark.size()) == std::string::npos;
+}
+
+bool HasControl(const std::string& input) {
+  return std::any_of(input.begin(), input.end(), [](unsigned char c) { return c < 32 || c == 127; });
+}
+
+// CEF collapses repeated JSON keys. Compare the outer object's member count
+// without confusing a colon in an address, escaped title, or nested model.
+size_t Members(const std::string& json) {
+  size_t count = 0;
+  int depth = 0;
+  bool quoted = false;
+  for (size_t i = 0; i < json.size(); ++i) {
+    const char c = json[i];
+    if (quoted && c == '\\') ++i;
+    else if (c == '"') quoted = !quoted;
+    else if (!quoted && (c == '{' || c == '[')) ++depth;
+    else if (!quoted && (c == '}' || c == ']')) --depth;
+    else if (!quoted && c == ':' && depth == 1) ++count;
+  }
+  return count;
+}
+
+std::wstring Fold(const std::string& value) {
+  auto out = CefString(value).ToWString();
+  for (auto& c : out) {
+    if (c >= L'A' && c <= L'Z') c += L'a' - L'A';
+    if (c >= L'А' && c <= L'Я') c += L'а' - L'А';
+    if (c == L'Ё') c = L'ё';
+  }
+  return out;
+}
+
+CefRefPtr<CefListValue> Sites(const std::vector<Site>& sites,
+                              const std::string& filter = "", size_t limit = kHistoryLimit) {
+  const auto match = Fold(filter);
+  auto out = CefListValue::Create();
+  for (const auto& site : sites) {
+    if (!match.empty() && Fold(site.title + " " + site.url).find(match) == std::wstring::npos)
+      continue;
+    auto row = CefDictionaryValue::Create();
+    row->SetString("u", site.url);
+    row->SetString("t", site.title);
+    row->SetString("f", "");
+    row->SetDouble("at", static_cast<double>(site.at));
+    row->SetDouble("n", static_cast<double>(site.visits));
+    out->SetDictionary(out->GetSize(), row);
+    if (out->GetSize() == limit) break;
+  }
+  return out;
+}
+
+auto Find(std::vector<Site>& sites, const std::string& url) {
+  return std::find_if(sites.begin(), sites.end(), [&](const Site& s) { return s.url == url; });
+}
+
+std::string PageTitle(Surface page, bool ru) {
+  if (page == Surface::History) return ru ? "История" : "History";
+  if (page == Surface::Bookmarks) return ru ? "Закладки" : "Bookmarks";
+  return ru ? "Новая вкладка" : "New tab";
+}
+}  // namespace
+
+const char* Document(Surface page) {
+  switch (page) {
+    case Surface::Chrome: return kStripUrl;
+    case Surface::Suggestions: return kPopup;
+    case Surface::NewTab: return SetupSession::kHome;
+    case Surface::History: return kHistory;
+    case Surface::Bookmarks: return kBookmarks;
+    case Surface::Web: return "";
+  }
+  return "";
+}
+
+Surface LocalDocument(const std::string& url) {
+  for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
+                    Surface::Bookmarks, Surface::Suggestions})
+    if (url == Document(page)) return page;
+  return Surface::Web;
+}
+
+const std::vector<std::string>& BrowseFiles() {
+  static const std::vector<std::string> files = {
+      "index.html", "newtab.html", "data.html", "app.css", "app.js", "greeting.js",
+      "inter-rooted.woff2", "omnibox-core.js", "omnibox-worker.js", "omnibox.js",
+      "omnibox.css", "omnibox-popup.html", "omnibox-popup.js", "common.js",
+      "browse.css", "browse.js"};
+  return files;
+}
+
+const char* AssetMime(Surface page, const std::string& file) {
+  if (page == Surface::Web) return nullptr;
+  if (file == "inter-rooted.woff2") return "font/woff2";
+  if (file == "browse.css" && page != Surface::Suggestions) return "text/css";
+  if (file == "browse.js" && page != Surface::Suggestions) return "text/javascript";
+  if (page == Surface::NewTab && file == "greeting.js") return "text/javascript";
+  if (page != Surface::Chrome && page != Surface::Suggestions) return nullptr;
+  if (file == "app.css") return "text/css";
+  if (page == Surface::Chrome) {
+    if (file == "app.js" || file == "omnibox-core.js" || file == "omnibox.js" ||
+        file == "omnibox-worker.js") return "text/javascript";
+  } else {
+    if (file == "omnibox.css") return "text/css";
+    if (file == "common.js" || file == "omnibox-popup.js") return "text/javascript";
+  }
+  return nullptr;
+}
+
+bool PrepareBrowseFiles(Files& files, const std::string& locale) {
+  if (locale != "ru-RU" && locale != "en-US") return false;
+  for (const auto& name : BrowseFiles())
+    if (!files.count(name) || files.at(name).empty()) return false;
+  if (files.at("inter-rooted.woff2").compare(0, 4, "wOF2") ||
+      files.at("browse.js").find("// rooted-browse-v1\n") != 0 ||
+      !Once(files.at("index.html"), R"(<script src="app.js"></script><script src="omnibox-core.js"></script><script src="omnibox.js"></script>)") ||
+      !Once(files.at("index.html"), R"(id="omnibox")") ||
+      !Once(files.at("newtab.html"), R"(id="searchForm")") ||
+      !Once(files.at("data.html"), R"(id="list")") ||
+      !Once(files.at("omnibox-popup.html"), R"(id="suggestion-card")") ||
+      !Once(files.at("omnibox-worker.js"), "importScripts('omnibox-core.js');"))
+    return false;
+  for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html"}) {
+    auto& html = files.at(name);
+    const std::string tag = R"(<html lang="ru")";
+    const auto pos = html.find(tag);
+    if (!Once(html, tag) || pos > 32 || html.find("data-rooted-browse") != std::string::npos ||
+        !Once(html, "</head>") || !Once(html, "</body>")) return false;
+    html.replace(pos, tag.size(), "<html lang=\"" + locale + "\" data-locale=\"" + locale +
+                 "\" data-rooted-browse=\"1\" data-rooted-tab-limit=\"" +
+                 std::to_string(kTabLimit) + "\"");
+    if (std::string(name) == "omnibox-popup.html") continue;
+    html.insert(html.find("</head>"), R"(<link rel="stylesheet" href="browse.css">)");
+    const auto before = std::string(name) == "index.html" ? html.find(R"(<script src="omnibox.js">)")
+                                                         : html.find("</body>");
+    html.insert(before, R"(<script src="browse.js"></script>)");
+  }
+  auto& worker = files.at("omnibox-worker.js");
+  worker.insert(worker.find("importScripts('omnibox-core.js');") +
+                sizeof("importScripts('omnibox-core.js');") - 1, "\nimportScripts('browse.js');");
+  return true;
+}
+
+std::optional<std::string> HttpURL(const std::string& input) {
+  if (input.empty() || input.size() > kMaxURL || HasControl(input) ||
+      input.find_first_of(" \\") != std::string::npos) return std::nullopt;
+  const auto marker = input.find("://");
+  if (marker != 4 && marker != 5) return std::nullopt;
+  const auto start = marker + 3;
+  const auto authority = input.substr(start, input.find_first_of("/?#", start) - start);
+  if (authority.empty() || authority.back() == ':' || authority.find('@') != std::string::npos)
+    return std::nullopt;
+  CefURLParts parts;
+  if (!CefParseURL(input, parts) || !parts.host.length || parts.username.length ||
+      parts.password.length || !parts.spec.length) return std::nullopt;
+  const auto scheme = CefString(&parts.scheme).ToString();
+  const auto canonical = CefString(&parts.spec).ToString();
+  if ((scheme != "http" && scheme != "https") || canonical.size() > kMaxURL) return std::nullopt;
+  return canonical;
+}
+
+std::optional<std::string> BrowseTarget(std::string input, const std::string& engine) {
+  if (input.empty() || input.size() > kMaxURL || HasControl(input)) return std::nullopt;
+  const auto start = input.find_first_not_of(' ');
+  if (start == std::string::npos) return std::nullopt;
+  input = input.substr(start, input.find_last_not_of(' ') - start + 1);
+  for (const auto page : {Surface::NewTab, Surface::History, Surface::Bookmarks})
+    if (input == Document(page)) return input;
+  if (input == "rooted://history" || input == "rooted://history/") return kHistory;
+  if (input == "rooted://bookmarks" || input == "rooted://bookmarks/") return kBookmarks;
+  if (input == "rooted://newtab" || input == "rooted://newtab/") return SetupSession::kHome;
+  if (input.find("://") != std::string::npos) return HttpURL(input);
+  // Match the existing Windows host policy. Never turn refused schemes,
+  // credentials or a local file path into a search-engine request.
+  if (rooted::OmniboxLooksLikeHost(input)) return HttpURL("http://" + input);
+  if (input.find_first_of("@\\") != std::string::npos || input.front() == '/' ||
+      input.find(':') < input.find_first_of(" /?#") || input.rfind("? ", 0) == 0)
+    return std::nullopt;
+  auto provider = engines.find(engine);
+  if (provider == engines.end()) return std::nullopt;
+  return HttpURL(provider->second + CefURIEncode(input, false).ToString());
+}
+
+bool CanQuery(Surface page, bool owned, bool current_main, bool persistent,
+              const std::string& url, size_t size) {
+  return page != Surface::Web && owned && current_main && !persistent && size &&
+         size <= kMaxQuery && url == Document(page);
+}
+
+Dict BrowseCommand(Surface page, const CefString& request) {
+  if (page == Surface::Web || request.empty() || request.length() > kMaxQuery) return nullptr;
+  const auto raw = request.ToString();
+  if (raw.size() > kMaxQuery) return nullptr;
+  auto obj = CefParseJSON(request, JSON_PARSER_RFC);
+  if (!obj || obj->GetType() != VTYPE_DICTIONARY) return nullptr;
+  auto d = obj->GetDictionary();
+  const auto n = d->GetSize();
+  if (d->GetType("cmd") != VTYPE_STRING || Members(raw) != n) return nullptr;
+  const auto cmd = d->GetString("cmd").ToString();
+  const auto str = [&](const char* key, size_t max) {
+    return d->GetType(key) == VTYPE_STRING && d->GetString(key).length() <= max;
+  };
+  const auto num = [&](const char* key) {
+    return d->GetType(key) == VTYPE_INT || d->GetType(key) == VTYPE_DOUBLE;
+  };
+  if (n == 1 && (cmd == "designGet" || cmd == "settingsData")) return d;
+  if (page == Surface::Suggestions) {
+    if (n == 1 && cmd == "omniboxReady") return d;
+    if (d->GetType("model") != VTYPE_INT || d->GetInt("model") < 1) return nullptr;
+    if (cmd == "omniboxMeasure" && n == 5 && d->GetType("height") == VTYPE_INT &&
+        num("radius") && num("duration")) return d;
+    if (d->GetType("index") != VTYPE_INT || d->GetInt("index") < 0) return nullptr;
+    if (cmd == "omniboxChoose" && n == 4 && d->GetType("newTab") == VTYPE_BOOL) return d;
+    if (cmd == "omniboxHover" && n == 3) return d;
+    return nullptr;
+  }
+  if (cmd == "navigate" && n == 2 && str("url", kMaxURL)) return d;
+  if (page == Surface::NewTab) return cmd == "newtabData" && n == 1 ? d : nullptr;
+  if (cmd == "bookmarkToggle" && str("url", kMaxURL) && str("title", 1024) &&
+      (n == 3 || (n == 4 && str("fav", 0)))) return d;
+  if (cmd == "bookmarkRemove" && n == 2 && str("url", kMaxURL)) return d;
+  if (Data(page)) {
+    if ((cmd == "historyList" || cmd == "bookmarksList") && n == 2 && str("q", 1024)) return d;
+    if (page == Surface::History && ((cmd == "historyRemove" && n == 2 && str("url", kMaxURL)) ||
+                                    (cmd == "historyClear" && n == 1))) return d;
+    if (cmd == "sidebarState" && n == 2 && num("scroll")) return d;
+    return nullptr;
+  }
+  if (n == 1 && (cmd == "ready" || cmd == "back" || cmd == "forward" || cmd == "stop" ||
+                 cmd == "reload" || cmd == "omniboxCancel" || cmd == "omniboxSources" ||
+                 cmd == "newWindow")) return d;
+  if (cmd == "setSetting" && n == 3 && str("k", 6) && d->GetString("k") == "search" &&
+      str("v", 6) && engines.count(d->GetString("v"))) return d;
+  if (cmd == "newTab" && n == 2 && str("url", kMaxURL)) return d;
+  if (d->GetType("id") == VTYPE_INT && d->GetInt("id") > 0) {
+    if (n == 2 && (cmd == "closeTab" || cmd == "tabAudioToggle")) return d;
+    if (cmd == "activateTab" && (n == 2 || (n == 3 && d->GetType("focus") == VTYPE_BOOL))) return d;
+  }
+  if (cmd == "omniboxHide" && n == 2 && d->GetType("immediate") == VTYPE_BOOL) return d;
+  if (cmd == "omniboxPresent" && d->GetType("model") == VTYPE_INT &&
+      d->GetInt("model") > 0 && d->GetType("rows") == VTYPE_LIST &&
+      d->GetType("selected") == VTYPE_INT && num("x") && num("bottom") && num("width") &&
+      str("query", kMaxURL) && d->GetType("online") == VTYPE_BOOL && !d->GetBool("online")) {
+    const auto count = d->GetList("rows")->GetSize();
+    if (count && count <= 12 && d->GetInt("selected") >= 0 &&
+        static_cast<size_t>(d->GetInt("selected")) < count) return d;
+  }
+  return nullptr;
+}
+
+std::string Json(Dict object) {
+  auto value = CefValue::Create();
+  value->SetDictionary(object);
+  return CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString();
+}
+
+std::string EventScript(const std::string& json) {
+  // Events include untrusted site titles and URLs. Only a base64 alphabet is
+  // inserted into the fixed script, and the receiver parses data, not code.
+  const auto encoded = CefBase64Encode(json.data(), json.size()).ToString();
+  return "(()=>{const s=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('" +
+         encoded + "'),c=>c.charCodeAt(0))));"
+         "window.dispatchEvent(new CustomEvent('rooted-native',{detail:s}));"
+         "window.__rootedEvent&&window.__rootedEvent(s);})();";
+}
+
+BrowseSession::BrowseSession(std::string locale) : locale_(std::move(locale)) {}
+
+void BrowseSession::Visit(const std::string& url, const std::string& title, std::int64_t now) {
+  const auto target = HttpURL(url);
+  if (!target || !now) return;
+  auto previous = Find(history_, *target);
+  unsigned count = 1;
+  if (previous != history_.end()) {
+    count = previous->visits;
+    if (count < std::numeric_limits<unsigned>::max()) ++count;
+    history_.erase(previous);
+  }
+  history_.insert(history_.begin(), {*target, title.size() <= 1024 ? title : "", now, count});
+  if (history_.size() > kHistoryLimit) history_.pop_back();
+}
+
+bool BrowseSession::Starred(const std::string& url) const {
+  return std::any_of(bookmarks_.begin(), bookmarks_.end(),
+                     [&](const Site& s) { return s.url == url; });
+}
+
+std::string BrowseSession::Snapshot(const TabModel& model, const std::map<TabId, WebTab>& state,
+                                    bool can_create, bool show_bar) const {
+  auto out = CefDictionaryValue::Create();
+  out->SetString("type", "tabs");
+  out->SetInt("active", model.active());
+  out->SetBool("showBar", show_bar);
+  out->SetBool("canCreate", can_create);
+  out->SetBool("audioViz", false);
+  out->SetList("bookmarks", Sites(bookmarks_));
+  auto tabs = CefListValue::Create();
+  for (const auto& tab : model.tabs()) {
+    const auto it = state.find(tab.id);
+    const WebTab blank;
+    const auto& page = it == state.end() ? blank : it->second;
+    const bool web = page.surface == Surface::Web;
+    auto item = CefDictionaryValue::Create();
+    item->SetInt("id", tab.id);
+    item->SetString("url", web ? page.url : Document(page.surface));
+    item->SetString("title", web ? page.title : PageTitle(page.surface, locale_ == "ru-RU"));
+    item->SetString("fav", "");
+    item->SetBool("loading", tab.phase == Phase::Creating || page.loading);
+    item->SetBool("canBack", page.back);
+    item->SetBool("canForward", page.forward);
+    item->SetBool("star", web && Starred(page.url));
+    item->SetBool("muted", page.muted);
+    item->SetBool("audible", false);
+    item->SetBool("failed", page.failed);
+    item->SetBool("secure", page.secure);
+    tabs->SetDictionary(tabs->GetSize(), item);
+  }
+  out->SetList("tabs", tabs);
+  return Json(out);
+}
+
+std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
+  changed = false;
+  if (!d) return std::nullopt;
+  auto out = CefDictionaryValue::Create();
+  const auto cmd = d->GetString("cmd").ToString();
+  if (cmd == "settingsData") {
+    out->SetString("locale", locale_);
+    out->SetString("search", engine_);
+  } else if (cmd == "designGet") {
+    return R"({"api":"rooted.design/v1","revision":1,"layout":{"tabsPosition":"top"}})";
+  } else if (cmd == "setSetting") {
+    if (d->GetString("k") != "search" || !engines.count(d->GetString("v"))) return std::nullopt;
+    engine_ = d->GetString("v");
+    changed = true;
+  } else if (cmd == "omniboxSources") {
+    out->SetString("engine", engine_);
+    out->SetBool("online", false);
+    out->SetList("bookmarks", Sites(bookmarks_));
+    out->SetList("history", Sites(history_));
+  } else if (cmd == "newtabData") {
+    auto top = history_;
+    std::stable_sort(top.begin(), top.end(), [](const Site& a, const Site& b) {
+      return a.visits > b.visits;
+    });
+    out->SetList("top", Sites(top, "", 8));
+    auto stats = CefDictionaryValue::Create();
+    stats->SetInt("sites", static_cast<int>(history_.size()));
+    stats->SetInt("bookmarks", static_cast<int>(bookmarks_.size()));
+    out->SetDictionary("stats", stats);
+  } else if (cmd == "historyList" || cmd == "bookmarksList") {
+    const bool history = cmd == "historyList";
+    out->SetList(history ? "v" : "b", Sites(history ? history_ : bookmarks_, d->GetString("q")));
+  } else if (cmd == "historyClear") {
+    history_.clear();
+    changed = true;
+  } else if (cmd == "historyRemove" || cmd == "bookmarkRemove" || cmd == "bookmarkToggle") {
+    const auto url = HttpURL(d->GetString("url"));
+    if (!url) return std::nullopt;
+    auto& list = cmd == "historyRemove" ? history_ : bookmarks_;
+    auto it = Find(list, *url);
+    const bool remove = it != list.end();
+    if (remove) list.erase(it);
+    else if (cmd == "bookmarkToggle") {
+      if (list.size() >= kBookmarkLimit) return std::nullopt;
+      list.insert(list.begin(), {*url, d->GetString("title").ToString(), 0, 0});
+    }
+    out->SetBool("removed", remove);
+    out->SetBool("starred", Starred(*url));
+    changed = true;
+  } else if (cmd != "sidebarState" && cmd != "omniboxCancel") {
+    return std::nullopt;
+  }
+  return Json(out);
+}
+
+}  // namespace rooted::linux_pilot

@@ -1,0 +1,212 @@
+"""Run only under a dedicated Xvfb. Tests the installed executable, never a user browser.
+
+The fixture listens on 127.0.0.1 with a new port/token each run. All navigation
+originates in normal UI actions; the native product has no automation switch.
+"""
+import argparse
+from collections import Counter
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+import time
+
+
+def document(token, name):
+    frame = "" if name == "frame" else '<iframe src="frame" title="Subframe"></iframe>'
+    return f'''<!doctype html><meta charset="utf-8"><title>Fixture {name}</title>
+<h1>Page {name}</h1>{frame}<script>
+addEventListener("pageshow", () => {{
+  const isolated = typeof window.cefQuery === "undefined" &&
+                   typeof window.cefQueryCancel === "undefined" &&
+                   typeof window.RootedUI === "undefined";
+  fetch("/{token}/seen/{name}/" + (isolated ? "isolated" : "unexpected"),
+        {{cache:"no-store"}});
+}});
+</script>'''.encode()
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        prefix = "/" + self.server.token + "/"
+        if not self.path.startswith(prefix):
+            self.send_error(404)
+            return
+        name = self.path[len(prefix):]
+        if name == "redirect":
+            self.send_response(302)
+            self.send_header("Location", prefix + "two")
+            self.end_headers()
+            return
+        if name.startswith("seen/"):
+            self.server.seen[name] += 1
+            self.send_response(204)
+            self.end_headers()
+            return
+        if name not in ("one", "two", "three", "frame"):
+            self.send_error(404)
+            return
+        body = document(self.server.token, name)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; script-src 'unsafe-inline'; object-src 'none'; base-uri 'none'")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def fixture_test(server):
+    conn = HTTPConnection(*server.server_address, timeout=4)
+    for path, code in (("one", 200), ("frame", 200), ("redirect", 302),
+                       ("two", 200), ("three", 200), ("missing", 404)):
+        conn.request("GET", "/" + server.token + "/" + path)
+        result = conn.getresponse()
+        body = result.read()
+        if result.status != code or (code == 200 and b"typeof window.cefQuery" not in body):
+            raise RuntimeError("Invalid local fixture: " + path)
+        if code == 302 and result.getheader("Location") != "/" + server.token + "/two":
+            raise RuntimeError("Unexpected redirect destination")
+    conn.close()
+    print("PASS loopback fixture routes and responses (no browser)")
+
+
+def run(pilot, locale, server, home):
+    env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
+               XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
+               XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
+    os.mkdir(env["XDG_RUNTIME_DIR"], mode=0o700)
+    proc = subprocess.Popen([str(pilot), "--browse", "--ozone-platform=x11", "--locale=" + locale],
+                            env=env)
+    base = "http://127.0.0.1:" + str(server.server_port) + "/" + server.token + "/"
+
+    def tool(*args, required=True):
+        return subprocess.run(["xdotool", *args], stdout=subprocess.PIPE, text=True,
+                              check=required, timeout=4).stdout.strip()
+
+    def wait(check, label, seconds=8):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                raise RuntimeError(f"ROOTED exited {proc.returncode} before {label}")
+            if any(key.endswith("/unexpected") for key in server.seen.copy()):
+                raise RuntimeError("A loopback document observed a native bridge")
+            result = check()
+            if result:
+                return result
+            time.sleep(.05)
+        raise RuntimeError(f"Timeout waiting for {label}: {server.seen!r}")
+
+    def window():
+        matches = tool("search", "--onlyvisible", "--all", "--pid", str(proc.pid),
+                       "--name", "^ROOTED Browser [|] Linux$", required=False).splitlines()
+        return matches[0] if len(matches) == 1 else None
+
+    def send(*args):
+        # No inputs may leave this disposable process's own window.
+        if tool("getwindowpid", wid) != str(proc.pid) or tool("getwindowfocus", "-f") != wid:
+            raise RuntimeError("Lost the fixture window; refusing to type")
+        tool(*args)
+
+    def key(name):
+        send("key", "--clearmodifiers", name)
+
+    def navigate(path):
+        key("ctrl+l")
+        time.sleep(.20)
+        key("ctrl+a")
+        send("type", "--clearmodifiers", "--delay", "8", base + path)
+        key("Return")
+
+    def expect(page, action, label):
+        top = "seen/" + page + "/isolated"
+        count = server.seen[top]
+        action()
+        wait(lambda: server.seen[top] > count, label)
+
+    try:
+        wid = wait(window, "shared ROOTED controls and ready IPC", 15)
+        tool("windowfocus", "--sync", wid)
+        wait(lambda: tool("getwindowfocus", "-f") == wid, "input focus")
+        expect("one", lambda: navigate("one"), "typed navigation")
+        wait(lambda: server.seen["seen/frame/isolated"], "subframe isolation")
+        expect("two", lambda: navigate("redirect"), "HTTP redirect")
+        expect("one", lambda: key("alt+Left"), "back")
+        expect("two", lambda: key("alt+Right"), "forward")
+        expect("two", lambda: key("ctrl+r"), "reload")
+        key("ctrl+t")
+        time.sleep(.45)
+        expect("three", lambda: navigate("three"), "new tab")
+        key("ctrl+shift+Tab")
+        time.sleep(.20)
+        expect("two", lambda: key("ctrl+r"), "previous tab")
+        key("ctrl+Tab")
+        time.sleep(.20)
+        expect("three", lambda: key("ctrl+r"), "next tab")
+        key("ctrl+w")
+        time.sleep(.20)
+        expect("two", lambda: key("ctrl+r"), "close tab")
+        key("ctrl+shift+w")
+        if proc.wait(timeout=10) != 0:
+            raise RuntimeError("Browser did not shut down cleanly")
+        if any(key.endswith("/unexpected") for key in server.seen):
+            raise RuntimeError("A web document observed the native bridge")
+        print(f"ROOTED_BROWSE_PASS {locale} typed/redirect/back/forward/reload/tabs/isolated/exit")
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("pilot", nargs="?", type=Path)
+    parser.add_argument("--locale", choices=["en-US", "ru-RU"], default="en-US")
+    parser.add_argument("--fixture-only", action="store_true")
+    args = parser.parse_args()
+    if not args.fixture_only:
+        if not args.pilot or not args.pilot.is_file():
+            parser.error("supply the installed Linux pilot")
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM):
+                pass
+        except OSError as error:
+            print("No desktop IPC:", error, file=sys.stderr)
+            return 3
+        if not os.getenv("DISPLAY") or not shutil.which("xdotool"):
+            print("Requires dedicated Xvfb DISPLAY and xdotool", file=sys.stderr)
+            return 3
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        server.token = secrets.token_hex(8)
+        server.seen = Counter()
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            if args.fixture_only:
+                fixture_test(server)
+            else:
+                with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
+                    run(args.pilot.resolve(), args.locale, server, home)
+        finally:
+            server.shutdown()
+            thread.join()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

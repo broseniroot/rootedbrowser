@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Virtual X11 is separate from real GNOME/KDE, Wayland and hardware QA.
+set -euo pipefail
+if (( $# != 1 )); then
+    echo "Usage: bash app/platform/linux/x11_smoke.sh STAGED_USR" >&2
+    exit 2
+fi
+if [[ $EUID == 0 || -n ${WAYLAND_DISPLAY:-} ]]; then
+    echo "Use a dedicated, ordinary test account without a Wayland session." >&2
+    exit 3
+fi
+here="$(cd -- "$(dirname -- "$0")" && pwd -P)"
+pilot="$(cd -- "$1" && pwd -P)/bin/rooted-linux-pilot"
+for tool in timeout xvfb-run xauth xdotool; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 3; }
+done
+x11=(xvfb-run --auto-servernum --error-file=/dev/stderr
+     --server-args="-screen 0 1280x1024x24 -nolisten tcp")
+# A missing sandbox, nonzero code (including unavailable=3), timeout or imprecise
+# IPC marker is a failed gate. Never adjust policy or fall back to another browser.
+timeout --kill-after=5s 80s "${x11[@]}" python3 -I -B "$here/desktop_smoke.py" \
+    "$pilot" --desktop xvfb --backend x11 --dpr 1
+for locale in en-US ru-RU; do
+    echo "Native X11 keyboard and isolated navigation: $locale"
+    timeout --kill-after=5s 90s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
+        "$pilot" --locale="$locale"
+done

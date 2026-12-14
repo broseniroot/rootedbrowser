@@ -11,6 +11,7 @@ import subprocess
 
 HERE = Path(__file__).resolve().parent
 NAME = "rooted-linux-pilot"
+RELEASE = "2"  # Packaging revision. Product version stays in app/src/version.h.
 APP_ID = "org.rooted.LinuxPilot"
 VERSION = re.search(r'^#define ROOTED_VERSION_STRING "([0-9.]+)"',
                     (HERE.parent.parent / "src/version.h").read_text(), re.M).group(1)
@@ -21,8 +22,11 @@ BUNDLE = {
     f"bin/{NAME}", ICON, DESKTOP,
     *(f"share/licenses/{NAME}/{f}" for f in ("LICENSE", "LICENSE.txt", "CREDITS.html", "Inter-LICENSE.txt")),
     *(f"{LIB}/{f}" for f in (
-        NAME, "ui/greeting.js", "ui/newtab.html", "ui/welcome.html", "ui/inter-rooted.woff2",
+        NAME, "desktop_smoke.py", "ui/greeting.js", "ui/newtab.html", "ui/welcome.html", "ui/inter-rooted.woff2",
         "ui/index.html", "ui/app.css", "ui/app.js", "ui/local-tabs.css", "ui/local-tabs.js", "ui/local-page.js",
+        "ui/omnibox-core.js", "ui/browse.js", "ui/browse.css", "ui/common.js", "ui/data.html",
+        "ui/omnibox.js", "ui/omnibox.css", "ui/omnibox-popup.js",
+        "ui/omnibox-popup.html", "ui/omnibox-worker.js",
         "libcef.so", "libEGL.so",
         "libGLESv2.so", "libvk_swiftshader.so", "libvulkan.so.1", "icudtl.dat",
         "resources.pak", "chrome_100_percent.pak", "chrome_200_percent.pak",
@@ -76,6 +80,7 @@ def check(prefix):
 
 def generate(template, dest, **pairs):
     body = (HERE / template).read_text(encoding="utf-8").replace("@VERSION@", VERSION)
+    body = body.replace("@RELEASE@", RELEASE)
     for key, value in pairs.items():
         body = body.replace(f"@{key}@", str(value))
     dest.write_text(body, encoding="utf-8")
@@ -86,7 +91,7 @@ def deb(prefix, dest):
     shutil.copytree(prefix, root / "usr")
     (root / "DEBIAN").mkdir()
     generate("control.in", root / "DEBIAN/control")
-    package = dest / f"{NAME}_{VERSION}-1_amd64.deb"
+    package = dest / f"{NAME}_{VERSION}-{RELEASE}_amd64.deb"
     run("dpkg-deb", "--root-owner-group", "-Zzstd", "-z3", "--build", root, package)
     run("dpkg-deb", "--info", package)
 

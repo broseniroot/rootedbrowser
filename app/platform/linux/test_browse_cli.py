@@ -1,0 +1,88 @@
+"""Check the real linked browser entry point, without creating a window/profile."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+pilot = Path(sys.argv[1]).resolve()
+env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+checks = 0
+
+
+def invoke(binary, *args, code, contains=b""):
+    global checks
+    result = subprocess.run([binary, *args], capture_output=True, timeout=8, env=env)
+    if (result.returncode != code or contains not in result.stderr or
+            (code and result.stdout)):
+        raise SystemExit(f"{args}: rc {result.returncode}, stderr={result.stderr[:220]!r}")
+    checks += 1
+    return result
+
+
+for option in ("--setup", "--tabs", "--print-setup", "--print-newtab", "--version",
+               "--smoke-test", "--expect-dpr=1", "--locale=de-DE", "--ozone-platform=auto",
+               "--browse=https://example.test/", "https://example.test/", "--no-sandbox"):
+    invoke(pilot, "--browse", option, code=2)
+
+for locale in ("en-US", "ru-RU"):
+    for backend in ("x11", "wayland"):
+        result = invoke(pilot, "--browse", "--locale=" + locale,
+                        "--ozone-platform=" + backend, code=3)
+        if (b"UNIX sockets" not in result.stderr and
+                f"Missing desktop session: {backend}".encode() not in result.stderr):
+            raise SystemExit("No actionable desktop precondition diagnostic")
+
+with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
+    copy = Path(temp) / pilot.name
+    shutil.copy2(pilot, copy)
+    ui = Path(temp) / "ui"
+    shutil.copytree(pilot.parent / "ui", ui)
+    for name in ("app.js", "common.js", "app.css", "data.html", "greeting.js", "browse.js",
+                 "browse.css", "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
+                 "omnibox-popup.js", "omnibox.css", "omnibox.js", "inter-rooted.woff2"):
+        path = ui / name
+        saved = path.read_bytes()
+        path.unlink()
+        invoke(copy, "--browse", code=4, contains=b"incompatible UI assets")
+        path.write_bytes(saved)
+    for name, marker in (("index.html", b'id="omnibox"'), ("browse.js", b"rooted-browse-v1"),
+                         ("newtab.html", b'id="searchForm"'), ("data.html", b'id="list"'),
+                         ("omnibox-popup.html", b'id="suggestion-card"')):
+        path = ui / name
+        saved = path.read_bytes()
+        if saved.count(marker) != 1:
+            raise SystemExit(f"Missing template guard: {name}")
+        path.write_bytes(saved.replace(marker, b"missing"))
+        invoke(copy, "--browse", code=4, contains=b"incompatible UI assets")
+        path.write_bytes(saved)
+    # Existing offline modes cannot acquire the browser controls accidentally.
+    (ui / "browse.js").unlink()
+    invoke(copy, "--tabs", code=3)
+    for flag in ("--print-newtab", "--print-setup"):
+        for locale in ("en-US", "ru-RU"):
+            args = [flag, "--locale=" + locale]
+            original = invoke(pilot, *args, code=0).stdout
+            if (not original or original != invoke(copy, *args, code=0).stdout or
+                    b"data-rooted-browse" in original or b"browse.js" in original):
+                raise SystemExit(f"Offline output changed: {args}")
+
+policy = pilot.with_name("test_browse_policy")
+if policy.exists():
+    # The test binary, not the browser, exposes the prepared templates.
+    for lang in ("en-US", "ru-RU"):
+        for name in ("index.html", "newtab.html", "data.html", "omnibox-popup.html"):
+            page = invoke(policy, pilot.parent / "ui", lang, name, code=0).stdout.decode()
+            if (f'data-locale="{lang}" data-rooted-browse="1"' not in page or
+                    "local-tabs.js" in page or "local-page.js" in page):
+                raise SystemExit(f"Unexpected browsing template {lang}/{name}")
+            if name == "index.html":
+                scripts = [page.index(f'<script src="{s}">') for s in
+                           ("app.js", "omnibox-core.js", "browse.js", "omnibox.js")]
+                if scripts != sorted(scripts):
+                    raise SystemExit("Invalid load order for shared omnibox")
+    if shutil.which("node"):
+        subprocess.run(["node", str(Path(__file__).with_name("test_browse_model.mjs")),
+                        str(policy), str(pilot.parent / "ui")], check=True, env=env, timeout=10)
+print(f"PASS {checks} native CLI/asset checks (no window)")

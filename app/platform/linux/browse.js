@@ -1,0 +1,171 @@
+// rooted-browse-v1
+// Loaded only into the bundled --browse pages and their shared ranking worker.
+// The web client never receives assets, DOM hooks or a native bridge.
+(() => {
+  "use strict";
+  const core = globalThis.RootedOmniboxCore;
+  // Apply the same capability filter to instant results and worker results.
+  // A disabled action must not remain an invisible keyboard choice.
+  function blocked(value) {
+    const text = String(value || "").trim();
+    return /^(?:javascript|data|vbscript|file|about|chrome|devtools):/i.test(text) ||
+      /^rooted:/i.test(text) && !/^rooted:\/\/(?:history|bookmarks|newtab)\/?$/i.test(text) ||
+      /^https?:\/\/[^/?#]*@/i.test(text) || text.startsWith("? ") ||
+      (!/^https?:\/\//i.test(text) && (/^[\\\/]/.test(text) || text.includes("@")));
+  }
+  if (core) {
+    globalThis.RootedOmniboxCore = Object.freeze({
+      ...core,
+      suggest(options) {
+        if (blocked(options.query)) return [];
+        return core.suggest(options).filter(row => row.kind !== "ai" &&
+          (row.kind !== "url" || core.destination(row.text).kind !== "external"));
+      }
+    });
+  }
+  if (typeof document === "undefined" || document.documentElement.dataset.rootedBrowse !== "1") return;
+  const R = window.RootedUI;
+  const ru = document.documentElement.lang === "ru-RU";
+  const tr = (en, russian) => ru ? russian : en;
+  const byId = id => document.getElementById(id);
+  const input = byId("omnibox");
+  const warn = tr("Use a web address or a search phrase", "Введите адрес сайта или поисковый запрос");
+  if (!input) {
+    // The shared start-page form already submits raw user input to ROOTED.
+    // Route only the supported internal links; never navigate this view to a site.
+    for (const a of document.querySelectorAll(".native-link")) {
+      const url = a.getAttribute("href");
+      if (url !== "rooted://history" && url !== "rooted://bookmarks") continue;
+      a.addEventListener("click", event => {
+        event.preventDefault();
+        R.send({cmd: "navigate", url});
+      });
+    }
+    if (document.body.dataset.page === "data") {
+      addEventListener("keydown", event => {
+        if (event.ctrlKey && event.key.toLowerCase() === "k") event.stopImmediatePropagation();
+      }, true);
+    }
+    return;
+  }
+  const tabs = byId("tabs"), add = byId("newtab"), controls = byId("wincontrols");
+  const limit = Number(document.documentElement.dataset.rootedTabLimit);
+  const session = document.createElement("span");
+  session.id = "browse-session";
+  session.textContent = tr("Session only", "До закрытия");
+  session.title = tr("History and bookmarks are kept until the last window closes.",
+                     "История и закладки хранятся до закрытия последнего окна.");
+  controls.append(session);
+  for (const [icon, label, payload] of [
+    ["history", tr("History (Ctrl+H)", "История (Ctrl+H)"), {cmd:"newTab", url:"rooted://history"}],
+    ["bookmark", tr("Bookmarks (Ctrl+B)", "Закладки (Ctrl+B)"), {cmd:"newTab", url:"rooted://bookmarks"}],
+    ["window", tr("New window (Ctrl+N)", "Новое окно (Ctrl+N)"), {cmd:"newWindow"}]
+  ]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "browse-" + icon;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    R.buttonIcon(button, icon);
+    button.addEventListener("click", () => R.send(payload));
+    controls.append(button);
+  }
+  const engine = document.createElement("select");
+  engine.id = "browse-engine";
+  engine.dataset.rootedSelect = "off"; // native menu can extend beyond the CEF strip
+  engine.title = tr("Search engine", "Поисковая система");
+  engine.setAttribute("aria-label", engine.title);
+  for (const [key, [name]] of Object.entries(core.engines)) engine.add(new Option(name, key));
+  byId("url-wrap").before(engine);
+  const status = document.createElement("span");
+  status.id = "browse-status";
+  status.setAttribute("role", "status");
+  byId("toolbar").append(status);
+  let selected = "ddg", active = 0;
+  async function loadEngine() {
+    try {
+      const settings = await R.json({cmd:"settingsData"});
+      if (Object.hasOwn(core.engines, settings.search)) selected = engine.value = settings.search;
+    } catch (_) { engine.value = selected; }
+  }
+  engine.addEventListener("change", async () => {
+    engine.disabled = true;
+    try {
+      await R.json({cmd:"setSetting", k:"search", v:engine.value});
+      selected = engine.value;
+    } catch (_) { engine.value = selected; }
+    finally { engine.disabled = false; }
+  });
+  loadEngine();
+  add.disabled = true;
+  input.maxLength = 8192;
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing &&
+        (blocked(input.value) || core.destination(input.value).kind === "external")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      status.textContent = warn;
+      status.title = warn;
+      input.select();
+    }
+  }, true);
+  addEventListener("rooted-native", ({detail}) => {
+    if (detail?.type === "settingsChanged") loadEngine();
+    if (detail?.type !== "tabs") return;
+    const tab = detail.tabs.find(t => t.id === detail.active);
+    active = tab?.id || 0;
+    add.disabled = detail.tabs.length >= limit || !detail.canCreate;
+    document.documentElement.toggleAttribute("data-hide-lock", !tab?.secure);
+    document.documentElement.toggleAttribute("data-not-web", !/^https?:/.test(tab?.url || ""));
+    status.textContent = tab?.failed ? tr("Could not load", "Ошибка загрузки") : "";
+    status.title = status.textContent;
+    const reload = byId("reload");
+    const stopping = !!tab?.loading;
+    if (reload.dataset.stopping !== String(stopping)) {
+      if (!reload.dataset.originalTitle) reload.dataset.originalTitle = reload.title;
+      reload.dataset.stopping = String(stopping);
+      R.buttonIcon(reload, stopping ? "close" : "reload");
+      reload.title = stopping ? tr("Stop (Esc)", "Остановить (Esc)") : reload.dataset.originalTitle;
+      reload.setAttribute("aria-label", reload.title);
+    }
+  });
+  byId("reload").addEventListener("click", event => {
+    if (event.currentTarget.dataset.stopping === "true") {
+      event.stopImmediatePropagation();
+      R.send({cmd:"stop"});
+    }
+  }, true);
+  // The shared app owns chip rendering and closure. The Windows drag path
+  // requires HWNDs, so dispatch only direct activation on the Linux host.
+  tabs.addEventListener("pointerdown", event => {
+    if (event.button === 0 && !event.target.closest("button")) event.stopPropagation();
+  }, true);
+  tabs.addEventListener("click", event => {
+    const tab = event.target.closest(".tab");
+    if (!event.detail || !tab || event.target.closest("button")) return;
+    R.send({cmd:"activateTab", id:Number(tab.dataset.id), focus:true});
+  });
+  tabs.addEventListener("auxclick", event => {
+    const tab = event.target.closest(".tab");
+    if (event.button === 1 && tab && !event.target.closest("button")) {
+      event.preventDefault();
+      R.send({cmd:"closeTab", id:Number(tab.dataset.id)});
+    }
+  }, true);
+  for (const type of ["mousedown", "dblclick"]) addEventListener(type, event => {
+    if (!event.target.closest(".tab,button,select,input")) event.stopPropagation();
+  }, true);
+  addEventListener("contextmenu", event => {
+    if (!event.target.closest("input")) event.preventDefault();
+    event.stopPropagation();
+  }, true);
+  addEventListener("pointerdown", event => {
+    if (event.button === 2) event.stopPropagation();
+  }, true);
+  addEventListener("keydown", event => {
+    if (event.key === "F12" || (event.ctrlKey && event.key.toLowerCase() === "t" && add.disabled)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+})();

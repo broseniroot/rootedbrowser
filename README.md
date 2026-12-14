@@ -244,13 +244,20 @@ Close any running copy before rebuilding. Optional components include the codec 
 
 ### Linux pilot
 
-The [Linux x86_64 pilot](docs/linux-pilot.md) is a build experiment, **not a browser release**. Build with `-DROOTED_LINUX_PILOT=ON`. The default view is an offline New Tab page in CEF. Use `--locale=en-US` (default) or `--locale=ru-RU` to set the starting language.
+The [experimental Linux x86_64 build](docs/linux-pilot.md) uses the shared Windows 8.9.10.19 UI sources and CEF 144. It is **not a supported release**. [Browser mode](docs/linux-browse.md) uses temporary sessions. [Feature parity and remaining checks](docs/linux-parity.md) include native rendering and input on X11 and Wayland.
 
-After following the linked guide, run `"$prefix/bin/rooted-linux-pilot" --setup` in the same shell. In the two-step wizard, choose a language and a theme, then select **Open a new tab**. Both choices last only until the process exits. There’s no import or external navigation. The pilot never reads or changes your browser profile.
+On an ordinary Linux account with the [listed dependencies](docs/linux-pilot.md), build into a fresh directory:
 
-To try local tabs, run `"$prefix/bin/rooted-linux-pilot" --tabs` instead of `--setup`. This mode starts with two offline tabs and supports up to 12 at a time. Use **+** to add a tab or **×** to close one. Closing the last tab creates a blank replacement. [Tab strip tests ran without a CEF window](docs/linux-pilot.md#локальные-вкладки-экспериментальный-режим).
+```sh
+work=$(mktemp -d)
+bash app/platform/linux/build_linux.sh "$work/rooted"
+pilot="$work/rooted/stage/usr/bin/rooted-linux-pilot"
+"$pilot" --check-host
+# On a compatible desktop:
+"$pilot" --browse --locale=en-US
+```
 
-Earlier local packaging tests based on `8e513a6` produced DEB, RPM, Arch and AppImage packages. The Arch package was built on Debian without checking dependencies on Arch. The unpacked AppImage was checked with `AppRun --version`, not launched through FUSE. Flatpak reached `build-finish` only; there is no bundle. Installation and window display under X11 or Wayland remain unverified.
+The unsigned portable archive in `$work/rooted/dist` includes `./Rooted` and an optional local installer with rollback. The desktop shortcut opens browser mode. Running the CLI with no options still opens the offline New Tab page. `--setup`, `--tabs` and `--browse` are separate modes. Do not enter personal data or disable the Chromium sandbox. A successful build or host check is not a renderer test.
 
 ## Development and testing
 

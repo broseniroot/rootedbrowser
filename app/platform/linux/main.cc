@@ -1,6 +1,8 @@
-// Serve only the current bundled page and the resource specific to that page.
-// No Windows dispatch table, profile migration or general-purpose navigation.
+// The default, setup, smoke and --tabs modes serve bundled pages only.
+// --browse is a separate client and session, never an offline-client option.
+#include <algorithm>
 #include <cstdio>
+#include <vector>
 #include <cstdlib>
 #include <sys/socket.h>
 #include <filesystem>
@@ -12,7 +14,10 @@
 #include <unistd.h>
 
 #include "../../src/version.h"
+#include "browse_window.h"
+#include "offline_view.h"
 #include "pilot_route.h"
+#include "window_layout.h"
 #include "tab_page.h"
 #include "tab_window.h"
 #include "include/cef_version_info.h"
@@ -258,7 +263,7 @@ class WindowDelegate final : public CefWindowDelegate {
     opened = true;
     window->SetTitle(setup_ ? "ROOTED Linux pilot | Offline" : "ROOTED Linux pilot | Offline New Tab");
     window->AddChildView(view_);
-    window->CenterWindow(CefSize(1080, 740));
+    rooted::linux_pilot::CenterPilotWindow(window);
     window->Show();
     view_->RequestFocus();
   }
@@ -278,6 +283,8 @@ class App final : public CefApp, public CefBrowserProcessHandler,
                   public CefRenderProcessHandler {
  public:
   std::string backend;
+  rooted::linux_pilot::Files browse_files;
+  std::string browse_locale;
   std::unique_ptr<PilotRoute> route;
   std::string strip;
   std::string strip_locale;
@@ -295,6 +302,11 @@ class App final : public CefApp, public CefBrowserProcessHandler,
     }
   }
   void OnContextInitialized() override {
+    if (!browse_files.empty()) {
+      rooted::linux_pilot::OpenBrowseWindow(
+          std::move(browse_locale), std::move(browse_files), opened);
+      return;
+    }
     CefString path;
     if (!CefGetPath(PK_DIR_EXE, path)) {
       CefQuitMessageLoop();
@@ -308,25 +320,40 @@ class App final : public CefApp, public CefBrowserProcessHandler,
     const auto first = route->Current();
     auto view = CefBrowserView::CreateBrowserView(
         new Client(path.ToString() + "/ui", std::move(route)), first->url(), CefBrowserSettings(),
-        nullptr, nullptr, new ViewDelegate());
+        rooted::linux_pilot::OfflineViewInfo(), nullptr, new ViewDelegate());
     CefWindow::CreateTopLevelWindow(new WindowDelegate(view, first->wizard));
   }
   void OnWebKitInitialized() override {
     renderer_ = Renderer::Create(CefMessageRouterConfig());
   }
+  // CEF may create the new browser before destroying an older instance
+  // with the same numeric ID. Match actual browser objects, not integer IDs.
+  void OnBrowserCreated(Browser browser, CefRefPtr<CefDictionaryValue> info) override {
+    if (rooted::linux_pilot::HasOfflineViewInfo(info)) local_.push_back(browser);
+  }
+  void OnBrowserDestroyed(Browser browser) override {
+    local_.erase(std::remove_if(local_.begin(), local_.end(),
+        [&](const Browser& b) { return b->IsSame(browser); }), local_.end());
+  }
   void OnContextCreated(Browser browser, Frame frame,
                         CefRefPtr<CefV8Context> context) override {
-    renderer_->OnContextCreated(browser, frame, context);
+    if (Bundled(browser, frame)) renderer_->OnContextCreated(browser, frame, context);
   }
   void OnContextReleased(Browser browser, Frame frame,
                          CefRefPtr<CefV8Context> context) override {
-    renderer_->OnContextReleased(browser, frame, context);
+    if (Bundled(browser, frame)) renderer_->OnContextReleased(browser, frame, context);
   }
   bool OnProcessMessageReceived(Browser browser, Frame frame, CefProcessId source,
                                 CefRefPtr<CefProcessMessage> message) override {
-    return renderer_->OnProcessMessageReceived(browser, frame, source, message);
+    return Bundled(browser, frame) && renderer_->OnProcessMessageReceived(browser, frame, source, message);
   }
  private:
+  bool Bundled(Browser browser, Frame frame) const {
+    return browser && frame && frame->IsMain() &&
+           std::any_of(local_.begin(), local_.end(),
+                       [&](const Browser& b) { return b->IsSame(browser); });
+  }
+  std::vector<Browser> local_;
   CefRefPtr<Renderer> renderer_;
   IMPLEMENT_REFCOUNTING(App);
 };
@@ -355,6 +382,7 @@ int main(int argc, char** argv) {
   bool print_setup = false;
   bool setup = false;
   bool tabs = false;
+  bool browse = false;
   bool smoke = false;
   std::string expected_dpr = "0";
   const char* wayland = std::getenv("WAYLAND_DISPLAY");
@@ -368,21 +396,31 @@ int main(int argc, char** argv) {
     else if (arg == "--print-setup") print_setup = true;
     else if (arg == "--setup") setup = true;
     else if (arg == "--tabs") tabs = true;
+    else if (arg == "--browse") browse = true;
     else if (arg == "--locale=en-US" || arg == "--locale=ru-RU") locale = arg.substr(9);
     else if (arg == "--ozone-platform=x11") app->backend = "x11";
     else if (arg == "--ozone-platform=wayland") app->backend = "wayland";
     else {
       std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
-                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --setup | --print-setup | "
+                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse | --setup | --print-setup | "
                    "--smoke-test [--expect-dpr=1|1.5|2]]\n";
       return 2;
     }
   }
-  if (print_page + print_setup + setup + smoke + tabs > 1 ||
+  if (print_page + print_setup + setup + smoke + tabs + browse > 1 ||
       (expected_dpr != "0" && !smoke)) return 2;
   if (smoke) {
     // Both strings come from exact allow-lists above. Measure, never force, desktop scale.
     smoke_script = std::string(kTest) + "('" + locale + "'," + expected_dpr + ");";
+  }
+  if (browse) {
+    for (const auto& file : rooted::linux_pilot::BrowseFiles())
+      app->browse_files.emplace(file, ReadUi(file.c_str()));
+    if (!rooted::linux_pilot::PrepareBrowseFiles(app->browse_files, locale)) {
+      std::cerr << "Linux browsing unavailable: missing or incompatible UI assets\n";
+      return 4;
+    }
+    app->browse_locale = locale;
   }
   std::string tab_content;
   if (tabs) {
@@ -426,9 +464,10 @@ int main(int argc, char** argv) {
       return 1;
     }
   }
-  app->route = PilotRoute::Open(wizard, locale,
-      tabs ? std::move(tab_content) : ReadUi("newtab.html"), std::move(welcome));
-  if (!app->route) {
+  if (!browse)
+    app->route = PilotRoute::Open(wizard, locale,
+        tabs ? std::move(tab_content) : ReadUi("newtab.html"), std::move(welcome));
+  if (!browse && !app->route) {
     std::cerr << "Missing or invalid bundled page\n";
     return 1;
   }
@@ -466,7 +505,8 @@ int main(int argc, char** argv) {
     std::filesystem::remove_all(profile, error);
     return 1;
   }
-  std::cerr << "ROOTED Linux offline pilot: " << app->backend << " " << locale << std::endl;
+  std::cerr << (browse ? "ROOTED Linux browsing session: " : "ROOTED Linux offline pilot: ")
+            << app->backend << " " << locale << std::endl;
   if (CefInitialize(args, settings, app, nullptr)) {
     CefRunMessageLoop();
     CefShutdown();

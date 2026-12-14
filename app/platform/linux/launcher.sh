@@ -1,4 +1,28 @@
 #!/bin/sh
 set -eu
-self="$(readlink -f "$0")"
-exec "$(dirname "$self")/../lib/rooted-linux-pilot/rooted-linux-pilot" "$@"
+self="$(readlink -f -- "$0")"
+dir="$(dirname -- "$self")/../lib/rooted-linux-pilot"
+exe="$dir/rooted-linux-pilot"
+if [ "$#" -eq 0 ] && [ "${0##*/}" = AppRun ]; then
+    set -- --browse
+fi
+if [ "$#" -eq 1 ]; then
+    case "$1" in
+        --help|-h)
+            cat <<'HELP'
+ROOTED Linux pilot (experimental, temporary profiles)
+  rooted-linux-pilot --browse         Browser window; network requests possible
+  rooted-linux-pilot                  Offline New Tab
+  rooted-linux-pilot --tabs           Offline local tabs
+  rooted-linux-pilot --setup          Language and theme for this session
+  rooted-linux-pilot --version        Print the packaged ROOTED and CEF versions
+  rooted-linux-pilot --check-host     Report prerequisites only (Python 3)
+  Window options: --locale=en-US|ru-RU  --ozone-platform=x11|wayland
+Use a normal desktop account with Chromium sandbox support. Not a release.
+HELP
+            exit 0 ;;
+        --check-host)
+            exec python3 -I -B "$dir/desktop_smoke.py" "$exe" --diagnose ;;
+    esac
+fi
+exec "$exe" "$@"

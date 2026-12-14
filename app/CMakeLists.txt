@@ -2,11 +2,11 @@ cmake_minimum_required(VERSION 3.21)
 
 project(rooted LANGUAGES CXX)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  option(ROOTED_LINUX_PILOT "Build only the experimental offline Linux New Tab" OFF)
+  option(ROOTED_LINUX_PILOT "Build the experimental Linux CEF browser and offline views" OFF)
   if(NOT ROOTED_LINUX_PILOT)
     message(FATAL_ERROR
-      "ROOTED Browser is not available on Linux yet. "
-      "For the experimental offline New Tab only, use -DROOTED_LINUX_PILOT=ON "
+      "The Linux build does not yet have Windows feature parity. "
+      "For the experimental Linux browser, use -DROOTED_LINUX_PILOT=ON "
       "and follow docs/linux-pilot.md.")
   endif()
   enable_language(C)

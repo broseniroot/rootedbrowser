@@ -1,10 +1,26 @@
 [Desktop Entry]
 Type=Application
 Name=ROOTED Linux Pilot
-Comment=Try the offline ROOTED New Tab, without your browser profile
-Comment[ru]=Откройте новую вкладку ROOTED без сети и существующего профиля
-Exec=rooted-linux-pilot
+Comment=Experimental ROOTED browser, temporary profile
+Comment[ru]=Экспериментальный браузер ROOTED с временным профилем
+Exec=rooted-linux-pilot --browse
 Icon=org.rooted.LinuxPilot
 StartupWMClass=org.rooted.LinuxPilot
 Terminal=false
-Categories=Utility;
+Categories=Network;WebBrowser;
+Actions=Offline;LocalTabs;Setup;
+
+[Desktop Action Offline]
+Name=Offline New Tab
+Name[ru]=Новая вкладка без сети
+Exec=rooted-linux-pilot
+
+[Desktop Action LocalTabs]
+Name=Local tabs
+Name[ru]=Локальные вкладки
+Exec=rooted-linux-pilot --tabs
+
+[Desktop Action Setup]
+Name=Language and theme
+Name[ru]=Язык и тема
+Exec=rooted-linux-pilot --setup

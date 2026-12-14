@@ -27,7 +27,8 @@ list(REMOVE_ITEM CEF_LINKER_FLAGS "-Wl,-rpath,.")
 add_subdirectory("${CEF_LIBCEF_DLL_WRAPPER_PATH}" libcef_dll_wrapper)
 ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
 
-add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc
+add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc window_layout.cc
+  browse_window.cc browse_policy.cc browse_find.cc
   tab_page.cc tab_window.cc tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(rooted-linux-pilot)
 set_target_properties(rooted-linux-pilot PROPERTIES
@@ -36,34 +37,27 @@ target_link_libraries(rooted-linux-pilot PRIVATE libcef_dll_wrapper libcef_lib "
 
 # Rebuild from common sources without using the committed Windows UI snapshot.
 set(ui_build "${CMAKE_CURRENT_BINARY_DIR}/generated")
-set(tabs_assets
-  "${ui_build}/ui/index.html" "${ui_build}/ui/app.css" "${ui_build}/ui/app.js"
-  "${CMAKE_CURRENT_SOURCE_DIR}/local-tabs.css" "${CMAKE_CURRENT_SOURCE_DIR}/local-tabs.js"
-  "${CMAKE_CURRENT_SOURCE_DIR}/local-page.js")
+set(shared_ui newtab.html greeting.js welcome.html inter-rooted.woff2 index.html
+  app.css app.js common.js data.html omnibox-core.js omnibox.js omnibox.css
+  omnibox-popup.js omnibox-popup.html omnibox-worker.js)
+set(linux_ui local-tabs.css local-tabs.js local-page.js browse.js browse.css)
+set(staged_ui ${shared_ui} ${linux_ui})
+list(TRANSFORM staged_ui PREPEND "${CMAKE_CURRENT_BINARY_DIR}/ui/")
+list(TRANSFORM shared_ui PREPEND "${ui_build}/ui/")
+list(TRANSFORM linux_ui PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+set(pilot_assets ${shared_ui} ${linux_ui})
 add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" --check-api
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ui"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-    "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
-    "${ui_build}/ui/welcome.html" "${ui_build}/ui/inter-rooted.woff2"
-    ${tabs_assets} "${CMAKE_CURRENT_BINARY_DIR}/ui"
-  BYPRODUCTS "${ui_build}/ui/index.html" "${ui_build}/ui/app.css" "${ui_build}/ui/app.js"
-    "${CMAKE_CURRENT_BINARY_DIR}/ui/index.html" "${CMAKE_CURRENT_BINARY_DIR}/ui/app.css"
-    "${CMAKE_CURRENT_BINARY_DIR}/ui/app.js" "${CMAKE_CURRENT_BINARY_DIR}/ui/local-tabs.css"
-    "${CMAKE_CURRENT_BINARY_DIR}/ui/local-tabs.js" "${CMAKE_CURRENT_BINARY_DIR}/ui/local-page.js"
-    "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
-    "${ui_build}/ui/welcome.html" "${ui_build}/ui/inter-rooted.woff2"
-    "${CMAKE_CURRENT_BINARY_DIR}/ui/welcome.html" "${CMAKE_CURRENT_BINARY_DIR}/ui/inter-rooted.woff2"
-    "${CMAKE_CURRENT_BINARY_DIR}/ui/newtab.html" "${CMAKE_CURRENT_BINARY_DIR}/ui/greeting.js"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${pilot_assets} "${CMAKE_CURRENT_BINARY_DIR}/ui"
+  BYPRODUCTS ${shared_ui} ${staged_ui}
   VERBATIM)
 add_dependencies(rooted-linux-pilot rooted_linux_assets)
 
 set(pilot_dir lib/rooted-linux-pilot)
 install(TARGETS rooted-linux-pilot RUNTIME DESTINATION "${pilot_dir}")
-install(FILES "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
-  "${ui_build}/ui/welcome.html" "${ui_build}/ui/inter-rooted.woff2"
-  ${tabs_assets} DESTINATION "${pilot_dir}/ui")
+install(FILES ${pilot_assets} DESTINATION "${pilot_dir}/ui")
 foreach(binary IN LISTS CEF_BINARY_FILES)
   if(binary STREQUAL "chrome-sandbox")
     # No privileged helper installation or setuid bit. This build depends on
@@ -94,16 +88,19 @@ set_tests_properties(linux_reject_unknown_option PROPERTIES WILL_FAIL TRUE)
 
 set(desktop_id org.rooted.LinuxPilot)
 set(icon "${CMAKE_CURRENT_BINARY_DIR}/${desktop_id}.png")
-add_custom_command(OUTPUT "${icon}"
+set(window_icons "${CMAKE_CURRENT_BINARY_DIR}/window_icons.inc")
+target_include_directories(rooted-linux-pilot PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+add_custom_command(OUTPUT "${icon}" "${window_icons}"
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/icon.py"
-    "${PROJECT_SOURCE_DIR}/icons/rooted-logo.ico.b64" "${icon}"
+    "${PROJECT_SOURCE_DIR}/icons/rooted-logo.ico.b64" "${icon}" "${window_icons}"
   DEPENDS icon.py "${PROJECT_SOURCE_DIR}/icons/rooted-logo.ico.b64"
   VERBATIM)
-add_custom_target(rooted_linux_icon DEPENDS "${icon}")
+add_custom_target(rooted_linux_icon DEPENDS "${icon}" "${window_icons}")
 add_dependencies(rooted-linux-pilot rooted_linux_icon)
 install(FILES "${icon}" DESTINATION share/icons/hicolor/256x256/apps)
 install(FILES "${desktop_id}.desktop" DESTINATION share/applications)
 install(PROGRAMS launcher.sh DESTINATION bin RENAME rooted-linux-pilot)
+install(FILES desktop_smoke.py DESTINATION "${pilot_dir}")
 
 find_program(desktop_validator desktop-file-validate)
 if(desktop_validator)
@@ -167,3 +164,38 @@ add_test(NAME linux_tab_content_cli
     "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_tab_content_cli.py"
     "$<TARGET_FILE:rooted-linux-pilot>")
 set_tests_properties(linux_tab_content_cli PROPERTIES TIMEOUT 45)
+
+add_executable(test_window_layout test_window_layout.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_window_layout)
+add_test(NAME linux_window_layout COMMAND test_window_layout)
+
+add_executable(test_browse_policy browse_policy.cc test_browse_policy.cc
+  tab_model/tab_model.cc tab_model/tab_protocol.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_policy)
+target_link_libraries(test_browse_policy PRIVATE libcef_dll_wrapper libcef_lib)
+add_test(NAME linux_browse_policy
+  COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
+    "$<TARGET_FILE:test_browse_policy>")
+add_test(NAME linux_browse_cli
+  COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
+    "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_browse_cli.py"
+    "$<TARGET_FILE:rooted-linux-pilot>")
+set_tests_properties(linux_browse_policy linux_browse_cli PROPERTIES TIMEOUT 45)
+
+add_executable(test_browse_find test_browse_find.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_find)
+add_test(NAME linux_browse_find COMMAND test_browse_find)
+
+add_executable(test_browse_keys test_browse_keys.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_keys)
+add_test(NAME linux_browse_keys COMMAND test_browse_keys)
+
+add_test(NAME linux_user_install
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_user_install.py")
+set_tests_properties(linux_user_install PROPERTIES TIMEOUT 60)
+
+add_test(NAME linux_launcher
+  COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
+    "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_launcher.py"
+    "$<TARGET_FILE:rooted-linux-pilot>")
+set_tests_properties(linux_launcher PROPERTIES TIMEOUT 45)

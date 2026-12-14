@@ -1,0 +1,42 @@
+/* Keep the generated Windows strip, toolbar, theme, fonts and bookmark bar.
+   Window decorations are provided by the Linux compositor. Do not advertise
+   a protection service, download manager or AI provider that is not present. */
+html[data-rooted-browse] .chrome :is(#minbtn,#maxbtn,#closebtn,#menubtn,#aibtn,#shieldsbtn,#downloadsbtn),
+html[data-rooted-browse][data-hide-lock] .chrome #security-icon.secure,
+html[data-rooted-browse][data-not-web] .chrome #star,
+html[data-rooted-browse] .native-link:not([href="rooted://history"],[href="rooted://bookmarks"]),
+html[data-rooted-browse] .sidebar :is(.nav-group,[data-palette-open]),
+html[data-rooted-browse] .sidebar .nav-link:not([data-go="history"],[data-go="bookmarks"]) {
+  display: none !important;
+}
+html[data-rooted-browse] .chrome #newtab:disabled { visibility: hidden; }
+html[data-rooted-browse] .chrome #browse-engine {
+  min-width: 72px;
+  width: clamp(84px, 12vw, 128px);
+  height: 24px;
+  padding: 0 4px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: 12px var(--font);
+}
+html[data-rooted-browse] .chrome #browse-session,
+html[data-rooted-browse] .chrome #browse-status {
+  display: block;
+  font: 12px var(--font);
+  color: var(--muted);
+  padding-inline: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-rooted-browse] .chrome #browse-status {
+  max-width: min(22vw, 220px);
+  color: var(--danger);
+}
+html[data-rooted-browse] .chrome #browse-status:empty { display: none; }
+html[data-rooted-browse] .chrome #wincontrols { width: auto; }
+@media(max-width:760px) {
+  html[data-rooted-browse] .chrome #url-wrap { flex: 1; margin-inline: 0; }
+}
