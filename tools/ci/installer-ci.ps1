@@ -108,11 +108,54 @@ switch ($Step) {
   }
   "smoke" {
     $v = Version
+    $setup = "dist\RootedSetup-$v.exe"
+    $actual = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ((Get-Content "$setup.sha256" -Raw).Trim() -ne "$actual *$(Split-Path $setup -Leaf)") {
+      throw "Installer checksum mismatch"
+    }
+    Write-Host "Verified setup SHA-256 $actual"
     $p = Start-Process "dist\RootedSetup-$v.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/LOG=`"$env:TEMP\smoke.log`"" -Wait -PassThru
     if ($p.ExitCode -ne 0) { Get-Content "$env:TEMP\smoke.log" -Tail 40; throw "install failed: $($p.ExitCode)" }
     $app = "$env:LOCALAPPDATA\Programs\Rooted"
     if (-not (Test-Path "$app\rooted.exe") -or -not (Test-Path "$app\runtime\node\node.exe")) { throw "files missing" }
     & "$app\runtime\node\node.exe" --version
+    Check-Exit "bundled Node"
+    $manifest = Get-Content "dist/stage/installer/install-manifest.json" -Raw | ConvertFrom-Json
+    foreach ($entry in $manifest.files | Where-Object { $_.path -like 'licenses\*' }) {
+      $installed = Join-Path $app $entry.path
+      if ((Get-FileHash $installed -Algorithm SHA256).Hash -ne $entry.sha256) {
+        throw "Installed notice differs from manifest: $($entry.path)"
+      }
+      Write-Host "Verified $($entry.path)"
+    }
+    # Only exercise the installed GUI on an ephemeral Actions runner.
+    if ($env:GITHUB_ACTIONS -eq "true") {
+      $browser = Start-Process "$app\rooted.exe" -PassThru
+      try {
+        $deadline = (Get-Date).AddSeconds(60)
+        do {
+          Start-Sleep -Milliseconds 750
+          $browser.Refresh()
+          if ($browser.HasExited) { throw "ROOTED exited during startup ($($browser.ExitCode))" }
+          $ready = $browser.MainWindowHandle -ne 0 -and $browser.Responding
+          if ($ready) {
+            $renderer = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($browser.Id)" |
+              Where-Object { $_.Name -eq "rooted.exe" -and $_.CommandLine -match '--type=renderer' }
+          }
+        } until (($ready -and $renderer) -or (Get-Date) -gt $deadline)
+        if (-not ($ready -and $renderer)) { throw "No responsive ROOTED window with a CEF renderer" }
+        Start-Sleep -Seconds 3
+        $browser.Refresh()
+        if ($browser.HasExited -or -not $browser.Responding) { throw "ROOTED stopped responding" }
+        Write-Host "Installed ROOTED window and CEF renderer started"
+        if (-not $browser.CloseMainWindow() -or -not $browser.WaitForExit(30000)) {
+          throw "ROOTED did not close normally"
+        }
+      } finally {
+        if (-not $browser.HasExited) { $browser.Kill($true) }
+        $browser.Dispose()
+      }
+    }
     $size = (Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum
     "installed size: {0:N0} MB" -f ($size / 1MB)
     $p = Start-Process "$app\installer\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru

@@ -15,6 +15,12 @@ int main(){
  for(int dpi:{96,120,144,192,240})for(int w:{320,800,1920})for(int h:{120,600,1080})for(int ax:{0,50,500,1800})for(int ay:{30,80,500}){
   auto r=PlaceOmnibox(w,h,ax,ay,200,dpi);assert(r.x>=0&&r.y>=0&&r.width>0&&r.height>0);assert(r.x+r.width<=w);assert(r.y+r.height<=h);++count;
  }
+ for(int dpi:{96,120,144}){
+  const int anchor_top=960, gap=4*dpi/96;
+  auto r=PlaceOmniboxAbove(1600,1080,120,anchor_top,500,dpi);
+  assert(r.y>=0&&r.y+r.height==anchor_top-gap);
+  assert(r.height==392*dpi/96&&r.x+r.width<=1600);++count;
+ }
  assert(OmniboxEase(0)==0&&OmniboxEase(1)==1);double prev=0;for(int i=0;i<=1000;i++){double v=OmniboxEase(i/1000.0);assert(v>=prev&&v<=1);prev=v;}
  // Folding uses its own curve: still monotonic, still bounded, and it starts
  // slower than the opening ease so the card gathers speed before it settles.

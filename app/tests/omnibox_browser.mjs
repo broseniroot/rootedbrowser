@@ -10,7 +10,7 @@ const output=process.env.ROOTED_TEST_OUTPUT||'/tmp/rooted-omnibox';await fs.mkdi
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});const results=[];
 async function test(name,run){try{await run();results.push({name,ok:true});console.log('PASS',name)}catch(e){results.push({name,ok:false,error:e.stack});console.log('FAIL',name,e.message)}}
 async function fixture(name='index.html',options={}){
- const context=await browser.newContext({viewport:{width:name==='omnibox-popup.html'?620:1000,height:600},reducedMotion:options.reduced?'reduce':'no-preference'});
+ const context=await browser.newContext({deviceScaleFactor:options.scale||1,viewport:{width:name==='omnibox-popup.html'?620:1000,height:600},reducedMotion:options.reduced?'reduce':'no-preference'});
  await context.route('**/*',async route=>{const u=new URL(route.request().url());try{if(u.hostname!=='ui.test')throw Error('No network');const f=u.pathname.slice(1);if(f.includes('..'))throw Error('Bad path');await route.fulfill({body:await fs.readFile(path.join(app,'ui',f)),contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':'text/html'})}catch{await route.fulfill({status:404,body:''})}});
  await context.addInitScript(options=>{
   window.emitNative=e=>{dispatchEvent(new CustomEvent('rooted-native',{detail:e}));window.__rootedEvent?.(e);};
@@ -68,6 +68,52 @@ await test('Explicit AI prefix sends exact text; ordinary typing does not send t
 await test('Failed AI open preserves the address-bar request for retry',async()=>{const f=await fixture();try{await f.page.evaluate(()=>failAsk=true);await fill(f.page,'? preserve this');await f.page.press('#omnibox','Enter');await f.page.waitForFunction(()=>calls.some(c=>c.cmd==='omniboxAsk'));await f.page.waitForTimeout(100);assert.equal(await f.page.inputValue('#omnibox'),'? preserve this');assert.equal(await f.page.locator('#omnibox').evaluate(e=>e===document.activeElement),true);}finally{await f.close()}});
 await test('Settings page persists explicit online suggestions consent',async()=>{const f=await fixture('settings.html');try{await f.page.waitForFunction(()=>document.querySelector('#searchSuggestions')?.value==='0');await f.page.selectOption('#searchSuggestions','1');await f.page.waitForFunction(()=>calls.some(c=>c.cmd==='setSetting'&&c.k==='searchSuggestions'&&c.v==='1'));}finally{await f.close()}});
 async function popupModel(page,{rows=9,selected=0}={}){await page.evaluate(({rows,selected})=>emitNative({type:'omniboxModel',model:7,query:'example',rows:Array.from({length:rows},(_,i)=>({kind:i===rows-1?'ai':i===0?'search':'history',title:i===rows-1?'Спросить ИИ':i===1?'<img src=x onerror=alert(1)>':'Example result '+i,detail:'https://example.test/'+('long/'.repeat(25))+i})),selected,status:'local',online:false}),{rows,selected});await page.waitForFunction(()=>calls.some(c=>c.cmd==='omniboxMeasure'&&c.model===7));}
+await test('Delayed hover replies cannot move the highlight back after the pointer has moved',async()=>{
+ const bar=await fixture(),popup=await fixture('omnibox-popup.html');
+ try {
+  await fill(bar.page,'example');
+  await bar.page.waitForFunction(()=>calls.findLast(c=>c.cmd==='omniboxPresent')?.rows.some(r=>r.kind==='tab'));
+  const model=await latest(bar.page);
+  const deliver=m=>popup.page.evaluate(data=>emitNative({...data,type:'omniboxModel'}),m);
+  await deliver(model);
+  const row=i=>popup.page.locator('#visual-option-'+i);
+  await row(1).hover();
+  const first=await popup.page.evaluate(()=>calls.findLast(c=>c.cmd==='omniboxHover'));
+  assert.equal(first.index,1);
+  const send=event=>bar.page.evaluate(async e=>{
+   const pos=calls.length;
+   emitNative({...e,type:'omniboxHover'});
+   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+   return calls.slice(pos).filter(c=>c.cmd==='omniboxPresent');
+  },event);
+  const delayed=await send(first);
+  await row(2).hover();
+  assert.equal(await row(2).getAttribute('aria-selected'),'true');
+  for(const echo of delayed)await deliver(echo);
+  assert.equal(await row(2).getAttribute('aria-selected'),'true','a stale reply replaced the current highlight');
+  await send(await popup.page.evaluate(()=>calls.findLast(c=>c.cmd==='omniboxHover')));
+  assert.equal(await bar.page.locator('#omnibox').getAttribute('aria-activedescendant'),'omnibox-option-2');
+  await bar.page.press('#omnibox','ArrowUp');
+  await bar.page.waitForFunction(()=>calls.findLast(c=>c.cmd==='omniboxPresent')?.selected===1);
+  await deliver(await latest(bar.page));
+  assert.equal(await row(1).getAttribute('aria-selected'),'true');
+  await row(2).hover();
+  assert.equal(await row(2).getAttribute('aria-selected'),'true');
+ }finally{await popup.close();await bar.close()}
+});
+for(const scale of [1,1.25,1.5])await test('Upward popup hover and click at '+scale*100+'%',async()=>{
+ const f=await fixture('omnibox-popup.html',{scale});
+ try {
+  await f.page.evaluate(()=>document.documentElement.dataset.placement='up');
+  await popupModel(f.page,{rows:4});
+  assert.equal(await f.page.evaluate(()=>devicePixelRatio),scale);
+  const row=f.page.locator('#visual-option-2');
+  await row.hover();
+  assert.equal(await row.getAttribute('aria-selected'),'true');
+  await row.click();
+  assert.deepEqual(await f.page.evaluate(()=>calls.filter(c=>c.cmd==='omniboxChoose').map(c=>c.index)),[2]);
+ }finally{await f.close()}
+});
 for(const reduced of [false,true])await test('Popup renders Design API tokens and reduced motion='+reduced,async()=>{const f=await fixture('omnibox-popup.html',{reduced});try{await popupModel(f.page);await f.page.waitForTimeout(100);const data=await f.page.evaluate(()=>({scope:document.documentElement.dataset.rootedScope,accent:getComputedStyle(document.body).getPropertyValue('--accent').trim(),duration:calls.findLast(c=>c.cmd==='omniboxMeasure').duration,registered:!!RootedDesign.elements()['chrome.omnibox.ai']}));assert.equal(data.scope,'chrome');assert.equal(data.accent,'#abc123');assert.equal(data.registered,true);assert.equal(data.duration,reduced?0:180);assert.equal(await f.page.locator('#suggestions img').count(),0);await f.page.screenshot({path:path.join(output,'popup-'+(reduced?'reduced':'motion')+'.png')});}finally{await f.close()}});
 await test('Popup height grows/shrinks, clamps content and scrolls keyboard choice',async()=>{const f=await fixture('omnibox-popup.html');try{await f.page.setViewportSize({width:340,height:330});await popupModel(f.page,{rows:2});const small=await f.page.evaluate(()=>calls.findLast(c=>c.cmd==='omniboxMeasure').height);await popupModel(f.page,{rows:12,selected:11});await f.page.waitForTimeout(120);const data=await f.page.evaluate(()=>({height:calls.findLast(c=>c.cmd==='omniboxMeasure').height,scroll:document.querySelector('#suggestions').scrollTop,overflow:document.documentElement.scrollWidth>innerWidth}));assert.ok(data.height>small);assert.ok(data.height<=330);assert.ok(data.scroll>0);assert.equal(data.overflow,false);await popupModel(f.page,{rows:2});await f.page.waitForTimeout(80);assert.equal(await f.page.evaluate(()=>calls.findLast(c=>c.cmd==='omniboxMeasure').height),small);}finally{await f.close()}});
 await test('Popup click/middle click uses model identity and does not interpret HTML',async()=>{const f=await fixture('omnibox-popup.html');try{await popupModel(f.page,{rows:3});await f.page.locator('#visual-option-1').click({button:'middle'});await f.page.waitForFunction(()=>calls.some(c=>c.cmd==='omniboxChoose'));const pick=await f.page.evaluate(()=>calls.findLast(c=>c.cmd==='omniboxChoose'));assert.equal(pick.model,7);assert.equal(pick.index,1);assert.equal(pick.newTab,true);}finally{await f.close()}});

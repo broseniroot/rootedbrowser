@@ -184,7 +184,11 @@
       const source=fresh?rows:graced?pending.rows:null;
       if(source&&source[ev.index]){if(graced)pending=null;choose(source[ev.index],ev.newTab);}
     }
-    else if(ev.type==='omniboxHover'&&open&&ev.model===model&&rows[ev.index]){selected=ev.index;locked=true;a11y();schedulePresent();}
+    else if(ev.type==='omniboxHover'&&open&&ev.model===model&&rows[ev.index]){
+      // The popup has already highlighted this row. Echoing the model back
+      // can overwrite a more recent pointer move before its event reaches us.
+      selected=ev.index;locked=true;a11y();
+    }
     else if(ev.type==='omniboxDismiss'&&(ev.model===undefined||ev.model===model)){close(true,false);}
     else if(ev.type==='omniboxUnavailable'){close(true,false);R.toast('Список подсказок не открылся. Нажмите Enter, чтобы перейти по введённому адресу или выполнить поиск.');}
   }});
