@@ -1362,7 +1362,7 @@
         return;
       }
       const box = trigger.getBoundingClientRect();
-      const width = Math.max(box.width, 168);
+      const width = Math.min(Math.max(box.width, 168), Math.max(0, innerWidth - 16));
       pop.dataset.measure = "1";
       pop.style.left = "0px";
       pop.style.top = "0px";
@@ -1383,7 +1383,7 @@
         : Math.min(box.bottom + 6, Math.max(8, innerHeight - height - 8));
       const left = Math.min(
         Math.max(8, box.left),
-        Math.max(8, innerWidth - width - 8),
+        Math.max(8, innerWidth - origin.width - 8),
       );
       pop.dataset.dir = up ? "up" : "down";
       pop.style.left = left - origin.left + "px";
@@ -1412,10 +1412,11 @@
       (select.closest("dialog[open]") || document.body).append(pop);
       pop.hidden = false;
       pop.classList.remove("closing");
-      place();
+      // Expanded styles can add a heading and option icons. Measure them too.
       current = instance;
       wrap.dataset.open = "true";
       trigger.setAttribute("aria-expanded", "true");
+      place();
       if (motionOff()) pop.classList.add("open");
       else
         requestAnimationFrame(() => {
