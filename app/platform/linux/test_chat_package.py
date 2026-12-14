@@ -1,4 +1,4 @@
-"""Read back only the explicitly selected offline chat fixture, never a provider."""
+"""Inspect the common panel assets without invoking a provider or native prompt."""
 from html.parser import HTMLParser
 from pathlib import Path
 import re
@@ -70,6 +70,19 @@ for name in styles:
     clean = clean.replace(b'url("rooted://app/inter-rooted.woff2")', b"")
     if re.search(rb"@import\b|url\s*\(", clean, re.I):
         raise SystemExit(f"unexpected stylesheet dependency: {name}")
+# A stale echo-only script must not mislabel an external submission. The
+# renderer gets a message box, not a credential box or an HTTP client. Keep
+# these drift checks in addition to the native IPC allow-list and CSP.
+script = (ui / "chat_fixture.js").read_text(encoding="utf-8")
+for marker in ("// rooted-manual-review-v1", 'document.body?.dataset.rootedManual === "1"',
+               'request({cmd:"chatSubmit", id:ticket, text},', 'request({cmd:"chatStop", id:ticket},',
+               'request({cmd:"chatClose"},', "reply.textContent = text;"):
+    if script.count(marker) != 1:
+        raise SystemExit("missing or ambiguous chat mode, request or reply binding")
+if re.search(r"\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|Worker|localStorage|"
+             r"sessionStorage|indexedDB|navigator\.credentials|Authorization|apiKey|innerHTML|outerHTML|"
+             r"insertAdjacentHTML|FileReader)\b|https?://", script, re.I):
+    raise SystemExit("unexpected network, credential, storage or markup API in chat renderer")
 names = (*CHAT_GENERATED, *CHAT_LOCAL)
 if (not all(f"{LIB}/ui/{name}" in BUNDLE for name in names) or
         any(f"{LIB}/ui/{name}" in BUNDLE for name in
@@ -97,5 +110,5 @@ with TemporaryDirectory() as scratch:
         else:
             raise SystemExit(f"substitution accepted: {name}")
         (root / name).write_bytes((ui / name).read_bytes())
-print(f"Offline chat: {len(names)} files, {len(p.controls)} disabled controls, "
+print(f"Chat panel: {len(names)} files, {len(p.controls)} disabled controls, "
       f"{len(trials)} rejected substitutions")

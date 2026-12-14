@@ -40,6 +40,7 @@ ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
 
 add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc window_layout.cc
   browse_window.cc browse_policy.cc browse_find.cc profile_store.cc browse_context_menu.cc
+  chat_approval.cc chat_transport.cc chat_exchange.cc
   browse_downloads.cc download_path.cc bookmark_html.cc
   tab_page.cc tab_window.cc tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(rooted-linux-pilot)
@@ -273,7 +274,7 @@ add_executable(test_ui_scale test_ui_scale.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_ui_scale)
 add_test(NAME linux_ui_scale COMMAND test_ui_scale)
 
-add_executable(test_browse_policy browse_policy.cc test_browse_policy.cc profile_store.cc
+add_executable(test_browse_policy browse_policy.cc test_browse_policy.cc profile_store.cc chat_exchange.cc
   browse_downloads.cc download_path.cc bookmark_html.cc
   tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_policy)
@@ -294,6 +295,16 @@ set_tests_properties(linux_confirm_wm_policy PROPERTIES TIMEOUT 10)
 add_executable(test_browse_close test_browse_close.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_close)
 add_test(NAME linux_browse_close COMMAND test_browse_close)
+
+# In-process synthetic adapter only: this target does not compile or link
+# the CEF URL request starter. It never needs a provider or credential.
+add_executable(test_chat_transport test_chat_transport.cc chat_exchange.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_chat_transport)
+target_link_libraries(test_chat_transport PRIVATE libcef_dll_wrapper libcef_lib)
+add_test(NAME linux_chat_transport
+  COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
+    "$<TARGET_FILE:test_chat_transport>")
+set_tests_properties(linux_chat_transport PROPERTIES TIMEOUT 30)
 
 add_executable(test_browse_chat test_browse_chat.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_chat)

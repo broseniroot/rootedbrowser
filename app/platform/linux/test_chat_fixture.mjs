@@ -48,7 +48,7 @@ class Element {
   scrollIntoView() {}
 }
 
-function mount(locale, bridge = true) {
+function mount(locale, bridge = true, manual = false) {
   const els = {}, labels = [], wire = [], host = new Element("window");
   for (const [,tag,attrs] of page.matchAll(/<([a-z0-9]+)\b([^>]*)>/gi)) {
     const el = new Element(tag);
@@ -62,7 +62,9 @@ function mount(locale, bridge = true) {
   }
   for (const key of ["closeAI","send","stop","prompt"]) assert(els[key].disabled);
   const dark = new Element("media");
-  const document = {documentElement:new Element("html"), focused:true,
+  const body = new Element("body");
+  if (manual) body.dataset.rootedManual = "1";
+  const document = {body, documentElement:new Element("html"), focused:true,
     hasFocus(){return this.focused;}, getElementById:id=>els[id],
     querySelectorAll:q=>{assert.equal(q,"[data-en][data-ru]");return labels;},
     createElement:tag=>{assert(["div","article","header"].includes(tag)); return new Element(tag);}};
@@ -78,9 +80,9 @@ function mount(locale, bridge = true) {
       assert.equal(q,"(prefers-color-scheme: dark)");return dark;
     }}, {timeout:1000,codeGeneration:{strings:false, wasm:false}});
   const style = (overrides={}) => host.emit("rooted-native",{detail:{
-    type:"chatAppearance",locale,theme:"system",accent:"sand",...overrides}});
+    type:"chatAppearance",locale,theme:"system",accent:"sand",manual,...overrides}});
   style({type:"tabs", url:"https://example.invalid/private"});
-  style({locale:"other"}); style({accent:"unexpected"});
+  style({locale:"other"}); style({accent:"unexpected"}); style({manual: !manual});
   assert.equal(els.prompt.disabled,true);
   assert.equal(wire.length,0);
   style();
@@ -165,4 +167,70 @@ for (const locale of ["en-US","ru-RU"]) {
   assert.equal(again.els.messages.childElementCount,0);
   assert.equal(again.wire.length,1);
 }
-console.log("PASS isolated EN/RU chat controller, synthetic input, current text only, cancellation and late replies");
+
+for (const locale of ["en-US","ru-RU"]) {
+  const ru = locale === "ru-RU";
+  const {els,wire,host,style,type,key,click,document}=mount(locale,true,true);
+  const log=els.messages;
+  const started = id => host.emit("rooted-native",{detail:{type:"chatSending",id}});
+  assert.equal(els.fixtureLabel.textContent,"OpenAI");
+  assert.match(els.fixtureDescription.textContent,/OpenAI/);
+  assert.match(els.send.title,ru?/Проверить/:/Review/);
+  assert.doesNotMatch(els.fixtureHint.textContent,/Demo|Демо|echo/);
+  style({manual:false});
+  assert.equal(els.fixtureLabel.textContent,"OpenAI");
+  assert.equal(wire.length,0);
+  document.focused=false;type("first");key("Enter");click("send");assert.equal(wire.length,0);
+  document.focused=true;els.send.emit("click");key("Enter",{isTrusted:false});assert.equal(wire.length,0);
+  key("Enter");
+  assert.deepEqual(wire[0].body,{cmd:"chatSubmit",id:1,text:"first"});
+  assert.equal(els.prompt.value,"first");assert(els.prompt.readOnly);
+  assert.equal(log.childElementCount,0);
+  click("send");key("Enter");started(2);started("1");assert.equal(wire.length,1);
+  assert.equal(log.childElementCount,0);
+  wire[0].fail(409,"do-not-leak");started(1);wire[0].success("late");
+  assert.equal(log.childElementCount,0);
+  assert(!els.prompt.readOnly && !els.send.disabled && els.prompt.value==="first");
+  assert.match(els.fixtureStatus.textContent,ru?/до отправки/:/before sending/);
+  type("next\n🌲");click("send");
+  assert.deepEqual(wire[1].body,{cmd:"chatSubmit",id:2,text:"next\n🌲"});
+  started(1);assert.equal(log.childElementCount,0);
+  started(2);started(2);
+  assert.equal(log.childElementCount,1);
+  assert.equal(els.prompt.value,"");assert(!els.prompt.readOnly);
+  assert.equal(log.children[0].children[1].textContent,"next\n🌲");
+  type("draft");key("Enter");assert.equal(wire.length,2);
+  const answer='<a href="https://example.invalid">plain text</a> ![image](file:///ignored)';
+  wire[1].success(answer);wire[1].fail(501);wire[1].success("duplicate");started(2);
+  assert.equal(log.childElementCount,2);
+  assert.equal(log.children[1].children[0].textContent,"OpenAI");
+  assert.equal(log.children[1].children[1].textContent,answer);
+  assert.equal(log.children[1].children[1].childElementCount,0);
+  assert.equal(els.prompt.value,"draft");
+  click("send");assert.deepEqual(wire[2].body,{cmd:"chatSubmit",id:3,text:"draft"});
+  started(3);click("stop");wire[2].success("late");
+  assert.deepEqual(wire[3].body,{cmd:"chatStop",id:3});
+  assert.equal(log.childElementCount,3);assert(els.activity.hidden);
+  assert.match(els.fixtureStatus.textContent,ru?/отозвать/:/recalled/);
+  type("close review");click("send");key("Escape");started(4);wire[4].success("late");
+  assert.equal(log.childElementCount,3);
+  assert.equal(els.prompt.value,"close review");
+  for (const code of [401,429,400,504,502,409,413,503,-1]) {
+    type("one "+code);click("send");const current=wire.at(-1);
+    const count=wire.length;
+    current.fail(code,"do-not-leak: headers or response");
+    assert.equal(wire.length,count);
+    assert(els.activity.hidden && !els.prompt.readOnly && els.fixtureStatus.textContent.length>5);
+    assert.doesNotMatch(els.fixtureStatus.textContent,/do-not-leak|headers|response/);
+  }
+  type("completion arrived first");click("send");const result=wire.at(-1);
+  result.success("OK");started(result.body.id);
+  assert.equal(log.children.at(-1).children[1].textContent,"OK");
+  type("abandoned");click("send");const stale=wire.at(-1);click("closeAI");
+  stale.success("late");started(stale.body.id);style();
+  assert.equal(log.childElementCount,0);assert.equal(els.prompt.value,"");
+  assert.deepEqual(wire.at(-1).body,{cmd:"chatClose"});
+  const reset=mount(locale,true,true);
+  assert.equal(reset.els.messages.childElementCount,0);assert.equal(reset.wire.length,0);
+}
+console.log("PASS EN/RU isolated echo + manual review controller, synthetic input, cancellation and no automatic retry");

@@ -35,6 +35,7 @@ for mode in ([], ["--tabs"], ["--smoke-test"], ["--setup"], ["--print-setup"],
              ["--browse", "--print-newtab"]):
     invoke(pilot, "--local-profile", *mode, code=2)
     invoke(pilot, "--chat-fixture", *mode, code=2)
+    invoke(pilot, "--manual-chat", *mode, code=2)
     invoke(pilot, "--welcome", *mode, code=2)
     invoke(pilot, "--remember-tabs", "--local-profile", *mode, code=2)
 for flags in (["--local-profile", "--welcome"], ["--local-profile", "--restore-tabs"], []):
@@ -42,9 +43,12 @@ for flags in (["--local-profile", "--welcome"], ["--local-profile", "--restore-t
         invoke(pilot, "--browse", *order, code=2)
 
 for other in ("--welcome", "--local-profile", "--remember-tabs", "--chat-fixture",
+              "--manual-chat", "--manual-chat=true", "--model=anything", "--endpoint=http://example.invalid",
               "--chat-fixture=true", "--chat", "--ai", "--provider=test", "--version"):
     invoke(pilot, "--browse", "--chat-fixture", other, code=2)
     invoke(pilot, other, "--chat-fixture", "--browse", code=2)
+    invoke(pilot, "--browse", "--manual-chat", other, code=2)
+    invoke(pilot, other, "--manual-chat", "--browse", code=2)
 
 with tempfile.TemporaryDirectory(prefix="rooted-no-display-") as unavailable:
     state = Path(unavailable) / "state"
@@ -53,6 +57,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-no-display-") as unavailable:
     for extra in ([], ["--locale=ru-RU"], ["--locale=en-US", "--ozone-platform=wayland"]):
         invoke(pilot, "--browse", "--local-profile", *extra, code=3)
         invoke(pilot, "--browse", "--chat-fixture", *extra, code=3)
+        invoke(pilot, "--browse", "--manual-chat", *extra, code=3)
         invoke(pilot, "--browse", "--welcome", *extra, code=3)
         invoke(pilot, "--browse", "--local-profile", "--remember-tabs", *extra, code=3)
         invoke(pilot, "--browse", "--welcome", "--local-profile", *extra, code=3)
@@ -79,6 +84,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
         path.unlink()
         invoke(copy, "--browse", code=3)
         invoke(copy, "--browse", "--chat-fixture", code=4, contains=b"Local chat fixture unavailable")
+        invoke(copy, "--browse", "--manual-chat", code=4, contains=b"Manual chat unavailable")
         path.write_bytes(saved)
     path = ui / "ai.html"
     saved = path.read_bytes()
@@ -94,7 +100,16 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
             raise SystemExit("Missing chat fixture marker")
         path.write_bytes(saved.replace(marker, replacement))
         invoke(copy, "--browse", "--chat-fixture", code=4, contains=b"Local chat fixture unavailable")
+        invoke(copy, "--browse", "--manual-chat", code=4, contains=b"Manual chat unavailable")
     path.write_bytes(saved)
+    script = ui / "chat_fixture.js"
+    controller = script.read_bytes()
+    for marker in (b"// rooted-manual-review-v1", b'document.body?.dataset.rootedManual === "1"'):
+        assert controller.count(marker) == 1
+        script.write_bytes(controller.replace(marker, b""))
+        invoke(copy, "--browse", "--manual-chat", code=4, contains=b"Manual chat unavailable")
+        invoke(copy, "--browse", code=3)
+    script.write_bytes(controller)
     # The shared app.css force-hides overflow on popup bodies. At 200%
     # zoom on a short display this used to hide the transfer actions.
     css = re.sub(r"/\*.*?\*/", "", (ui / "browse.css").read_text(encoding="utf-8"), flags=re.S)

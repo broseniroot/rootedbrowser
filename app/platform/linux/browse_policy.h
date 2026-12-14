@@ -34,10 +34,10 @@ const char* Document(Surface surface, bool private_window = false);
 Surface LocalDocument(const std::string& url);
 const char* AssetMime(Surface surface, const std::string& file);
 const std::vector<std::string>& BrowseFiles();
-// A separate bundle, opened only for the explicit in-memory diagnostic.
+// A separate bundle, opened only for explicit echo or manual review.
 // Private and subsequent windows never inherit this grant.
 const std::vector<std::string>& ChatFiles();
-bool PrepareChatFiles(Files& chat, const Files& base);
+bool PrepareChatFiles(Files& chat, const Files& base, bool manual = false);
 // Validate the actual generated templates and bind only the in-memory copy.
 bool PrepareBrowseFiles(Files& files, const std::string& locale);
 // Change the initial language in an isolated copy of the validated bundle.
@@ -51,9 +51,9 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
                                         const std::string& search_engine = {});
 bool CanQuery(Surface surface, bool owned, bool current_main, bool persistent,
               const std::string& url, size_t size, bool private_window = false,
-              bool local_profile = false, bool chat_fixture = false);
+              bool local_profile = false, bool chat_enabled = false);
 Dict BrowseCommand(Surface surface, const CefString& request, bool local_profile = false,
-                   bool chat_fixture = false);
+                   bool chat_enabled = false);
 // Only fixed destinations. No general navigation, tab model, user data
 // or download management commands are accepted from the application menu.
 std::optional<BrowseKey> MenuShortcut(Dict object);

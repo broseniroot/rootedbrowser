@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix="ROOTED тест ") as tmp:
             raise SystemExit(f"{entry}: {args}: {result.returncode} {result.stderr[:200]!r}")
         return result.stdout
 
-    # Observe only the four staged test assets copied into this disposable
+    # Observe only the four staged chat assets copied into this disposable
     # directory. The ordinary entry points should never even open them.
     files = ("ai.html", "ai.css", "chat_fixture.js", "chat_fixture.css")
     ui = exe.parent / "ui"
@@ -64,6 +64,11 @@ with tempfile.TemporaryDirectory(prefix="ROOTED тест ") as tmp:
 
     if b"--browse --chat-fixture" not in call(link, "--help"):
         raise SystemExit("Missing explicit demo help")
+    help_text = call(link, "--help")
+    for required in (b"--browse --manual-chat", b"api.openai.com", b"approve each message",
+                     b"Charges may apply", b"never on the command line"):
+        if required not in help_text:
+            raise SystemExit("Missing manual chat disclosure")
     if b"--browse" not in call(link, "--help"):
         raise SystemExit("Web mode missing from the launcher help")
     if b"--local-profile" not in call(link, "--help"):
@@ -105,24 +110,37 @@ with tempfile.TemporaryDirectory(prefix="ROOTED тест ") as tmp:
                 ["--browse", "--chat-fixture", "--remember-tabs", "--local-profile"],
                 ["--browse", "--chat-fixture", "https://example.invalid/"]):
         call(link, *bad, expected=2)
+    for bad in [("--manual-chat",), ("--manual-chat", "--setup"), ("--tabs", "--manual-chat"),
+                ("--browse", "--manual-chat=on"), ("--manual-chat", "--version"),
+                ("--browse", "--local-profile", "--remember-tabs", "--manual-chat")]:
+        call(link, *bad, expected=2)
+    for other in ("--manual-chat", "--chat-fixture", "--local-profile", "--remember-tabs",
+                  "--welcome", "--provider=other", "--api-key=unused", "--model=unused",
+                  "--base-url=https://example.invalid", "https://example.invalid/"):
+        call(launcher, "--browse", "--manual-chat", other, expected=2)
+        call(link, other, "--manual-chat", "--browse", expected=2)
     if any(observed().values()):
-        raise SystemExit("Ordinary or rejected mode opened a demo asset")
+        raise SystemExit("Ordinary or rejected mode opened a chat asset")
 
-    # Positive read controls in both locales, still without a display.
+    # Both explicit modes must load these files. No display, key, approval
+    # or network client is needed for this asset-only preflight.
+    modes = ("--chat-fixture", "--manual-chat")
     for entry, locale in ((launcher, "en-US"), (link, "ru-RU")):
-        call(entry, "--browse", "--chat-fixture", "--locale=" + locale, expected=3)
-        if not all(mask == {1, 16, 32} for mask in observed().values()):
-            raise SystemExit("Explicit fixture failed to read all four assets")
+        for mode in modes:
+            call(entry, "--browse", mode, "--locale=" + locale, expected=3)
+            if not all(mask == {1, 16, 32} for mask in observed().values()):
+                raise SystemExit("Explicit chat mode failed to read all four assets")
     os.close(fd)
     for name in files:
         original, held = ui / name, root / name
         original.rename(held)
         try:
-            call(link, "--browse", "--chat-fixture", expected=4)
+            for mode in modes:
+                call(link, "--browse", mode, expected=4)
             call(link, "--browse", expected=3)
         finally:
             held.rename(original)
     if state.exists():
-        raise SystemExit("Demo or rejected options created a profile")
-    print("PASS no demo asset opened without explicit opt-in, four read controls in both locales")
+        raise SystemExit("Chat or rejected options created a profile")
+    print("PASS chat files only on explicit opt-in: two modes, four assets, both locales")
 print("Launcher path, symlink, argument separation, language and CLI checks passed")

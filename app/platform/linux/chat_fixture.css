@@ -1,5 +1,5 @@
 /* Keep the shared air, brand, message bubbles and composer. Constrain the
-   local test to a single dock, including small work areas and 200% UI. */
+   isolated chat to a single dock, including small work areas and 200% UI. */
 body[data-rooted-chat-fixture] {
   margin:0;
   min-width:0;
@@ -36,6 +36,10 @@ body[data-rooted-chat-fixture] #conversation {
   overflow:auto;
 }
 #fixtureDescription { line-height:1.6; }
+body[data-rooted-manual] #fixtureDescription { text-wrap:pretty; }
+body[data-rooted-manual] #fixtureHint { white-space:normal; min-width:0; }
+body[data-rooted-manual] #prompt:read-only { opacity:.8; }
+body[data-rooted-manual] #activityText { flex:1; min-width:82px; }
 body[data-rooted-chat-fixture] .message .reply {
   overflow-wrap:anywhere;
   white-space:pre-wrap;

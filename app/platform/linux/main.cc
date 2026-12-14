@@ -37,6 +37,7 @@
 #include "include/wrapper/cef_stream_resource_handler.h"
 
 namespace {
+using rooted::linux_pilot::ChatMode;
 using rooted::linux_pilot::PilotPage;
 using rooted::linux_pilot::PilotRoute;
 constexpr auto kHome = rooted::linux_pilot::SetupSession::kHome;
@@ -287,6 +288,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
  public:
   std::string backend;
   rooted::linux_pilot::Files browse_files, chat_files;
+  ChatMode chat_mode = ChatMode::Off;
   std::shared_ptr<rooted::linux_pilot::BrowseSession> browse_session;
   std::unique_ptr<PilotRoute> route;
   std::string strip;
@@ -307,7 +309,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
   void OnContextInitialized() override {
     if (!browse_files.empty()) {
       rooted::linux_pilot::OpenBrowseWindow(
-          browse_session, std::move(browse_files), opened, std::move(chat_files));
+          browse_session, std::move(browse_files), opened, std::move(chat_files), chat_mode);
       return;
     }
     CefString path;
@@ -386,7 +388,7 @@ int main(int argc, char** argv) {
   bool setup = false;
   bool tabs = false;
   bool browse = false;
-  bool chat_fixture = false;
+  auto& chat_mode = app->chat_mode;
   bool local_profile = false;
   bool explicit_welcome = false;
   bool remember_tabs = false;
@@ -405,7 +407,8 @@ int main(int argc, char** argv) {
     else if (arg == "--setup") setup = true;
     else if (arg == "--tabs") tabs = true;
     else if (arg == "--browse") browse = true;
-    else if (arg == "--chat-fixture" && !chat_fixture) chat_fixture = true;
+    else if (arg == "--chat-fixture" && chat_mode == ChatMode::Off) chat_mode = ChatMode::Echo;
+    else if (arg == "--manual-chat" && chat_mode == ChatMode::Off) chat_mode = ChatMode::Manual;
     else if (arg == "--local-profile") local_profile = true;
     else if (arg == "--welcome") explicit_welcome = true;
     else if (arg == "--remember-tabs") remember_tabs = true;
@@ -417,13 +420,13 @@ int main(int argc, char** argv) {
     else if (arg == "--ozone-platform=wayland") app->backend = "wayland";
     else {
       std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
-                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile] [--welcome | --remember-tabs] | --browse --chat-fixture | --setup | --print-setup | "
+                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile] [--welcome | --remember-tabs] | --browse --chat-fixture | --browse --manual-chat | --setup | --print-setup | "
                    "--smoke-test [--expect-dpr=1|1.5|2]]\n";
       return 2;
     }
   }
   if (print_page + print_setup + setup + smoke + tabs + browse > 1 ||
-      (chat_fixture && (!browse || local_profile || explicit_welcome || remember_tabs)) ||
+      (chat_mode != ChatMode::Off && (!browse || local_profile || explicit_welcome || remember_tabs)) ||
       (remember_tabs && (!local_profile || explicit_welcome)) ||
       ((local_profile || explicit_welcome) && !browse) || (expected_dpr != "0" && !smoke)) return 2;
   if (smoke) {
@@ -441,11 +444,13 @@ int main(int argc, char** argv) {
       std::cerr << "Linux browsing unavailable: missing or incompatible UI assets\n";
       return 4;
     }
-    if (chat_fixture) {
+    if (chat_mode != ChatMode::Off) {
       for (const auto& file : rooted::linux_pilot::ChatFiles())
         app->chat_files.emplace(file, ReadUi(file.c_str()));
-      if (!rooted::linux_pilot::PrepareChatFiles(app->chat_files, app->browse_files)) {
-        std::cerr << "Local chat fixture unavailable: missing or incompatible UI assets\n";
+      const bool manual = chat_mode == ChatMode::Manual;
+      if (!rooted::linux_pilot::PrepareChatFiles(app->chat_files, app->browse_files, manual)) {
+        std::cerr << (manual ? "Manual chat" : "Local chat fixture")
+                  << " unavailable: missing or incompatible UI assets\n";
         return 4;
       }
     }
@@ -572,7 +577,9 @@ int main(int argc, char** argv) {
   settings.command_line_args_disabled = true;
   settings.no_sandbox = false;
   CefString(&settings.root_cache_path) = profile;
-  CefString(&settings.log_file) = std::string(profile) + "/cef.log";
+  // The explicit external-chat mode does not keep a CEF file log either.
+  if (chat_mode == ChatMode::Manual) settings.log_severity = LOGSEVERITY_DISABLE;
+  else CefString(&settings.log_file) = std::string(profile) + "/cef.log";
   // On Linux CEF uses process-local LANGUAGE instead of CefSettings.locale.
   if (setenv("LANGUAGE", locale == "ru-RU" ? "ru_RU" : "en_US", 1) != 0) {
     std::perror("Cannot select CEF language");

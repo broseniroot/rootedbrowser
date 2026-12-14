@@ -90,6 +90,19 @@ void ChatContract() {
         REQUIRE(!!BrowseCommand(page, cmd, mask & 1, mask & 2) == (page == role && mask == 2));
       REQUIRE(!!BrowseCommand(page, toggle, mask & 1, mask & 2) == (page == S::Chrome && mask == 2));
       REQUIRE(!BrowseCommand(page, R"({"cmd":"aiToggle","anchor":{}})", mask & 1, mask & 2));
+      for (const auto command : {"chatApprove", "chatSending", "chatDispatch", "openAI",
+                                 "chatReviewed", "chatAuth", "chatConfigure"}) {
+        const auto body = "{\"cmd\":\"" + std::string(command) + "\",\"id\":1}";
+        REQUIRE(!BrowseCommand(page, body, mask & 1, mask & 2));
+      }
+      for (const auto key : {"model", "key", "apiKey", "authorization", "secret", "recipient",
+                             "approve", "reviewed", "manual", "context", "previous_response_id",
+                             "input", "destination", "stream", "endpoint", "mode", "headers",
+                             "store", "messages", "attachments", "tools", "history", "tab"}) {
+        const auto body = std::string(R"({"cmd":"chatSubmit","id":1,"text":"hi",")") +
+                          key + "\":\"x\"}";
+        REQUIRE(!BrowseCommand(page, body, mask & 1, mask & 2));
+      }
       REQUIRE(!BrowseCommand(page, R"({"cmd":"navigate","url":"rooted://app/ai.html"})", mask & 1, mask & 2));
     }
     REQUIRE(!BrowseCommand(role, R"({"cmd":"navigate","url":"https://example.test/"})", false, true));
@@ -129,7 +142,7 @@ void ChatContract() {
   bool changed = false;
   for (const auto cmd : {submit, stop, close, toggle})
     REQUIRE(!normal.Query(Parse(cmd), changed) && !changed);
-  std::cout << "PASS chat fixture: initial ordinary grant only, closed IPC and resource allowlists\n";
+  std::cout << "PASS opt-in chat: no credentials or send authorization via renderer IPC\n";
 }
 
 void LiveLibrary() {
@@ -3015,7 +3028,25 @@ int main(int argc, char** argv) {
       std::ifstream in(std::string(argv[1]) + "/" + name, std::ios::binary);
       files[name] = std::string(std::istreambuf_iterator<char>(in), {});
     }
-    if (!PrepareBrowseFiles(files, argv[2]) || !files.count(argv[3])) return 2;
+    if (!PrepareBrowseFiles(files, argv[2])) return 2;
+    if (std::string(argv[3]) == "ai-manual.html" || std::string(argv[3]) == "ai.html") {
+      Files panel;
+      for (const auto& name : ChatFiles()) {
+        std::ifstream in(std::string(argv[1]) + "/" + name, std::ios::binary);
+        panel[name] = std::string(std::istreambuf_iterator<char>(in), {});
+      }
+      const bool manual = std::string(argv[3]) == "ai-manual.html";
+      if (!PrepareChatFiles(panel, files, manual)) return 2;
+      const auto& html = panel.at("ai.html");
+      REQUIRE((html.find("data-rooted-manual=\"1\"") != std::string::npos) == manual);
+      REQUIRE((html.find(">OpenAI</span>") != std::string::npos) == manual);
+      REQUIRE((html.find("Demo") == std::string::npos) == manual);
+      REQUIRE(!files.count("chat_fixture.js") && !files.count("ai.html"));
+      REQUIRE(html.find("api.openai.com") == std::string::npos);
+      std::cout << html;
+      return 0;
+    }
+    if (!files.count(argv[3])) return 2;
     if (std::string(argv[3]) == "first-run.html") {
       auto copy = files;
       const bool ru = std::string(argv[2]) == "ru-RU";

@@ -586,14 +586,18 @@ const std::vector<std::string>& ChatFiles() {
   return files;
 }
 
-bool PrepareChatFiles(Files& chat, const Files& base) {
+bool PrepareChatFiles(Files& chat, const Files& base, bool manual) {
   if (chat.size() != ChatFiles().size() || !base.count("app.css") ||
       !base.count("inter-rooted.woff2")) return false;
   for (const auto& name : ChatFiles())
     if (!chat.count(name) || chat.at(name).empty()) return false;
-  const auto& page = chat.at("ai.html");
+  auto& page = chat.at("ai.html");
   const auto& script = chat.at("chat_fixture.js");
-  if (!Once(page, R"(<body class="ai-shell" data-rooted-chat-fixture="1">)") ||
+  const std::string marker = R"(<body class="ai-shell" data-rooted-chat-fixture="1">)";
+  const std::string title = "<title>ROOTED · Demo</title>";
+  const std::string label = R"(<span id="fixtureLabel">Demo</span>)";
+  if (!Once(page, marker) || !Once(page, "<body") || !Once(page, title) || !Once(page, label) ||
+      page.find("data-rooted-manual") != std::string::npos ||
       !Once(page, R"(<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="ai.css"><link rel="stylesheet" href="chat_fixture.css"><script src="chat_fixture.js" defer></script>)") ||
       !Once(page, "<script") || !Once(page, "</script>") || !Once(page, "<form") ||
       !Once(page, R"(<form id="composer">)") || !Once(page, "<textarea") ||
@@ -614,6 +618,15 @@ bool PrepareChatFiles(Files& chat, const Files& base) {
   for (auto key : {"<input", "<iframe", "<img", "<a ", " style=", " data-rl=", " onclick=",
                    "://", "common.js", "ai.js", "contextAttachments", "configOpen"})
     if (page.find(key) != std::string::npos) return false;
+  if (manual) {
+    // Bind the opt-in before first paint. A stale echo-only asset must not
+    // label an external submission as local, even during initialization.
+    if (!Once(script, "// rooted-manual-review-v1") ||
+        !Once(script, "document.body?.dataset.rootedManual === \"1\"")) return false;
+    page.replace(page.find(title), title.size(), "<title>ROOTED · OpenAI</title>");
+    page.replace(page.find(label), label.size(), R"(<span id="fixtureLabel">OpenAI</span>)");
+    page.insert(page.find(marker) + marker.size() - 1, R"( data-rooted-manual="1")");
+  }
   chat.emplace("app.css", base.at("app.css"));
   chat.emplace("inter-rooted.woff2", base.at("inter-rooted.woff2"));
   return true;
@@ -893,8 +906,8 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
 }
 
 bool CanQuery(Surface page, bool owned, bool current_main, bool persistent,
-              const std::string& url, size_t size, bool private_window, bool local_profile, bool chat_fixture) {
-  if (page == Surface::Chat && !ChatFixture::Allowed(chat_fixture, private_window, local_profile))
+              const std::string& url, size_t size, bool private_window, bool local_profile, bool chat_enabled) {
+  if (page == Surface::Chat && !ChatSession::Allowed(chat_enabled, private_window, local_profile))
     return false;
   if (page == Surface::Import && !local_profile) return false;
   if ((page == Surface::Welcome || page == Surface::Session || page == Surface::Import) &&
@@ -920,8 +933,8 @@ std::optional<BrowseKey> MenuShortcut(Dict d) {
   return std::nullopt;
 }
 
-Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, bool chat_fixture) {
-  if (page == Surface::Chat && (!chat_fixture || local_profile)) return nullptr;
+Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, bool chat_enabled) {
+  if (page == Surface::Chat && (!chat_enabled || local_profile)) return nullptr;
   if (page == Surface::Import && !local_profile) return nullptr;
   if (page == Surface::Web || request.empty() || request.length() > kMaxQuery) return nullptr;
   const auto raw = request.ToString();
@@ -944,11 +957,11 @@ Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, b
     if (d->GetType("id") != VTYPE_INT || d->GetInt("id") <= 0) return nullptr;
     if (n == 2 && cmd == "chatStop") return d;
     if (n == 3 && cmd == "chatSubmit" && str("text", 16000) &&
-        ChatFixture::ValidText(d->GetString("text").ToString())) return d;
+        ChatSession::ValidText(d->GetString("text").ToString())) return d;
     return nullptr;
   }
   if (cmd == "aiToggle")
-    return page == Surface::Chrome && n == 1 && chat_fixture && !local_profile ? d : nullptr;
+    return page == Surface::Chrome && n == 1 && chat_enabled && !local_profile ? d : nullptr;
   if ((cmd == "navigate" || cmd == "newTab") && d->GetType("url") == VTYPE_STRING &&
       (d->GetString("url") == kChat || d->GetString("url") == "rooted://ai" ||
        d->GetString("url") == kImport || (d->GetString("url") == "rooted://import" &&

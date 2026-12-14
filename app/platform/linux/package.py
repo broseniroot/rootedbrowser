@@ -63,10 +63,10 @@ CHAT_LOCAL = ("chat_fixture.js", "chat_fixture.css")
 def chat_receipt(ui):
     for name, expected in CHAT_GENERATED.items():
         if digest(ui / name) != expected:
-            raise ValueError(f"Unexpected diagnostic chat resource: {name}")
+            raise ValueError(f"Unexpected chat panel resource: {name}")
     for name in CHAT_LOCAL:
         if digest(ui / name) != digest(HERE / name):
-            raise ValueError(f"Wrong Linux diagnostic chat resource: {name}")
+            raise ValueError(f"Wrong Linux chat panel resource: {name}")
 
 
 def data_dialog_receipt(common, library):

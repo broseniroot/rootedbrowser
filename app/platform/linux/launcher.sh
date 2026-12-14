@@ -23,6 +23,10 @@ ROOTED Linux pilot (experimental, temporary by default)
   rooted-linux-pilot --browse --chat-fixture
       Test UI only (Ctrl+Shift+A). Local simulated replies, no AI service.
       Temporary window only. Browsing the web can still use the network.
+  rooted-linux-pilot --browse --manual-chat
+      OpenAI Responses over HTTPS (api.openai.com). Temporary window only.
+      Ctrl+Shift+A; approve each message in the native dialog. Charges may apply.
+      Enter credentials only there, never on the command line or in the chat.
   rooted-linux-pilot                  Offline New Tab
   rooted-linux-pilot --tabs           Offline local tabs
   rooted-linux-pilot --setup          Language and theme for this session
