@@ -9,8 +9,8 @@
 | Ветки: какая для чего, куда коммитить, как сливать | [`docs/BRANCHES.md`](docs/BRANCHES.md) |
 | OSR (всплывающие окна без окна Chromium) и нативные анимации: как устроено, план, проверка | [`docs/OSR-PLAN.md`](docs/OSR-PLAN.md), эталоны анимаций — [`docs/osr-demos/`](docs/osr-demos/README.md) |
 | План установщика | [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md) |
-| **Где проект сейчас, что тестировать** | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) — сводка «Где проект сейчас» в начале, §5 |
-| Замечания владельца | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) §0 и `docs/feedback/<версия>/` (скриншоты там же); все замечания до 8.9.10.10 закрыты; замечания к 8.9.10.13 — `docs/feedback/8.9.10.13/` (исправлены в 8.9.10.14), к 8.9.10.14 — `docs/feedback/8.9.10.14/`, исправлены в 8.9.10.15; запросы к 8.9.10.15 — `docs/feedback/8.9.10.15/`, сделаны в 8.9.10.16 (`docs/feedback/8.9.10.16/NOTES.md`, ждёт проверки) |
+| **Где проект сейчас, что тестировать** | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) — состояние и приёмка на Windows |
+| Замечания владельца | [Проверка 8.9.10.19](docs/feedback/8.9.10.19/NOTES.md) и [история замечаний](docs/feedback/) |
 | Виды ИИ-чата: референсы и требования к переделке (§9) | [`docs/AI-CHAT-STYLES-PLAN.md`](docs/AI-CHAT-STYLES-PLAN.md) |
 | Редизайн служебных страниц | [`docs/SYSTEM-PAGES-REDESIGN-PLAN.md`](docs/SYSTEM-PAGES-REDESIGN-PLAN.md) |
 | Документы по темам (открывать, когда берёшься за тему) | кодеки — [`docs/MEDIA-CODECS-PLAN.md`](docs/MEDIA-CODECS-PLAN.md), загрузки — [`docs/DOWNLOADS-STALL-ANALYSIS.md`](docs/DOWNLOADS-STALL-ANALYSIS.md), память — [`docs/MEMORY-USAGE-ANALYSIS.md`](docs/MEMORY-USAGE-ANALYSIS.md), модули — [`docs/MODULES-FREEDOM-PLAN.md`](docs/MODULES-FREEDOM-PLAN.md), визуализатор — [`docs/AUDIO-VISUALIZER-API.md`](docs/AUDIO-VISUALIZER-API.md) |
@@ -29,26 +29,19 @@ ROOTED — браузер для **Windows 10/11 x64** на **CEF 144.0.34** (Ch
 - Имя exe: `rooted.exe` (не `root.exe`: оно занято CERN ROOT и старыми сигнатурами антивирусов).
 - Бренд: **ROOTED**, продукт **ROOTED Browser**, AppUserModelID `Rooted.Browser`.
 - Профиль: `%LOCALAPPDATA%\Rooted`.
-- Версия: `app/src/version.h` — единственное место, сейчас **8.9.10.16** (ветка `stage/osr-fixes-8.9.10.16`, PR #35; 8.9.10.15 — `stage/osr-fixes-8.9.10.15`, PR #34; 8.9.10.14 — `stage/osr-fixes-8.9.10.14`, PR #33; 8.9.10.13 — `stage/osr-full-8.9.10.13`, PR #32; в `feature/media-codecs` — 8.9.10.0, в `main` — 8.9.9.6; какая ветка что содержит — [`docs/BRANCHES.md`](docs/BRANCHES.md)).
+- Версия **8.9.10.19** берётся из [app/src/version.h](app/src/version.h). Уборка репозитория версию не меняет.
 - Номера ревизий `rXXXX` использовались до r8955 (8.9.5.5); теперь — только номер версии.
 
 ---
 
 ## 2. Как идёт работа
 
-| Кто | Что делает |
-|---|---|
-| **Владелец** (Windows) | сам **не собирает**: ставит установщик из сборки CI (артефакт `installer` из PR версии `stage/…`), проверяет вживую, присылает замечания и скриншоты, решает, что делать |
-| **ИИ-разработчик** (Linux-песочница, без Windows) | правит код, пересобирает UI, гоняет тесты, заливает через ветку `stage/<что>-<версия>` (поверх предыдущей ветки цепочки) и PR, ничего не вливает сам, сверяет файлы по blob sha, записывает сделанное и замечания в `docs/PROJECT-STATUS.md` |
+Основной репозиторий [broseniroot/rootedbrowser](https://github.com/broseniroot/rootedbrowser). Общая база разработки — `main`. Для задачи создаём короткоживущую ветку от свежей `origin/main`. Порядок слияния и возврата к 8.9.10.12 описан в [правилах веток](docs/BRANCHES.md). Старые решения и номера PR сохранены в [архиве](docs/archive/README.md).
 
-Правила:
-1. **Репозиторий — `smsana/rootedbrowser`** (с 2026-10-08; старые `psisa398-ai/…`, `londoroblyat/…` перенаправляют). Работа идёт цепочкой веток `stage/*` (PR #25–#33) поверх `feature/media-codecs`; слияние в `feature/media-codecs` и затем в `main` — только по решению владельца; какие ветки есть и как их сливать — [`docs/BRANCHES.md`](docs/BRANCHES.md). Архивы «полного проекта» и `newdesign/*.zip` от прежних работников больше не используются (см. архив).
-2. **C++ в песочнице не компилируется и не запускается.** Впервые его собирает CI на Windows (`installer.yml`), живое поведение проверяет владелец. В отчётах это всегда пишется явно.
-3. Каждая сборка для владельца — с поднятой версией в `app/src/version.h` (установщик обновляет только на версию выше).
-4. Замечания владельца → запись в `docs/PROJECT-STATUS.md` §0 (подробно — `docs/feedback/<версия>/`, скриншоты рядом) → исправления **только по команде владельца** → тесты → `stage/<что>` → PR (сборка CI) → сверка blob sha → запись в `docs/PROJECT-STATUS.md`; squash в `feature/media-codecs` — по команде владельца.
-5. После любой правки `app/ui-source/` запускать `build.py`. Сгенерированные файлы коммитятся вместе с исходниками.
-6. Новые фичи с API (команды агента, методы модулей) — через контракт `app/api/rooted-api.source.json`. `build.py` сам проверяет и генерирует каталог, справку и заголовки.
-7. Всё, что узнаёт ИИ о браузере, берётся из `app/docs/browser-help.source.json`. Фичу обновлять вместе со справкой, иначе ИИ в чате ответит «не знаю».
+1. Воспроизвести проблему на тестовых данных и добавить проверку. Не прикладывать реальные профили, переписку и ключи.
+2. После правок `app/ui-source/` запускать `python app/ui-source/build.py app` из корня. Отслеживаемые результаты коммитить вместе с исходниками. После повторной генерации `git status --short` должен быть пустым.
+3. Менять контракт в `app/api/rooted-api.source.json` вместе с диспетчером и справкой `app/docs/browser-help.source.json`. Команда `python app/ui-source/build.py app --update-api` обновит каталог и lock. Проверить diff.
+4. Прогнать проверки ниже. В PR указать ревизию, результаты и отдельно то, что требует проверки на Windows. Версию поднимать при подготовке новой сборки для обновления.
 
 ---
 
@@ -72,22 +65,23 @@ build\Release\rooted.exe                                # 4. запуск; ui\ �
 
 ## 4. Тесты
 
+Команды для Linux из корня проекта. Нужны Python 3.12, Node.js 22+, npm, g++, FFmpeg, ffprobe и заголовки libvpx и Opus (`libvpx-dev`, `libopus-dev` в Debian и Ubuntu).
+
 ```bash
-cd app/tests && npm ci                                   # Playwright для browser-группы (один раз)
-python app/tests/run_revision_checks.py --group syntax   # node --check всех JS
-python app/tests/run_revision_checks.py --group offline  # все *.py и *.mjs (кроме *_browser.mjs)
-python app/tests/run_revision_checks.py --group browser  # *_browser.mjs + phase6_visual_qa в Chromium
+python -m pip install beautifulsoup4 pillow
+npm ci --prefix app/tests
+(cd app/tests && npx playwright install --with-deps chromium)
+python app/ui-source/build.py app
+git diff --exit-code -- app
+python app/tests/run_revision_checks.py --group syntax
+python app/tests/run_revision_checks.py --group offline
+python app/tests/run_revision_checks.py --group browser
 ```
 
-- Сейчас (8.9.9.9, песочница 2026-10-06) в офлайн-группе падают 6 тестов: `bugs_r8955_offline`, `import_cookies_offline`, `import_metadata_offline`, `installer_iss_offline`, `installer_stage1_offline`, `password_registration_offline`. **`bugs_r8955_offline`, `installer_iss_offline`, `installer_stage1_offline` не записаны в `known_failures.txt`, поэтому группа красная** — их нужно обновить или записать с причиной. Подробно — `docs/PROJECT-STATUS.md` §4.
-- `known_failures.txt` — устаревшие тесты. Они запускаются и попадают в отчёт, но группу валит только **новое** падение. Строку убирать, как только тест обновлён.
-- Если падают `generated_resources_offline` / `regression_api_contract` / `run_api_checks`, значит, не перезапущен `build.py`.
-- Проверки последних версий: `app/tests/bugs_r8999_offline.py` (пункты `BUGS-8.9.9.8.md`), `app/tests/ai_styles_offline.py` (виды ИИ-чата). Для каждого нового баг-репорта — свой `bugs_<версия>_offline.py`.
-- CI: `.github/workflows/checks.yml` на пуш в `main` и на любой pull request гоняет build.py (проверка, что generated-файлы закоммичены) и все три группы. Сборка `rooted.exe` и установщика — `installer.yml` (Windows): на PR только если меняются `app/src/version.h`, `installer/**`, `tools/**`, `app/src/installer_integration.*` (или вручную). PR с конфликтом не запускает ничего — [`docs/BRANCHES.md`](docs/BRANCHES.md) «CI».
-- OSR-движок анимаций: `app/tests/osr_motion_offline.py` (компилирует `osr_motion.cc` g++ с `-Werror` и проверяет контракт).
-- Результаты прогонов пишутся в `app/verification/` (в git не нужны).
-
-Что тесты **не** покрывают: компиляцию C++, Win32/CEF-поведение (окна, DWM, панель задач, реестр), живые ИИ-провайдеры, MCP-серверы, импорт из реальных браузеров. Это проверяется на Windows вручную, список — в `docs/PROJECT-STATUS.md` §5.
+- Отчёты лежат в `app/verification/<группа>/results.json`. Во время прогона не менять файлы приложения. Известные сбои перечислены в [known_failures.txt](app/tests/known_failures.txt). При падении сверить контракт и код до правки теста.
+- [Linux CI](.github/workflows/checks.yml) проверяет генерацию и три группы при PR и обновлении main. В офлайн-группе компилируются отдельные C++ модули и тестовые программы. Браузерные проверки используют Chromium с имитацией нативных служб.
+- `node app/tests/workspace_edge_browser.mjs` запускает установленный Edge на Windows и Chromium из Playwright на Linux. Для явного выбора задайте `ROOTED_TEST_BROWSER` с путём к исполняемому файлу.
+- [Windows CI](.github/workflows/installer.yml) собирает Release и установщик, создаёт файл контрольной суммы и проверяет установку и удаление. Условия запуска указаны в [BRANCHES.md](docs/BRANCHES.md). Интерактивная приёмка на Windows описана в [замечаниях](docs/feedback/8.9.10.19/NOTES.md).
 
 ---
 
@@ -106,8 +100,8 @@ python app/tests/run_revision_checks.py --group browser  # *_browser.mjs + phase
 │   ├── BUGS-8.9.9.8.md     ← прошлый баг-репорт (закрыт в 8.9.9.9)
 │   ├── feedback/<версия>/  ← замечания владельца по сборке + скриншоты (.svg с картинкой внутри)
 │   ├── archive/            ← «было, но не актуально» (в т.ч. записи по версиям 8.9.6.0–8.9.9.8)
-│   └── reports/, revisions/, notes/, drafts/ ← старьё r8933–r8955 (на него ссылаются комментарии в коде и тестах; не опираться)
-├── reports/                ← старые баг-репорты r8949–r8955 и отчёт исправлений (закрыты)
+│   └── revisions/, notes/, drafts/ ← старьё r8933–r8955 (на него ссылаются комментарии в коде и тестах; не опираться)
+├── reports/                ← отчёты r8949–r8955 и снимки
 ├── installer/              ← установщик Inno Setup: rooted.iss, code/*.pas, lang/, tests/
 ├── tools/                  ← build_installer.ps1, stage_installer.py, installer_paths.py, installer-runtime.json, make_icons.py, patch_history.py;
 │                             ci/ (шаги CI), codec/ (кодеки), stt/ (распознавание речи), windows/ (PowerShell-утилиты)
@@ -129,7 +123,7 @@ python app/tests/run_revision_checks.py --group browser  # *_browser.mjs + phase
     └── verification/       ← результаты прогонов тестов
 ```
 
-В git не входят: `build/`, `cef_engine/`, `backups/`, `newdesign/`, `demos/`, `app/preview.html` (7 МБ, генерируется), `app/rooted-logo.ico` (генерируется). Архивы `app/ui/*.zip` генерирует `build.py`: в песочнице они меняются при каждой сборке, но не коммитятся — CI и CMake пересобирают их сами.
+В git не входят: `build/`, `cef_engine/`, `backups/`, `newdesign/`, `demos/`, `app/preview.html` (генерируется), `app/rooted-logo.ico` (генерируется). Архивы `app/ui/*.zip` генерирует `build.py`: в песочнице они меняются при каждой сборке, но не коммитятся — CI и CMake пересобирают их сами.
 
 ---
 
@@ -214,9 +208,9 @@ DPAPI привязан к пользователю Windows: на другом П
 ## 9. Установщик (кратко)
 
 Inno Setup 6, один полный офлайн-установщик со своим Node.js. По умолчанию «только для меня» (`%LOCALAPPDATA%\Programs\Rooted`, HKCU). При удалении данные по умолчанию сохраняются; удаляются только файлы из манифеста. Подписи кода нет.
-- **Этапы 1–5 сделаны:** `installer/rooted.iss`, режимы повторного запуска, безопасное удаление, сборка в CI на Windows (`.github/workflows/installer.yml` → `tools/ci/installer-ci.ps1`).
+- **Реализация** в `installer/rooted.iss`, режимы повторного запуска, безопасное удаление, сборка в CI на Windows (`.github/workflows/installer.yml` → `tools/ci/installer-ci.ps1`).
 
-Подробно — [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md).
+Подробно — [план установщика](docs/INSTALLER-PLAN.md).
 
 ---
 
@@ -232,8 +226,8 @@ Inno Setup 6, один полный офлайн-установщик со св�
 
 ## 11. Как обновлять документы
 
-- Что-то сделали → правка `docs/PROJECT-STATUS.md` (строка в таблице §0 и раздел версии).
+- Что-то сделали → правка `docs/PROJECT-STATUS.md` (сводка и ссылка на проверку версии).
 - Поменялось устройство (новый файл, правило, команда сборки) → правка этого проводника.
 - Документ устарел → переносим в `docs/archive/` с плашкой «было, но не актуально» и строкой в `docs/archive/README.md`. Не удаляем молча и не оставляем рядом с актуальными.
-- Новые замечания владельца → пункт в `docs/PROJECT-STATUS.md` §0 и подробно в `docs/feedback/<версия>/` (скриншоты рядом); большой список — отдельный `docs/BUGS-<версия>.md`.
+- Новые замечания владельца → пункт в `docs/PROJECT-STATUS.md` и подробно в `docs/feedback/<версия>/` (скриншоты рядом); большой список — отдельный `docs/BUGS-<версия>.md`.
 
