@@ -136,7 +136,7 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def xwd_colors(data):
+def xwd_colors(data, content=False):
     """Read xwd v7 TrueColor pixels from a single Xvfb test window, in memory."""
     if len(data) < 100:
         raise ValueError("Missing XWD header")
@@ -150,7 +150,30 @@ def xwd_colors(data):
         raise ValueError("Expected Xvfb XWD v7 24-bit TrueColor ZPixmap")
     pixels = memoryview(data)[start:]
     order = ">I" if hdr[7] else "<I"
+    if content:
+        # Drop the entire strip/bookmarks bar, page title and left sidebar.
+        # A changing star, favicon, hover, or focus ring must not pass alone.
+        if width < 700 or height < 480:
+            raise ValueError("Fixture window too small for content sampling")
+        return Counter(rgb & 0xffffff
+                       for y in range(200, height)
+                       for (rgb,) in struct.iter_unpack(order, pixels[(y * width + 240) * 4:
+                                                                     (y + 1) * width * 4]))
     return Counter(rgb & 0xffffff for (rgb,) in struct.iter_unpack(order, pixels))
+
+
+def library_delta(before, after):
+    if not before or sum(before.values()) != sum(after.values()):
+        raise ValueError("Missing or resized fixture content")
+    return sum((before - after).values())
+
+
+def library_changed(before, after):
+    return library_delta(before, after) >= 3000
+
+
+def library_restored(before, after):
+    return library_delta(before, after) <= 128
 
 
 def xwd_test():
@@ -168,6 +191,20 @@ def xwd_test():
             except ValueError:
                 continue
             raise RuntimeError("Invalid XWD image accepted")
+        width, height = 700, 480
+        hdr[4:6] = hdr[20:22] = [width, height]
+        hdr[12] = width * 4
+        header = struct.pack(">25I", *hdr) + b"win\0" + bytes(12)
+        area = (width - 240) * (height - 200)
+        row = bytes(240 * 4) + struct.pack(">I" if msb else "<I", 0x131916) * (width - 240)
+        sample = xwd_colors(header + bytes(200 * width * 4) + row * (height - 200), True)
+        if sample != {0x131916: area} or not library_restored(sample, sample):
+            raise RuntimeError("Incorrect fixture content area")
+        cursor = Counter({0x131916: area - 1, 0xffffff: 1})
+        card = Counter({0x131916: area - 4000, 0xffffff: 4000})
+        if (library_changed(sample, cursor) or not library_restored(sample, cursor) or
+                not library_changed(sample, card) or library_restored(sample, card)):
+            raise RuntimeError("Incorrect content change thresholds")
 
 
 def fixture_test(server):
@@ -203,7 +240,8 @@ def fixture_test(server):
 
 
 def run(pilot, locale, server, home, local_profile=False, private_window=False,
-        web_menu=False, main_menu=False, settings=False, design=False, design_profile=False):
+        web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
+        live_data=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -351,9 +389,64 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         time.sleep(.35)
         expect("two", lambda: key("ctrl+r"), "ordinary page after settings")
 
-    def check_design(reopen=None):
+    def front(target):
+        focus(target)
+        tool("windowraise", wid)
+
+    def window_colors(content=False):
         # Only this process, its ephemeral HOME and dedicated Xvfb. Do not
         # capture the root window, save a screenshot or inject any IPC.
+        if tool("getwindowpid", wid) != str(proc.pid) or tool("getwindowfocus", "-f") != wid:
+            raise RuntimeError("Lost the fixture window; refusing to read pixels")
+        data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
+                              capture_output=True, check=True, timeout=4).stdout
+        return xwd_colors(data, content)
+
+    def check_live_data():
+        original = wid
+
+        def visible(label, matches):
+            front(original)
+            send("mousemove", "--window", wid, "5", "5")
+            time.sleep(.65)  # let the window and tab transitions finish
+
+            def stable():
+                first = window_colors(True)
+                if not matches(first):
+                    return None
+                time.sleep(.25)
+                second = window_colors(True)
+                return second if library_restored(first, second) and matches(second) else None
+
+            return wait(stable, label)
+
+        key("ctrl+b")
+        empty = visible("empty bookmarks", lambda frame: frame[0x131916] > 15000)
+        key("ctrl+n")
+        other = wait(lambda: window(exclude=original), "second ordinary window", 15)
+        front(other)
+        expect("three", lambda: navigate("three"), "second window loopback navigation")
+        visible("unchanged bookmarks after a visit", lambda c: library_restored(empty, c))
+        front(other)
+        key("ctrl+d")
+        visible("new bookmark without reload", lambda c: library_changed(empty, c))
+        key("ctrl+t")  # leave the original data page in the background
+        time.sleep(.45)
+        front(other)
+        key("ctrl+d")
+        time.sleep(.30)
+        front(original)
+        key("ctrl+w")
+        visible("empty bookmarks on reactivation", lambda c: library_restored(empty, c))
+        front(other)
+        key("ctrl+shift+w")
+        wait(lambda: window() == original, "second ordinary window closed")
+        front(original)
+        key("ctrl+w")
+        time.sleep(.25)
+        expect("two", lambda: key("ctrl+r"), "return from live bookmarks")
+
+    def check_design(reopen=None):
         def palette(light, lilac):
             background = 0xf3f5ef if light else 0x131916
             if lilac:
@@ -362,19 +455,10 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 accent = 0x2c6841 if light else 0xb6e9c7
 
             def visible():
-                if (tool("getwindowpid", wid) != str(proc.pid) or
-                        tool("getwindowfocus", "-f") != wid):
-                    raise RuntimeError("Lost the fixture window; refusing to read pixels")
-                data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
-                                      capture_output=True, check=True, timeout=4).stdout
-                colors = xwd_colors(data)
+                colors = window_colors()
                 return colors[background] > 15000 and colors[accent] > 40
 
             wait(visible, f"visible ROOTED design {background:06x}/{accent:06x}")
-
-        def front(target):
-            focus(target)
-            tool("windowraise", wid)
 
         def open_design(saved=False):
             key("F10")
@@ -478,6 +562,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")
+        if live_data:
+            check_live_data()
         if design or design_profile:
             check_design()
         if settings:
@@ -556,6 +642,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
         elif state.exists() or appearance.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
+        if live_data:
+            print(f"ROOTED_LIVE_DATA_PASS {locale} bookmarks/add/remove/two-windows/return")
         if design:
             print(f"ROOTED_DESIGN_PASS {locale} two-windows/light/lilac/private/return")
         if private_window:
@@ -591,12 +679,16 @@ def main():
                         help="test two ordinary windows in a dedicated --local-profile run")
     mode.add_argument("--design", action="store_true",
                       help="check two ordinary windows and a private palette on isolated Xvfb")
+    mode.add_argument("--live-data", action="store_true",
+                      help="check live bookmarks in two temporary windows on isolated Xvfb")
     parser.add_argument("--design-profile", action="store_true",
                         help="verify appearance in a disposable --local-profile, including a restart")
     args = parser.parse_args()
     if args.design_profile and (not args.local_profile or args.private_window or args.web_menu or
                                 args.main_menu or args.settings):
         parser.error("--design-profile requires a dedicated --local-profile run")
+    if args.live_data and (args.private_window or args.web_menu or args.main_menu or args.settings):
+        parser.error("--live-data requires a dedicated run")
     if args.design and (args.private_window or args.web_menu or args.main_menu or args.settings):
         parser.error("--design requires a dedicated run")
     if args.settings and (not args.local_profile or args.private_window or args.web_menu or args.main_menu):
@@ -612,8 +704,8 @@ def main():
         except OSError as error:
             print("No desktop IPC:", error, file=sys.stderr)
             return 3
-        if (args.design or args.design_profile) and not shutil.which("xwd"):
-            print("Design test requires xwd", file=sys.stderr)
+        if (args.design or args.design_profile or args.live_data) and not shutil.which("xwd"):
+            print("Window palette test requires xwd", file=sys.stderr)
             return 3
         if not os.getenv("DISPLAY") or not shutil.which("xdotool"):
             print("Requires dedicated Xvfb DISPLAY and xdotool", file=sys.stderr)
@@ -640,7 +732,7 @@ def main():
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
                     run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
                         args.private_window, args.web_menu, args.main_menu, args.settings,
-                        args.design, args.design_profile)
+                        args.design, args.design_profile, args.live_data)
         finally:
             server.shutdown()
             thread.join()

@@ -17,6 +17,10 @@ namespace rooted::linux_pilot {
 enum class Surface {
   Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu, Settings, Design
 };
+enum class LibraryChange { History, Bookmarks };
+// Re-read through the ordinary page-specific query gate. No records or URLs
+// are embedded in the notification and no renderer may issue it as a command.
+inline constexpr char kLibraryChanged[] = R"({"type":"libraryChanged"})";
 using Dict = CefRefPtr<CefDictionaryValue>;
 using Files = std::map<std::string, std::string>;
 inline constexpr int kChromeHeight = 90;  // app/ui-source/chrome.css: 34 + 30 + 26
@@ -37,7 +41,7 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
 bool CanQuery(Surface surface, bool owned, bool current_main, bool persistent,
               const std::string& url, size_t size, bool private_window = false);
 Dict BrowseCommand(Surface surface, const CefString& request);
-// Only seven fixed destinations. No general navigation, tab model, user data
+// Only fixed destinations. No general navigation, tab model, user data
 // or download management commands are accepted from the application menu.
 std::optional<BrowseKey> MenuShortcut(Dict object);
 std::string Json(Dict object);
@@ -53,6 +57,7 @@ struct WebTab {
   bool forward = false;
   bool muted = false;
   bool secure = false;
+  bool library_dirty = false;  // deferred while this local tab is inactive
 };
 
 struct Site {
@@ -113,7 +118,8 @@ class BrowseSession {
     return local_appearance() && (theme_ != initial_theme_ || accent_ != initial_accent_);
   }
   std::optional<std::string> EncodeAppearance() const;
-  void Visit(const std::string& url, const std::string& title, std::int64_t now);
+  bool Visit(const std::string& url, const std::string& title, std::int64_t now);
+  bool MayNotify(const BrowseSession& recipient, Surface page, LibraryChange change) const;
   bool Starred(const std::string& url) const;
   std::string Settings(bool event = false) const;
   std::string Snapshot(const TabModel& model, const std::map<TabId, WebTab>& state,

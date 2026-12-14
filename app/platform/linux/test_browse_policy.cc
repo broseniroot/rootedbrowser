@@ -49,6 +49,59 @@ Dict Ask(BrowseSession& session, S surface, const std::string& message, bool mut
   return Parse(*answer);
 }
 
+void LiveLibrary() {
+  BrowseSession ordinary("en-US"), separate("en-US");
+  auto privacy = ordinary.NewPrivateSession(), other_private = privacy->NewPrivateSession();
+  auto event = Parse(kLibraryChanged);
+  REQUIRE(event->GetSize() == 1 && event->GetString("type") == "libraryChanged");
+  const auto add = R"({"cmd":"bookmarkAdd","url":"https://example.test/visit"})";
+  const auto remove = R"({"cmd":"bookmarkRemove","url":"https://example.test/visit"})";
+  const auto toggle = R"({"cmd":"bookmarkToggle","url":"https://example.test/visit","title":"Title"})";
+  const auto list = R"({"cmd":"bookmarksList","q":""})";
+  for (const auto page : {S::Web, S::Chrome, S::NewTab, S::History, S::Bookmarks, S::Suggestions,
+                          S::Downloads, S::DownloadCard, S::MainMenu, S::Settings, S::Design}) {
+    for (const auto change : {LibraryChange::History, LibraryChange::Bookmarks}) {
+      const bool recipient = page == S::NewTab || page == S::Chrome || page == S::History ||
+                             (page == S::Bookmarks && change == LibraryChange::Bookmarks);
+      REQUIRE(ordinary.MayNotify(ordinary, page, change) == recipient);
+      REQUIRE(privacy->MayNotify(*privacy, page, change) == recipient);
+      REQUIRE(!ordinary.MayNotify(separate, page, change));
+      REQUIRE(!ordinary.MayNotify(*privacy, page, change));
+      REQUIRE(!privacy->MayNotify(ordinary, page, change));
+      REQUIRE(!privacy->MayNotify(*other_private, page, change));
+    }
+    REQUIRE(!BrowseCommand(page, kLibraryChanged));
+    REQUIRE(!BrowseCommand(page, R"({"cmd":"libraryChanged"})"));
+    REQUIRE(!!BrowseCommand(page, add) == (page == S::History));
+    REQUIRE(!!BrowseCommand(page, toggle) == (page == S::Chrome));
+    REQUIRE(!!BrowseCommand(page, remove) ==
+            (page == S::Chrome || page == S::History || page == S::Bookmarks));
+  }
+  REQUIRE(!BrowseCommand(S::History, R"({"cmd":"bookmarkAdd","url":"https://example.test/visit","title":"Other"})"));
+  REQUIRE(!ordinary.Visit("rooted://history", "Internal", 50));
+  REQUIRE(!ordinary.Visit("https://example.test/visit", "Expired", -1));
+  REQUIRE(!Ask(ordinary, S::History, add)->GetBool("starred"));
+  REQUIRE(ordinary.Visit("https://example.test/visit", "A real visit", 50));
+  REQUIRE(Ask(ordinary, S::History, add, true)->GetBool("starred"));
+  REQUIRE(Ask(ordinary, S::History, add)->GetBool("starred"));  // duplicate add
+  const auto rows = Ask(ordinary, S::Bookmarks, list);
+  const auto bookmarks = rows->GetList("b");
+  REQUIRE(bookmarks->GetSize() == 1 && bookmarks->GetDictionary(0)->GetString("t") == "A real visit");
+  REQUIRE(!Ask(*privacy, S::History, add)->GetBool("starred"));
+  REQUIRE(Ask(*privacy, S::Bookmarks, list)->GetList("b")->GetSize() == 0);
+  REQUIRE(Ask(ordinary, S::Chrome, toggle, true)->GetBool("removed"));
+  REQUIRE(!Ask(ordinary, S::Bookmarks, remove)->GetBool("removed"));
+  REQUIRE(!Ask(ordinary, S::History, remove)->GetBool("starred"));
+  REQUIRE(Ask(ordinary, S::Bookmarks, list)->GetList("b")->GetSize() == 0);
+  Ask(ordinary, S::History, R"({"cmd":"historyClear"})", true);
+  REQUIRE(!Ask(ordinary, S::History, add)->GetBool("starred"));  // late star after Clear
+  const auto sources = Ask(ordinary, S::Chrome, R"({"cmd":"omniboxSources"})");
+  REQUIRE(!sources->GetList("history")->GetSize() && !sources->GetList("bookmarks")->GetSize());
+  const auto start = Ask(ordinary, S::NewTab, R"({"cmd":"newtabData"})");
+  const auto stats = start->GetDictionary("stats");
+  REQUIRE(!stats->GetInt("sites") && !stats->GetInt("bookmarks"));
+}
+
 void ApplicationMenu() {
   using K = BrowseKey;
   const auto page = S::MainMenu;
@@ -1354,6 +1407,7 @@ int main(int argc, char** argv) {
   }
   Routes();
   SearchConfirmation();
+  LiveLibrary();
   TabMenus();
   ApplicationMenu();
   Settings();

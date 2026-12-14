@@ -70,12 +70,17 @@ function instantSearch(isPrivate) {
   for (const id of ["omnibox","newtab","wincontrols","menubtn","url-wrap","reload","downloadsbtn","toolbar"])
     nodes[id] = target();
   const view = vm.createContext({
-    ...target(), URL, clearTimeout, requestAnimationFrame:()=>1,
+    ...target(), URL, clearTimeout, performance:{timeOrigin:1},
+    requestAnimationFrame:fn=>{pending.frame=fn;return 1;},
     RootedI18n:{locale:"en-US",t:key=>key},
     Worker:class {
       postMessage(data) {
-        if (data.type === "query") pending.ranks.push(() =>
-          this.onmessage({data:{id:data.id,rows:engine.suggest(data)}}));
+        if (data.type === "sources") this.index=engine.prepare(data.sources);
+        if (data.type === "clear") this.index=[];
+        if (data.type === "query") {
+          const rows=engine.suggest({...data,index:this.index||[]});
+          pending.ranks.push(() => this.onmessage({data:{id:data.id,rows}}));
+        }
       }
     },
     location:{search:isPrivate ? "?private=1" : ""},
@@ -85,6 +90,7 @@ function instantSearch(isPrivate) {
     RootedUI:{json(d) {
       if (["settingsData","setSetting","omniboxSources"].includes(d.cmd))
         return new Promise(resolve => {pending[d.cmd] = resolve;});
+      if (d.cmd === "omniboxPresent") pending.present=d;
       if (["navigate","newTab"].includes(d.cmd)) requests.push(JSON.parse(JSON.stringify(d)));
       return Promise.resolve({});
     }}
@@ -94,7 +100,11 @@ function instantSearch(isPrivate) {
   vm.runInContext(files["browse.js"],view);
   vm.runInContext(controller,view);
   const input=nodes.omnibox, picker=nodes["browse-engine"];
-  return {picker, pending, requests,
+  nodes["url-wrap"].getBoundingClientRect=()=>({x:0,top:0,bottom:25,width:600,height:25});
+  return {picker, pending, requests, input,
+    update(){view.dispatchEvent({type:"rooted-native",detail:{type:"libraryChanged"}});},
+    choose(model, index) {view.RootedOmnibox.nativeEvent({type:"omniboxChoose",model,index});},
+    down(){input.dispatchEvent({type:"keydown",key:"ArrowDown",preventDefault(){}});},
     confirm(search){view.dispatchEvent({type:"rooted-native",detail:{type:"settingsChanged",search}});},
     type(text){input.focus();input.value=text;input.dispatchEvent({type:"input"});},
     enter(altKey=false){input.dispatchEvent({type:"keydown",key:"Enter",altKey,preventDefault(){},
@@ -138,6 +148,132 @@ function instantSearch(isPrivate) {
   assert.deepEqual(isolated.requests.pop(),action("ddg","newTab"));
 }
 console.log("PASS confirmed Enter/Alt+Enter, literal URL, rapid change, late replies and isolated engine");
+
+// A delayed worker answer, a late source snapshot and a stale popup click
+// cannot reintroduce an entry removed by another window in this session.
+for (const source of ["bookmarks", "history"]) {
+  const row={u:"http://127.0.0.1:8001/local",t:"Fixture"};
+  const q=instantSearch(false), other=instantSearch(true);
+  q.confirm("bing"); q.type("fixture"); other.confirm("ddg"); other.type("fixture");
+  const isolated=other.pending.omniboxSources;
+  q.pending.omniboxSources({[source]:[row]});
+  await tick();
+  const oldRank=q.pending.ranks.at(-1);
+  oldRank(); q.down(); q.pending.frame();
+  const {model,rows,selected}=q.pending.present;
+  assert.equal(rows[selected].url,row.u);
+  q.update();
+  const late=q.pending.omniboxSources;
+  q.update();
+  assert.notEqual(q.pending.omniboxSources,late);
+  late({[source]:[row]}); await tick(); oldRank(); q.choose(model,selected);
+  q.enter(true);  // the vanished selection must not become a search
+  assert.deepEqual(q.requests,[]);
+  assert.equal(q.input.value,"fixture");
+  assert.equal(other.pending.omniboxSources,isolated);
+  q.pending.omniboxSources({history:[],bookmarks:[]});
+  await tick(); q.pending.ranks.at(-1)(); q.pending.frame();
+  assert.ok(!q.pending.present.rows.some(r=>r.url===row.u));
+  assert.notEqual(q.pending.present.model,model);
+  q.down(); q.enter();
+  assert.deepEqual(q.requests.pop(),{cmd:"navigate",engine:"bing",url:engine.searchUrl("fixture","bing")});
+  await tick();
+  // Blur intentionally retains the last model for a normal pointer click.
+  // A subsequent library change must revoke that grace even when not editing.
+  q.type("fixture"); q.pending.omniboxSources({[source]:[row]});
+  await tick(); q.pending.ranks.at(-1)(); q.pending.frame();
+  const prior=q.pending.present;
+  assert.equal(prior.rows[1].url,row.u);
+  q.input.blur(); q.update(); q.choose(prior.model,1);
+  assert.deepEqual(q.requests,[]);
+}
+console.log("PASS live local suggestions, expired selection, delayed replies, click grace and isolation");
+
+// Run the generated data-page closure against small DOM and transport doubles.
+// Leave the first request outstanding to exercise out-of-order replies.
+const libraryHTML=script("data.html");
+const libraryFrom=libraryHTML.indexOf("  function action(icon, title, fn, extra =");
+const libraryTo=libraryHTML.indexOf('  if (page === "settings") {',libraryFrom);
+assert.ok(libraryFrom>0 && libraryTo>libraryFrom);
+function deferred() {
+  const state={};
+  state.promise=new Promise((resolve,reject)=>Object.assign(state,{resolve,reject}));
+  return state;
+}
+const libraryHint={detail:{type:"libraryChanged"}};
+for (const tab of ["history","bookmarks"]) {
+  const events={},fields={},reads=[],changes=[],first=deferred();
+  const node=()=>({value:"",children:[],setAttribute(k,v){this[k]=v;},addEventListener(){},
+    append(...items){this.children.push(...items);},appendChild(child){this.append(child);},
+    replaceChildren(){this.children=[];}});
+  const $=id=>fields[id]??=node();
+  const row={u:"http://127.0.0.1:8010/fixture",t:"Fixture",at:1700000000};
+  let marked=true;
+  const R={
+    json(d) {
+      reads.push({...d});
+      if(reads.length===1)return first.promise;
+      return d.cmd==="historyList"?{v:[row]}:{b:marked?[row]:[]};
+    },
+    query(d){changes.push({...d});marked=d.cmd==="bookmarkAdd";},
+    sectionActive(){},icon(){},empty(){},favicon:node,day:()=>1,time:()=>1,stamp:()=>1,
+    hostOf:()=>"127.0.0.1",toast:msg=>assert.fail(msg)
+  };
+  const env=vm.createContext({page:"data",window:{},R,$,document:{createElement:node},
+    URLSearchParams,location:{search:"?tab="+tab},clearTimeout,
+    addEventListener:(event,fn)=>events[event]=fn});
+  vm.runInContext('(()=>{'+libraryHTML.slice(libraryFrom,libraryTo)+'})();',env);
+  const q=$("q"), list=$("list");
+  q.value="Fixture";
+  const at=new Date(row.at*1000);
+  $("ftime").value=String(at.getHours()).padStart(2,"0")+":00";
+  $("fdate").value=[at.getFullYear(),at.getMonth()+1,at.getDate()].map(x=>String(x).padStart(2,"0")).join("-");
+  const filter=[$("fdate").value,$("ftime").value];
+  const count=reads.length;
+  events["rooted-native"]({detail:{type:"download"}});
+  assert.equal(reads.length,count);
+  events["rooted-native"](libraryHint);
+  await tick();
+  assert.equal(reads[count].q,q.value);
+  assert.deepEqual([$("fdate").value,$("ftime").value],filter);
+  assert.equal(list["aria-busy"],"false");
+  const action=()=>list.children.at(-1).children.at(-1).children[0];
+  const stale=action();
+  first.resolve({v:[],b:[]});await tick();
+  assert.equal(action(),stale);
+  marked=false;events["rooted-native"](libraryHint);await tick();
+  if(tab==="history")assert.equal(action()["aria-pressed"],"false");
+  else assert.equal(list.children.length,0);
+  await stale.onclick();
+  assert.deepEqual(changes.pop(),{cmd:"bookmarkRemove",url:row.u});
+  if(tab==="history"){
+    await action().onclick();
+    assert.deepEqual(changes.pop(),{cmd:"bookmarkAdd",url:row.u});
+    assert.equal(action()["aria-pressed"],"true");
+  }
+  assert.equal(q.value,"Fixture");
+}
+{
+  const startPage=script("newtab.html");
+  const from=startPage.indexOf("      let librarySequence = 0;");
+  const to=startPage.indexOf("      function navigate(raw)",from);
+  assert.ok(from>0 && to>from);
+  const events={},reads=[],stats=[],note={};
+  const env=vm.createContext({native:true,sourceSites:[],dataState:"",$:()=>note,
+    cleanSite:s=>s,renderSites(){},renderStats:data=>stats.push(data),
+    queryNative(d){assert.equal(d.cmd,"newtabData");reads.push(deferred());return reads.at(-1).promise;},
+    addEventListener:(event,fn)=>events[event]=fn});
+  vm.runInContext(startPage.slice(from,to)+"loadData();",env);
+  events["rooted-native"](libraryHint);events["rooted-native"](libraryHint);
+  reads[2].resolve({top:[],stats:{bookmarks:0,sites:0}});await tick();
+  reads[1].reject(new Error("expired"));reads[0].resolve({top:[{}],stats:{bookmarks:1,sites:1}});
+  await tick();
+  assert.deepEqual(stats,[{bookmarks:0,sites:0}]);
+  assert.equal(env.sourceSites.length,0);
+  assert.equal(env.dataState,"ready");
+  assert.equal(note.textContent,"");
+}
+console.log("PASS generated library updates: filter retention, stale deletes/stars and late New Tab replies");
 
 // Execute the actual prepared strip handlers with deterministic 100 px tabs.
 // No Win32 transport, DOM dependency or synthetic CEF event source is needed.

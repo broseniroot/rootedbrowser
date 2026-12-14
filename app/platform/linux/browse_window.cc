@@ -192,6 +192,8 @@ class BrowseWindow final : public CefWindowDelegate {
                                    bool persistent, const CefString& raw);
   void Send(TabId slot, const std::string& json);
   void SyncSettings(TabId slot);
+  void NotifyLibrary(LibraryChange change, TabId origin = kStrip);
+  void SyncLibrary(TabId slot);
   void Publish();
   void Changed(bool settings = false);
   void Refresh(bool focus);
@@ -519,8 +521,10 @@ class LocalClient final : public CommonClient, public Router::Handler {
   void OnLoadEnd(Browser browser, Frame frame, int) override {
     // Assets were prepared for the startup locale. A newly opened document
     // must also see any newer settings from its own workspace.
-    if (frame && frame->IsMain() && frame->GetURL() == document_ && owner_->Owns(slot_, browser))
+    if (frame && frame->IsMain() && frame->GetURL() == document_ && owner_->Owns(slot_, browser)) {
       owner_->SyncSettings(slot_);
+      owner_->SyncLibrary(slot_);
+    }
   }
   void OnLoadError(Browser, Frame frame, ErrorCode error, const CefString&, const CefString&) override {
     if (frame && frame->IsMain() && error != ERR_ABORTED) owner_->Fail("bundled document unavailable");
@@ -642,7 +646,9 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
     const auto ssl = entry && entry->GetURL() == *url ? entry->GetSSLStatus() : nullptr;
     page->secure = ssl && ssl->IsSecureConnection() && !CefIsCertStatusError(ssl->GetCertStatus()) &&
                    ssl->GetContentStatus() == SSL_CONTENT_NORMAL_CONTENT;
-    if (code >= 200 && code < 400) owner_->shared_->session->Visit(*url, page->title, std::time(nullptr));
+    if (code >= 200 && code < 400 &&
+        owner_->shared_->session->Visit(*url, page->title, std::time(nullptr)))
+      owner_->NotifyLibrary(LibraryChange::History);
     owner_->Publish();
   }
   void OnLoadError(Browser browser, Frame frame, ErrorCode error,
@@ -969,6 +975,39 @@ void BrowseWindow::SyncSettings(TabId slot) {
     frame->ExecuteJavaScript(EventScript(shared_->session->Settings(true)), url, 0);
 }
 
+void BrowseWindow::NotifyLibrary(LibraryChange change, TabId origin) {
+  const auto& source = *shared_->session;
+  for (auto* window : shared_->windows) {
+    const auto& target = *window->shared_->session;
+    if (!window->window_ || window->model_.stopping() ||
+        !source.MayNotify(target, S::Chrome, change)) continue;
+    // A removed suggestion must not survive via the popup's click grace.
+    window->HideSuggestions(false);
+    if (window->ready_) window->Send(kStrip, kLibraryChanged);
+    for (auto& [id, page] : window->pages_) {
+      // The initiating data page already refreshes on its IPC reply.
+      if (window == this && origin == -id) continue;
+      if (source.MayNotify(target, page.surface, change)) page.library_dirty = true;
+    }
+    window->SyncLibrary(window->ActiveSlot());
+  }
+}
+
+void BrowseWindow::SyncLibrary(TabId slot) {
+  // Do not generalize Send() into a route for arbitrary data or authorize
+  // hidden tabs to query. Multiple changes coalesce until activation.
+  if (slot >= 0 || Overlay(slot) || slot != ActiveSlot() || !window_ || model_.stopping()) return;
+  auto& page = pages_.at(-slot);
+  if (!page.library_dirty || (page.surface != S::History && page.surface != S::Bookmarks &&
+                              page.surface != S::NewTab)) return;
+  const auto browser = Get(slot);
+  const auto frame = browser ? browser->GetMainFrame() : nullptr;
+  const auto url = Document(page.surface, shared_->session->private_window());
+  if (!frame || !frame->IsValid() || !frame->IsMain() || frame->GetURL() != url) return;
+  page.library_dirty = false;
+  frame->ExecuteJavaScript(EventScript(kLibraryChanged), url, 0);
+}
+
 void BrowseWindow::Publish() {
   if (publish_pending_ || !ready_ || model_.stopping()) return;
   // Coalesce the address, title and loading callbacks into one fresh event.
@@ -1022,6 +1061,7 @@ void BrowseWindow::Refresh(bool focus) {
     if (view->IsVisible() != visible) view->SetVisible(visible);
   }
   window_->Layout();
+  SyncLibrary(active);
   if (focus && active && Get(active)) views_.at(active)->RequestFocus();
   Publish();
 }
@@ -1241,7 +1281,10 @@ bool BrowseWindow::Action(Key key, int code) {
       request->SetString("title", page.title);
       bool changed;
       const auto result = shared_->session->Query(request, changed);
-      if (changed) Changed();
+      if (result && changed) {
+        NotifyLibrary(LibraryChange::Bookmarks);
+        Changed();
+      }
       return result.has_value();
     }
     default: break;
@@ -1459,8 +1502,8 @@ std::optional<std::string> BrowseWindow::Suggestions(Dict d) {
 std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser browser, Frame frame,
                                                bool persistent, const CefString& raw) {
   if (!CefCurrentlyOn(TID_UI) || !window_ || model_.stopping() || !browser || !frame ||
-      !frame->IsValid() || !frame->GetBrowser() || !frame->GetBrowser()->IsSame(browser) ||
-      (slot != kStrip && !Overlay(slot) && slot != ActiveSlot())) return std::nullopt;
+      !frame->IsValid() || !frame->GetBrowser() || !frame->GetBrowser()->IsSame(browser))
+    return std::nullopt;
   auto main = browser->GetMainFrame();
   const bool current = main && main->IsValid() && frame->IsMain() &&
                        frame->GetIdentifier() == main->GetIdentifier() && frame->GetURL() == main->GetURL();
@@ -1470,6 +1513,15 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   const auto request = BrowseCommand(page, raw);
   if (!request) return std::nullopt;
   const auto cmd = request->GetString("cmd").ToString();
+  if (slot != kStrip && !Overlay(slot) && slot != ActiveSlot()) {
+    // A tab can go into the background while its first read or an update
+    // is in flight. Refuse it now; retry only after the tab is selected.
+    if (slot < 0 && (cmd == "historyList" || cmd == "bookmarksList" || cmd == "newtabData")) {
+      auto it = pages_.find(-slot);
+      if (it != pages_.end() && it->second.surface == page) it->second.library_dirty = true;
+    }
+    return std::nullopt;
+  }
   if (slot == kMenu && page == S::MainMenu) {
     if (cmd == "popupReady") {
       if (!menu_ready_) {
@@ -1521,8 +1573,13 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
           else recent.erase(std::remove(recent.begin(), recent.end(), request->GetString("url").ToString()),
                             recent.end());
         }
+        NotifyLibrary(LibraryChange::History, slot);
+      } else if (cmd == "bookmarkToggle" || cmd == "bookmarkRemove" || cmd == "bookmarkAdd") {
+        NotifyLibrary(LibraryChange::Bookmarks, slot);
+        Changed();  // visible star and bookmarks bar in every ordinary window
+      } else if (cmd == "setSetting" || cmd == "appearanceSet") {
+        Changed(true);
       }
-      Changed(cmd == "setSetting" || cmd == "appearanceSet");
     }
     return result;
   }

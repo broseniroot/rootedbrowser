@@ -115,7 +115,31 @@ bool BindSearch(std::string& js) {
       rank();
     }
   });
+  let expiredPick=false;
+  input.addEventListener('input',()=>{expiredPick=false;});
+  input.addEventListener('focus',()=>{expiredPick=false;});
+  input.addEventListener('keydown',event=>{
+    if(event.key==='ArrowUp'||event.key==='ArrowDown')expiredPick=false;
+  });
+  addEventListener('rooted-native',({detail})=>{
+    if(detail?.type!=='libraryChanged')return;
+    // Do not turn Enter on a removed local row into an unintended search.
+    if(open&&locked&&['history','bookmark'].includes(rows[selected]?.kind))expiredPick=true;
+    // Drop delayed ranking, source replies and the click grace model first.
+    ++snapshot;++job;pending=null;locked=false;
+    sources={history:[],bookmarks:[]};index=[];worker?.postMessage({type:'clear'});
+    if(!editing)return;
+    rows=[];open=false;selected=0;++model;a11y();live.textContent='';
+    refreshIndex();
+    applyRows(C.suggest({query:input.value,engine,index:[]}));
+    loadSources();
+  });
   async function choose(row,newTab=false){)JS"},
+      {"      const fallback=C.suggest({query:input.value,engine,index:[]})[0];",
+       R"JS(      if(expiredPick){expiredPick=false;return;}
+      const fallback=C.suggest({query:input.value,engine,index:[]})[0];)JS"},
+      {"} catch (_) {status='unavailable';rank();}",
+       "} catch (_) {if(id!==snapshot||!editing)return;status='unavailable';rank();}"},
       {"    try {await rpc(action);",
        "    if(row.kind==='search')action.engine=engine;\n    try {await rpc(action);"}};
   for (const auto& [marker, replacement] : edits) {
@@ -123,6 +147,43 @@ bool BindSearch(std::string& js) {
     js.replace(js.find(marker), marker.size(), replacement);
   }
   return true;
+}
+
+// Reuse the generated controllers and their current search, date and paging
+// state. A stale Delete/Remove-star must not toggle an entry back on, and an
+// old New Tab reply (including a timeout) cannot replace a fresher snapshot.
+bool BindLibrary(std::string& data, std::string& start) {
+  const auto replace = [](std::string& text, const std::string& from, const std::string& to) {
+    if (!Once(text, from)) return false;
+    text.replace(text.find(from), from.size(), to);
+    return true;
+  };
+  return Once(data, "const request = ++sequence,") &&
+         Once(data, R"JS(R.json({ cmd: history ? "historyList" : "bookmarksList", q: term }))JS") &&
+         replace(data, R"JS(    $("clearbtn").onclick = async () => {)JS",
+                 R"JS(    addEventListener("rooted-native", ({detail}) => {
+      if (detail?.type !== "libraryChanged") return;
+      clearTimeout(timer);
+      refresh();
+    });
+    $("clearbtn").onclick = async () => {)JS") &&
+         replace(data, R"JS(await R.query({ cmd: "bookmarkToggle", url: it.u, title: it.t || "" });)JS",
+                 R"JS(await R.query({ cmd: stars.has(it.u) ? "bookmarkRemove" : "bookmarkAdd", url: it.u });)JS") &&
+         replace(data, R"JS(: { cmd: "bookmarkToggle", url: it.u, title: it.t || "" },)JS",
+                 R"JS(: { cmd: "bookmarkRemove", url: it.u },)JS") &&
+         replace(start, "      async function loadData() {",
+                 R"JS(      let librarySequence = 0;
+      addEventListener("rooted-native", ({detail}) => {
+        if (detail?.type === "libraryChanged") loadData();
+      });
+      async function loadData() {
+        const request = ++librarySequence;)JS") &&
+         replace(start, "const response = await queryNative({ cmd: 'newtabData' });",
+                 R"JS(const response = await queryNative({ cmd: 'newtabData' });
+          if (request !== librarySequence) return;)JS") &&
+         replace(start, "sourceSites = []; dataState = 'error'; renderStats();",
+                 R"JS(if (request !== librarySequence) return;
+          sourceSites = []; dataState = 'error'; renderStats();)JS");
 }
 
 // New Tab keeps its existing picker and local site settings. Only explicit
@@ -412,6 +473,7 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !BindStrip(files.at("app.js")) ||
       !Once(files.at("browse.js"), R"JS(engine.dispatchEvent(new Event("rooted-provider"));)JS") ||
       !BindSearch(files.at("omnibox.js")) ||
+      !BindLibrary(files.at("data.html"), files.at("newtab.html")) ||
       !BindNewTabAppearance(files.at("newtab.html")) ||
       !BindMainMenu(files.at("menu.html")) ||
       !Once(files.at("design.html"), R"(<body data-rooted-design-page="1" class="design-page" data-page="design">)") ||
@@ -610,7 +672,9 @@ Dict BrowseCommand(Surface page, const CefString& request) {
       engines.count(d->GetString("engine"))) return d;
   if (cmd == "navigate" && n == 2 && str("url", kMaxURL)) return d;
   if (page == Surface::NewTab) return cmd == "newtabData" && n == 1 ? d : nullptr;
-  if (cmd == "bookmarkToggle" && str("url", kMaxURL) && str("title", 1024) &&
+  if (page == Surface::History && cmd == "bookmarkAdd" && n == 2 && str("url", kMaxURL)) return d;
+  if (page == Surface::Chrome && cmd == "bookmarkToggle" &&
+      str("url", kMaxURL) && str("title", 1024) &&
       (n == 3 || (n == 4 && str("fav", 0)))) return d;
   if (cmd == "bookmarkRemove" && n == 2 && str("url", kMaxURL)) return d;
   if (Data(page)) {
@@ -791,9 +855,17 @@ std::optional<std::string> BrowseSession::EncodeAppearance() const {
   return json;
 }
 
-void BrowseSession::Visit(const std::string& url, const std::string& title, std::int64_t now) {
+bool BrowseSession::MayNotify(const BrowseSession& recipient, Surface page, LibraryChange change) const {
+  // Private windows have their own session, even relative to other private
+  // windows. History rows depend on bookmarks as well (their stars).
+  return this == &recipient &&
+         (page == Surface::Chrome || page == Surface::NewTab || page == Surface::History ||
+          (page == Surface::Bookmarks && change == LibraryChange::Bookmarks));
+}
+
+bool BrowseSession::Visit(const std::string& url, const std::string& title, std::int64_t now) {
   const auto target = HttpURL(url);
-  if (!target || now <= 0 || now > kLastTimestamp) return;
+  if (!target || now <= 0 || now > kLastTimestamp) return false;
   auto previous = Find(history_, *target);
   unsigned count = 1;
   if (previous != history_.end()) {
@@ -803,6 +875,7 @@ void BrowseSession::Visit(const std::string& url, const std::string& title, std:
   }
   history_.insert(history_.begin(), {*target, SafeTitle(title), now, count});
   if (history_.size() > kHistoryLimit) history_.pop_back();
+  return true;
 }
 
 bool BrowseSession::Starred(const std::string& url) const {
@@ -928,6 +1001,17 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
   } else if (cmd == "historyClear") {
     history_.clear();
     changed = true;
+  } else if (cmd == "bookmarkAdd") {
+    const auto url = HttpURL(d->GetString("url"));
+    if (!url) return std::nullopt;
+    // An old history row cannot create a bookmark for a now-forgotten visit.
+    const auto visit = Find(history_, *url);
+    if (visit != history_.end() && !Starred(*url)) {
+      if (bookmarks_.size() >= kBookmarkLimit) return std::nullopt;
+      bookmarks_.insert(bookmarks_.begin(), {*url, visit->title, 0, 0});
+      changed = true;
+    }
+    out->SetBool("starred", Starred(*url));
   } else if (cmd == "historyRemove" || cmd == "bookmarkRemove" || cmd == "bookmarkToggle") {
     const auto url = HttpURL(d->GetString("url"));
     if (!url) return std::nullopt;
@@ -941,7 +1025,7 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
     }
     out->SetBool("removed", remove);
     out->SetBool("starred", Starred(*url));
-    changed = true;
+    changed = remove || cmd == "bookmarkToggle";
   } else if (cmd == "sidebarState") {
     // The common data-page sidebar asks on startup; its scroll is intentionally transient.
     out->SetInt("scroll", 0);

@@ -45,3 +45,20 @@ timeout --kill-after=5s 170s "${x11[@]}" python3 -B "$here/test_browse_desktop.p
 echo "Native X11 appearance: explicit local profile and backward-safe colors"
 timeout --kill-after=5s 210s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
     "$pilot" --locale=en-US --local-profile --design-profile
+# Two ordinary test windows, no persistent profile. The content of an already
+# open Bookmarks view must change and revert when the other window toggles
+# a bookmark. Keep this separate from the local profile and appearance tests.
+echo "Native X11 live data: shared bookmark changes across open windows"
+# Require evidence from this scenario, not just a successful generic run.
+live_result=$(timeout --kill-after=5s 175s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
+    "$pilot" --locale=en-US --live-data) || {
+    status=$?
+    printf '%s\n' "$live_result"
+    exit "$status"
+}
+printf '%s\n' "$live_result"
+expected='ROOTED_LIVE_DATA_PASS en-US bookmarks/add/remove/two-windows/return'
+if [[ $(grep -Fxc -- "$expected" <<<"$live_result") != 1 ]]; then
+    echo "Missing or duplicate live-data marker" >&2
+    exit 1
+fi
