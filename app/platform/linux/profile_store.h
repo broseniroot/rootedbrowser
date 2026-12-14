@@ -15,6 +15,7 @@ class ProfileStore {
  public:
   static constexpr size_t kMaxBytes = 8 * 1024 * 1024;
   static constexpr size_t kMaxAppearanceBytes = 1024;
+  static constexpr size_t kMaxUiPrefsBytes = 1024;
   static std::unique_ptr<ProfileStore> Open(std::string& error);
 
   ~ProfileStore();
@@ -31,8 +32,13 @@ class ProfileStore {
   bool ReadAppearance(std::string& json, std::string& error);
   bool WriteAppearance(const std::string& json, std::string& error);
 
+  // UI scale and the last-tab choice are independent of the color file.
+  // A missing optional file is not created unless that setting changes.
+  bool ReadUiPrefs(std::string& json, std::string& error);
+  bool WriteUiPrefs(const std::string& json, std::string& error);
+
  private:
-  // Only these two internal slots may name a destination. Track each file
+  // Only these three internal slots may name a destination. Track each file
   // separately under the same session lock and pinned directory descriptor.
   struct Slot {
     const char* name;
@@ -43,11 +49,14 @@ class ProfileStore {
   };
   explicit ProfileStore(int directory) : directory_(directory) {}
   bool Unchanged(const Slot& slot) const;
+  bool ReadOptional(Slot& slot, std::string& json, std::string& error);
+  bool WriteOptional(Slot& slot, const std::string& json, std::string& error);
   bool ReadSlot(Slot& slot, std::string& json, std::string& error);
   bool WriteSlot(Slot& slot, const std::string& json, std::string& error);
 
   const int directory_;
   Slot state_{"state.json", kMaxBytes};
   Slot appearance_{"appearance-v1.json", kMaxAppearanceBytes};
+  Slot ui_prefs_{"ui-prefs-v1.json", kMaxUiPrefsBytes};
 };
 }  // namespace rooted::linux_pilot

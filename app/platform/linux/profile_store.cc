@@ -155,6 +155,7 @@ ProfileStore::~ProfileStore() { close(directory_); }
 
 bool ProfileStore::Read(std::string& json, std::string& error) {
   appearance_.ready = false;
+  ui_prefs_.ready = false;
   return ReadSlot(state_, json, error);
 }
 
@@ -163,17 +164,33 @@ bool ProfileStore::Write(const std::string& json, std::string& error) {
 }
 
 bool ProfileStore::ReadAppearance(std::string& json, std::string& error) {
-  json.clear();
-  appearance_.ready = false;
-  if (!state_.ready || !Unchanged(state_))
-    return Fail(error, "Read a stable local profile before loading appearance.");
-  return ReadSlot(appearance_, json, error);
+  return ReadOptional(appearance_, json, error);
 }
 
 bool ProfileStore::WriteAppearance(const std::string& json, std::string& error) {
+  return WriteOptional(appearance_, json, error);
+}
+
+bool ProfileStore::ReadUiPrefs(std::string& json, std::string& error) {
+  return ReadOptional(ui_prefs_, json, error);
+}
+
+bool ProfileStore::WriteUiPrefs(const std::string& json, std::string& error) {
+  return WriteOptional(ui_prefs_, json, error);
+}
+
+bool ProfileStore::ReadOptional(Slot& slot, std::string& json, std::string& error) {
+  json.clear();
+  slot.ready = false;
+  if (!state_.ready || !Unchanged(state_))
+    return Fail(error, "Read a stable local profile before loading optional settings.");
+  return ReadSlot(slot, json, error);
+}
+
+bool ProfileStore::WriteOptional(Slot& slot, const std::string& json, std::string& error) {
   if (!state_.ready || !state_.existed || !Unchanged(state_))
-    return Fail(error, "Save a stable local profile before saving appearance.");
-  return WriteSlot(appearance_, json, error);
+    return Fail(error, "Save a stable local profile before saving optional settings.");
+  return WriteSlot(slot, json, error);
 }
 
 bool ProfileStore::Unchanged(const Slot& slot) const {
@@ -196,9 +213,9 @@ bool ProfileStore::ReadSlot(Slot& slot, std::string& json, std::string& error) {
     slot.ready = true;
     return true;
   }
-  // Do not reuse a leftover color file after an explicit profile reset.
-  if (&slot == &appearance_ && !state_.existed)
-    return Fail(error, "Appearance has no matching local profile. Existing data kept.");
+  // A sidecar without a primary profile is not valid for this session.
+  if (&slot != &state_ && !state_.existed)
+    return Fail(error, "Optional settings have no matching local profile. Existing data kept.");
   if (!SafeFile(slot.observed, slot.limit))
     return Fail(error, "Invalid local profile file, access mode or size.");
   Fd file(openat(directory_, slot.name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
@@ -234,7 +251,7 @@ bool ProfileStore::WriteSlot(Slot& slot, const std::string& json, std::string& e
   const bool closed = close(file.Release()) == 0;
   // Commit only complete, private bytes. Never overwrite an intervening first save.
   if (!saved || !closed || !Unchanged(slot) ||
-      (&slot == &appearance_ && !Unchanged(state_)) ||
+      (&slot != &state_ && !Unchanged(state_)) ||
       renameat2(directory_, name.c_str(), directory_, slot.name,
                 slot.existed ? 0 : RENAME_NOREPLACE) != 0) {
     unlinkat(directory_, name.c_str(), 0);

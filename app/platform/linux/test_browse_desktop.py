@@ -336,13 +336,14 @@ def fixture_test(server):
 def run(pilot, locale, server, home, local_profile=False, private_window=False,
         web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
         live_data=False, ui_scale=False, page_error=False,
-        confirm_close=False, confirm_wm_close=False, last_tab_close=False):
+        confirm_close=False, confirm_wm_close=False, last_tab_close=False, ui_prefs_profile=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
     os.mkdir(env["XDG_RUNTIME_DIR"], mode=0o700)
     state = Path(env["XDG_STATE_HOME"]) / "rooted-linux-pilot" / "profile-v1" / "state.json"
     appearance = state.with_name("appearance-v1.json")
+    prefs = state.with_name("ui-prefs-v1.json")
     command = [str(pilot), "--browse", "--ozone-platform=x11"]
     if local_profile:
         command.append("--local-profile")
@@ -503,6 +504,52 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
                               capture_output=True, check=True, timeout=4).stdout
         return xwd_colors(data, content)
+
+    def check_ui_prefs(stage):
+        # Keyboard input and visible pixels only. Never read the real profile
+        # or bypass the normal last-tab command to cause a clean shutdown.
+        original = wid
+
+        def expect_prompt():
+            wait(lambda: window_colors()[0x131916] > 4000, "new tab before last-tab action")
+            if window_colors()[0x963b33] > 640:
+                raise RuntimeError("Unexpected pending last-tab question")
+            key("ctrl+w")
+            wait(lambda: window_colors()[0x963b33] > 640, "default last-tab confirmation", 12)
+            time.sleep(.3)
+
+        if stage == "unsupported":
+            expect_prompt()
+            key("Escape")
+            wait(lambda: window_colors()[0x963b33] < 100, "cancel after invalid setting")
+        open_settings()
+        key("Tab")  # language -> search
+        key("Tab")  # enabled bookmarks bar
+        if stage == "saved":
+            wait(lambda: window_colors()[0xb6e9c7] > 950, "restored 200% switch")
+        else:
+            wait(lambda: 180 < window_colors()[0xb6e9c7] < 950, "default scale switch")
+            key("Tab")
+            key("End")  # 200%
+            time.sleep(.65)
+            key("shift+Tab")
+            wait(lambda: window_colors()[0xb6e9c7] > 950, "updated 200% switch")
+            key("Tab")
+            key("Tab")
+            key("End")  # Keep, left in memory if the file is unsupported
+            if stage == "first":
+                key("Up")  # Close
+            time.sleep(.65)
+        close_extra_tab()
+        if stage == "first":
+            expect("two", lambda: key("ctrl+r"), "original page after settings")
+            key("ctrl+shift+n")
+            front(wait(lambda: window(True), "private preferences window", 15))
+            expect_prompt()  # ordinary Close must not suppress this question
+            key("Tab")
+            key("Return")
+            wait(lambda: not window(True), "close private preferences window")
+            front(original)
 
     def check_last_tab_close():
         original = wid
@@ -882,6 +929,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")
+        if ui_prefs_profile:
+            check_ui_prefs("first")
         if last_tab_close:
             check_last_tab_close()
         if confirm_close or confirm_wm_close:
@@ -899,7 +948,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         if local_profile:
             key("ctrl+d")
             key("ctrl+shift+b")
-            if state.exists() or appearance.exists():
+            if state.exists() or appearance.exists() or prefs.exists():
                 raise RuntimeError("Profile committed before orderly exit")
         if private_window:
             check_private_windows()
@@ -920,6 +969,14 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                     raise RuntimeError("Wrong normal appearance, permissions or private data")
             elif appearance.exists():
                 raise RuntimeError("Unrequested creation of appearance file")
+            if ui_prefs_profile:
+                initial_prefs = prefs.stat()
+                saved_prefs = prefs.read_bytes()
+                if (initial_prefs.st_mode & 0o777 != 0o600 or
+                        json.loads(saved_prefs) != {"schema": 1, "uiScale": "200", "lastTabClose": "close"}):
+                    raise RuntimeError("Wrong normal UI preferences or permissions")
+            elif prefs.exists():
+                raise RuntimeError("Unrequested creation of UI preferences")
             sites = {item["u"] for item in saved["history"]}
             expected = {base + path for path in ("one", "two", "three")}
             language = ("ru-RU" if locale == "en-US" else "en-US") if settings else locale
@@ -938,7 +995,11 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 check_design("saved")
                 close_extra_tab()
             key("ctrl+shift+b")
-            key("ctrl+shift+w")
+            if ui_prefs_profile:
+                check_ui_prefs("saved")
+                key("ctrl+w")  # stored Close must shut down without a question
+            else:
+                key("ctrl+shift+w")
             if proc.wait(timeout=10) != 0:
                 raise RuntimeError("Reopened browser did not shut down cleanly")
             saved["showBar"] = True
@@ -961,16 +1022,34 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 if (proc.wait(timeout=10) != 0 or appearance.read_bytes() != unsupported or
                         json.loads(state.read_text(encoding="utf-8")) != saved or server.seen != seen):
                     raise RuntimeError("Invalid appearance was overwritten or disrupted the main profile")
+            if ui_prefs_profile:
+                current_prefs = prefs.stat()
+                if (current_prefs.st_ino != initial_prefs.st_ino or
+                        current_prefs.st_mtime_ns != initial_prefs.st_mtime_ns or
+                        prefs.read_bytes() != saved_prefs):
+                    raise RuntimeError("Rewrote unchanged UI preferences")
+                bad_ui = b'{"schema":1,"uiScale":"200","lastTabClose":"unsupported"}'
+                prefs.write_bytes(bad_ui)
+                proc = subprocess.Popen(command, env=env)
+                wid = wait(window, "unsupported UI preferences with a valid main profile", 15)
+                focus(wid)
+                check_ui_prefs("unsupported")
+                key("ctrl+shift+w")
+                if (proc.wait(timeout=10) != 0 or prefs.read_bytes() != bad_ui or appearance.exists() or
+                        json.loads(state.read_text(encoding="utf-8")) != saved or server.seen != seen):
+                    raise RuntimeError("Invalid UI preferences overwritten or disrupted the main profile")
             state.write_bytes(unsupported)
             invalid = subprocess.run(command, env=env, timeout=8, capture_output=True)
             if invalid.returncode != 5 or state.read_bytes() != unsupported:
                 raise RuntimeError("Unsupported profile not preserved")
             print(f"ROOTED_PROFILE_PASS {locale} save/reopen/no-autoload/reject-unsupported")
+            if ui_prefs_profile:
+                print(f"ROOTED_UI_PREFS_PASS {locale} scale/last-tab/reopen/private")
             if design_profile:
                 print(f"ROOTED_DESIGN_PROFILE_PASS {locale} save/reopen/no-rewrite/preserve-invalid")
             if settings:
                 print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
-        elif state.exists() or appearance.exists():
+        elif state.exists() or appearance.exists() or prefs.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
         if last_tab_close:
             print(f"ROOTED_LAST_TAB_CLOSE_PASS {locale} confirm/close/keep/private")
@@ -1033,7 +1112,12 @@ def main():
                       help="check live bookmarks in two temporary windows on isolated Xvfb")
     parser.add_argument("--design-profile", action="store_true",
                         help="verify appearance in a disposable --local-profile, including a restart")
+    parser.add_argument("--ui-prefs-profile", action="store_true",
+                        help="verify saved scale and last-tab mode in a disposable --local-profile")
     args = parser.parse_args()
+    if args.ui_prefs_profile and (not args.local_profile or args.design_profile or args.private_window or
+                                  args.web_menu or args.main_menu or args.settings):
+        parser.error("--ui-prefs-profile requires a dedicated --local-profile run")
     if args.design_profile and (not args.local_profile or args.private_window or args.web_menu or
                                 args.main_menu or args.settings):
         parser.error("--design-profile requires a dedicated --local-profile run")
@@ -1067,7 +1151,8 @@ def main():
         if args.confirm_wm_close and not shutil.which("xprop"):
             print("Window-manager check requires xprop", file=sys.stderr)
             return 3
-        if ((args.design or args.design_profile or args.live_data or args.ui_scale or args.page_error or confirm)
+        if ((args.design or args.design_profile or args.ui_prefs_profile or args.live_data or
+             args.ui_scale or args.page_error or confirm)
                 and not shutil.which("xwd")):
             print("Window palette test requires xwd", file=sys.stderr)
             return 3
@@ -1108,7 +1193,7 @@ def main():
                         run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
                             args.private_window, args.web_menu, args.main_menu, args.settings,
                             args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
-                            args.confirm_close, args.confirm_wm_close, args.last_tab_close)
+                            args.confirm_close, args.confirm_wm_close, args.last_tab_close, args.ui_prefs_profile)
         finally:
             server.shutdown()
             thread.join()

@@ -63,7 +63,7 @@ function instantSearch(isPrivate) {
       value:"",dataset:{},setAttribute(){},removeAttribute(){},add(){},append(){},replaceChildren(){},
       addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
       dispatchEvent(e) { for (const fn of listeners[e.type] || []) { fn(e); if (e.stopped) break; } },
-      before(node) { nodes[node.id] = node; }, insertBefore(){}, select(){},
+      before(node) { nodes[node.id] = node; }, insertBefore(node){ nodes[node.id] = node; }, select(){},
       focus(){this.dispatchEvent({type:"focus"});},blur(){this.dispatchEvent({type:"blur"});}
     };
   }
@@ -102,6 +102,11 @@ function instantSearch(isPrivate) {
   const input=nodes.omnibox, picker=nodes["browse-engine"];
   nodes["url-wrap"].getBoundingClientRect=()=>({x:0,top:0,bottom:25,width:600,height:25});
   return {picker, pending, requests, input,
+    session(lang, flags) {
+      view.document.documentElement.lang = lang;
+      view.dispatchEvent({type:"rooted-native",detail:{type:"settingsChanged",search:"ddg",...flags}});
+      return nodes["browse-session"];
+    },
     update(){view.dispatchEvent({type:"rooted-native",detail:{type:"libraryChanged"}});},
     choose(model, index) {view.RootedOmnibox.nativeEvent({type:"omniboxChoose",model,index});},
     down(){input.dispatchEvent({type:"keydown",key:"ArrowDown",preventDefault(){}});},
@@ -148,6 +153,19 @@ function instantSearch(isPrivate) {
   assert.deepEqual(isolated.requests.pop(),action("ddg","newTab"));
 }
 console.log("PASS confirmed Enter/Alt+Enter, literal URL, rapid change, late replies and isolated engine");
+for (const [lang, saved, temporary, unavailable, privacy] of [
+  ["en-US", /last-tab action are saved locally/, /Session only/, /only to this session/, /not anonymous/],
+  ["ru-RU", /последней вкладки сохраняются/, /До закрытия/, /только в этом сеансе/, /не анонимно/]
+]) {
+  const normal = instantSearch(false), privateStrip = instantSearch(true);
+  const flags = {localProfile:true, localUiPrefs:true, privateWindow:false};
+  assert.match(normal.session(lang, flags).title, saved);
+  assert.match(normal.session(lang, {...flags,localUiPrefs:false}).title, unavailable);
+  assert.match(normal.session(lang, {...flags,localProfile:false}).textContent, temporary);
+  assert.match(privateStrip.session(lang, flags).textContent, privacy);
+  assert.doesNotMatch(privateStrip.session(lang, flags).title, saved);
+}
+console.log("PASS EN/RU strip distinguishes saved, temporary, unavailable and private UI preferences");
 
 // A delayed worker answer, a late source snapshot and a stale popup click
 // cannot reintroduce an entry removed by another window in this session.
@@ -680,7 +698,7 @@ console.log("PASS generated EN/RU menu actions, changing tab limits, private lab
 // transport connects two active documents and one separate private document;
 // the C++ test independently checks its allowed messages and profile codec.
 const makeSession = privateWindow => ({
-  data:{locale:"en-US",search:"ddg",showBar:"1",uiScale:"auto",lastTabClose:"confirm",privateWindow,localProfile:!privateWindow},
+  data:{locale:"en-US",search:"ddg",showBar:"1",uiScale:"auto",lastTabClose:"confirm",privateWindow,localProfile:!privateWindow,localUiPrefs:!privateWindow},
   peers:[], requests:[],
   broadcast(update) {
     Object.assign(this.data, update);
@@ -779,6 +797,19 @@ async function settingsView(session) {
   assert.deepEqual(ordinary.requests, [
     ["locale","ru-RU"], ["search","brave"], ["showBar","0"], ["search","bing"], ["showBar","1"]
   ]);
+  for (const hint of ["lastTabCloseHint","uiScaleHint"]) {
+    assert.match(b[hint].textContent,/Сохранится в профиле при выходе/);
+    assert.match(p[hint].textContent,/This session only/);
+    assert.doesNotMatch(p[hint].textContent,/Saved/);
+  }
+  ordinary.broadcast({localUiPrefs:false});
+  isolated.broadcast({localUiPrefs:true});
+  for (const hint of ["lastTabCloseHint","uiScaleHint"]) {
+    assert.match(a[hint].textContent,/настройки недоступны/);
+    assert.match(b[hint].textContent,/Только до закрытия браузера/);
+    assert.match(p[hint].textContent,/This session only/);
+  }
+  ordinary.broadcast({localUiPrefs:true});
   assert.match(b.lastTabCloseHint.textContent,/активной загрузке/);
   assert.match(p.lastTabCloseHint.textContent,/download in progress/);
   for (const mode of ["confirm","keep","close","confirm","keep"]) {

@@ -16,8 +16,12 @@ Changing the theme or accent with --local-profile can also save a separate
 plain-text appearance-v1.json alongside state.json. Older builds ignore it.
 An unreadable color file is preserved; the primary profile still works and
 color changes last for that session only. Private windows use temporary colors.
-Settings → Interface scale applies to the browser controls, not the zoom
-of websites. It resets on exit even when --local-profile is enabled.
+With --local-profile, changing the interface scale or the last-tab action
+can create ui-prefs-v1.json next to state.json. This plain-text file does
+not store site zoom. Older versions ignore it. A missing or invalid file
+defaults to system scale and Ask before closing. An invalid file is left
+intact and these changes apply only to the current session. Private windows
+use temporary settings and start at system scale with Ask selected.
 
 From this directory:
   python3 -I -B install.py verify       Check files and versions (Python 3.9+)
@@ -65,8 +69,13 @@ RU
 При ошибке чтения цветов этот файл не меняется. Основной профиль остаётся
 доступен, а выбор оформления действует только до выхода. В приватных окнах
 цвета всегда временные.
-«Настройки» → «Масштаб интерфейса» меняет размер элементов браузера,
-а не сайтов. После выхода масштаб сбрасывается даже с --local-profile.
+С --local-profile изменение масштаба интерфейса или правила последней
+вкладки может создать рядом с основным файлом незашифрованный ui-prefs-v1.json.
+Масштаб сайтов в него не записывается. Старые сборки его игнорируют.
+Если файл отсутствует или повреждён, действуют системный масштаб и вопрос
+перед закрытием. Повреждённый файл сохраняется как есть, а изменения
+действуют только до выхода. Приватное окно начинает с системного
+масштаба и подтверждения, настройки остаются в памяти.
 
 Проверка: python3 -I -B install.py verify
 Диагностика (не проверяет отрисовку): ./usr/bin/rooted-linux-pilot --check-host

@@ -43,6 +43,10 @@ std::optional<LastTab> DecodeLastTab(const std::string& value) {
   return std::nullopt;
 }
 
+const char* LastTabName(LastTab mode) {
+  return mode == LastTab::Keep ? "keep" : mode == LastTab::CloseWindow ? "close" : "confirm";
+}
+
 bool ValidSetting(Dict d, bool search_only) {
   if (!d || d->GetSize() != 3 || d->GetType("k") != VTYPE_STRING ||
       d->GetType("v") != VTYPE_STRING) return false;
@@ -878,6 +882,46 @@ std::optional<std::string> BrowseSession::EncodeProfile() const {
   return json;
 }
 
+bool BrowseSession::LoadUiPrefs(const std::string& json) {
+  // Called once after validating state.json and before showing any window.
+  // Decode both settings or neither: an unknown choice cannot opt into Close.
+  if (!local_profile_ || private_window_ || ui_prefs_attempted_ ||
+      ui_scale_ != "auto" || last_tab_close_ != LastTab::Confirm) return false;
+  ui_prefs_attempted_ = true;
+  // Empty denotes an absent file. ProfileStore rejects an actual empty file.
+  if (!json.empty()) {
+    if (json.size() > ProfileStore::kMaxUiPrefsBytes) return false;
+    CefString input(json);
+    if (input.ToString() != json || json.find('\0') != std::string::npos) return false;
+    const auto parsed = CefParseJSON(input, JSON_PARSER_RFC);
+    if (!parsed || parsed->GetType() != VTYPE_DICTIONARY) return false;
+    const auto d = parsed->GetDictionary();
+    if (d->GetSize() != 3 || Members(json, true) != 3 ||
+        d->GetType("schema") != VTYPE_INT || d->GetInt("schema") != 1 ||
+        d->GetType("uiScale") != VTYPE_STRING || d->GetType("lastTabClose") != VTYPE_STRING)
+      return false;
+    const auto scale = d->GetString("uiScale").ToString();
+    const auto last = DecodeLastTab(d->GetString("lastTabClose").ToString());
+    if (!UiScale::Valid(scale) || !last) return false;
+    ui_scale_ = scale == "100" ? "auto" : scale;
+    last_tab_close_ = *last;
+  }
+  initial_scale_ = ui_scale_;
+  initial_last_ = last_tab_close_;
+  return true;
+}
+
+std::optional<std::string> BrowseSession::EncodeUiPrefs() const {
+  if (!ui_prefs_changed() || !UiScale::Valid(ui_scale_)) return std::nullopt;
+  auto data = CefDictionaryValue::Create();
+  data->SetInt("schema", 1);
+  data->SetString("uiScale", ui_scale_);
+  data->SetString("lastTabClose", LastTabName(last_tab_close_));
+  auto json = Json(data);
+  if (json.empty() || json.size() > ProfileStore::kMaxUiPrefsBytes) return std::nullopt;
+  return json;
+}
+
 bool BrowseSession::LoadAppearance(const std::string& json) {
   if (!local_profile_ || private_window_ || local_appearance() || design_revision_ != 1 ||
       json.size() > ProfileStore::kMaxAppearanceBytes) return false;
@@ -1000,8 +1044,8 @@ std::string BrowseSession::Settings(bool event) const {
   out->SetString("search", engine_);
   out->SetString("showBar", show_bar_ ? "1" : "0");
   out->SetString("uiScale", ui_scale_);
-  out->SetString("lastTabClose", last_tab_close_ == LastTab::Keep ? "keep" :
-      last_tab_close_ == LastTab::CloseWindow ? "close" : "confirm");
+  out->SetString("lastTabClose", LastTabName(last_tab_close_));
+  out->SetBool("localUiPrefs", local_ui_prefs());
   out->SetBool("localProfile", local_profile_);
   out->SetBool("localAppearance", local_appearance());
   out->SetBool("privateWindow", private_window_);

@@ -48,19 +48,29 @@ timeout --kill-after=5s 210s "${x11[@]}" python3 -B "$here/test_browse_desktop.p
 # Dedicated temporary sessions. A generic browse pass is not evidence
 # that a specific scenario ran. Propagate timeout/error codes.
 marked_scenario() {
-    local duration=$1 flag=$2 expected=$3 result status
+    local duration=$1 flag=$2 expected=$3 result status marker
+    local -a options=("$flag") markers=("$expected")
+    if [[ $flag == --ui-prefs-profile ]]; then
+        options+=(--local-profile)
+        markers+=('ROOTED_PROFILE_PASS en-US save/reopen/no-autoload/reject-unsupported'
+                  'ROOTED_BROWSE_PASS en-US typed/redirect/back/forward/reload/tabs/isolated/exit')
+    fi
     result=$(timeout --kill-after=5s "$duration" "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
-        "$pilot" --locale=en-US "$flag") || {
+        "$pilot" --locale=en-US "${options[@]}") || {
         status=$?
         printf '%s\n' "$result"
         return "$status"
     }
     printf '%s\n' "$result"
-    if [[ $(grep -Fxc -- "$expected" <<<"$result") != 1 ]]; then
-        echo "Missing or duplicate $flag marker" >&2
-        return 1
-    fi
+    for marker in "${markers[@]}"; do
+        if [[ $(grep -Fxc -- "$marker" <<<"$result") != 1 ]]; then
+            echo "Missing or duplicate $flag marker: $marker" >&2
+            return 1
+        fi
+    done
 }
+echo "Native X11 local profile: restore UI scale and last-tab action, isolate private windows"
+marked_scenario 245s --ui-prefs-profile 'ROOTED_UI_PREFS_PASS en-US scale/last-tab/reopen/private'
 echo "Native X11 live data: shared bookmark changes across open windows"
 marked_scenario 175s --live-data 'ROOTED_LIVE_DATA_PASS en-US bookmarks/add/remove/two-windows/return'
 echo "Native X11 UI scale: two windows, independent page zoom and private isolation"

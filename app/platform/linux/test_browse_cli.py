@@ -25,7 +25,7 @@ def invoke(binary, *args, code, contains=b""):
 for option in ("--setup", "--tabs", "--print-setup", "--print-newtab", "--version",
                "--smoke-test", "--expect-dpr=1", "--locale=de-DE", "--ozone-platform=auto",
                "--browse=https://example.test/", "https://example.test/", "--page-error", "--confirm-close", "--confirm-wm-close",
-               "--last-tab-close", "--no-sandbox"):
+               "--last-tab-close", "--ui-prefs-profile", "--no-sandbox"):
     invoke(pilot, "--browse", option, code=2)
 
 for mode in ([], ["--tabs"], ["--smoke-test"], ["--setup"], ["--print-setup"],

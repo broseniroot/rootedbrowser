@@ -121,6 +121,13 @@ class BrowseSession {
     return local_appearance() && (theme_ != initial_theme_ || accent_ != initial_accent_);
   }
   std::optional<std::string> EncodeAppearance() const;
+  // A second, optional file. Never save over an unsupported or unread file.
+  bool LoadUiPrefs(const std::string& json);
+  bool local_ui_prefs() const { return local_profile_ && !private_window_ && !initial_scale_.empty(); }
+  bool ui_prefs_changed() const {
+    return local_ui_prefs() && (ui_scale_ != initial_scale_ || last_tab_close_ != initial_last_);
+  }
+  std::optional<std::string> EncodeUiPrefs() const;
   bool Visit(const std::string& url, const std::string& title, std::int64_t now);
   bool MayNotify(const BrowseSession& recipient, Surface page, LibraryChange change) const;
   bool Starred(const std::string& url) const;
@@ -139,8 +146,11 @@ class BrowseSession {
   int design_revision_ = 1;
   std::string locale_;
   std::string engine_ = "ddg";
-  std::string ui_scale_ = "auto";  // session only; not an OS or website zoom preference
-  LastTab last_tab_close_ = LastTab::Confirm;  // session only, including private windows
+  bool ui_prefs_attempted_ = false;
+  std::string initial_scale_;
+  LastTab initial_last_ = LastTab::Confirm;
+  std::string ui_scale_ = "auto";  // not an OS or website zoom preference
+  LastTab last_tab_close_ = LastTab::Confirm;
   bool show_bar_ = true;
   bool local_profile_ = false;
   bool private_window_ = false;

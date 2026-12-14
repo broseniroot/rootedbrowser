@@ -1,6 +1,7 @@
 // Use the actual CEF URL/JSON parsers and UI transport. No browser, display,
 // real user profile, HTTP listener or external connection is used by this test.
 #include "browse_policy.h"
+#include "browse_profile.h"
 #include "browse_downloads.h"
 #include "browse_close.h"
 #include "browse_error.h"
@@ -17,6 +18,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <sstream>
 #include <string>
 
 #include "include/cef_api_hash.h"
@@ -846,7 +848,7 @@ void Settings() {
   Ask(normal, S::Settings, search, true);
   Ask(normal, S::Settings, bar, true);
   const auto update = Parse(normal.Settings(true));
-  REQUIRE(update->GetSize() == 10 && update->GetString("type") == "settingsChanged");
+  REQUIRE(update->GetSize() == 11 && update->GetString("type") == "settingsChanged");
   REQUIRE(update->GetString("lastTabClose") == "confirm");
   REQUIRE(update->GetString("uiScale") == "auto");
   REQUIRE(update->GetString("locale") == "ru-RU" && update->GetString("search") == "brave");
@@ -954,6 +956,102 @@ std::string ProfileJson(const std::string& history, const std::string& bookmarks
       history + R"(],"bookmarks":[)" + bookmarks + "]}";
 }
 
+void UiPrefsFormat() {
+  const std::string profile = ProfileJson(R"({"u":"https://site.test/h","t":"History","at":55,"n":2})",
+                                          R"({"u":"https://site.test/b","t":"Starred"})");
+  const auto prefs = [](const std::string& scale, const std::string& mode) {
+    return R"({"schema":1,"uiScale":")" + scale + R"(","lastTabClose":")" + mode + R"("})";
+  };
+  const auto change = [](const std::string& key, const std::string& value) {
+    return R"({"cmd":"setSetting","k":")" + key + R"(","v":")" + value + R"("})";
+  };
+  const auto good = prefs("200", "close");
+  BrowseSession temporary("en-US");
+  REQUIRE(!temporary.LoadUiPrefs(good) && !temporary.LoadUiPrefs(""));
+  Ask(temporary, S::Settings, change("lastTabClose", "keep"), true);
+  REQUIRE(!temporary.local_ui_prefs() && !temporary.EncodeUiPrefs());
+  for (auto page : {S::Web, S::Chrome, S::NewTab, S::History, S::Bookmarks, S::Suggestions,
+                    S::Downloads, S::DownloadCard, S::MainMenu, S::Settings, S::Design,
+                    S::PageError, S::CloseConfirm}) {
+    REQUIRE(!BrowseCommand(page, R"({"cmd":"loadUiPrefs"})"));
+    REQUIRE(!BrowseCommand(page, R"({"cmd":"writeUiPrefs"})"));
+    REQUIRE(!BrowseCommand(page, change("localUiPrefs", "1")));
+    REQUIRE(!BrowseCommand(page, change("uiScale", "ui-prefs-v1.json")));
+  }
+  BrowseSession initial("en-US");
+  REQUIRE(initial.LoadProfile(profile, false));
+  const auto original = initial.EncodeProfile();
+  REQUIRE(original && !initial.local_ui_prefs());
+  REQUIRE(initial.LoadUiPrefs("") && initial.local_ui_prefs() && !initial.LoadUiPrefs(good));
+  REQUIRE(!initial.ui_prefs_changed() && !initial.EncodeUiPrefs());
+  Ask(initial, S::Settings, change("uiScale", "100"));
+  Ask(initial, S::Settings, change("lastTabClose", "keep"), true);
+  REQUIRE(initial.ui_prefs_changed() && initial.EncodeUiPrefs());
+  Ask(initial, S::Settings, change("lastTabClose", "confirm"), true);
+  REQUIRE(!initial.ui_prefs_changed() && !initial.EncodeUiPrefs());
+
+  for (const auto& scale : std::vector<std::string>{"auto", "80", "90", "100", "110", "125", "150", "175", "200"}) {
+    for (const auto& [name, mode] : std::vector<std::pair<std::string, LastTab>>{
+             {"confirm", LastTab::Confirm}, {"close", LastTab::CloseWindow}, {"keep", LastTab::Keep}}) {
+      BrowseSession loaded("ru-RU");
+      REQUIRE(loaded.LoadProfile(*original, false) && loaded.LoadAppearance(""));
+      auto raw = prefs(scale, name);
+      REQUIRE(loaded.LoadUiPrefs(raw) && loaded.local_ui_prefs() && !loaded.LoadUiPrefs(""));
+      const auto expected = scale == "100" ? "auto" : scale;
+      REQUIRE(loaded.ui_scale() == expected && loaded.last_tab_close() == mode);
+      const auto settings = Parse(loaded.Settings(true));
+      REQUIRE(settings->GetBool("localUiPrefs") && settings->GetString("lastTabClose") == name);
+      REQUIRE(!loaded.ui_prefs_changed() && !loaded.EncodeUiPrefs());
+      const auto isolated = loaded.NewPrivateSession();
+      REQUIRE(!isolated->local_ui_prefs() && !isolated->LoadUiPrefs(raw));
+      REQUIRE(!Parse(isolated->Settings())->GetBool("localUiPrefs"));
+      REQUIRE(isolated->ui_scale() == "auto" && isolated->last_tab_close() == LastTab::Confirm);
+      const auto next = name == "close" ? "keep" : "close";
+      Ask(loaded, S::Settings, change("lastTabClose", next), true);
+      const auto encoded = loaded.EncodeUiPrefs();
+      REQUIRE(encoded && encoded->size() <= ProfileStore::kMaxUiPrefsBytes);
+      const auto decoded = Parse(*encoded);
+      REQUIRE(decoded->GetSize() == 3 && decoded->GetInt("schema") == 1);
+      REQUIRE(decoded->GetString("uiScale") == expected && decoded->GetString("lastTabClose") == next);
+      REQUIRE(loaded.EncodeProfile() == original && !loaded.EncodeAppearance());
+      BrowseSession restarted("en-US");
+      REQUIRE(restarted.LoadProfile(*original, false) && restarted.LoadUiPrefs(*encoded));
+      REQUIRE(restarted.ui_scale() == expected && restarted.last_tab_close() == loaded.last_tab_close());
+      Ask(loaded, S::Settings, change("lastTabClose", name), true);
+      REQUIRE(!loaded.ui_prefs_changed() && !loaded.EncodeUiPrefs());
+    }
+  }
+  const std::vector<std::string> malformed{
+      " ", "[]", "null", "42", "{}", good + "{}", good + std::string(1, '\0'),
+      std::string(1, '\xff') + good, std::string(ProfileStore::kMaxUiPrefsBytes, ' ') + good,
+      prefs("101", "close"), prefs("", "close"), prefs("125", "unknown"), prefs("125", "Close"),
+      prefs("200", "close "), prefs("80", ""), prefs("80", R"(close\u0000x)"),
+      R"({"schema":2,"uiScale":"200","lastTabClose":"close"})",
+      R"({"schema":1.0,"uiScale":"200","lastTabClose":"close"})",
+      R"({"schema":1,"uiScale":100,"lastTabClose":"close"})",
+      R"({"schema":1,"uiScale":"200","lastTabClose":true})",
+      R"({"schema":1,"uiScale":"200","lastTabClose":null})",
+      R"({"schema":1,"uiScale":"200","lastTabClose":"close","extra":0})",
+      R"({"schema":1,"uiScale":"200","lastTabClose":"close","lastTabClose":"close"})",
+      R"({"schema":1,"uiScale":"200","lastTabClose":"keep","lastTab\u0043lose":"close"})",
+      R"({"schema":1,"uiScale":"80","uiScale":"200","lastTabClose":"close"})",
+      R"({"schema":2,"schema":1,"uiScale":"100","lastTabClose":"close"})",
+      R"({"schema":1,"uiScale":"200"})", R"({"schema":1,"lastTabClose":"keep"})",
+      R"({"schema":1,"theme":"light","accent":"ice"})", *original};
+  for (const auto& input : malformed) {
+    BrowseSession fallback("en-US");
+    REQUIRE(fallback.LoadProfile(*original, false));
+    REQUIRE(!fallback.LoadUiPrefs(input) && !fallback.LoadUiPrefs(good));
+    REQUIRE(!fallback.local_ui_prefs() && fallback.LoadAppearance(""));
+    REQUIRE(fallback.ui_scale() == "auto" && fallback.last_tab_close() == LastTab::Confirm);
+    REQUIRE(!Parse(fallback.Settings())->GetBool("localUiPrefs"));
+    Ask(fallback, S::Settings, change("lastTabClose", "close"), true);
+    Ask(fallback, S::Settings, change("uiScale", "150"), true);
+    REQUIRE(!fallback.ui_prefs_changed() && !fallback.EncodeUiPrefs());
+    REQUIRE(fallback.EncodeProfile() == original && fallback.local_appearance());
+  }
+}
+
 void AppearanceFormat() {
   const std::string normal = ProfileJson(R"({"u":"https://site.test/s","t":"Saved","at":42,"n":3})",
                                          R"({"u":"https://site.test/b","t":"Starred"})");
@@ -1041,6 +1139,132 @@ void AppearanceFormat() {
   refuse(good + '\0');
   refuse(good + std::string(ProfileStore::kMaxAppearanceBytes, ' '));
   refuse(good + std::string(1, static_cast<char>(0xff)));
+}
+
+void UiPrefsRoundTrip() {
+  namespace fs = std::filesystem;
+  char base[] = "/tmp/rooted-test-ui-XXXXXX";
+  REQUIRE(mkdtemp(base));
+  const fs::path path = fs::path(base) / "state";
+  REQUIRE(setenv("HOME", base, 1) == 0 && setenv("XDG_STATE_HOME", path.c_str(), 1) == 0);
+  const auto dir = path / "rooted-linux-pilot/profile-v1";
+  const auto file = dir / "ui-prefs-v1.json";
+  const auto colour_file = dir / "appearance-v1.json";
+  const std::string future = R"({"schema":2,"uiScale":"200","lastTabClose":"close"})";
+  std::string error, raw, colours, prefs, original, canonical, palette;
+  std::ostringstream errors;
+  const auto change = [](BrowseSession& session) {
+    Ask(session, S::Settings, R"({"cmd":"setSetting","k":"uiScale","v":"200"})", true);
+    Ask(session, S::Settings, R"({"cmd":"setSetting","k":"lastTabClose","v":"close"})", true);
+    Ask(session, S::Design, R"({"cmd":"appearanceSet","k":"accent","v":"ice"})", true);
+  };
+  {
+    auto store = ProfileStore::Open(error);
+    REQUIRE(store && store->Read(raw, error) && raw.empty());
+    BrowseSession first("en-US");
+    REQUIRE(first.LoadProfile(raw, false));
+    REQUIRE(store->ReadAppearance(colours, error) && colours.empty() && first.LoadAppearance(colours));
+    REQUIRE(store->ReadUiPrefs(prefs, error) && prefs.empty() && first.LoadUiPrefs(prefs));
+    first.Visit("https://site.test/history", "Test history", 101);
+    Ask(first, S::Chrome, R"({"cmd":"bookmarkToggle","url":"https://site.test/star","title":"Test"})", true);
+    original = *first.EncodeProfile();
+    REQUIRE(PendingProfile(first).Commit(*store, errors) && errors.str().empty());
+    REQUIRE(!fs::exists(file) && !fs::exists(colour_file));
+  }
+  {
+    auto store = ProfileStore::Open(error);
+    REQUIRE(store && store->Read(raw, error) && raw == original);
+    BrowseSession upgraded("ru-RU");
+    REQUIRE(upgraded.LoadProfile(raw, false));
+    REQUIRE(store->ReadUiPrefs(prefs, error) && prefs.empty() && upgraded.LoadUiPrefs(prefs));
+    REQUIRE(store->ReadAppearance(colours, error) && colours.empty() && upgraded.LoadAppearance(colours));
+    change(upgraded);
+    REQUIRE(upgraded.EncodeProfile() == original && upgraded.EncodeUiPrefs() && upgraded.EncodeAppearance());
+    canonical = *upgraded.EncodeUiPrefs();
+    palette = *upgraded.EncodeAppearance();
+    const PendingProfile pending(upgraded);
+    REQUIRE(!fs::exists(file) && !fs::exists(colour_file));
+    REQUIRE(pending.Commit(*store, errors) && errors.str().empty());
+    REQUIRE(fs::exists(file) && fs::exists(colour_file));
+  }
+  {
+    auto store = ProfileStore::Open(error);
+    REQUIRE(store && store->Read(raw, error) && raw == original);
+    BrowseSession reopened("en-US");
+    REQUIRE(reopened.LoadProfile(raw, false) && store->ReadAppearance(colours, error));
+    REQUIRE(colours == palette && reopened.LoadAppearance(colours) && reopened.accent() == "ice");
+    REQUIRE(store->ReadUiPrefs(prefs, error) && prefs == canonical && reopened.LoadUiPrefs(prefs));
+    REQUIRE(reopened.ui_scale() == "200" && reopened.last_tab_close() == LastTab::CloseWindow);
+    // Observe only this disposable file, after the normal session has loaded it.
+    const int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    const int watch = fd < 0 ? -1 : inotify_add_watch(fd, file.c_str(), IN_OPEN | IN_ACCESS | IN_MODIFY);
+    {
+      auto isolated = reopened.NewPrivateSession();
+      REQUIRE(isolated->ui_scale() == "auto" && isolated->last_tab_close() == LastTab::Confirm);
+      REQUIRE(!isolated->local_ui_prefs() && !isolated->local_profile());
+      change(*isolated);
+      REQUIRE(!isolated->EncodeUiPrefs() && !isolated->EncodeAppearance() && !isolated->EncodeProfile());
+    }
+    Ask(reopened, S::Settings, R"({"cmd":"setSetting","k":"uiScale","v":"90"})", true);
+    Ask(reopened, S::Settings, R"({"cmd":"setSetting","k":"uiScale","v":"200"})", true);
+    REQUIRE(!reopened.ui_prefs_changed() && !reopened.EncodeUiPrefs());
+    REQUIRE(PendingProfile(reopened).Commit(*store, errors) && errors.str().empty());
+    if (watch >= 0) {
+      char events[1024];
+      REQUIRE(read(fd, events, sizeof(events)) == -1 && errno == EAGAIN);
+      std::cout << "PASS private window and unchanged normal exit left the test UI file untouched\n";
+    } else {
+      std::cout << "SKIP UI inotify observation unavailable\n";
+    }
+    if (fd >= 0) close(fd);
+    REQUIRE(store->WriteUiPrefs(future, error));
+  }
+  {
+    auto store = ProfileStore::Open(error);
+    REQUIRE(store && store->Read(raw, error) && raw == original);
+    BrowseSession fallback("en-US");
+    REQUIRE(fallback.LoadProfile(raw, false) && store->ReadUiPrefs(prefs, error));
+    REQUIRE(prefs == future && !fallback.LoadUiPrefs(prefs) && !fallback.local_ui_prefs());
+    REQUIRE(fallback.ui_scale() == "auto" && fallback.last_tab_close() == LastTab::Confirm);
+    REQUIRE(store->ReadAppearance(colours, error) && colours == palette && fallback.LoadAppearance(colours));
+    Ask(fallback, S::Settings, R"({"cmd":"setSetting","k":"uiScale","v":"125"})", true);
+    Ask(fallback, S::Settings, R"({"cmd":"setSetting","k":"lastTabClose","v":"keep"})", true);
+    Ask(fallback, S::Design, R"({"cmd":"appearanceSet","k":"accent","v":"sand"})", true);
+    REQUIRE(!fallback.EncodeUiPrefs() && fallback.EncodeProfile() == original && fallback.EncodeAppearance());
+    palette = *fallback.EncodeAppearance();
+    REQUIRE(PendingProfile(fallback).Commit(*store, errors) && errors.str().empty());
+    REQUIRE(store->ReadUiPrefs(prefs, error) && prefs == future);
+    REQUIRE(store->ReadAppearance(colours, error) && colours == palette);
+  }
+  // Withhold exactly one successful read receipt. The matching Write operation
+  // must fail; only a failed primary write may suppress both optional writes.
+  for (int fail = 0; fail < 3; ++fail) {
+    const auto root = fs::path(base) / ("failure-" + std::to_string(fail));
+    REQUIRE(setenv("XDG_STATE_HOME", root.c_str(), 1) == 0);
+    auto store = ProfileStore::Open(error);
+    REQUIRE(store);
+    if (fail != 0) {
+      REQUIRE(store->Read(raw, error) && raw.empty());
+      if (fail != 1) REQUIRE(store->ReadAppearance(colours, error) && colours.empty());
+      if (fail != 2) REQUIRE(store->ReadUiPrefs(prefs, error) && prefs.empty());
+    }
+    BrowseSession both("en-US");
+    REQUIRE(both.LoadProfile("", false) && both.LoadAppearance("") && both.LoadUiPrefs(""));
+    change(both);
+    std::ostringstream diagnostic;
+    REQUIRE(!PendingProfile(both).Commit(*store, diagnostic));
+    const auto message = diagnostic.str();
+    REQUIRE((message.find("Cannot save local browser profile") != std::string::npos) == (fail == 0));
+    REQUIRE((message.find("cannot save appearance") != std::string::npos) == (fail == 1));
+    REQUIRE((message.find("cannot save UI preferences") != std::string::npos) == (fail == 2));
+    REQUIRE(store->Read(raw, error) && store->ReadUiPrefs(prefs, error) && store->ReadAppearance(colours, error));
+    REQUIRE(raw == (fail == 0 ? "" : *both.EncodeProfile()));
+    REQUIRE(prefs == (fail == 1 ? *both.EncodeUiPrefs() : ""));
+    REQUIRE(colours == (fail == 2 ? *both.EncodeAppearance() : ""));
+  }
+  std::error_code ec;
+  fs::remove_all(base, ec);
+  REQUIRE(!ec);
 }
 
 void AppearanceRoundTrip() {
@@ -1770,6 +1994,8 @@ int main(int argc, char** argv) {
   Session("ru-RU");
   ProfileFormat();
   ProfileRoundTrip();
+  UiPrefsFormat();
+  UiPrefsRoundTrip();
   AppearanceFormat();
   AppearanceRoundTrip();
   PrivateWindows("en-US");

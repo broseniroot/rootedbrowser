@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "../../src/version.h"
+#include "browse_profile.h"
 #include "browse_window.h"
 #include "offline_view.h"
 #include "pilot_route.h"
@@ -519,6 +520,11 @@ int main(int argc, char** argv) {
         !app->browse_session->LoadAppearance(appearance)) {
       std::cerr << "Saved appearance unavailable; using session-only colours, file left unchanged\n";
     }
+    std::string prefs;
+    if (!store->ReadUiPrefs(prefs, error) || !app->browse_session->LoadUiPrefs(prefs)) {
+      std::cerr << "Saved UI preferences unavailable; using session-only scale and last-tab setting, "
+                   "file left unchanged\n";
+    }
     if (locale != app->browse_session->locale()) {
       locale = app->browse_session->locale();
       if (!rooted::linux_pilot::PrepareBrowseFiles(raw_files, locale)) return 4;
@@ -526,7 +532,8 @@ int main(int argc, char** argv) {
     }
     raw_files.clear();
     std::cerr << "Local profile enabled: settings, history and bookmarks"
-              << (app->browse_session->local_appearance() ? ", theme and accent" : "") << '\n';
+              << (app->browse_session->local_appearance() ? ", theme and accent" : "")
+              << (app->browse_session->local_ui_prefs() ? ", UI scale and last-tab setting" : "") << '\n';
   }
   // Never give CEF the store path, even in explicit local profile mode.
   char profile[] = "/tmp/rooted-linux-pilot-XXXXXX";
@@ -553,24 +560,10 @@ int main(int argc, char** argv) {
     code = !opened || (smoke && !passed) ? 1 : 0;
     // The CEF JSON APIs are only used while CEF is still available. Commit
     // after orderly shutdown, and never overwrite state on an init/UI error.
-    std::optional<std::string> snapshot, colours;
-    const bool save_colours = store && !code && app->browse_session->appearance_changed();
-    if (store && !code) snapshot = app->browse_session->EncodeProfile();
-    if (save_colours) colours = app->browse_session->EncodeAppearance();
+    std::optional<rooted::linux_pilot::PendingProfile> pending;
+    if (store && !code) pending.emplace(*app->browse_session);
     CefShutdown();
-    if (store && !code) {
-      std::string reason = "could not encode bounded profile";
-      if (!snapshot || !store->Write(*snapshot, reason)) {
-        std::cerr << "Cannot save local browser profile: " << reason << '\n';
-        code = 5;
-      } else if (save_colours) {
-        reason = "could not encode the theme and accent";
-        if (!colours || !store->WriteAppearance(*colours, reason)) {
-          std::cerr << "Local profile saved, but cannot save appearance: " << reason << '\n';
-          code = 5;
-        }
-      }
-    }
+    if (pending && !pending->Commit(*store, std::cerr)) code = 5;
   } else {
     code = CefGetExitCode();
     if (!code) code = 1;

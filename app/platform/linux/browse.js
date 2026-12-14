@@ -302,11 +302,18 @@
       search.value = data.search;
       scale.value = data.uiScale;
       last.value = data.lastTabClose;
-      lastHint.textContent = tr(
-        "This session only. With a download in progress, closing the window requires confirmation. Keep leaves the source tab open.",
-        "Только до закрытия браузера. При активной загрузке ROOTED спросит перед закрытием окна. В режиме «Оставить» сохранится исходная вкладка.");
-      hint.textContent = tr("For this session only. Website zoom stays separate.",
-                            "Только до закрытия. Масштаб сайтов не меняется.");
+      let scope = tr("This session only.", "Только до закрытия браузера.");
+      if (data.localProfile === true && data.privateWindow === false) {
+        if (data.localUiPrefs === true)
+          scope = tr("Saved in this profile on exit.", "Сохранится в профиле при выходе.");
+        else if (data.localUiPrefs === false)
+          scope = tr("Saved preferences unavailable. This session only.",
+                     "Сохранённые настройки недоступны. Только до закрытия браузера.");
+      }
+      lastHint.textContent = scope + tr(
+        " With a download in progress, closing the window requires confirmation. Keep leaves the source tab open.",
+        " При активной загрузке ROOTED спросит перед закрытием окна. В режиме «Оставить» сохранится исходная вкладка.");
+      hint.textContent = scope + tr(" Website zoom stays separate.", " Масштаб сайтов не меняется.");
       bar.setAttribute("aria-checked", String(data.showBar === "1"));
       status.hidden = true;
       if (first) {
@@ -390,7 +397,7 @@
   const isPrivate = location.search === "?private=1";
   const session = document.createElement("span");
   session.id = "browse-session";
-  let savedProfile = false;
+  let savedProfile = false, savedUiPrefs = false;
   function labelSession() {
     if (isPrivate) {
       session.textContent = tr("In memory · not anonymous", "В памяти · не анонимно");
@@ -401,8 +408,11 @@
       if (badge) badge.title = session.title;
     } else if (savedProfile) {
       session.textContent = tr("Local profile", "Локальный профиль");
-      session.title = tr("History and bookmarks are saved locally on normal exit. UI scale is temporary.",
-                         "История и закладки сохраняются при штатном выходе. Масштаб интерфейса действует до закрытия.");
+      session.title = savedUiPrefs
+        ? tr("History, bookmarks, UI scale and the last-tab action are saved locally on normal exit.",
+             "История, закладки, масштаб интерфейса и действие для последней вкладки сохраняются при штатном выходе.")
+        : tr("History and bookmarks are saved on normal exit. UI scale and the last-tab action apply only to this session.",
+             "История и закладки сохраняются при штатном выходе. Масштаб интерфейса и действие для последней вкладки действуют только в этом сеансе.");
     } else {
       session.textContent = tr("Session only", "До закрытия");
       session.title = tr("History and bookmarks are kept until the last window closes.",
@@ -467,6 +477,7 @@
     selected = Object.hasOwn(core.engines, settings.search) ? settings.search : "";
     publishEngine();
     savedProfile = settings.localProfile === true;
+    savedUiPrefs = settings.localUiPrefs === true && settings.privateWindow === false;
     labelSession();
   }
   async function loadEngine() {

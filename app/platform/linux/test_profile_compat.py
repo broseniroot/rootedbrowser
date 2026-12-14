@@ -4,6 +4,7 @@ Compile the same fixture against each revision, including its own header.
 Pin its only state directory to a disposable location at compile time.
 """
 import argparse
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -22,11 +23,15 @@ int main() {
   std::string expected, next, data, error;
   if (!std::getline(std::cin, expected) || !std::getline(std::cin, next)) return 2;
   auto store = rooted::linux_pilot::ProfileStore::Open(error);
-  if (!store || !store->Read(data, error) || data != expected) return 3;
+  if (!store) return 10;
+  if (!store->Read(data, error) || data != expected) return 3;
 #ifdef CURRENT_STORE
-  if (!store->ReadAppearance(data, error)) return 4;
-  if (data.empty()) return store->WriteAppearance(next, error) ? 0 : 5;
-  return data == next ? 0 : 6;
+  std::string prefs;
+  if (!std::getline(std::cin, prefs) || !store->ReadAppearance(data, error)) return 4;
+  if (data.empty() ? !store->WriteAppearance(next, error) : data != next) return 5;
+  if (!store->ReadUiPrefs(data, error)) return 6;
+  if (data.empty()) return store->WriteUiPrefs(prefs, error) ? 0 : 8;
+  return data == prefs ? 0 : 9;
 #else
   return store->Write(next, error) ? 0 : 7;
 #endif
@@ -51,6 +56,7 @@ def fixture(work, previous):
     base = home / "state"
     state = base / "rooted-linux-pilot/profile-v1/state.json"
     colors = state.with_name("appearance-v1.json")
+    ui = state.with_name("ui-prefs-v1.json")
     env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(base))
     for name, source in (("previous", previous), ("current", HERE)):
         args = ["c++", "-std=c++17", "-O2", "-Wall", "-Werror",
@@ -60,9 +66,11 @@ def fixture(work, previous):
         subprocess.run([*args, source / "profile_store.cc", "-x", "c++", "-", "-o", work / name],
                        input=PROBE, text=True, cwd=work, check=True, env=env, timeout=60)
 
-    def use(binary, expected, value):
-        subprocess.run([work / binary], input=expected + "\n" + value + "\n", text=True,
-                       cwd=work, check=True, env=env, timeout=10)
+    def use(binary, expected, value, prefs="", *, locked=False):
+        result = subprocess.run([work / binary], input=expected + "\n" + value + "\n" + prefs + "\n",
+                                text=True, cwd=work, env=env, timeout=10)
+        require(result.returncode == (10 if locked else 0),
+                f"{binary} probe failed, locked={locked}, code={result.returncode}")
 
     sample = {"u": "https://example.test/page", "t": "Тест"}
     data = {"schema": 1, "locale": "ru-RU", "search": "bing", "showBar": True,
@@ -70,21 +78,35 @@ def fixture(work, previous):
     first = json.dumps(data, ensure_ascii=False)
     second = json.dumps({**data, "showBar": False}, ensure_ascii=False)
     theme = '{"schema":1,"theme":"light","accent":"lilac"}'
+    prefs = '{"schema":1,"uiScale":"125","lastTabClose":"keep"}'
     use("previous", "", first)
-    require(not colors.exists(), "Unexpected colors in the initial profile")
+    require(not colors.exists() and not ui.exists(), "Unexpected optional data in the initial profile")
     baseline = snapshot(state)
-    use("current", first, theme)
-    require(snapshot(state) == baseline, "Appearance changed v1 state")
+    use("current", first, theme, prefs)
+    require(snapshot(state) == baseline, "Optional data changed v1 state")
     style = snapshot(colors)
     require(style[-1] == theme.encode() and style[2] & 0o7777 == 0o600, "Incorrect color file")
+    settings = snapshot(ui)
+    require(settings[-1] == prefs.encode() and settings[2] & 0o7777 == 0o600, "Incorrect UI file")
+    # An old and a new browser process must respect the same profile lock.
+    fd = os.open(state.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        use("previous", first, second, locked=True)
+        use("current", first, theme, prefs, locked=True)
+        require((snapshot(state), snapshot(colors), snapshot(ui)) == (baseline, style, settings),
+                "Busy profile changed under another process's lock")
+    finally:
+        os.close(fd)
     use("previous", first, second)
-    require(snapshot(colors) == style, "Prior store changed the sidecar")
+    require(snapshot(colors) == style and snapshot(ui) == settings, "Prior store changed optional data")
     after = snapshot(state)
     require(after[-1] == second.encode(), "Prior store failed to update the v1 settings")
-    use("current", second, theme)
-    require(snapshot(state) == after and snapshot(colors) == style, "Reopen rewrote data")
-    print("PASS previous → current → previous → current: native XDG stores,"
-          " bookmarks, history, changed bar, unchanged colors; no browser")
+    use("current", second, theme, prefs)
+    require(snapshot(state) == after and snapshot(colors) == style and snapshot(ui) == settings,
+            "Reopen rewrote data")
+    print("PASS previous → current → previous → current: native XDG stores, shared lock,"
+          " bookmarks, history, changed bar, unchanged colors, scale and last-tab rule; no browser")
 
 
 if __name__ == "__main__":

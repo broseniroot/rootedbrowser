@@ -28,6 +28,7 @@ def exercise(current, previous, home):
     state = home / ".local/state"
     saved = state / NAME / "profile-v1/state.json"
     colors = saved.with_name("appearance-v1.json")
+    prefs = saved.with_name("ui-prefs-v1.json")
     cli = home / ".local/bin" / NAME
     menu = data / "applications" / DESKTOP
     managed = data / NAME / "current"
@@ -73,7 +74,8 @@ def exercise(current, previous, home):
     manage("install", previous)
     active(previous)
     older = managed.resolve()
-    require(not saved.exists() and not colors.exists(), "Installer touched profile on first use")
+    require(not saved.exists() and not colors.exists() and not prefs.exists(),
+            "Installer touched profile on first use")
     for directory in [state, state / NAME, saved.parent]:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     fake = {"schema": 1, "locale": "ru-RU", "search": "bing", "showBar": False,
@@ -90,14 +92,17 @@ def exercise(current, previous, home):
     original = record(saved)
     manage("install")
     active(current)
-    require(record(saved) == original and not colors.exists(), "Installer changed v1 state")
-    # Model a deliberate normal-session color choice. Never ask the installer
-    # to create, read, migrate or remove these two private application files.
+    require(record(saved) == original and not colors.exists() and not prefs.exists(),
+            "Installer changed v1 state or created optional settings")
+    # Simulate two optional settings chosen in the new version. The installer
+    # must leave all three private files alone, even when rolling back.
     colors.write_text('{"schema":1,"theme":"light","accent":"lilac"}', encoding="utf-8")
     colors.chmod(0o600)
+    prefs.write_text('{"schema":1,"uiScale":"125","lastTabClose":"keep"}', encoding="utf-8")
+    prefs.chmod(0o600)
 
     def snapshot():
-        return record(saved), record(colors)
+        return record(saved), record(colors), record(prefs)
 
     baseline = snapshot()
     require(b"--local-profile" in invoke(cli, "--help"), "Missing profile help")
@@ -145,7 +150,7 @@ def exercise(current, previous, home):
     require((current / native).is_file() and (previous / native).is_file(),
             "Uninstall affected an unpacked source archive")
     print("PASS real install/upgrade/reinstall, reject damaged rollback, rollback/reactivate,"
-          " unlink, EN/RU CLI, preview, confirmed uninstall and unchanged synthetic XDG profile + colors")
+          " unlink, EN/RU CLI, preview, confirmed uninstall and unchanged synthetic XDG profile + colors + UI prefs")
 
 
 def build_reference(source, cef, work):
