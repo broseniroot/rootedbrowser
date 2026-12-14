@@ -65,7 +65,7 @@ build\Release\rooted.exe                                # 4. запуск; ui\ �
 
 ## 4. Тесты
 
-Команды для Linux из корня проекта. Нужны Python 3.12, Node.js 22+, npm, g++, FFmpeg и ffprobe.
+Команды для Linux из корня проекта. Нужны Python 3.12, Node.js 22+, npm, g++, FFmpeg, ffprobe и заголовки libvpx и Opus (`libvpx-dev`, `libopus-dev` в Debian и Ubuntu).
 
 ```bash
 python -m pip install beautifulsoup4 pillow

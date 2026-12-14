@@ -107,7 +107,7 @@ Close any running copy before rebuilding. Optional components include the codec 
 
 ## Development and testing
 
-Run these commands from the root in Linux with Python 3.12, Node.js 22+, npm, g++, FFmpeg and ffprobe available. Use a Python virtual environment.
+Run these commands from the root in Linux with Python 3.12, Node.js 22+, npm, g++, FFmpeg and ffprobe available. Install the libvpx and Opus development packages for the local media tests (`libvpx-dev` and `libopus-dev` on Debian or Ubuntu). Use a Python virtual environment.
 
 ```bash
 python -m pip install beautifulsoup4 pillow
@@ -120,7 +120,7 @@ python app/tests/run_revision_checks.py --group offline
 python app/tests/run_revision_checks.py --group browser
 ```
 
-Reports go to `app/verification/`. The browser suite uses Chromium with simulated native services. Windows CI separately builds the browser, runs the Edge workspace test and tests installation and removal. Native input, scaling and animation quality also need [interactive checks](docs/feedback/8.9.10.19/NOTES.md).
+Reports go to `app/verification/`. The live Twitch check is opt-in and runs separately from the local media tests. The browser suite uses Chromium with simulated native services. Windows CI separately builds the browser, runs the Edge workspace test and tests installation and removal. Native input, scaling and animation quality also need [interactive checks](docs/feedback/8.9.10.19/NOTES.md).
 
 ## Project structure
 

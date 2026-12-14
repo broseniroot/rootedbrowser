@@ -22,6 +22,8 @@
 | Browser | 15 из 15 |
 | Подготовка файлов и правила Inno Setup | 19 из 19 и 22 из 22 |
 
+Для локальных проверок медиапотока и воспроизведения нужны `libvpx-dev` и `libopus-dev`. Linux CI проверяет, что обе проверки действительно выполнились. Отдельный сетевой сценарий `codec_twitch_live.mjs` запускается только вручную.
+
 [Список допустимых падений](../app/tests/known_failures.txt) пуст. Отчёты создаются в `app/verification/`. [Linux CI](../.github/workflows/checks.yml) использует Node.js 22. [Windows CI](../.github/workflows/installer.yml) отдельно проверяет сборку Release, интерфейс в Edge, установку, запуск установленного браузера с процессом рендеринга CEF и удаление. Итог каждого запуска и артефакты доступны в [Actions](https://github.com/broseniroot/rootedbrowser/actions).
 
 ## Что осталось проверить перед распространением

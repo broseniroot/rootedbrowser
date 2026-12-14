@@ -33,12 +33,11 @@ jobs:
         with:
           node-version: "22"
 
-      # ffmpeg/ffprobe: real-media checks of the codec core
-      # (app/tests/codec_core_offline.py; skipped when missing).
+      # The pipeline and Chromium shim tests also compile the VP9/Opus encoders.
       - name: Test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg libvpx-dev libopus-dev
           python -m pip install --quiet beautifulsoup4 pillow
           cd app/tests && npm ci --no-audit --no-fund
 
@@ -60,6 +59,16 @@ jobs:
         run: |
           cd app/tests && npx playwright install --with-deps chromium
           python run_revision_checks.py --group browser
+
+      - name: Verify local media coverage
+        run: |
+          for log in app/verification/{offline/codec_pipeline_offline.py,browser/codec_shim_browser.mjs}.log; do
+            test -s "$log"
+            if grep -q '^SKIP' "$log"; then
+              cat "$log"
+              exit 1
+            fi
+          done
 
       - name: Test logs
         if: always()
