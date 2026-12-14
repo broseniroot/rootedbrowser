@@ -1,0 +1,9 @@
+{
+  "settings.mcp.presetDescription.github": "Repositories, issues, pull requests and Actions.",
+  "settings.mcp.presetDescription.gmail": "Search and send email. Manage drafts and labels.",
+  "settings.mcp.presetDescription.mailru": "Search and send email. Manage drafts and folders.",
+  "settings.mcp.presetDescription.telegram": "Chats, files and reactions via your Telegram account.",
+  "settings.mcp.presetDescription.discord": "Channels, messages and roles via your Discord bot.",
+  "settings.mcp.presetDescription.steam": "Manage games, downloads, trades and the Market.",
+  "settings.mcp.presetDescription.zcode": "Ask the ZCode agent to write or fix code."
+}

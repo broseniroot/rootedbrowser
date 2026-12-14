@@ -5,7 +5,25 @@
   const R = window.RootedUI, design = window.RootedDesign, i18n = window.RootedI18n;
   const t = (key) => i18n.t("welcome." + key);
   let step = "loading", busy = false, original;
+  function sample() {
+    // Preview the choice without changing this document, sibling pages or
+    // the profile. The actual preference is saved only on Continue.
+    const locale = step === "language" ? form.elements.locale.value : i18n.locale;
+    const preview = $("welcomePreview");
+    preview.lang = locale;
+    for (const el of preview.querySelectorAll("[data-sample]"))
+      el.textContent = i18n.tFor(locale, "welcome.sample." + el.dataset.sample);
+    const now = new Date(), hour = now.getHours();
+    const period = hour >= 5 && hour < 12 ? "Morning" : hour >= 12 && hour < 18
+      ? "Afternoon" : hour >= 18 && hour < 23 ? "Evening" : "Night";
+    $("welcomeGreeting").textContent = i18n.tFor(locale, "common.good" + period) + ".";
+    $("welcomeDate").textContent = now.toLocaleDateString(locale,
+      { weekday:"long", month:"long", day:"numeric" }) + "  ·  " +
+      now.toLocaleTimeString(locale, { hour:"2-digit", minute:"2-digit" });
+  }
+  $("welcomeChoices").onchange = sample;
   function labels() {
+    sample();
     document.title = t("title");
     $("welcomeProgress").setAttribute("aria-label", t("progress"));
     for (const item of root.querySelectorAll("[data-stage]")) {
@@ -20,6 +38,7 @@
     if (!error.hidden) error.textContent = t(loading ? "loadError" : "error");
   }
   function show(next) {
+    root.toggleAttribute("data-back", step === "import" && next === "theme");
     step = root.dataset.step = next;
     error.hidden = $("welcomeRetry").hidden = true;
     $("welcomeProgress").hidden = next === "done" || next === "loading";
@@ -94,6 +113,17 @@
       show("language");
     } else if (step === "import") show("theme");
   };
+  // A fast save can finish between clicks of one double-click. The next
+  // action occupies the same spot; a repeated click must not confirm it.
+  form.addEventListener("click", event => {
+    if (event.detail > 1 && event.target.closest("button")) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+  form.addEventListener("keydown", event => {
+    if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+  });
   form.onsubmit = (event) => {
     event.preventDefault();
     if (step === "language") {

@@ -84,7 +84,7 @@ std::string EscapeJson(const std::string& s) {
 }
 
 std::string GetStr(const CefRefPtr<CefDictionaryValue>& dict, const char* key) {
-  return dict ? dict->GetString(key) : std::string();
+  return dict ? dict->GetString(key).ToString() : std::string();
 }
 
 // CEF stores JSON integers as VTYPE_INT (int32) and only falls back to

@@ -8,35 +8,88 @@
 </head>
 <body class="welcome-page" data-page="welcome">
   <main id="welcomeWizard" data-step="loading" aria-labelledby="welcomeTitle">
-    <header class="w-top">
-      <div class="brand"><span class="brand-word" translate="no">Rooted</span></div>
-      <ol id="welcomeProgress" hidden>
-        <li data-stage="language"></li><li data-stage="theme"></li><li data-stage="import"></li>
-      </ol>
-    </header>
     <form id="welcomeForm">
-      <h1 id="welcomeTitle" tabindex="-1"></h1>
-      <p id="welcomeHint"></p>
-      <fieldset id="welcomeChoices" class="w-options" aria-labelledby="welcomeTitle" aria-describedby="welcomeHint" hidden>
-        <label class="w-choice w-lang" translate="no"><input type="radio" value="en-US" name="locale" checked><span lang="en">English</span></label>
-        <label class="w-choice w-lang" translate="no"><input type="radio" value="ru-RU" name="locale"><span lang="ru">Русский</span></label>
-      </fieldset>
-      <fieldset id="welcomeThemes" class="w-options" aria-labelledby="welcomeTitle" aria-describedby="welcomeHint" hidden>
-        <label class="w-choice"><span class="w-mini w-dark" aria-hidden="true"></span><input type="radio" value="dark" name="theme"><span data-w="dark"></span></label>
-        <label class="w-choice"><span class="w-mini w-light" aria-hidden="true"></span><input type="radio" value="light" name="theme"><span data-w="light"></span></label>
-        <label class="w-choice"><span class="w-mini w-system" aria-hidden="true"></span><input type="radio" value="system" name="theme"><span data-w="system"></span></label>
-      </fieldset>
-      <p id="welcomeLater" data-w="later" hidden></p>
-      <p id="welcomeError" role="alert" hidden></p>
+      <header class="w-top">
+        <div class="brand"><span class="brand-word">Rooted</span></div>
+        <button type="button" class="quiet-button" id="welcomeBack" hidden><span data-icon="back"></span><span data-w="back"></span></button>
+        <ol id="welcomeProgress" hidden>
+          <li data-stage="language">1</li><li data-stage="theme">2</li><li data-stage="import">3</li>
+        </ol>
+      </header>
+      <div class="w-panel">
+        <h1 id="welcomeTitle" tabindex="-1"></h1>
+        <p id="welcomeHint"></p>
+        <fieldset id="welcomeChoices" class="w-options" aria-labelledby="welcomeTitle" aria-describedby="welcomeHint" hidden>
+          <label class="w-choice" translate="no"><span lang="en">English</span><input type="radio" value="en-US" name="locale" checked><span class="w-tick" aria-hidden="true" data-icon="check"></span></label>
+          <label class="w-choice" translate="no"><span lang="ru">Русский</span><input type="radio" value="ru-RU" name="locale"><span class="w-tick" aria-hidden="true" data-icon="check"></span></label>
+        </fieldset>
+        <fieldset id="welcomeThemes" class="w-options" aria-labelledby="welcomeTitle" aria-describedby="welcomeHint" hidden>
+          <label class="w-choice">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a9 9 0 1 1-10-10A8 8 0 0 0 21 13Z"/></svg>
+            <span data-w="dark"></span><input type="radio" value="dark" name="theme"><span class="w-tick" aria-hidden="true" data-icon="check"></span>
+          </label>
+          <label class="w-choice">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+            <span data-w="light"></span><input type="radio" value="light" name="theme"><span class="w-tick" aria-hidden="true" data-icon="check"></span>
+          </label>
+          <label class="w-choice">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></svg>
+            <span data-w="system"></span><input type="radio" value="system" name="theme"><span class="w-tick" aria-hidden="true" data-icon="check"></span>
+          </label>
+        </fieldset>
+        <p id="welcomeLater" data-w="later" hidden></p>
+        <p id="welcomeError" role="alert" hidden></p>
+      </div>
       <div class="w-actions">
-        <button type="button" class="quiet-button" id="welcomeBack" data-w="back" hidden></button>
-        <button type="button" class="button" id="welcomeSkip" data-w="skip" hidden></button>
-        <button type="button" class="button primary" id="welcomeImport" data-w="importButton" hidden></button>
-        <button type="submit" class="button primary" id="welcomeNext" data-w="next" hidden></button>
+        <button type="button" class="quiet-button" id="welcomeSkip" data-w="skip" hidden></button>
+        <button type="submit" class="button primary" id="welcomeNext" hidden><span data-w="next"></span><span data-icon="forward"></span></button>
+        <button type="button" class="button primary" id="welcomeImport" hidden><span data-w="importButton"></span><span data-icon="forward"></span></button>
         <button type="button" class="button primary" id="welcomeStart" data-w="start" hidden></button>
         <button type="button" class="button primary" id="welcomeRetry" data-w="retry" hidden></button>
       </div>
     </form>
+    <!-- No nested browser, profile data or external resources. This is a
+         presentation-only miniature of Rooted's own tab strip and new tab. -->
+    <div id="welcomePreview" aria-hidden="true" inert>
+      <div class="w-window">
+        <div class="w-tabs">
+          <span class="w-tab w-active"><span data-icon="newtab"></span><span data-sample="tab"></span><span data-icon="close"></span></span>
+          <span class="w-tab"><span data-icon="settings"></span><span data-sample="settings"></span><span data-icon="close"></span></span>
+          <span data-icon="plus"></span><i></i><span data-icon="menu"></span><span data-icon="minimize"></span><span data-icon="maximize"></span><span data-icon="close"></span>
+        </div>
+        <div class="w-toolbar">
+          <span data-icon="back"></span><span data-icon="forward"></span><span data-icon="reload"></span>
+          <span class="w-address" data-sample="address"></span>
+          <span data-icon="shield"></span><span data-icon="downloads"></span><b>AI</b>
+        </div>
+        <div class="w-bookmarks">
+          <span data-icon="bookmark"></span><span data-sample="reading"></span>
+          <span data-icon="file"></span><span data-sample="notes"></span>
+          <span data-icon="image"></span><span data-sample="photos"></span>
+        </div>
+        <div class="w-newtab">
+          <div class="w-masthead"><i></i><span data-icon="maximize"></span><span data-sample="focus"></span></div>
+          <div class="w-home">
+            <div id="welcomeDate"></div>
+            <div id="welcomeGreeting"></div>
+            <div class="w-search"><span data-icon="search"></span><span data-sample="search"></span><i></i><span data-icon="forward"></span></div>
+            <div class="w-row"><span data-sample="shortcuts"></span><i></i><span data-icon="plus"></span><span data-sample="add"></span></div>
+            <div class="w-links">
+              <div><span data-icon="bookmark"></span><span data-sample="reading"></span></div>
+              <div><span data-icon="file"></span><span data-sample="notes"></span></div>
+              <div><span data-icon="image"></span><span data-sample="photos"></span></div>
+              <div><span data-icon="globe"></span><span data-sample="travel"></span></div>
+            </div>
+          </div>
+          <div class="w-footer">
+            <span data-icon="history"></span><span data-sample="history"></span>
+            <span data-icon="bookmark"></span><span data-sample="bookmarks"></span>
+            <span data-icon="settings"></span><span data-sample="settings"></span>
+            <i></i><span data-icon="palette"></span><span data-sample="appearance"></span>
+          </div>
+        </div>
+      </div>
+    </div>
   </main>
   <!--ROOTED_WELCOME-->
 </body>

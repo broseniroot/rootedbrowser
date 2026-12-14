@@ -472,9 +472,17 @@ const complete=(extra={})=>Object.assign({completed:true,ok:true,partial:false,c
   click('importHtml');last().reject(new Error('HTML timeout'));await drain();
   assert(nodes.get('importStart').disabled);assert(!nodes.get('importStatus').hidden);
   click('importCancel');assert.equal(last().cmd,'importCancel');last().resolve({cancelRequested:true});await drain();
+  const issues=[{type:'bookmarks',code:'bookmarks_file_too_large'},
+                {type:'bookmarks',code:'unknown_bookmarks_issue_42'}];
   click('importStatus');last().resolve(complete({bookmarks:3,cookies:0,cookiesQueued:0,cookiesFlushed:false,
-    readErrors:1,ok:false,partial:true,errors:[{type:'bookmarks',code:'bookmarks_file_too_large'}]}));await drain();
-  assert(nodes.get('importResult').textContent.includes('bookmarks_file_too_large'));
+    readErrors:1,ok:false,partial:true,errors:issues}));await drain();
+  assert.deepEqual(issues.map(issue=>issue.code),['bookmarks_file_too_large','unknown_bookmarks_issue_42']);
+  const report=nodes.get('importResult').textContent;
+  assert.deepEqual(report.split('\n').slice(-2),[
+    'Импорт: Файл закладок слишком большой.',
+    'Импорт: Ошибка: unknown_bookmarks_issue_42'
+  ]);
+  assert(!report.includes('bookmarks_file_too_large'));
   assert(!nodes.get('importStart').disabled);
   console.log('IMPORT UI unit checks passed (stub DOM/bridge; no browser).');
 })().catch(error=>{console.error(error);process.exitCode=1});

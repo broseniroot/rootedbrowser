@@ -273,7 +273,7 @@
   "shields.rule.https": "HTTPS only",
   "shields.rule.params": "Remove tracking tags from links",
   "shields.rule.referrer": "Trim referrers",
-  "shields.rule.shields": "Shields enabled",
+  "shields.rule.shields": "Protection is on",
   "shields.rule.trackers": "Block trackers",
   "shields.siteScope": "For this site: ",
   "shields.skipped": ", skipped: {skipped}"

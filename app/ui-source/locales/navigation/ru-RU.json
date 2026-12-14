@@ -11,7 +11,7 @@
   "navigation.shieldDescription": "Реклама, трекеры и списки фильтров",
   "navigation.keyCombination": "Сочетание клавиш",
   "navigation.browserActions": "Действия браузера",
-  "navigation.shieldsEnabled": "Блокировщик включён",
+  "navigation.shieldsEnabled": "Защита включена",
   "navigation.blockerMaster": "Главный выключатель. Когда выключен, остальные правила не применяются.",
   "navigation.ads": "Блокировать рекламу",
   "navigation.adsDescription": "Рекламные сети и баннеры из списков ads.",

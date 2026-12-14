@@ -68,10 +68,15 @@
     if(waiting)waiting.add(d.id);
     else requestIcon(key,d.id,d.name||'');
   }
+  function actionError(text){
+    for(const key of ["downloads.missingOnDisk","downloads.controlUnavailable"])
+      if(window.RootedI18n?.sourceMatches?.(key,text))return tr(key,text);
+    return text;
+  }
   function button(label,run,kind='button',iconName=''){
     const b=document.createElement('button');b.type='button';b.className=kind;
     if(iconName){b.className='act';b.innerHTML=svg(iconName);b.setAttribute('aria-label',label);b.title=label;}else b.textContent=label;
-    b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{await run()}catch(e){R.toast(e.message)}finally{if(b.isConnected)b.disabled=false}};
+    b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{await run()}catch(e){R.toast(actionError(e.message))}finally{if(b.isConnected)b.disabled=false}};
     return b;
   }
   async function command(cmd,id,extra={}){return R.json({cmd,...(id?{id}:{}),...extra})}

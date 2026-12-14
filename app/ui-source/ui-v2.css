@@ -31,6 +31,7 @@ html[data-ui="v2"] .brand-text{display:flex;flex-direction:column;min-width:0}
 html[data-ui="v2"] .sidebar .brand-word{font-size:15px;line-height:20px;font-weight:600;letter-spacing:0}
 html[data-ui="v2"] .brand-version{margin:0;padding:0;border:0;color:var(--muted);font-size:13px;line-height:18px;font-weight:400;font-variant-numeric:tabular-nums}
 html[data-ui="v2"] .brand-version:before{content:"Версия "}
+html[data-ui="v2"]:lang(en) .brand-version:before{content:"Version "}
 html[data-ui="v2"] .nav-caption,html[data-ui="v2"] .sidebar-note{display:none}
 html[data-ui="v2"] .nav-list{margin-top:20px;gap:2px}
 html[data-ui="v2"] .nav-link{min-height:40px;padding:8px 12px;gap:12px;border-radius:8px;font-size:15px;line-height:22px;font-weight:500;color:var(--text-soft);transition:background-color var(--v2-fast) var(--v2-ease),color var(--v2-fast) var(--v2-ease)}

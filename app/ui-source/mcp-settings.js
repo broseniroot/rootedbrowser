@@ -15,6 +15,18 @@
   function say(text, error) { status.hidden = !text; status.textContent = text || ""; status.classList.toggle("error", !!error); }
   const statusLabels = () => ({ connected: [tr("settings.mcp.connected", "Подключён"), "on"], starting: [tr("settings.mcp.starting", "Запускается"), ""], stopped: [tr("settings.mcp.stopped", "Остановлен"), "error"], idle: [tr("settings.mcp.idle", "Не запущен"), ""] });
 
+  // Only match the built-in id and exact original description for translation.
+  // A tooltip also requires the original name. Never replace a custom name.
+  const presetNames = {
+    github: "GitHub", gmail: "Gmail", mailru: "Mail.ru", telegram: "Telegram",
+    discord: "Discord", steam: "Steam", zcode: "ZCode"
+  };
+  function builtinDescription(preset) {
+    if (typeof preset.id !== "string") return null;
+    const key = "settings.mcp.presetDescription." + preset.id;
+    return window.RootedI18n?.sourceMatches?.(key, preset.description) ? tr(key, preset.description) : null;
+  }
+
   async function refresh() {
     try { state = await call("mcpList"); render(); }
     catch (e) { say(e.message, true); }
@@ -68,7 +80,13 @@
     for (const p of state.presets || []) {
       const used = (state.servers || []).some((s) => s.preset === p.id);
       const b = el("button", "mcp-preset", ""); b.type = "button";
-      b.append(el("strong", "", p.name), el("small", "", used ? tr("settings.mcp.added", "Уже добавлен — изменить") : p.description || ""));
+      const description = used ? null : builtinDescription(p);
+      if (description && presetNames[p.id] === p.name) {
+        b.title = description;
+        b.dataset.focusKey = "preset:" + p.id;
+      }
+      const label = used ? tr("settings.mcp.added", "Уже добавлен — изменить") : description || p.description || "";
+      b.append(el("strong", "", p.name), el("small", "", label));
       b.onclick = () => openForm((state.servers || []).find((s) => s.preset === p.id) || { preset: p.id });
       presetItems.append(b);
     }

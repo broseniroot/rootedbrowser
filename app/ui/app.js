@@ -8,8 +8,22 @@ let renderedChips = new WeakMap();
 function scheduleRender() { if (!renderFrame) renderFrame = requestAnimationFrame(() => { renderFrame = 0; render(); }); }
 addEventListener("rooted-locale", () => {
   renderedChips = new WeakMap();
+  // Relabel controls in place: a focused bookmark must not be detached.
   const bar = $("bookmarksbar");
-  if (bar) delete bar.dataset.signature;
+  if (bar) {
+    const hint = bar.querySelector(".barhint");
+    if (hint) labelBookmarkHint(hint);
+    for (const chip of bar.querySelectorAll(".bm")) {
+      labelBookmarkRemove(chip.querySelector(".bm-x"), chip.querySelector(".bm-t").textContent);
+    }
+  }
+  labelWindowButton($("maxbtn"));
+  labelUnread();
+  const badge = $("private-badge");
+  if (badge) labelPrivateBadge(badge);
+  const zoom = $("zoom-indicator");
+  if (zoom && !zoom.hidden) labelZoom(zoom, parseInt(zoom.textContent, 10));
+  if (lastBadge) renderBadge(lastBadge);
   scheduleRender();
 });
 const cmd = (o) => window.RootedUI.send(o);
@@ -71,19 +85,27 @@ window.__rootedEvent = function (json) {
   } else if (ev.type === "winstate") {
     const m = $("maxbtn");
     window.RootedUI.buttonIcon(m, ev.maximized ? "restore" : "maximize");
-    m.title = ev.maximized ? (globalThis.RootedI18n?.t('index.restoreDown') ?? "Свернуть в окно") : (globalThis.RootedI18n?.t('index.maximize') ?? "Развернуть");
-    m.setAttribute("aria-label", m.title);
+    labelWindowButton(m);
   }
 };
 
 
+function labelWindowButton(m) {
+  if (!m) return;
+  m.title = m.dataset.icon === "restore" ? (globalThis.RootedI18n?.t('index.restoreDown') ?? "Свернуть в окно") : (globalThis.RootedI18n?.t('index.maximize') ?? "Развернуть");
+  m.setAttribute("aria-label", m.title);
+}
+
 let zoomIndicatorTimer = 0;
+function labelZoom(el, percent) {
+  el.title = globalThis.RootedI18n?.t("index.zoom",{percent}) ?? `Масштаб страницы: ${percent}%`;
+}
 function showZoomPercent(value) {
   const el = $("zoom-indicator"), percent = Math.max(10, Math.min(500, Math.round(Number(value) || 100)));
   if (!el) return;
   clearTimeout(zoomIndicatorTimer);
   el.textContent = `${percent}%`;
-  el.title = globalThis.RootedI18n?.t("index.zoom",{percent}) ?? `Масштаб страницы: ${percent}%`;
+  labelZoom(el, percent);
   el.hidden = false;
   el.classList.remove("zoom-pop");
   requestAnimationFrame(() => el.classList.add("zoom-pop"));
@@ -168,11 +190,13 @@ function render() {
   const el = $("tabs");
   const focusedElement = document.activeElement;
   const focusedTab = focusedElement?.closest(".tab")?.dataset.id;
-  const oldScroll=el.scrollLeft, oldScrollTop=el.scrollTop;
   const nodes = new Map([...el.children].map(node => [node.dataset.id, node]));
   const visible = state.tabs.filter(t => !t._closing && !closingTabIds.has(t.id));
   const nextOrder = visible.map(t => String(t.id)).join(',');
   const structureChanged = el.dataset.order !== nextOrder;
+  // Scroll writes force layout after selected-state changes. Only moving,
+  // inserting or removing chips can invalidate the saved strip offset.
+  const oldScroll = structureChanged ? [el.scrollLeft, el.scrollTop] : null;
   const motion = structureChanged && nodes.size > 0 && tabMotion();
   const before = new Map(motion ? [...nodes].map(([id, node]) => [id, node.getBoundingClientRect()]) : []);
   if (structureChanged) el.dataset.order = nextOrder;
@@ -314,9 +338,18 @@ function render() {
     }
   }
 
-  el.scrollLeft=oldScroll;
-  el.scrollTop=oldScrollTop;
-  window.__rootedSyncTabStrip?.();
+  if (oldScroll) [el.scrollLeft, el.scrollTop] = oldScroll;
+  // Vertical strips have no width-based compact mode or scroll arrows.
+  // Their layout/position/resize observers still handle geometry changes.
+  if (!verticalTabs()) window.__rootedSyncTabStrip?.();
+  // A tabs event can change selection without changing children or triggering
+  // layout observers. Only reveal on actual changes; respect manual scrolling
+  // on title refreshes and other identical snapshots.
+  if (previousActive !== state.active || previousCount !== state.tabs.length) {
+    previousActive = state.active;
+    previousCount = state.tabs.length;
+    scheduleTabReveal();
+  }
   if (focusedTab) {
     const target =
       [...el.children].find((x) => x.dataset.id === focusedTab) ||
@@ -324,15 +357,19 @@ function render() {
     const focusTarget = focusedElement?.isConnected && !focusedElement.hidden ? focusedElement : target;
     if (focusTarget && document.activeElement !== focusTarget) focusTarget.focus({ preventScroll: true });
   }
-  $("back").disabled = !active || !active.canBack;
-  $("forward").disabled = !active || !active.canForward;
+  const back = $("back"), forward = $("forward");
+  if (back.disabled !== !active?.canBack) back.disabled = !active?.canBack;
+  if (forward.disabled !== !active?.canForward) forward.disabled = !active?.canForward;
   renderSecurity(active);
   renderStar(active);
+  // Do not display the previous site's badge if the new reply takes a frame.
+  if (badgeRequest && !sameBadgeTarget(badgeOwner, active)) clearBadge();
   renderBar();
 
   const o = $("omnibox");
   if (document.activeElement !== o && active) {
-    o.value = active.url === "rooted://app/newtab.html" ? "" : prettyUrl(active.url);
+    const text = active.url === "rooted://app/newtab.html" ? "" : prettyUrl(active.url);
+    if (o.value !== text) o.value = text;
   }
 }
 
@@ -352,6 +389,13 @@ function toast(text) {
 }
 
 // Bookmarks bar under the omnibox; data rides in every tabs event.
+function labelBookmarkHint(hint) {
+  hint.textContent = (globalThis.RootedI18n?.t('index.useTheStarToBookmarkASite') ?? "★ — добавляйте сайты в закладки, они появятся здесь");
+}
+function labelBookmarkRemove(x, name) {
+  x.title = (globalThis.RootedI18n?.t('index.removeBookmark') ?? "Удалить закладку");
+  x.setAttribute("aria-label", (globalThis.RootedI18n?.t('index.removeBookmarkLabel') ?? "Удалить закладку: ") + name);
+}
 function renderBar() {
   const bar = $("bookmarksbar");
   if (!bar) return;
@@ -364,7 +408,7 @@ function renderBar() {
   if (!items.length) {
     const hint = document.createElement("span");
     hint.className = "barhint";
-    hint.textContent = (globalThis.RootedI18n?.t('index.useTheStarToBookmarkASite') ?? "★ — добавляйте сайты в закладки, они появятся здесь");
+    labelBookmarkHint(hint);
     bar.appendChild(hint);
     return;
   }
@@ -402,8 +446,7 @@ function renderBar() {
     x.type = "button";
     x.className = "bm-x";
     x.textContent = "×";
-    x.title = (globalThis.RootedI18n?.t('index.removeBookmark') ?? "Удалить закладку");
-    x.setAttribute("aria-label", (globalThis.RootedI18n?.t('index.removeBookmarkLabel') ?? "Удалить закладку: ") + (b.t || host));
+    labelBookmarkRemove(x, b.t || host);
     x.onclick = async (e) => {
       e.preventDefault(); e.stopPropagation(); if(x.disabled)return;
       x.disabled=true;
@@ -500,21 +543,31 @@ function lockSvg(open) {
   return svg;
 }
 
+// Only retain presentation state, not a reference to any tab snapshot.
+let lastConnection, connectionLocale;
 function renderSecurity(active) {
   const icon = $("security-icon");
   if (!icon) return;
   const url = (active && active.url) || "";
   const secure = url.startsWith("https://");
   const insecure = url.startsWith("http://");
-  icon.hidden = !secure && !insecure;
-  icon.classList.toggle("secure",secure);icon.classList.toggle("insecure",insecure);
+  const mode = secure ? "https" : insecure ? "http" : "hidden";
+  const locale = globalThis.RootedI18n?.locale;
+  if (lastConnection === mode && connectionLocale === locale) return;
+  if (lastConnection !== mode) {
+    icon.hidden = mode === "hidden";
+    icon.classList.toggle("secure", secure);
+    icon.classList.toggle("insecure", insecure);
+    if (icon.hidden) icon.replaceChildren();
+    else icon.replaceChildren(lockSvg(insecure));
+    lastConnection = mode;
+  }
+  connectionLocale = locale;
   icon.title = secure
     ? (globalThis.RootedI18n?.t('index.secureConnectionHttps') ?? "Защищённое соединение (HTTPS)")
     : insecure
       ? (globalThis.RootedI18n?.t('index.notSecureHttp') ?? "Соединение не защищено (HTTP)")
       : "";
-  icon.textContent = "";
-  if (!icon.hidden) icon.appendChild(lockSvg(insecure));
 }
 $("security-icon").onclick = () => {
   springPulse($("security-icon"));
@@ -527,14 +580,20 @@ $("security-icon").onclick = () => {
 
 // Bookmark star at the omnibox right edge; the tab's "star" flag comes in
 // the tabs event, so the glyph is always in sync with C++ after a toggle.
+let lastStar, starLocale;
 function renderStar(active) {
   const star = $("star");
   if (!star) return;
   const url = (active && active.url) || "";
   const bookmarkable = url && !url.startsWith("rooted://app/newtab");
-  star.hidden = !bookmarkable;
+  const mode = bookmarkable ? !!active.star : null;
+  const locale = globalThis.RootedI18n?.locale;
+  if (mode === lastStar && locale === starLocale) return;
+  lastStar = mode;
+  starLocale = locale;
+  if (star.hidden !== !bookmarkable) star.hidden = !bookmarkable;
   if (!bookmarkable) return;
-  window.RootedUI.buttonIcon(star, "star");
+  if (star.dataset.icon !== "star" || !star.firstElementChild) window.RootedUI.buttonIcon(star, "star");
   star.classList.toggle("on", !!active.star);
   star.title = active.star ? (globalThis.RootedI18n?.t('index.removeBookmarkLabelAction') ?? "Убрать из закладок") : (globalThis.RootedI18n?.t('index.bookmarkThisPage') ?? "В закладки");
   star.setAttribute("aria-label", star.title);
@@ -615,36 +674,58 @@ $("shieldsbtn").onclick = (e) => {
 $("shieldsbtn").onauxclick = (e) => {
   if (e && e.button === 1) { e.preventDefault(); openShieldsPage(); }
 };
-let shieldsBusy = false;
-async function refreshShields() {
+let badgeRequest = null, badgeOwner = null, lastBadge;
+function sameBadgeTarget(target, tab) {
+  return !!target && !!tab && target.id === tab.id && target.url === tab.url;
+}
+function clearBadge() {
+  badgeOwner = null;
+  renderBadge({count:0, off:false, host:""});
+}
+function renderBadge({count, off, host}) {
   const b = $("shieldsbtn");
-  if (!b || shieldsBusy) return;
+  if (!b) return;
+  const locale = globalThis.RootedI18n?.locale;
+  if (lastBadge && lastBadge.count === count && lastBadge.off === off &&
+      lastBadge.host === host && lastBadge.locale === locale) return;
+  lastBadge = {count, off, host, locale};
+  const text = count ? (count > 99 ? "99+" : String(count)) : "";
+  if (b.dataset.count !== text) b.dataset.count = text;
+  b.classList.toggle("off", off);
+  b.title = off
+    ? (globalThis.RootedI18n?.t('index.shieldsIsOffFor') ?? "Защита выключена для ") + (host || (globalThis.RootedI18n?.t('index.thisSite') ?? "этого сайта"))
+    : count ? (globalThis.RootedI18n?.t('index.blockedOnThisSite') ?? "Заблокировано на этом сайте: ") + count
+        : (globalThis.RootedI18n?.t('index.shieldsAdsAndTrackers') ?? "Блокировщик — реклама и трекеры");
+  b.setAttribute("aria-label", b.title);
+}
+async function refreshShields() {
+  if (!$("shieldsbtn")) return;
   const t = state.tabs.find((x) => x.id === state.active);
   const url = (t && t.url) || "";
-  const idle = () => {
-    b.dataset.count = "";
-    b.classList.remove("off");
-    b.title = (globalThis.RootedI18n?.t('index.shieldsAdsAndTrackers') ?? "Блокировщик — реклама и трекеры");
-    b.setAttribute("aria-label", b.title);
-  };
-  if (!/^https?:/i.test(url)) { idle(); return; }
-  shieldsBusy = true;
+  // Coalesce to one outstanding query. Once superseded, even a 1→2→1
+  // transition must not let the first answer become current again.
+  if (badgeRequest) {
+    if (!sameBadgeTarget(badgeRequest, t)) {
+      badgeRequest.superseded = true;
+      clearBadge();
+    }
+    return;
+  }
+  if (!/^https?:/i.test(url)) { clearBadge(); return; }
+  const request = badgeRequest = {id:t.id, url, superseded:false};
   try {
     const info = await window.RootedUI.json({cmd:"shieldsBadge", url});
-    // Бейдж показывает именно заблокированное (реклама + трекеры +
-    // телеметрия). total включает метки и HTTPS-апгрейды — это не блокировки.
-    const n = Number(info.blocked != null ? info.blocked : info.count) || 0;
-    b.dataset.count = n ? (n > 99 ? "99+" : String(n)) : "";
-    b.classList.toggle("off", info.shields === false);
-    b.title = info.shields === false
-      ? (globalThis.RootedI18n?.t('index.shieldsIsOffFor') ?? "Блокировщик выключен для ") + (info.host || (globalThis.RootedI18n?.t('index.thisSite') ?? "этого сайта"))
-      : n ? (globalThis.RootedI18n?.t('index.blockedOnThisSite') ?? "Заблокировано на этом сайте: ") + n
-          : (globalThis.RootedI18n?.t('index.shieldsAdsAndTrackers') ?? "Блокировщик — реклама и трекеры");
-    b.setAttribute("aria-label", b.title);
+    if (request.superseded || state.active !== request.id) return;
+    badgeOwner = request;
+    // total also includes tracking parameters and HTTPS upgrades, not blocks.
+    const count = Number(info.blocked != null ? info.blocked : info.count) || 0;
+    const off = info.shields === false;
+    renderBadge({count, off, host:off ? info.host || "" : ""});
   } catch (_) {
-    /* бейдж не критичен: тишина лучше шума в тулбаре */
+    if (!sameBadgeTarget(badgeOwner, t)) clearBadge();
   } finally {
-    shieldsBusy = false;
+    badgeRequest = null;
+    if (request.superseded || state.active !== request.id) refreshShields();
   }
 }
 setInterval(refreshShields, 4000);
@@ -655,7 +736,21 @@ addEventListener("rooted-native", (e) => {
 $("aibtn").onclick = () => cmd({cmd:"aiToggle",anchor:anchorOf("aibtn")});
 cmd({ cmd: "ready" });
 
-addEventListener("rooted-native",e=>{if(e.detail?.type!=="aiUnread")return;const b=document.getElementById("aibtn");if(!b)return;const n=Number(e.detail.count)||0;b.dataset.unread=n?String(n):"";b.setAttribute("aria-label",n?(globalThis.RootedI18n?.t('index.newAiReplies') ?? "ИИ: новых ответов ")+n:(globalThis.RootedI18n?.t('index.aiAssistant') ?? "ИИ-помощник"));b.title=n?(globalThis.RootedI18n?.t('index.newReplies') ?? "Новых ответов: ")+n:(globalThis.RootedI18n?.t('index.aiAssistantCtrlShiftA') ?? "ИИ-помощник (Ctrl+Shift+A)");});
+function labelUnread() {
+  const b = $("aibtn");
+  if (!b || b.dataset.unread === undefined) return;
+  const n = Number(b.dataset.unread);
+  b.setAttribute("aria-label",n?(globalThis.RootedI18n?.t('index.newAiReplies') ?? "ИИ: новых ответов ")+n:(globalThis.RootedI18n?.t('index.aiAssistant') ?? "ИИ-помощник"));
+  b.title = n?(globalThis.RootedI18n?.t('index.newReplies') ?? "Новых ответов: ")+n:(globalThis.RootedI18n?.t('index.aiAssistantCtrlShiftA') ?? "ИИ-помощник (Ctrl+Shift+A)");
+}
+addEventListener("rooted-native",e=>{
+  if (e.detail?.type !== "aiUnread") return;
+  const b = $("aibtn");
+  if (!b) return;
+  const n = Number(e.detail.count) || 0;
+  b.dataset.unread = n ? String(n) : "";
+  labelUnread();
+});
 
 // Variant B — spring. Native strip geometry remains unchanged.
 function springPulse(node,cls="spring-pop"){
@@ -668,28 +763,49 @@ for(const id of ["back","forward"]){const button=$(id);const echo=document.creat
 // V6.1: keep the selected tab visible; wheel and buttons reach overflow tabs.
 const tabViewport=$('tabs');
 const tabBefore=document.createElement('button'),tabAfter=document.createElement('button');
-for(const [b,label,sign] of [[tabBefore,(globalThis.RootedI18n?.t('index.previousTabs') ?? "Предыдущие вкладки"),-1],[tabAfter,(globalThis.RootedI18n?.t('index.nextTabs') ?? "Следующие вкладки"),1]]){
- b.type='button';b.className='tabs-scroll';b.textContent=sign<0?'‹':'›';b.setAttribute('aria-label',label);b.title=label;b.hidden=true;
+function labelTabArrows() {
+  tabBefore.title = globalThis.RootedI18n?.t("index.previousTabs") ?? "Предыдущие вкладки";
+  tabAfter.title = globalThis.RootedI18n?.t("index.nextTabs") ?? "Следующие вкладки";
+  for (const control of [tabBefore, tabAfter]) control.setAttribute("aria-label", control.title);
+}
+labelTabArrows();
+addEventListener("rooted-locale", labelTabArrows);
+for(const [b,sign] of [[tabBefore,-1],[tabAfter,1]]){
+ b.type='button';b.className='tabs-scroll';b.textContent=sign<0?'‹':'›';b.hidden=true;
  b.onclick=()=>tabViewport.scrollBy({left:sign*Math.max(120,tabViewport.clientWidth*.7),behavior:tabMotion()?'smooth':'instant'});
 }
 tabViewport.before(tabBefore);tabViewport.after(tabAfter);
-let tabsFrame=0,previousActive,previousCount,tabsReveal=false;
+let tabsFrame=0, previousActive, previousCount, revealFrame=0;
+function scheduleTabReveal() {
+  if (revealFrame) return;
+  revealFrame = requestAnimationFrame(() => {
+    revealFrame = 0;
+    // A newer snapshot may already have arrived but not rendered. Do not
+    // scroll back to an obsolete selection before that render runs.
+    if (previousActive === state.active && previousCount === state.tabs.length) revealActiveTab();
+  });
+}
 function verticalTabs(){const value=document.documentElement.dataset.rootedTabs;return value==="left"||value==="right";}
-function syncTabStrip(arrowsOnly){
- if(arrowsOnly!==true)tabsReveal=true;
+function syncTabStrip(){
  cancelAnimationFrame(tabsFrame);tabsFrame=requestAnimationFrame(()=>{
   const vertical=verticalTabs();
-  if(vertical){tabBefore.hidden=tabAfter.hidden=true;for(const tab of tabViewport.children)tab.classList.toggle('compact',false);}
+  if(vertical){
+   if (!tabBefore.hidden) tabBefore.hidden=true;
+   if (!tabAfter.hidden) tabAfter.hidden=true;
+   for(const tab of tabViewport.children)tab.classList.toggle('compact',false);
+  }
   else{
    // Real overflow, not a tab-count estimate: the count also included tabs
    // still closing, so one remaining tab could keep the arrows. With arrows
    // shown, keep them unless the tabs fit into the space the arrows take.
    const overflow=tabViewport.scrollWidth-tabViewport.clientWidth,needed=tabViewport.children.length>1&&overflow>(tabBefore.hidden?1:48);
-   tabBefore.hidden=tabAfter.hidden=!needed;for(const tab of tabViewport.children)tab.classList.toggle('compact',tab.getBoundingClientRect().width<76);
-   tabBefore.disabled=tabViewport.scrollLeft<2;tabAfter.disabled=tabViewport.scrollLeft+tabViewport.clientWidth>=tabViewport.scrollWidth-2;
+   if (tabBefore.hidden !== !needed) tabBefore.hidden=!needed;
+   if (tabAfter.hidden !== !needed) tabAfter.hidden=!needed;
+   for(const tab of tabViewport.children)tab.classList.toggle('compact',tab.getBoundingClientRect().width<76);
+   const start=tabViewport.scrollLeft<2, end=tabViewport.scrollLeft+tabViewport.clientWidth>=tabViewport.scrollWidth-2;
+   if (tabBefore.disabled !== start) tabBefore.disabled=start;
+   if (tabAfter.disabled !== end) tabAfter.disabled=end;
   }
-  const reveal=tabsReveal;tabsReveal=false;
-  if(reveal&&!dragCtx&&(previousActive!==state.active||previousCount!==state.tabs.length)){previousActive=state.active;previousCount=state.tabs.length;revealActiveTab();}
  });
 }
 function revealActiveTab(){if(dragCtx)return;const tab=tabViewport.querySelector('.tab.active');if(!tab)return;const a=tab.getBoundingClientRect(),b=tabViewport.getBoundingClientRect();if(verticalTabs()){if(a.top<b.top)tabViewport.scrollTop-=b.top-a.top;else if(a.bottom>b.bottom)tabViewport.scrollTop+=a.bottom-b.bottom;}else{if(a.left<b.left)tabViewport.scrollLeft-=b.left-a.left;else if(a.right>b.right)tabViewport.scrollLeft+=a.right-b.right;}}
@@ -697,16 +813,16 @@ tabViewport.addEventListener('wheel',e=>{if(e.ctrlKey)return;if(verticalTabs()){
 // Bookmarks bar: the mouse wheel scrolls it sideways while hovered (no drag needed).
 (()=>{const bar=$("bookmarksbar");if(!bar)return;bar.addEventListener('wheel',e=>{if(e.ctrlKey||bar.scrollWidth<=bar.clientWidth+1)return;const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;if(!d)return;e.preventDefault();bar.scrollLeft+=e.deltaMode===1?d*32:d;},{passive:false});})();
 tabViewport.addEventListener('scroll',syncTabStrip,{passive:true});
-window.__rootedSyncTabStrip=()=>syncTabStrip(true);  // after render: arrows only
+window.__rootedSyncTabStrip=()=>syncTabStrip();  // after render: arrows only
 // Tab context menu: the native side builds it (context_menu.cc) for the tab
 // reported here on the right-button press; elsewhere in the chrome there is no
 // page menu (Back / Print / View source), text fields keep Cut / Copy / Paste.
 document.addEventListener('pointerdown',e=>{if(e.button!==2)return;const tab=e.target.closest?.('#tabs .tab');cmd({cmd:'tabContextTarget',id:tab?+tab.dataset.id:0});},true);
 document.addEventListener('contextmenu',e=>{const tab=e.target.closest?.('#tabs .tab');if(tab){if(e.button!==2)cmd({cmd:'tabContextTarget',id:+tab.dataset.id});return;}if(!e.target.closest?.('input,textarea,[contenteditable="true"]'))e.preventDefault();},true);
-new ResizeObserver(()=>{syncTabStrip();requestAnimationFrame(revealActiveTab);}).observe(tabViewport);
+new ResizeObserver(()=>{syncTabStrip();scheduleTabReveal();}).observe(tabViewport);
 new MutationObserver(syncTabStrip).observe(tabViewport,{childList:true});
-new MutationObserver(()=>{syncTabStrip();requestAnimationFrame(revealActiveTab)}).observe(document.documentElement,{attributes:true,attributeFilter:['data-rooted-tabs','style']});
-addEventListener('resize',()=>{syncTabStrip();requestAnimationFrame(revealActiveTab)},{passive:true});
+new MutationObserver(()=>{syncTabStrip();scheduleTabReveal()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-rooted-tabs','style']});
+addEventListener('resize',()=>{syncTabStrip();scheduleTabReveal()},{passive:true});
 syncTabStrip();
 
 // Stable viewport capture survives native state updates and DOM reordering.
@@ -796,6 +912,10 @@ addEventListener('blur',()=>{if(dragCtx&&!dragCtx.native)finishTabGesture(true);
 // Private window (shell.cc SetIncognito → index.html?private=1): a clear,
 // persistent marker next to the address bar; nothing from this window is
 // written to history, session or the jump list.
+function labelPrivateBadge(badge) {
+  badge.title = (globalThis.RootedI18n?.t('index.privateWindowHistoryCookiesAndCacheAre') ?? "Приватное окно: история, cookies и кэш не сохраняются после закрытия");
+  badge.querySelector('span').textContent = (globalThis.RootedI18n?.t('index.private') ?? "Приватно");
+}
 if (new URLSearchParams(location.search).get("private") === "1") {
   document.documentElement.dataset.private = "1";
   const mark = () => {
@@ -803,9 +923,8 @@ if (new URLSearchParams(location.search).get("private") === "1") {
     if (!wrap || document.getElementById("private-badge")) return;
     const badge = document.createElement("span");
     badge.id = "private-badge";
-    badge.title = (globalThis.RootedI18n?.t('index.privateWindowHistoryCookiesAndCacheAre') ?? "Приватное окно: история, cookies и кэш не сохраняются после закрытия");
     badge.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><path d="m4 4 16 16"/></svg><span></span>';
-    badge.querySelector('span').textContent = (globalThis.RootedI18n?.t('index.private') ?? "Приватно");
+    labelPrivateBadge(badge);
     wrap.parentNode.insertBefore(badge, wrap);
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", mark, { once: true });

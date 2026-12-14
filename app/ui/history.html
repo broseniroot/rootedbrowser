@@ -20,10 +20,23 @@
   root.lang = root.dataset.locale = locale;
   const bindings = [];
   const token = /\{([A-Za-z][\w]*)\}/g;
+  // Read a different catalog without committing a preference or signalling
+  // a locale change (setup previews). Keep the common t() path unchanged.
+  function tFor(lang, key, params = {}) {
+    if (!supported(lang)) throw new RangeError("Unsupported locale");
+    return translate(lang, key, params);
+  }
   function t(key, params = {}) {
-    const entry = messages[locale][key];
+    return translate(locale, key, params);
+  }
+  function translate(lang, key, params) {
+    const entry = messages[lang][key];
     if (entry === undefined) return '[' + key + ']';
-    const value = typeof entry === "string" ? entry : entry[(plural ??= new Intl.PluralRules(locale)).select(params.count)] ?? entry.other;
+    let value = entry;
+    if (typeof entry !== "string") {
+      const rules = lang === locale ? (plural ??= new Intl.PluralRules(locale)) : new Intl.PluralRules(lang);
+      value = entry[rules.select(params.count)] ?? entry.other;
+    }
     return value.replace(token, (placeholder, name) =>
       Object.hasOwn(params, name) ? String(params[name]) : placeholder);
   }
@@ -71,7 +84,7 @@
     refresh();
     dispatchEvent(new CustomEvent("rooted-locale",{detail:{locale}}));
   }
-  window.RootedI18n = Object.freeze({get locale(){return locale;},t,setLocale,mount,
+  window.RootedI18n = Object.freeze({get locale(){return locale;},t,tFor,setLocale,mount,
     sourceMatches(key,value){return Object.hasOwn(messages["ru-RU"],key) && messages["ru-RU"][key] === value;}});
   addEventListener("rooted-native",({detail})=>{
     if (detail?.type === "settingsChanged" && supported(detail.locale)) setLocale(detail.locale);

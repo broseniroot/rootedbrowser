@@ -1,0 +1,10 @@
+{
+  "ai.view.css.attach": "Прикрепить",
+  "ai.view.css.attachLabel": "Прикрепить контекст или файл",
+  "ai.view.css.voice": "Голосовое",
+  "ai.view.css.access": "Доступ",
+  "ai.view.css.reply": "Нужен ответ",
+  "ai.view.css.choose": "▼  выбрать · Enter — ответить",
+  "ai.view.css.open": "▲ ▼  выбрать   ↵  открыть",
+  "ai.view.css.all": " · все"
+}

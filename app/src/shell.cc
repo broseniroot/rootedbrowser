@@ -4,6 +4,7 @@
 #include "shell.h"
 #include "installer_integration.h"
 #include "ui_profile.h"
+#include "browser_labels.h"
 void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "automation.h"
 #include "desktop_services.h"
@@ -649,7 +650,7 @@ void RootedShell::PushDownloadEvent(const std::string& json) {
   auto data=value&&value->GetType()==VTYPE_DICTIONARY?value->GetDictionary():nullptr;
   const int active=ActiveDownloads();  // process-wide registry, interrupted rows excluded
   if(data)data->SetInt("active",active);
-  const std::string eventJson=data?CefWriteJSON(value,JSON_WRITER_DEFAULT):json;
+  const std::string eventJson=data?CefWriteJSON(value,JSON_WRITER_DEFAULT).ToString():json;
   for(const auto& [hwnd,shell]:g_shells){
     if(!shell||shell->closing_)continue;
     shell->PushEvent(eventJson);shell->PushEventTo(shell->downloads_browser_,eventJson);
@@ -864,12 +865,12 @@ class AiMediaFetchClient : public CefURLRequestClient {
     if (!cb_) return;
     auto cb = cb_;
     cb_ = nullptr;
-    if (too_large_) { cb->Failure(413, "Медиа больше 16 МБ"); return; }
+    if (too_large_) { cb->Failure(413, BrowserLabels()("The media file exceeds 16 MB.", "Медиа больше 16 МБ")); return; }
     CefRefPtr<CefResponse> response = request->GetResponse();
     if (request->GetRequestStatus() != UR_SUCCESS || !response) {
       cb->Failure(502, request->GetRequestStatus() == UR_CANCELED
-                           ? "Медиа не загрузилось за 20 секунд"
-                           : "Не удалось загрузить медиа");
+                           ? BrowserLabels()("The media did not load within 20 seconds.", "Медиа не загрузилось за 20 секунд")
+                           : BrowserLabels()("Could not load the media.", "Не удалось загрузить медиа"));
       return;
     }
     const int status = response->GetStatus();
@@ -879,13 +880,13 @@ class AiMediaFetchClient : public CefURLRequestClient {
       cb->Success(Json(d));
       return;
     }
-    if (status != 200) { cb->Failure(502, "Сервер ответил " + std::to_string(status)); return; }
+    if (status != 200) { cb->Failure(502, BrowserLabels()("Server response: ", "Сервер ответил ") + std::to_string(status)); return; }
     const std::string mime = AiMediaMime(response->GetMimeType().ToString());
     if (mime.empty()) {
-      cb->Failure(415, "Тип не поддерживается: " + response->GetMimeType().ToString());
+      cb->Failure(415, BrowserLabels()("Unsupported type: ", "Тип не поддерживается: ") + response->GetMimeType().ToString());
       return;
     }
-    if (body_.empty()) { cb->Failure(502, "Пустой ответ"); return; }
+    if (body_.empty()) { cb->Failure(502, BrowserLabels()("Empty response.", "Пустой ответ")); return; }
     auto d = CefDictionaryValue::Create();
     d->SetString("mime", mime);
     d->SetInt("bytes", static_cast<int>(body_.size()));
@@ -919,7 +920,7 @@ class AiMediaFetchClient : public CefURLRequestClient {
 void AiMediaFetch(const std::string& url,
                   CefRefPtr<CefMessageRouterBrowserSide::Callback> callback) {
   if (url.size() > 4096 || !AiMediaHostAllowed(url)) {
-    callback->Failure(-2, "Нужна публичная https-ссылка на медиа");
+    callback->Failure(-2, BrowserLabels()("Enter a public HTTPS link to the media.", "Нужна публичная https-ссылка на медиа"));
     return;
   }
   auto request = CefRequest::Create();
@@ -930,7 +931,7 @@ void AiMediaFetch(const std::string& url,
                     UR_FLAG_NO_RETRY_ON_5XX);
   CefRefPtr<CefURLRequest> live =
       CefURLRequest::Create(request, new AiMediaFetchClient(callback), nullptr);
-  if (!live) { callback->Failure(502, "Не удалось начать загрузку"); return; }
+  if (!live) { callback->Failure(502, BrowserLabels()("Could not start the download.", "Не удалось начать загрузку")); return; }
   CefPostDelayedTask(TID_UI, base::BindOnce([](CefRefPtr<CefURLRequest> r) {
     if (r && r->GetRequestStatus() == UR_IO_PENDING) r->Cancel();
   }, live), 20000);
@@ -1288,7 +1289,7 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
     }
     callback->Success(profiles);return true;
   } else if (cmd == "appearanceSet") {
-    if(!RootedStorage::SetAppearance(dict->GetString("theme"),dict->GetString("accent"))){callback->Failure(-2,"Некорректное оформление");return true;}
+    if(!RootedStorage::SetAppearance(dict->GetString("theme"),dict->GetString("accent"))){callback->Failure(-2,BrowserLabels()("Invalid appearance settings.", "Некорректное оформление"));return true;}
     shell_->SettingsChanged();callback->Success("{}");return true;
   } else if (cmd == "settingsData") {
     callback->Success(RootedStorage::SettingsJson());
@@ -3522,7 +3523,11 @@ void RootedShell::ReinjectModuleObservers(){
 void RootedShell::SettingsChanged(){
   const std::string e=std::string("{\"type\":\"settingsChanged\",\"locale\":\"")+RootedUi().locale()+"\",\"design\":"+RootedDesignJson()+",\"moduleDesignOverrides\":"+RootedModuleV2DesignJson()+"}";
   RootedModuleV2SystemChanged();  // system.watch subscribers
-  for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;RootedRefreshTaskbarIcon(s->main_window_);s->SendTabsState();s->PushEventTo(s->ui_browser_,e);s->PushEventTo(s->menu_browser_,e);s->PushEventTo(s->ai_browser_,e);s->PushEventTo(s->error_browser_,e);s->PushEventTo(s->downloads_browser_,e);s->PushEventTo(s->shields_browser_,e);s->PushEventTo(s->session_browser_,e);RootedOmniboxSettingsChanged(s,e);for(const auto& tab:s->tabs_)if(RootedTrustedPage(tab.url))s->PushEventTo(tab.browser,e);else if(tab.browser)RootedApplyAllScrollbars(tab.browser);for(auto b:{s->ui_browser_,s->menu_browser_,s->ai_browser_,s->downloads_browser_,s->shields_browser_,s->session_browser_})if(b&&b->GetMainFrame())RootedModuleV2InjectFrame(b->GetMainFrame());for(const auto& tab:s->tabs_)if(tab.browser&&RootedTrustedPage(tab.url)&&tab.browser->GetMainFrame())RootedModuleV2InjectFrame(tab.browser->GetMainFrame());s->SyncErrorOverlay();s->Layout();RootedRefreshDevTools(s);}
+  for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;RootedRefreshTaskbarIcon(s->main_window_);s->SendTabsState();s->PushEventTo(s->ui_browser_,e);s->PushEventTo(s->menu_browser_,e);s->PushEventTo(s->ai_browser_,e);s->PushEventTo(s->error_browser_,e);s->PushEventTo(s->downloads_browser_,e);s->PushEventTo(s->shields_browser_,e);s->PushEventTo(s->session_browser_,e);
+    // The close confirmation is hidden for reuse. Its next presentation
+    // receives counts, not a new document, so keep its language current too.
+    s->PushEventTo(s->overlay_browser_,e);
+    RootedOmniboxSettingsChanged(s,e);for(const auto& tab:s->tabs_)if(RootedTrustedPage(tab.url))s->PushEventTo(tab.browser,e);else if(tab.browser)RootedApplyAllScrollbars(tab.browser);for(auto b:{s->ui_browser_,s->menu_browser_,s->ai_browser_,s->downloads_browser_,s->shields_browser_,s->session_browser_})if(b&&b->GetMainFrame())RootedModuleV2InjectFrame(b->GetMainFrame());for(const auto& tab:s->tabs_)if(tab.browser&&RootedTrustedPage(tab.url)&&tab.browser->GetMainFrame())RootedModuleV2InjectFrame(tab.browser->GetMainFrame());s->SyncErrorOverlay();s->Layout();RootedRefreshDevTools(s);}
   // E3: «Масштаб интерфейса» applies live: zoom every UI surface, then
   // re-lay out the native rects with the new RootedUiDpi().
   static double applied_ui_scale=1.0;const double ui_scale=RootedUiScale();if(std::fabs(ui_scale-applied_ui_scale)>0.001){applied_ui_scale=ui_scale;

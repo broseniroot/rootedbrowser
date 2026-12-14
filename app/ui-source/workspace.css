@@ -57,6 +57,7 @@ body[data-page=downloadsPopup] progress{height:5px;border-radius:6px}
 .design-grid>.design-card>header p{max-width:65ch;line-height:1.6}
 .design-grid .design-row{padding-block:14px}
 .background-preview:before{content:'Общий фон / выбранная область';position:absolute;z-index:2;left:12px;top:10px;font-size:11px;background:var(--dialog);color:var(--text);padding:5px 9px;border-radius:6px}
+html:lang(en) .background-preview:before{content:"Shared background / selected area"}
 /* Picker uses WAAPI; CSS transitions must not compete with its open frames. */
 body.ai-shell .model-popover,body.ai-shell .effort-popover{transition:none;transform-origin:bottom right;border:1px solid var(--line);border-radius:16px;background:var(--dialog);box-shadow:0 18px 55px #0004}
 .picker-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:16px 16px 10px}

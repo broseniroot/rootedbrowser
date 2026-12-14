@@ -1,0 +1,10 @@
+{
+  "ai.view.css.attach": "Attach",
+  "ai.view.css.attachLabel": "Attach context or a file",
+  "ai.view.css.voice": "Voice",
+  "ai.view.css.access": "Access",
+  "ai.view.css.reply": "Reply needed",
+  "ai.view.css.choose": "▼  select · Enter to reply",
+  "ai.view.css.open": "▲ ▼  select   ↵  open",
+  "ai.view.css.all": " · all"
+}

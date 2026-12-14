@@ -615,6 +615,9 @@
   restoreAppearance();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", restoreAppearance);
   reset();
+  // Setup owns the full content area. An explicit aiToggle still opens the
+  // sample panel; subsequent navigation keeps the user's choice.
+  if (route === "welcome") $("aiFrame").hidden = true;
   $("chromeFrame").srcdoc = doc("index.html", "chrome");
   $("aiFrame").srcdoc=doc("ai.html","ai");
   previewAiLayout();

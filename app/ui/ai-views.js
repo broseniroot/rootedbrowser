@@ -434,6 +434,27 @@
     document.body.classList.remove("vw-on", "vw-float", "vw-overlay", "vw-empty");
     delete document.body.dataset.vw;
   }
+  // A few views use CSS-generated captions. Supply only localized literal
+  // strings, scoped to the active view (popovers also live under body).
+  function viewCaptions(style) {
+    const css = (key, fallback) => {
+      const name = "--vw-label-" + key;
+      bind(label("css." + key, fallback), text => document.body.style.setProperty(name, JSON.stringify(text)));
+      listeners.push(() => document.body.style.removeProperty(name));
+    };
+    if (style === "studio" || style === "cosmos") {
+      css("attach", "Прикрепить");
+      css("access", "Доступ");
+      const button = $("attachMenuToggle"), original = button.getAttribute("aria-label");
+      bind(label("css.attachLabel", "Прикрепить контекст или файл"), text => button.setAttribute("aria-label", text));
+      listeners.push(() => original === null ? button.removeAttribute("aria-label") : button.setAttribute("aria-label", original));
+      if (style === "studio") css("voice", "Голосовое");
+      else css("reply", "Нужен ответ");
+    } else if (style === "paper" || style === "graphite") {
+      css("choose", "▼  выбрать · Enter — ответить");
+      css("open", "▲ ▼  выбрать   ↵  открыть");
+    } else if (style === "neon") css("all", " · все");
+  }
   function apply(style) {
     style = VIEWS[style] ? style : "base";
     if (style === current && (style === "base" || root)) return;
@@ -448,6 +469,7 @@
     document.body.classList.add("vw-on", "vw-" + VIEWS[style].mode);
     document.body.dataset.vw = style;
     BUILD[style](root);
+    viewCaptions(style);
     contextPlacement();
     // leftovers of the base chrome: header shell, menu button, resize handle, studio columns
     for (const sel of [".ai-head", "#chatResize", "#studioNav", "#studioSide"]) { const el = document.querySelector(sel); if (el && el.parentNode !== stash && !root.contains(el)) place(el, stash); }

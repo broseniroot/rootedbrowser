@@ -23,10 +23,23 @@
   root.lang = root.dataset.locale = locale;
   const bindings = [];
   const token = /\{([A-Za-z][\w]*)\}/g;
+  // Read a different catalog without committing a preference or signalling
+  // a locale change (setup previews). Keep the common t() path unchanged.
+  function tFor(lang, key, params = {}) {
+    if (!supported(lang)) throw new RangeError("Unsupported locale");
+    return translate(lang, key, params);
+  }
   function t(key, params = {}) {
-    const entry = messages[locale][key];
+    return translate(locale, key, params);
+  }
+  function translate(lang, key, params) {
+    const entry = messages[lang][key];
     if (entry === undefined) return '[' + key + ']';
-    const value = typeof entry === "string" ? entry : entry[(plural ??= new Intl.PluralRules(locale)).select(params.count)] ?? entry.other;
+    let value = entry;
+    if (typeof entry !== "string") {
+      const rules = lang === locale ? (plural ??= new Intl.PluralRules(locale)) : new Intl.PluralRules(lang);
+      value = entry[rules.select(params.count)] ?? entry.other;
+    }
     return value.replace(token, (placeholder, name) =>
       Object.hasOwn(params, name) ? String(params[name]) : placeholder);
   }
@@ -74,7 +87,7 @@
     refresh();
     dispatchEvent(new CustomEvent("rooted-locale",{detail:{locale}}));
   }
-  window.RootedI18n = Object.freeze({get locale(){return locale;},t,setLocale,mount,
+  window.RootedI18n = Object.freeze({get locale(){return locale;},t,tFor,setLocale,mount,
     sourceMatches(key,value){return Object.hasOwn(messages["ru-RU"],key) && messages["ru-RU"][key] === value;}});
   addEventListener("rooted-native",({detail})=>{
     if (detail?.type === "settingsChanged" && supported(detail.locale)) setLocale(detail.locale);
@@ -82,7 +95,7 @@
   if (!native) addEventListener("storage", e=>{
     if (e.key === storageKey && supported(e.newValue)) setLocale(e.newValue);
   });
-})({"en-US":{"common.anyDay":"Any day","common.anyDayButton":"Any day","common.backToTop":"Back to top","common.bookmarks":"Bookmarks","common.cancel":"Cancel","common.cancelLabel":"Cancel","common.couldnTCompleteTheAction":"Couldn’t complete the action.","common.couldnTConnectToTheBrowser":"Couldn’t connect to the browser.","common.date":"Date","common.delete":"Delete","common.goodAfternoon":"Good afternoon","common.goodEvening":"Good evening","common.goodMorning":"Good morning","common.goodNight":"Good night","common.history":"History","common.nextMonthButton":"Next month","common.noDate":"No date","common.noResults":"No results","common.openThisPageInRooted":"Open this page in ROOTED.","common.previousMonthButton":"Previous month","common.reset":"Reset","common.retry":"Retry","common.search":"Search","common.searchList":"Search list","common.site":"Site","common.theBrowserCouldnTCompleteTheCommand":"The browser couldn’t complete the command. Restart ROOTED if the problem continues. Code: ","common.theBrowserDidnTRespondTryAgain":"The browser didn’t respond. Try again.","common.theBrowserReturnedInvalidData":"The browser returned invalid data.","common.thisActionIsAvailableInTheRooted":"This action is available in the ROOTED browser.","common.thisAddressCanTBeOpenedFrom":"This address can’t be opened from the list.","common.today":"Today · ","common.todayButton":"Today","common.tryAgain":"Try again","common.yesterday":"Yesterday · ","welcome.back":"Back","welcome.dark":"Dark","welcome.done":"Setup is complete","welcome.doneHint":"Change your language or appearance in Settings.","welcome.error":"Couldn’t save this step. Make sure this window is active and try again.","welcome.import":"Bring your data over?","welcome.importButton":"Choose what to import","welcome.importHint":"Choose a browser and what to bring over, like bookmarks and history. Nothing is imported until you confirm.","welcome.language":"Choose your language","welcome.languageHint":"You can change the interface language later in Settings.","welcome.later":"You can also import later from Settings.","welcome.light":"Light","welcome.loadError":"Couldn’t load setup. Please try again.","welcome.next":"Continue","welcome.progress":"Setup progress","welcome.retry":"Try again","welcome.skip":"Skip for now","welcome.start":"Open a new tab","welcome.system":"System","welcome.theme":"Choose a theme","welcome.themeHint":"Try a look before you save it. System follows your device.","welcome.title":"Welcome to ROOTED"},"ru-RU":{"common.anyDay":"Любой день","common.anyDayButton":"Любой день","common.backToTop":"Наверх","common.bookmarks":"Закладки","common.cancel":"Отмена","common.cancelLabel":"Отменить","common.couldnTCompleteTheAction":"Не удалось выполнить действие.","common.couldnTConnectToTheBrowser":"Не удалось связаться с браузером.","common.date":"Дата","common.delete":"Удалить","common.goodAfternoon":"Добрый день","common.goodEvening":"Добрый вечер","common.goodMorning":"Доброе утро","common.goodNight":"Доброй ночи","common.history":"История","common.nextMonthButton":"Следующий месяц","common.noDate":"Без даты","common.noResults":"Ничего не найдено","common.openThisPageInRooted":"Откройте эту страницу в браузере ROOTED.","common.previousMonthButton":"Предыдущий месяц","common.reset":"Сбросить","common.retry":"Повторить","common.search":"Поиск","common.searchList":"Поиск по списку","common.site":"Сайт","common.theBrowserCouldnTCompleteTheCommand":"Браузер не выполнил команду. Перезапустите ROOTED, если ошибка повторяется. Код: ","common.theBrowserDidnTRespondTryAgain":"Браузер не ответил. Попробуйте ещё раз.","common.theBrowserReturnedInvalidData":"Браузер вернул некорректные данные.","common.thisActionIsAvailableInTheRooted":"Это действие доступно в браузере ROOTED.","common.thisAddressCanTBeOpenedFrom":"Этот адрес нельзя открыть из списка.","common.today":"Сегодня · ","common.todayButton":"Сегодня","common.tryAgain":"Попробовать снова","common.yesterday":"Вчера · ","welcome.back":"Назад","welcome.dark":"Тёмная","welcome.done":"Настройка завершена","welcome.doneHint":"Язык и оформление можно изменить в настройках.","welcome.error":"Не удалось сохранить выбор. Убедитесь, что это окно активно, и повторите попытку.","welcome.import":"Перенести данные?","welcome.importButton":"Выбрать данные для импорта","welcome.importHint":"Выберите браузер и данные, например закладки или историю. Импорт начнётся, только когда вы его подтвердите.","welcome.language":"Выберите язык","welcome.languageHint":"Язык интерфейса можно изменить позже в настройках.","welcome.later":"Перенести данные можно и позже в настройках.","welcome.light":"Светлая","welcome.loadError":"Не удалось загрузить настройки. Повторите попытку.","welcome.next":"Продолжить","welcome.progress":"Этапы настройки","welcome.retry":"Повторить","welcome.skip":"Пропустить","welcome.start":"Открыть новую вкладку","welcome.system":"Системная","welcome.theme":"Выберите тему","welcome.themeHint":"Тему видно сразу. В режиме «Системная» ROOTED следует настройкам устройства.","welcome.title":"Добро пожаловать в ROOTED"}});
+})({"en-US":{"common.anyDay":"Any day","common.anyDayButton":"Any day","common.backToTop":"Back to top","common.bookmarks":"Bookmarks","common.cancel":"Cancel","common.cancelLabel":"Cancel","common.couldnTCompleteTheAction":"Couldn’t complete the action.","common.couldnTConnectToTheBrowser":"Couldn’t connect to the browser.","common.date":"Date","common.delete":"Delete","common.goodAfternoon":"Good afternoon","common.goodEvening":"Good evening","common.goodMorning":"Good morning","common.goodNight":"Good night","common.history":"History","common.nextMonthButton":"Next month","common.noDate":"No date","common.noResults":"No results","common.openThisPageInRooted":"Open this page in ROOTED.","common.previousMonthButton":"Previous month","common.reset":"Reset","common.retry":"Retry","common.search":"Search","common.searchList":"Search list","common.site":"Site","common.theBrowserCouldnTCompleteTheCommand":"The browser couldn’t complete the command. Restart ROOTED if the problem continues. Code: ","common.theBrowserDidnTRespondTryAgain":"The browser didn’t respond. Try again.","common.theBrowserReturnedInvalidData":"The browser returned invalid data.","common.thisActionIsAvailableInTheRooted":"This action is available in the ROOTED browser.","common.thisAddressCanTBeOpenedFrom":"This address can’t be opened from the list.","common.today":"Today · ","common.todayButton":"Today","common.tryAgain":"Try again","common.yesterday":"Yesterday · ","welcome.back":"Back","welcome.dark":"Dark","welcome.done":"Setup is complete","welcome.doneHint":"Change your language or appearance in Settings.","welcome.error":"Couldn’t save this step. Make sure this window is active and try again.","welcome.import":"Import your data?","welcome.importButton":"Choose data","welcome.importHint":"Choose which bookmarks and history to bring over from another browser. Nothing is imported until you confirm.","welcome.language":"Choose your language","welcome.languageHint":"You can change this later in Settings.","welcome.later":"You can also do this later in Settings.","welcome.light":"Light","welcome.loadError":"Couldn’t load setup. Please try again.","welcome.next":"Continue","welcome.progress":"Setup progress","welcome.retry":"Try again","welcome.sample.add":"Add","welcome.sample.address":"Search or enter an address","welcome.sample.appearance":"Appearance","welcome.sample.bookmarks":"Bookmarks","welcome.sample.focus":"Focus","welcome.sample.history":"History","welcome.sample.notes":"Notes","welcome.sample.photos":"Photos","welcome.sample.reading":"Reading","welcome.sample.search":"Search or enter a web address","welcome.sample.settings":"Settings","welcome.sample.shortcuts":"Shortcuts","welcome.sample.tab":"New tab","welcome.sample.travel":"Travel","welcome.skip":"Skip","welcome.start":"Open a new tab","welcome.system":"System","welcome.theme":"Choose a theme","welcome.themeHint":"System follows your device settings.","welcome.title":"Welcome to ROOTED"},"ru-RU":{"common.anyDay":"Любой день","common.anyDayButton":"Любой день","common.backToTop":"Наверх","common.bookmarks":"Закладки","common.cancel":"Отмена","common.cancelLabel":"Отменить","common.couldnTCompleteTheAction":"Не удалось выполнить действие.","common.couldnTConnectToTheBrowser":"Не удалось связаться с браузером.","common.date":"Дата","common.delete":"Удалить","common.goodAfternoon":"Добрый день","common.goodEvening":"Добрый вечер","common.goodMorning":"Доброе утро","common.goodNight":"Доброй ночи","common.history":"История","common.nextMonthButton":"Следующий месяц","common.noDate":"Без даты","common.noResults":"Ничего не найдено","common.openThisPageInRooted":"Откройте эту страницу в браузере ROOTED.","common.previousMonthButton":"Предыдущий месяц","common.reset":"Сбросить","common.retry":"Повторить","common.search":"Поиск","common.searchList":"Поиск по списку","common.site":"Сайт","common.theBrowserCouldnTCompleteTheCommand":"Браузер не выполнил команду. Перезапустите ROOTED, если ошибка повторяется. Код: ","common.theBrowserDidnTRespondTryAgain":"Браузер не ответил. Попробуйте ещё раз.","common.theBrowserReturnedInvalidData":"Браузер вернул некорректные данные.","common.thisActionIsAvailableInTheRooted":"Это действие доступно в браузере ROOTED.","common.thisAddressCanTBeOpenedFrom":"Этот адрес нельзя открыть из списка.","common.today":"Сегодня · ","common.todayButton":"Сегодня","common.tryAgain":"Попробовать снова","common.yesterday":"Вчера · ","welcome.back":"Назад","welcome.dark":"Тёмная","welcome.done":"Настройка завершена","welcome.doneHint":"Язык и оформление можно изменить в настройках.","welcome.error":"Не удалось сохранить выбор. Убедитесь, что это окно активно, и повторите попытку.","welcome.import":"Перенести данные?","welcome.importButton":"Выбрать данные","welcome.importHint":"Выберите закладки и историю из другого браузера. Перенос начнётся только после вашего подтверждения.","welcome.language":"Выберите язык","welcome.languageHint":"Язык можно изменить в настройках.","welcome.later":"Это можно сделать и позже в настройках.","welcome.light":"Светлая","welcome.loadError":"Не удалось загрузить настройки. Повторите попытку.","welcome.next":"Продолжить","welcome.progress":"Этапы настройки","welcome.retry":"Повторить","welcome.sample.add":"Добавить","welcome.sample.address":"Поиск или адрес сайта","welcome.sample.appearance":"Оформление","welcome.sample.bookmarks":"Закладки","welcome.sample.focus":"Фокус","welcome.sample.history":"История","welcome.sample.notes":"Заметки","welcome.sample.photos":"Фото","welcome.sample.reading":"Чтение","welcome.sample.search":"Поиск или адрес сайта","welcome.sample.settings":"Настройки","welcome.sample.shortcuts":"Быстрый доступ","welcome.sample.tab":"Новая вкладка","welcome.sample.travel":"Поездки","welcome.skip":"Пропустить","welcome.start":"Открыть новую вкладку","welcome.system":"Системная","welcome.theme":"Выберите тему","welcome.themeHint":"Системная тема следует настройкам устройства.","welcome.title":"Добро пожаловать в ROOTED"}});
 </script>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ROOTED</title>
@@ -1831,7 +1844,7 @@ html[data-rooted-tabs="left"] body.chrome #tabswrap,html[data-rooted-tabs="right
 html[data-rooted-tabs="left"] body.chrome #tabs,html[data-rooted-tabs="right"] body.chrome #tabs{flex:1;width:100%;height:auto;min-height:0;flex-direction:column;align-items:stretch;overflow-x:hidden;overflow-y:auto;gap:4px}
 html[data-rooted-tabs="left"] body.chrome .tab,html[data-rooted-tabs="right"] body.chrome .tab{flex:0 0 var(--rooted-tabs-height);width:100%;min-width:0;max-width:none;height:var(--rooted-tabs-height);padding-inline:10px}
 html[data-rooted-tabs="left"] body.chrome #newtab,html[data-rooted-tabs="right"] body.chrome #newtab{width:100%;height:32px;min-height:32px;border:1px dashed var(--line)}
-html[data-rooted-tabs="left"] body.chrome #newtab:after,html[data-rooted-tabs="right"] body.chrome #newtab:after{content:"Новая вкладка";margin-left:8px;font-size:12px}
+html[data-rooted-tabs="left"] body.chrome #newtab:after,html[data-rooted-tabs="right"] body.chrome #newtab:after{margin-left:8px;font-size:12px}
 html[data-rooted-tabs="left"] body.chrome #wincontrols,html[data-rooted-tabs="right"] body.chrome #wincontrols{order:-2;width:100%;height:30px;display:flex;border-bottom:1px solid var(--line);padding-bottom:4px}
 html[data-rooted-tabs="left"] body.chrome #wincontrols button,html[data-rooted-tabs="right"] body.chrome #wincontrols button{flex:1;width:auto;height:28px}
 html[data-rooted-tabs="left"] body.chrome #toolbar,html[data-rooted-tabs="right"] body.chrome #toolbar{order:1;flex:0 0 auto;width:100%;height:auto;min-height:var(--rooted-toolbar-height);display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:7px;border-bottom:1px solid var(--line)}
@@ -1853,6 +1866,7 @@ html[data-rooted-tabs="left"] body.chrome .tabs-scroll,html[data-rooted-tabs="ri
 .design-range{display:grid;grid-template-columns:minmax(90px,1fr) 58px;gap:10px;align-items:center;width:100%}.design-range input{accent-color:var(--accent);width:100%}.design-range output{text-align:right;font-variant-numeric:tabular-nums;color:var(--accent);font-size:12px}.preset-grid{display:grid;grid-template-columns:repeat(6,minmax(104px,1fr));gap:9px}.preset{min-height:88px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);text-align:left;color:var(--text);display:flex;flex-direction:column;justify-content:flex-end;gap:7px}.preset:hover{border-color:var(--accent);transform:translateY(-1px)}.preset-swatch{height:34px;border-radius:7px;background:var(--preset);border:1px solid #fff2}.preset strong{font-size:12px}.token-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px}.token-item{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;align-items:center;padding:7px 0}.token-item>label{font-size:12px;color:var(--muted)}
 .order-list{display:flex;flex-wrap:wrap;gap:6px}.order-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;background:var(--raised);font-size:11px;cursor:grab;user-select:none}.order-chip:active{cursor:grabbing}.order-chip.dragging{opacity:.42}.order-chip.drop-before{box-shadow:-3px 0 0 var(--accent)}.order-chip .drag-handle{color:var(--muted);font-size:14px;letter-spacing:-3px;padding-right:3px}.order-chip button{width:20px;height:20px;background:transparent;color:var(--muted)}.background-preview{width:100%;height:auto;aspect-ratio:16/9;border:1px solid var(--line);border-radius:10px;margin-top:12px;background-position:center;background-size:cover;position:relative;overflow:hidden}.background-preview:after{content:attr(data-preview-label);position:absolute;left:10px;bottom:10px;padding:4px 8px;border-radius:6px;background:#0009;color:#fff;font-size:11px}.file-button{position:relative;overflow:hidden}.file-button input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .element-editor{display:grid;grid-template-columns:minmax(210px,.42fr) minmax(0,1fr);gap:16px}.element-list{max-height:330px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--bg)}.element-list button{width:100%;padding:8px;text-align:left;background:transparent;color:var(--muted);border-radius:6px;font-size:12px}.element-list button:hover,.element-list button.active{background:var(--raised);color:var(--text)}.code-editor{width:100%;min-height:260px;padding:14px;border:1px solid var(--control-line);border-radius:9px;background:#0b100d;color:#d7e6db;font:12px/1.6 "Cascadia Code",Consolas,monospace;resize:vertical;tab-size:2;white-space:pre}.api-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.api-summary>div{padding:14px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}.api-summary b{display:block;color:var(--accent);font-size:18px}.api-summary span{font-size:11px;color:var(--muted)}.docs-actions{margin-top:14px}.design-danger{color:var(--danger)!important}.design-dirty:after{content:" • не сохранено";color:var(--danger)}
+html:lang(en) .design-dirty:after{content:" • unsaved"}
 @media(max-width:1050px){.preset-grid{grid-template-columns:repeat(3,1fr)}.token-grid{grid-template-columns:1fr}.element-editor{grid-template-columns:1fr}.element-list{max-height:180px}}@media(max-width:780px){.design-grid{grid-template-columns:1fr}.design-card.wide{grid-column:auto}.design-hero{grid-template-columns:1fr}.design-actions{justify-content:flex-start}.design-row{grid-template-columns:1fr;gap:8px}.preset-grid{grid-template-columns:repeat(2,1fr)}.api-summary{grid-template-columns:1fr}}
 
 /* F5 visual polish: matches ROOTED chrome, keeps dense controls readable. */
@@ -1977,7 +1991,7 @@ html[data-theme="dark"] .error-design-preview-chromium b{background:#8ab4f8;colo
 
 .background-design-card{grid-column:1/-1!important}.background-design-card .design-row{grid-template-columns:minmax(190px,260px) minmax(0,1fr)!important}.background-design-card .surface-background-row>.design-control{grid-template-columns:repeat(2,minmax(0,1fr))!important;min-width:0}.background-design-card .surface-background-row select,.background-design-card .surface-background-row input,.background-design-card .surface-background-row button,.background-design-card .surface-background-row label.button{min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}.background-design-card .surface-background-row .design-color{grid-column:1/-1}@media(max-width:760px){.background-design-card .design-row{grid-template-columns:1fr!important}.background-design-card .surface-background-row>.design-control{grid-template-columns:1fr!important}}
 
-.surface-gradient-controls{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 110px;gap:8px}.surface-gradient-controls[hidden]{display:none}.surface-gradient-controls label,.surface-opacity{display:flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:var(--bg);font-size:11px}.surface-gradient-controls input[type=color]{width:34px;height:28px;margin-left:auto}.surface-gradient-controls input[type=number]{min-width:0;width:70px}.surface-opacity{grid-column:1/-1}.surface-opacity input{flex:1}.surface-opacity output{min-width:40px;text-align:right}.surface-background-preview{grid-column:1/-1;height:96px;border:1px solid var(--line);border-radius:11px;background:var(--bg) center/cover no-repeat;overflow:hidden}.surface-background-preview:after{content:"Точный предпросмотр выбранной страницы";display:inline-block;margin:57px 8px 8px;padding:4px 7px;border-radius:6px;background:#000a;color:#fff;font-size:10px}@media(max-width:760px){.surface-gradient-controls{grid-template-columns:1fr}.surface-gradient-controls label{width:100%}}
+.surface-gradient-controls{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 110px;gap:8px}.surface-gradient-controls[hidden]{display:none}.surface-gradient-controls label,.surface-opacity{display:flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:var(--bg);font-size:11px}.surface-gradient-controls input[type=color]{width:34px;height:28px;margin-left:auto}.surface-gradient-controls input[type=number]{min-width:0;width:70px}.surface-opacity{grid-column:1/-1}.surface-opacity input{flex:1}.surface-opacity output{min-width:40px;text-align:right}.surface-background-preview{grid-column:1/-1;height:96px;border:1px solid var(--line);border-radius:11px;background:var(--bg) center/cover no-repeat;overflow:hidden}.surface-background-preview:after{content:attr(data-preview-label);display:inline-block;margin:57px 8px 8px;padding:4px 7px;border-radius:6px;background:#000a;color:#fff;font-size:10px}@media(max-width:760px){.surface-gradient-controls{grid-template-columns:1fr}.surface-gradient-controls label{width:100%}}
 
 .rooted-transfer-dialog{box-sizing:border-box;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 40px);overflow:auto;border:1px solid var(--line);border-radius:14px;padding:24px;color:var(--text);background:var(--dialog,var(--surface));font:inherit}.rooted-transfer-dialog::backdrop{background:#0009}.rooted-transfer-dialog label{display:block;margin:20px 0}.rooted-transfer-dialog input[type=password]{display:block;width:100%;box-sizing:border-box;padding:12px;margin:16px 0;background:var(--surface);color:var(--text);border:1px solid var(--control-line);border-radius:8px}.rooted-transfer-dialog input[hidden]{display:none}.rooted-transfer-dialog .p7-toolbar{margin-top:22px;justify-content:flex-end}
 
@@ -2049,6 +2063,7 @@ body[data-page=downloadsPopup] progress{height:5px;border-radius:6px}
 .design-grid>.design-card>header p{max-width:65ch;line-height:1.6}
 .design-grid .design-row{padding-block:14px}
 .background-preview:before{content:'Общий фон / выбранная область';position:absolute;z-index:2;left:12px;top:10px;font-size:11px;background:var(--dialog);color:var(--text);padding:5px 9px;border-radius:6px}
+html:lang(en) .background-preview:before{content:"Shared background / selected area"}
 /* Picker uses WAAPI; CSS transitions must not compete with its open frames. */
 body.ai-shell .model-popover,body.ai-shell .effort-popover{transition:none;transform-origin:bottom right;border:1px solid var(--line);border-radius:16px;background:var(--dialog);box-shadow:0 18px 55px #0004}
 .picker-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:16px 16px 10px}
@@ -2118,6 +2133,7 @@ html[data-ui="v2"] .brand-text{display:flex;flex-direction:column;min-width:0}
 html[data-ui="v2"] .sidebar .brand-word{font-size:15px;line-height:20px;font-weight:600;letter-spacing:0}
 html[data-ui="v2"] .brand-version{margin:0;padding:0;border:0;color:var(--muted);font-size:13px;line-height:18px;font-weight:400;font-variant-numeric:tabular-nums}
 html[data-ui="v2"] .brand-version:before{content:"Версия "}
+html[data-ui="v2"]:lang(en) .brand-version:before{content:"Version "}
 html[data-ui="v2"] .nav-caption,html[data-ui="v2"] .sidebar-note{display:none}
 html[data-ui="v2"] .nav-list{margin-top:20px;gap:2px}
 html[data-ui="v2"] .nav-link{min-height:40px;padding:8px 12px;gap:12px;border-radius:8px;font-size:15px;line-height:22px;font-weight:500;color:var(--text-soft);transition:background-color var(--v2-fast) var(--v2-ease),color var(--v2-fast) var(--v2-ease)}
@@ -2758,75 +2774,307 @@ html[data-motion="none"] .rooted-date-pop{transition:none}
 html[data-ui="v2"] .date-field .rooted-select{min-width:170px}
 
 
-.welcome-page {
+/* An open first-run screen. The illustration uses exactly the same palette
+   as the controls, including custom accents and a live system preference. */
+#welcomeWizard {
   min-height: 100vh;
   min-height: 100dvh;
   display: grid;
+  grid-template-columns: minmax(390px, 43%) 1fr;
   align-items: center;
-  justify-items: center;
-  padding: clamp(14px, 5vw, 64px);
-}
-#welcomeWizard {
-  width: min(100%, 660px);
-  min-width: 0;
-  padding: clamp(18px, 5vw, 52px);
-  background: var(--surface);
-  border-radius: 28px;
-  border: 1px solid var(--line);
-  box-shadow: 0 24px 72px #0001;
   overflow-wrap: anywhere;
 }
 #welcomeWizard [hidden] { display: none !important; }
-#welcomeWizard .w-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-#welcomeWizard .brand { margin: 0; padding: 0; font-size: 22px; }
-#welcomeProgress { display: flex; gap: 6px; padding: 0; list-style: none; margin: 0; }
-#welcomeProgress li { width: clamp(18px, 4vw, 38px); height: 5px; border-radius: 10px; background: var(--line); }
-#welcomeProgress li[aria-current], #welcomeProgress li:has(~ [aria-current]) { background: var(--accent); }
-#welcomeTitle { margin: clamp(24px, 5vh, 56px) 0 10px; font-size: clamp(25px, 4vw, 37px); line-height: 1.15; letter-spacing: -.032em; outline: none; }
-#welcomeHint, #welcomeLater, #welcomeError { margin: 0; color: var(--muted); font-size: 1rem; line-height: 1.55; }
-#welcomeLater, #welcomeError { margin-top: 16px; }
-#welcomeError { color: var(--danger); }
+/* A reduced-scale version of the default ROOTED desktop. Its internal
+   dimensions follow its width, not zoom or the OS text setting. */
+#welcomePreview {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  min-width: 0;
+  background: color-mix(in srgb,var(--text) 9%,var(--bg));
+  pointer-events: none;
+  user-select: none;
+}
+.w-window {
+  width: min(88%, 930px);
+  min-width: 0;
+  container-type: inline-size;
+  background: var(--bg);
+  color: var(--text);
+  border-radius: clamp(10px,1vw,16px);
+  overflow: hidden;
+  box-shadow: 0 1px 1px color-mix(in srgb,var(--line) 30%,transparent),
+    0 18px 50px color-mix(in srgb,var(--accent-ink) 18%,transparent);
+}
+.w-window :is(.w-tabs,.w-tab,.w-toolbar,.w-bookmarks,.w-masthead,.w-footer,.w-search,.w-row) {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.w-window i { flex: 1; }
+.w-window [data-icon] { display: inline-flex; }
+#welcomePreview .icon { width: 1.9cqw; height: 1.9cqw; }
+.w-tabs,.w-toolbar,.w-bookmarks { color: var(--muted); font-size: 1.45cqw; line-height: 1.25; }
+.w-tabs { padding: .85cqw 1.5cqw .65cqw .85cqw; gap: 1.9cqw; }
+.w-tab { gap: 1cqw; height: 4cqw; width: 20cqw; border-radius: 1cqw; padding: 0 1cqw; }
+.w-tab [data-icon=close] { margin-left: auto; }
+.w-tab.w-active { color: var(--text); background: var(--raised); }
+.w-toolbar { padding: .5cqw 1.65cqw; gap: 1.85cqw; border-block: 1px solid var(--line); }
+.w-toolbar b,.w-bookmarks [data-icon] { color: var(--accent); }
+.w-address {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  margin-inline: 4cqw;
+  border-radius: .85cqw;
+  padding: .63cqw 1.2cqw;
+}
+.w-bookmarks { padding: .95cqw 1.75cqw; gap: .65cqw; border-bottom: 1px solid var(--line); }
+.w-bookmarks [data-sample],.w-footer [data-sample] { margin-right: 1.65cqw; }
+.w-newtab { font-size: 1.55cqw; line-height: 1.35; color: var(--muted); }
+.w-masthead,.w-footer { padding: 2cqw 2.6cqw; gap: .85cqw; }
+.w-masthead b { color: var(--text); font-weight: 600; font-size: 1.8cqw; }
+.w-home { width: 76%; margin: 4cqw auto 6cqw; }
+#welcomeGreeting { color: var(--text); font-size: 5cqw; margin: .65cqw 0 2.4cqw; font-weight: 500; letter-spacing: -.035em; }
+.w-search {
+  background: var(--surface);
+  border: 1px solid var(--control-line);
+  border-radius: 1.65cqw;
+  gap: 1.35cqw;
+  padding: 1cqw 1cqw 1cqw 2.2cqw;
+  font-size: 1.9cqw;
+}
+.w-search [data-icon=forward] { padding: 1.4cqw; border-radius: 1cqw; background: var(--accent); color: var(--accent-ink); }
+.w-row { gap: .6cqw; margin: 3.5cqw 0 1.7cqw; }
+.w-row > span:first-child { color: var(--text); font-size: 1.8cqw; }
+.w-links { display: flex; gap: 1.4cqw; }
+.w-links > div {
+  display: grid; place-content: center; justify-items: center;
+  gap: 1cqw; width: 14.2cqw; height: 11cqw;
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 1.5cqw;
+}
+#welcomePreview .w-links .icon { width: 2.75cqw; height: 2.75cqw; color: var(--accent); }
+.w-top,.w-actions,.w-choice,#welcomeProgress { display:flex; align-items:center; }
+#welcomeForm {
+  justify-self:center;
+  align-self:center;
+  container-type:inline-size;
+  width:min(80%,420px);
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  min-height:min(30rem,90vh);
+  margin-block:clamp(18px,3vh,44px);
+}
+.w-top { min-height:44px; gap:16px; flex-wrap:wrap; }
+.w-top .brand { padding:0; margin-right:auto; }
+.w-top .brand-word { font-size:15px; line-height:20px; font-weight:600; letter-spacing:0; }
+#welcomeProgress { color:var(--subtle); font-variant-numeric:tabular-nums; font-size:.875rem; list-style:none; margin:0; padding:0; }
+#welcomeProgress li:not([aria-current]) { display:none; }
+#welcomeProgress li[aria-current]::after { content:" / 3"; white-space:pre; }
+#welcomeTitle {
+  margin:clamp(26px,6vh,48px) 0 10px;
+  color:var(--text);
+  font-size:clamp(1.8rem,2.7vw,2.2rem);
+  font-weight:570;
+  line-height:1.13;
+  letter-spacing:-.036em;
+  text-wrap:balance;
+  outline:none;
+}
+#welcomeHint,#welcomeLater,#welcomeError {
+  margin:0;
+  color:var(--muted);
+  font-size:1rem;
+  line-height:1.5;
+  text-wrap:pretty;
+}
+#welcomeLater,#welcomeError { margin-top:16px; }
+#welcomeError { color:var(--danger); }
 #welcomeWizard .w-options {
-  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
-  gap: 12px; padding: 0; margin: 28px 0 0; border: 0; min-width: 0;
+  display:grid;
+  border:0;
+  padding:0;
+  min-width:0;
+  margin:clamp(22px,4.5vh,36px) 0 0;
 }
 #welcomeWizard .w-choice {
-  cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
-  gap: 10px; border-radius: 16px; min-width: 0; padding: 14px;
-  border: 1px solid var(--control-line); background: var(--bg); font-weight: 500;
+  position:relative;
+  min-width:0;
+  min-height:54px;
+  gap:12px;
+  padding:14px 18px;
+  border-radius:12px;
+  cursor:pointer;
+  color:var(--w-quiet);
+  font-weight:500;
+  font-size:1rem;
+  line-height:1.35;
+  transition:background-color var(--v2-fast),color var(--v2-fast);
 }
-#welcomeWizard .w-lang { padding: 20px; font-size: 1.1rem; }
-#welcomeWizard .w-choice input { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; }
-#welcomeWizard .w-choice:is(:hover,:has(:checked)) { border-color: var(--accent); background: var(--accent-soft); }
-#welcomeWizard .w-choice:has(:checked) { box-shadow: inset 0 0 0 1px var(--accent); }
-#welcomeWizard .w-choice:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 3px; }
-#welcomeWizard .w-mini {
-  grid-column: 1 / -1; height: 80px; overflow: hidden; border-radius: 9px; position: relative;
-  background: linear-gradient(#2b3830 25%, #131916 25%); border: 1px solid #73827560;
+.w-choice .icon { width:20px; height:20px; flex:none; }
+.w-choice input {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  margin:0;
+  opacity:0;
+  cursor:inherit;
 }
-#welcomeWizard .w-light { background: linear-gradient(#e2eadf 25%, #fcfdf9 25%); }
-#welcomeWizard .w-system { background: linear-gradient(120deg, transparent 50%, #18211bd9 50%),linear-gradient(#dae5d7 25%, #fcfdf9 25%); }
-#welcomeWizard .w-mini::before, #welcomeWizard .w-mini::after { content: ""; position: absolute; border-radius: 5px; }
-#welcomeWizard .w-mini::before { inset: 8% 43% 81% 8%; background: #819a89; }
-#welcomeWizard .w-mini::after { inset: 47% 18% 35%; background: #77b68e; }
-#welcomeWizard .w-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; margin-top: 36px; }
-#welcomeWizard .w-actions button { height: auto; min-height: 44px; line-height: 1.3; white-space: normal; padding-block: 10px; }
-#welcomeBack { margin-right: auto; }
-@media (max-width: 660px) {
-  #welcomeWizard .w-options { grid-auto-flow: row; }
-  #welcomeWizard .w-choice:has(.w-mini) { grid-template-columns: 70px auto minmax(0, 1fr); }
-  #welcomeWizard .w-mini { grid-column: 1; height: 42px; }
-  #welcomeWizard .w-actions button { width: 100%; }
+.w-choice .w-tick { display:flex; margin-left:auto; color:var(--w-foreground); opacity:0; transition:opacity 140ms ease-out; }
+.w-choice:has(:checked) .w-tick { opacity:1; }
+#welcomeWizard .w-choice:hover { background:var(--w-over); }
+#welcomeWizard .w-choice:has(:checked) { background:transparent; color:var(--w-foreground); }
+#welcomeWizard .w-choice:has(:focus-visible),#welcomeWizard button:focus-visible {
+  outline:2px solid var(--accent); outline-offset:3px;
 }
+.w-actions { margin-top:auto; padding-top:clamp(24px,5vh,48px); gap:12px; }
+#welcomeWizard button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  height:auto;
+  min-width:0;
+  min-height:48px;
+  font-size:.975rem;
+  font-weight:560;
+  line-height:1.35;
+  letter-spacing:-.012em;
+  gap:10px;
+  padding:12px 20px;
+  border:0;
+  border-radius:14px;
+  box-shadow:none;
+  white-space:normal;
+  transition:background-color var(--v2-fast),color var(--v2-fast),transform var(--v2-fast);
+}
+#welcomeWizard button .icon { width:18px; height:18px; }
+#welcomeWizard button:active { transform:scale(.985); }
+#welcomeWizard button.primary { flex:1; background:var(--w-foreground); color:var(--w-inverse); }
+#welcomeWizard button.primary:hover { background:var(--w-hover); }
+#welcomeWizard button:focus-visible { box-shadow:none; }
+#welcomeWizard #welcomeBack { padding:8px; min-height:38px; font-size:.875rem; gap:6px; color:var(--w-quiet); }
+#welcomeWizard #welcomeSkip { background:var(--w-rail); color:var(--w-foreground); }
+#welcomeWizard #welcomeSkip:hover,#welcomeWizard #welcomeBack:hover { background:var(--w-over); color:var(--w-foreground); }
+@media (max-width:840px) {
+  #welcomeWizard { display:flex; justify-content:center; }
+  #welcomeForm { width:min(calc(100% - 44px),430px); }
+  #welcomePreview { display:none; }
+}
+@media (max-width:480px) {
+  #welcomeTitle { font-size:1.8rem; }
+  #welcomeWizard button { padding-inline:12px; }
+  .w-top { gap:8px; }
+  .w-actions { gap:8px; }
+}
+@media (forced-colors:active) {
+  #welcomeWizard .w-choice:has(:checked),#welcomeWizard button { outline:1px solid ButtonText; }
+  #welcomeWizard .w-choice:has(:focus-visible),#welcomeWizard button:focus-visible { outline:2px solid Highlight; }
+}
+/* Neutral surfaces belong to this setup page only. The sample follows
+   the real theme; no custom accent or profile token is written here. */
+#welcomeWizard {
+  --w-foreground:#f2f3f5;
+  --w-inverse:#1d1e21;
+  --w-hover:#dcdde1;
+  --w-quiet:#bec0c6;
+  --w-rail:#212326;
+  --w-choice:#35383d;
+  --w-over:#2b2d31;
+  --accent:var(--w-foreground);
+  --accent-ink:var(--w-inverse);
+  --control-line:var(--line);
+  --w-slide:240ms cubic-bezier(.22,.8,.25,1);
+}
+html[data-theme="light"] #welcomeWizard {
+  --w-foreground:#25262a;
+  --w-inverse:#fff;
+  --w-hover:#404147;
+  --w-quiet:#53565e;
+  --w-rail:#e3e4e7;
+  --w-choice:#fff;
+  --w-over:#eeeff1;
+}
+.w-panel { display:flow-root; }
+#welcomeWizard[data-step="language"] .w-panel { animation:w-step-back 210ms ease-out; }
+#welcomeWizard[data-step="theme"] .w-panel { animation:w-step-forward 210ms ease-out; }
+#welcomeWizard[data-step="theme"][data-back] .w-panel { animation-name:w-step-back-alt; }
+#welcomeWizard[data-step="import"] .w-panel { animation:w-step-forward-alt 210ms ease-out; }
+@keyframes w-step-forward { from { opacity:.5; transform:translateX(10px); } }
+@keyframes w-step-forward-alt { from { opacity:.5; transform:translateX(10px); } }
+@keyframes w-step-back-alt { from { opacity:.5; transform:translateX(-10px); } }
+@keyframes w-step-back { from { opacity:.5; transform:translateX(-10px); } }
+
+/* A single moving highlight per group. Native radio focus and input
+   events stay on top, so rapid reversals never wait for the animation. */
+.w-options { position:relative; grid-auto-rows:1fr; isolation:isolate; }
+.w-options::before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  border-radius:12px;
+  background:var(--w-choice);
+  pointer-events:none;
+  transition:transform var(--w-slide),background-color 150ms ease-out;
+}
+#welcomeChoices { gap:6px; }
+#welcomeChoices::before { inset:0 0 auto; height:calc((100% - 6px)/2); }
+#welcomeChoices:has(input[value="ru-RU"]:checked)::before { transform:translateY(calc(100% + 6px)); }
+#welcomeWizard #welcomeThemes {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:4px;
+  padding:5px;
+  border-radius:16px;
+  background:var(--w-rail);
+}
+#welcomeThemes::before {
+  inset:5px auto 5px 5px;
+  width:calc((100% - 18px)/3);
+  box-shadow:var(--v2-shadow-xs);
+}
+#welcomeThemes:has(input[value="light"]:checked)::before { transform:translateX(calc(100% + 4px)); }
+#welcomeThemes:has(input[value="system"]:checked)::before { transform:translateX(calc(200% + 8px)); }
+#welcomeWizard #welcomeThemes .w-choice {
+  flex-direction:column;
+  justify-content:center;
+  gap:11px;
+  padding:18px 2px;
+  min-height:98px;
+  font-size:.875rem;
+  text-align:center;
+}
+#welcomeThemes .w-choice > .icon { width:24px; height:24px; }
+#welcomeThemes .w-choice .w-tick { position:absolute; top:6px; right:6px; }
+#welcomeThemes .w-tick .icon { width:16px; height:16px; }
+@media (max-width:360px) {
+  #welcomeWizard #welcomeThemes .w-choice { font-size:.8rem; padding-top:24px; }
+}
+@container (max-width:15rem) {
+  #welcomeWizard #welcomeThemes { grid-template-columns:1fr; }
+  #welcomeThemes::before { inset:5px 5px auto; width:auto; height:calc((100% - 18px)/3); }
+  #welcomeThemes:has(input[value="light"]:checked)::before { transform:translateY(calc(100% + 4px)); }
+  #welcomeThemes:has(input[value="system"]:checked)::before { transform:translateY(calc(200% + 8px)); }
+}
+@container (max-width:22rem) {
+  #welcomeWizard[data-step="import"] button { padding-inline:12px; }
+  #welcomeImport [data-icon] { display:none; }
+}
+@container (max-width:18rem) {
+  #welcomeWizard[data-step="import"] button { padding-inline:10px; font-size:.9rem; }
+}
+@container (max-width:16rem) {
+  .w-actions { flex-direction:column; }
+  #welcomeWizard .w-actions button { width:100%; }
+}
+html[data-motion="none"] #welcomeWizard *,
+html[data-motion="none"] #welcomeWizard *::before { transition:none !important; animation:none !important; }
 @media (prefers-reduced-motion: reduce) {
-  #welcomeWizard, #welcomeWizard * { transition: none !important; animation: none !important; }
-}
-/* Leave the whole row for long labels when the window is narrow and text
-   is enlarged. Keep the native radio reachable without clipping. */
-@media (max-width: 370px) {
-  #welcomeWizard { padding-inline: 14px; }
-  #welcomeWizard .w-choice:has(.w-mini) { grid-template-columns: auto minmax(0, 1fr); line-height: 1.3; padding-inline: 10px; }
-  #welcomeWizard .w-mini { grid-column: 1 / -1; }
+  #welcomeWizard, #welcomeWizard *, #welcomeWizard *::before { transition:none !important; animation:none !important; }
 }
 </style><script>(() => {
   "use strict";
@@ -5823,35 +6071,88 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
 </head>
 <body class="welcome-page" data-page="welcome">
   <main id="welcomeWizard" data-step="loading" aria-labelledby="welcomeTitle">
-    <header class="w-top">
-      <div class="brand"><span class="brand-word" translate="no">Rooted</span></div>
-      <ol id="welcomeProgress" hidden>
-        <li data-stage="language"></li><li data-stage="theme"></li><li data-stage="import"></li>
-      </ol>
-    </header>
     <form id="welcomeForm">
-      <h1 id="welcomeTitle" tabindex="-1"></h1>
-      <p id="welcomeHint"></p>
-      <fieldset id="welcomeChoices" class="w-options" aria-labelledby="welcomeTitle" aria-describedby="welcomeHint" hidden>
-        <label class="w-choice w-lang" translate="no"><input type="radio" value="en-US" name="locale" checked><span lang="en">English</span></label>
-        <label class="w-choice w-lang" translate="no"><input type="radio" value="ru-RU" name="locale"><span lang="ru">Русский</span></label>
-      </fieldset>
-      <fieldset id="welcomeThemes" class="w-options" aria-labelledby="welcomeTitle" aria-describedby="welcomeHint" hidden>
-        <label class="w-choice"><span class="w-mini w-dark" aria-hidden="true"></span><input type="radio" value="dark" name="theme"><span data-w="dark"></span></label>
-        <label class="w-choice"><span class="w-mini w-light" aria-hidden="true"></span><input type="radio" value="light" name="theme"><span data-w="light"></span></label>
-        <label class="w-choice"><span class="w-mini w-system" aria-hidden="true"></span><input type="radio" value="system" name="theme"><span data-w="system"></span></label>
-      </fieldset>
-      <p id="welcomeLater" data-w="later" hidden></p>
-      <p id="welcomeError" role="alert" hidden></p>
+      <header class="w-top">
+        <div class="brand"><span class="brand-word">Rooted</span></div>
+        <button type="button" class="quiet-button" id="welcomeBack" hidden><span data-icon="back"></span><span data-w="back"></span></button>
+        <ol id="welcomeProgress" hidden>
+          <li data-stage="language">1</li><li data-stage="theme">2</li><li data-stage="import">3</li>
+        </ol>
+      </header>
+      <div class="w-panel">
+        <h1 id="welcomeTitle" tabindex="-1"></h1>
+        <p id="welcomeHint"></p>
+        <fieldset id="welcomeChoices" class="w-options" aria-labelledby="welcomeTitle" aria-describedby="welcomeHint" hidden>
+          <label class="w-choice" translate="no"><span lang="en">English</span><input type="radio" value="en-US" name="locale" checked><span class="w-tick" aria-hidden="true" data-icon="check"></span></label>
+          <label class="w-choice" translate="no"><span lang="ru">Русский</span><input type="radio" value="ru-RU" name="locale"><span class="w-tick" aria-hidden="true" data-icon="check"></span></label>
+        </fieldset>
+        <fieldset id="welcomeThemes" class="w-options" aria-labelledby="welcomeTitle" aria-describedby="welcomeHint" hidden>
+          <label class="w-choice">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a9 9 0 1 1-10-10A8 8 0 0 0 21 13Z"/></svg>
+            <span data-w="dark"></span><input type="radio" value="dark" name="theme"><span class="w-tick" aria-hidden="true" data-icon="check"></span>
+          </label>
+          <label class="w-choice">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+            <span data-w="light"></span><input type="radio" value="light" name="theme"><span class="w-tick" aria-hidden="true" data-icon="check"></span>
+          </label>
+          <label class="w-choice">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></svg>
+            <span data-w="system"></span><input type="radio" value="system" name="theme"><span class="w-tick" aria-hidden="true" data-icon="check"></span>
+          </label>
+        </fieldset>
+        <p id="welcomeLater" data-w="later" hidden></p>
+        <p id="welcomeError" role="alert" hidden></p>
+      </div>
       <div class="w-actions">
-        <button type="button" class="quiet-button" id="welcomeBack" data-w="back" hidden></button>
-        <button type="button" class="button" id="welcomeSkip" data-w="skip" hidden></button>
-        <button type="button" class="button primary" id="welcomeImport" data-w="importButton" hidden></button>
-        <button type="submit" class="button primary" id="welcomeNext" data-w="next" hidden></button>
+        <button type="button" class="quiet-button" id="welcomeSkip" data-w="skip" hidden></button>
+        <button type="submit" class="button primary" id="welcomeNext" hidden><span data-w="next"></span><span data-icon="forward"></span></button>
+        <button type="button" class="button primary" id="welcomeImport" hidden><span data-w="importButton"></span><span data-icon="forward"></span></button>
         <button type="button" class="button primary" id="welcomeStart" data-w="start" hidden></button>
         <button type="button" class="button primary" id="welcomeRetry" data-w="retry" hidden></button>
       </div>
     </form>
+    <!-- No nested browser, profile data or external resources. This is a
+         presentation-only miniature of Rooted's own tab strip and new tab. -->
+    <div id="welcomePreview" aria-hidden="true" inert>
+      <div class="w-window">
+        <div class="w-tabs">
+          <span class="w-tab w-active"><span data-icon="newtab"></span><span data-sample="tab"></span><span data-icon="close"></span></span>
+          <span class="w-tab"><span data-icon="settings"></span><span data-sample="settings"></span><span data-icon="close"></span></span>
+          <span data-icon="plus"></span><i></i><span data-icon="menu"></span><span data-icon="minimize"></span><span data-icon="maximize"></span><span data-icon="close"></span>
+        </div>
+        <div class="w-toolbar">
+          <span data-icon="back"></span><span data-icon="forward"></span><span data-icon="reload"></span>
+          <span class="w-address" data-sample="address"></span>
+          <span data-icon="shield"></span><span data-icon="downloads"></span><b>AI</b>
+        </div>
+        <div class="w-bookmarks">
+          <span data-icon="bookmark"></span><span data-sample="reading"></span>
+          <span data-icon="file"></span><span data-sample="notes"></span>
+          <span data-icon="image"></span><span data-sample="photos"></span>
+        </div>
+        <div class="w-newtab">
+          <div class="w-masthead"><i></i><span data-icon="maximize"></span><span data-sample="focus"></span></div>
+          <div class="w-home">
+            <div id="welcomeDate"></div>
+            <div id="welcomeGreeting"></div>
+            <div class="w-search"><span data-icon="search"></span><span data-sample="search"></span><i></i><span data-icon="forward"></span></div>
+            <div class="w-row"><span data-sample="shortcuts"></span><i></i><span data-icon="plus"></span><span data-sample="add"></span></div>
+            <div class="w-links">
+              <div><span data-icon="bookmark"></span><span data-sample="reading"></span></div>
+              <div><span data-icon="file"></span><span data-sample="notes"></span></div>
+              <div><span data-icon="image"></span><span data-sample="photos"></span></div>
+              <div><span data-icon="globe"></span><span data-sample="travel"></span></div>
+            </div>
+          </div>
+          <div class="w-footer">
+            <span data-icon="history"></span><span data-sample="history"></span>
+            <span data-icon="bookmark"></span><span data-sample="bookmarks"></span>
+            <span data-icon="settings"></span><span data-sample="settings"></span>
+            <i></i><span data-icon="palette"></span><span data-sample="appearance"></span>
+          </div>
+        </div>
+      </div>
+    </div>
   </main>
   <script>RootedI18n.mount()</script><i id="rooted-translated" hidden></i><script>(() => {
   "use strict";
@@ -5860,7 +6161,25 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
   const R = window.RootedUI, design = window.RootedDesign, i18n = window.RootedI18n;
   const t = (key) => i18n.t("welcome." + key);
   let step = "loading", busy = false, original;
+  function sample() {
+    // Preview the choice without changing this document, sibling pages or
+    // the profile. The actual preference is saved only on Continue.
+    const locale = step === "language" ? form.elements.locale.value : i18n.locale;
+    const preview = $("welcomePreview");
+    preview.lang = locale;
+    for (const el of preview.querySelectorAll("[data-sample]"))
+      el.textContent = i18n.tFor(locale, "welcome.sample." + el.dataset.sample);
+    const now = new Date(), hour = now.getHours();
+    const period = hour >= 5 && hour < 12 ? "Morning" : hour >= 12 && hour < 18
+      ? "Afternoon" : hour >= 18 && hour < 23 ? "Evening" : "Night";
+    $("welcomeGreeting").textContent = i18n.tFor(locale, "common.good" + period) + ".";
+    $("welcomeDate").textContent = now.toLocaleDateString(locale,
+      { weekday:"long", month:"long", day:"numeric" }) + "  ·  " +
+      now.toLocaleTimeString(locale, { hour:"2-digit", minute:"2-digit" });
+  }
+  $("welcomeChoices").onchange = sample;
   function labels() {
+    sample();
     document.title = t("title");
     $("welcomeProgress").setAttribute("aria-label", t("progress"));
     for (const item of root.querySelectorAll("[data-stage]")) {
@@ -5875,6 +6194,7 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
     if (!error.hidden) error.textContent = t(loading ? "loadError" : "error");
   }
   function show(next) {
+    root.toggleAttribute("data-back", step === "import" && next === "theme");
     step = root.dataset.step = next;
     error.hidden = $("welcomeRetry").hidden = true;
     $("welcomeProgress").hidden = next === "done" || next === "loading";
@@ -5949,6 +6269,17 @@ body.chrome #tabs::-webkit-scrollbar,body.chrome #tabs:hover::-webkit-scrollbar{
       show("language");
     } else if (step === "import") show("theme");
   };
+  // A fast save can finish between clicks of one double-click. The next
+  // action occupies the same spot; a repeated click must not confirm it.
+  form.addEventListener("click", event => {
+    if (event.detail > 1 && event.target.closest("button")) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+  form.addEventListener("keydown", event => {
+    if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+  });
   form.onsubmit = (event) => {
     event.preventDefault();
     if (step === "language") {

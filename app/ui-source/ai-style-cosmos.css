@@ -129,7 +129,7 @@ html[data-ai-style=cosmos] body.vw-on .model-thinking .thinking-content{border-l
 html[data-ai-style=cosmos] body.vw-on .clarification{position:relative;margin:0 0 10px;padding:18px 20px;border:1px solid var(--r1-line);border-radius:16px;background:var(--r1-card);box-shadow:none}
 html[data-ai-style=cosmos] body.vw-on .clarification #waitingLabel{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;font:400 0/0 var(--vw-font);color:transparent}
 html[data-ai-style=cosmos] body.vw-on .clarification #waitingLabel::before{content:"";width:34px;height:34px;flex:none;border:0;border-radius:50%;background:var(--r1-sel);-webkit-mask:none;box-shadow:inset 0 0 0 1px var(--r1-line)}
-html[data-ai-style=cosmos] body.vw-on .clarification #waitingLabel::after{content:"Нужен ответ";padding:6px 12px;border-radius:999px;background:var(--r1-sel);color:var(--r1-ink);font:400 11.5px/1 var(--vw-font)}
+html[data-ai-style=cosmos] body.vw-on .clarification #waitingLabel::after{content:var(--vw-label-reply,"Нужен ответ");padding:6px 12px;border-radius:999px;background:var(--r1-sel);color:var(--r1-ink);font:400 11.5px/1 var(--vw-font)}
 html[data-ai-style=cosmos] body.vw-on .clarification::before{content:"";position:absolute;left:29px;top:27px;width:16px;height:16px;background:var(--r1-ink);-webkit-mask:var(--ico-help) center/16px no-repeat}
 html[data-ai-style=cosmos] body.vw-on .clarification #waitingQuestion{margin:0 0 6px;font:500 15px/1.4 var(--vw-font);color:var(--r1-ink)}
 html[data-ai-style=cosmos] body.vw-on .clarification #waitingChoices{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
@@ -157,7 +157,7 @@ html[data-ai-style=cosmos] body.vw-on .task-plan .plan-step[data-status=running]
 html[data-ai-style=cosmos] body.vw-on #composer .vw-row-tools{gap:0}
 html[data-ai-style=cosmos] body.vw-on #attachMenuToggle{width:auto;height:32px;padding:0 14px 0 4px;gap:8px;border:0;border-right:1px solid var(--r1-line);border-radius:0;background:transparent;color:var(--r1-ink);font:400 0/1 var(--vw-font)}
 html[data-ai-style=cosmos] body.vw-on #attachMenuToggle::before{content:"";width:17px;height:17px;background:currentColor;-webkit-mask:var(--ico-link) center/17px no-repeat}
-html[data-ai-style=cosmos] body.vw-on #attachMenuToggle::after{content:"Прикрепить";font-size:13.5px}
+html[data-ai-style=cosmos] body.vw-on #attachMenuToggle::after{content:var(--vw-label-attach,"Прикрепить");font-size:13.5px}
 html[data-ai-style=cosmos] body.vw-on #composer .vw-row-tools>label{padding-left:6px}
 html[data-ai-style=cosmos] body.vw-on #composer .rooted-select-trigger{height:32px;padding:0 8px;gap:8px;border:0;border-radius:6px;background:transparent;color:var(--r1-ink);font:400 13.5px/1 var(--vw-font)}
 html[data-ai-style=cosmos] body.vw-on #composer .rooted-select-trigger::before{content:"";width:17px;height:17px;flex:none;background:currentColor;-webkit-mask:var(--ico-grid) center/17px no-repeat}
@@ -175,7 +175,7 @@ html[data-ai-style=cosmos] body.vw-on:has(#mode+.rooted-select-trigger[aria-expa
 html[data-ai-style=cosmos] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="0"]{--i:var(--ico-shield)}
 html[data-ai-style=cosmos] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="1"]{--i:var(--ico-help)}
 html[data-ai-style=cosmos] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="2"]{--i:var(--ico-eye)}
-html[data-ai-style=cosmos] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop::before{content:"Доступ";display:block;padding:6px 12px 6px;color:var(--r1-faint);font:400 12.5px/1.3 var(--vw-font)}
+html[data-ai-style=cosmos] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop::before{content:var(--vw-label-access,"Доступ");display:block;padding:6px 12px 6px;color:var(--r1-faint);font:400 12.5px/1.3 var(--vw-font)}
 html[data-ai-style=cosmos] body.vw-on #attachImage{--i:var(--ico-image)}
 html[data-ai-style=cosmos] body.vw-on #attachScreenshot{--i:var(--ico-scan)}
 html[data-ai-style=cosmos] body.vw-on #attachSelection{--i:var(--ico-lines)}

@@ -735,12 +735,23 @@
       // r8955 restore bar: plural form, a short host list and letter avatars.
       const n = Number($("count").textContent);
       const word = !Number.isFinite(n) ? "вкладок" : n % 100 >= 11 && n % 100 <= 14 ? "вкладок" : n % 10 === 1 ? "вкладка" : n % 10 >= 2 && n % 10 <= 4 ? "вкладки" : "вкладок";
-      $("countWord").textContent = globalThis.RootedI18n?.locale==="en-US" ? (n===1?"tab":"tabs") : word;
       const raw = String(window.__ROOTED_PREVIEW_HOSTS__ ?? new URLSearchParams(location.search).get("hosts") ?? "");
       const hosts = raw.split(",").map((h) => h.trim()).filter((h) => h !== "app" && /^[\p{L}\p{N}.-]{1,80}$/u.test(h)).slice(0, 4);
+      const remaining = (Number.isFinite(n) ? Math.max(0, n - hosts.length) : 0) + Math.max(0, hosts.length - 2);
+      function labelSession() {
+        const i18n = globalThis.RootedI18n;
+        $("countWord").textContent = i18n?.locale === "en-US"
+          ? i18n.t(n === 1 ? "session.singleTab" : "session.multipleTabs") : word;
+        if (hosts.length) {
+          const suffix = remaining > 0
+            ? (i18n?.t("session.remaining", {count:remaining}) ?? " и ещё " + remaining)
+            : "";
+          $("sessionHosts").textContent = " · " + hosts.slice(0, 2).join(", ") + suffix;
+        }
+      }
+      labelSession();
+      addEventListener("rooted-locale", labelSession);
       if (hosts.length) {
-        const rest = Number.isFinite(n) ? Math.max(0, n - hosts.length) : 0;
-        $("sessionHosts").textContent = " · " + hosts.slice(0, 2).join(", ") + (rest + Math.max(0, hosts.length - 2) > 0 ? (globalThis.RootedI18n?.t('session.and') ?? " и ещё ") + (rest + Math.max(0, hosts.length - 2)) : "");
         for (const host of hosts) {
           const dot = document.createElement("span");
           let hash = 0;
@@ -835,7 +846,41 @@ if(page==="import"){
   const count=n=>known(n)?n.toLocaleString(globalThis.RootedI18n?.locale||"ru-RU"):(globalThis.RootedI18n?.t('import.unavailable') ?? "Недоступно");
   const reasons={source_missing:(globalThis.RootedI18n?.t('import.noEntriesYetTheFileHasnT') ?? "Файл ещё не создан — записей нет"),source_access_failed:(globalThis.RootedI18n?.t('import.canTAccessTheProfileFile') ?? "Нет доступа к файлу профиля"),sqlite_unavailable:(globalThis.RootedI18n?.t('import.sqliteIsUnavailable') ?? "Системный компонент SQLite недоступен"),database_open_failed:(globalThis.RootedI18n?.t('import.canTOpenTheDatabaseCloseThe') ?? "База не открывается: закройте исходный браузер и повторите"),wal_snapshot_init_failed:(globalThis.RootedI18n?.t('import.canTReadTheDatabaseSnapshot') ?? "Не удалось прочитать снимок базы"),wal_snapshot_failed_close_source_browser:(globalThis.RootedI18n?.t('import.databaseBusyOrWalUnavailableCloseThe') ?? "База занята или WAL недоступен: закройте исходный браузер"),database_prepare_failed:(globalThis.RootedI18n?.t('import.tableMissingOrUnsupportedDatabaseFormat') ?? "Таблица отсутствует или формат базы не поддерживается"),database_step_failed:(globalThis.RootedI18n?.t('import.databaseReadError') ?? "Ошибка чтения базы"),bookmarks_read_failed:(globalThis.RootedI18n?.t('import.canTReadTheBookmarksFile') ?? "Не удалось прочитать файл закладок"),firefox_nss_unsupported:(globalThis.RootedI18n?.t('import.directImportOfFirefoxPasswordsIsnT') ?? "Прямой импорт паролей Firefox не поддерживается — используйте CSV"),
     unsupported_transfer_format:(globalThis.RootedI18n?.t('import.theTransferFileWasCreatedByA') ?? "Файл переноса создан другой версией расширения или повреждён"),invalid_transfer_file:(globalThis.RootedI18n?.t('import.unrecognizedRootedTransferFileFormat') ?? "Это не файл переноса ROOTED: структура не распознана"),invalid_transfer_encoding:(globalThis.RootedI18n?.t('import.canTDecodeTransferFileFields') ?? "Не удалось декодировать поля файла переноса"),transfer_read_failed:(globalThis.RootedI18n?.t('import.canTReadTheTransferFile') ?? "Файл переноса не читается"),transfer_file_too_large:(globalThis.RootedI18n?.t('import.theTransferFileIsTooLarge') ?? "Файл переноса слишком большой"),wrong_transfer_password_or_damaged_file:(globalThis.RootedI18n?.t('import.theTransferPasswordIsIncorrectOrThe') ?? "Неверный пароль файла переноса или файл повреждён"),invalid_transfer_payload:(globalThis.RootedI18n?.t('import.theTransferFileIsDamaged') ?? "Содержимое файла переноса повреждено"),explicit_transfer_consent_required:(globalThis.RootedI18n?.t('import.transferConsentNotConfirmed') ?? "Не подтверждено согласие на перенос"),transfer_path_unavailable:(globalThis.RootedI18n?.t('import.theSelectedFilePathIsUnavailable') ?? "Путь к выбранному файлу недоступен"),file_dialog_unavailable:(globalThis.RootedI18n?.t('import.theSystemFilePickerIsUnavailable') ?? "Системный выбор файла недоступен"),worker_unavailable:(globalThis.RootedI18n?.t('import.theBackgroundImportThreadIsUnavailable') ?? "Фоновый поток импорта недоступен"),import_already_running:(globalThis.RootedI18n?.t('import.waitForTheCurrentImportToFinish') ?? "Дождитесь завершения текущего импорта"),password_csv_read_failed:(globalThis.RootedI18n?.t('import.canTReadTheCsv') ?? "CSV не читается"),expected_browser_password_csv:(globalThis.RootedI18n?.t('import.theCsvIsnTABrowserPassword') ?? "Это не CSV-экспорт паролей браузера: нет нужных колонок"),empty_password_csv:(globalThis.RootedI18n?.t('import.theCsvIsEmpty') ?? "CSV пустой"),truncated_password_csv:(globalThis.RootedI18n?.t('import.theCsvEndsPartwayThroughARecord') ?? "CSV оборван в середине записи"),password_csv_too_large:(globalThis.RootedI18n?.t('import.theCsvIsTooLarge') ?? "CSV слишком большой"),invalid_csv_encoding:(globalThis.RootedI18n?.t('import.theCsvContainsInvalidCharacters') ?? "CSV содержит недопустимые символы"),v20_key_unavailable:(globalThis.RootedI18n?.t('import.appBoundV20BrowserKeyUnavailable') ?? "App-Bound v20: ключ браузера недоступен — используйте перенос через расширение"),v20_elevator_failed:(globalThis.RootedI18n?.t('import.appBoundV20BrowserServiceDeniedAccess') ?? "App-Bound v20: сервис браузера отказал в ключе — используйте перенос через расширение")};
-  const reason=code=>reasons[code]||(code?(globalThis.RootedI18n?.t('import.error') ?? "Ошибка: ")+code:"");
+  // Only known, first-party issue codes are labels. Keep unknown values
+  // literal in both profile cards and the completed report.
+  const issueLabels={
+    unknown_or_stale_profile: "Выбранный профиль больше недоступен. Обновите список и выберите профиль заново.",
+    unsupported_selection: "Этот тип данных не поддерживается. Проверьте, что выбрано для импорта.",
+    empty_selection_scan_first: "Обновите список, затем выберите профиль и хотя бы один тип данных.",
+    source_read_failed: "Не удалось прочитать данные из выбранного источника.",
+    import_read_failed: "Не удалось прочитать данные для импорта.",
+    ui_task_unavailable: "Браузер не смог продолжить импорт.",
+    bookmarks_path_unavailable: "Путь к выбранному файлу закладок недоступен.",
+    bookmarks_file_too_large: "Файл закладок слишком большой.",
+    too_many_bookmarks: "В HTML-файле слишком много закладок.",
+    database_count_missing: "База данных не вернула количество записей.",
+    database_count_invalid: "Некорректное количество записей в базе.",
+    snapshot_open_failed: "Не удалось открыть снимок базы данных.",
+    invalid_text_column: "Неожиданный формат текстового поля в базе данных.",
+    invalid_integer_column: "Неожиданный формат числа в базе данных.",
+    database_text_failed: "Не удалось прочитать текстовое поле в базе данных.",
+    missing_cookie_table: "В источнике нет таблицы файлов cookie.",
+    unsupported_cookie_schema: "Формат таблицы файлов cookie не поддерживается.",
+    cookie_version_missing: "Не указана версия базы данных cookie.",
+    cookie_version_invalid: "Некорректная версия базы данных cookie.",
+    invalid_encrypted_cookie_column: "Неожиданный формат сохранённых данных cookie.",
+    cookie_manager_unavailable: "Хранилище cookie в браузере недоступно.",
+    cookie_flush_not_scheduled: "Браузер не смог начать сохранение cookie на диск."
+  };
+  function issueText(code){
+    if(typeof code!=="string")return "";
+    if(Object.hasOwn(reasons,code))return reasons[code];
+    if(Object.hasOwn(issueLabels,code))return globalThis.RootedI18n?.t("import.issue."+code) ?? issueLabels[code];
+    const skipped=/^html_bookmarks_skipped:([1-9][0-9]*)$/.exec(code);
+    if(skipped)return globalThis.RootedI18n?.t("import.htmlSkipped",{count:skipped[1]}) ?? "Пропущено HTML-закладок: "+skipped[1]+".";
+    return "";
+  }
+  const reason=code=>issueText(code)||(code?(globalThis.RootedI18n?.t('import.error') ?? "Ошибка: ")+code:"");
   const phases={selecting:(globalThis.RootedI18n?.t('import.choosingAFile') ?? "выбор файла"),reading:(globalThis.RootedI18n?.t('import.readingSources') ?? "чтение источников"),applying:(globalThis.RootedI18n?.t('import.importingRecords') ?? "импорт записей"),flushing:(globalThis.RootedI18n?.t('import.savingCookies') ?? "сохранение cookies")};
   const bridgeErrors={
     "No owned import operation.":(globalThis.RootedI18n?.t('import.noImportIsRunningInThisTab') ?? "В этой вкладке нет активного импорта."),
@@ -843,7 +888,12 @@ if(page==="import"){
     "Wait for the current import or scan to finish.":(globalThis.RootedI18n?.t('import.waitForTheImportOrProfileScan') ?? "Дождитесь завершения импорта или поиска профилей."),
     "Could not start import.":(globalThis.RootedI18n?.t('import.couldnTStartTheImport') ?? "Не удалось начать импорт.")
   };
-  const errorText=e=>{const text=e?.message||String(e);return bridgeErrors[text]||reasons[text]||text};
+  const localLabel=(key,text)=>globalThis.RootedI18n?.sourceMatches?.(key,text) ? globalThis.RootedI18n.t(key) : text;
+  function errorText(e){
+    const text=e?.message||String(e);
+    if(Object.hasOwn(bridgeErrors,text))return bridgeErrors[text];
+    return issueText(text)||localLabel("import.inactivePage",text);
+  }
   function message(text){result.hidden=false;result.textContent=text}
   function setBusy(value,kind=""){
     busy=value; operation=kind;
@@ -888,7 +938,7 @@ if(page==="import"){
       const scan=await R.json("importScan",{}, {timeout:120000});
       if(scan.cancelled||scan.readErrors||scan.error)throw new Error(scan.error||(globalThis.RootedI18n?.t('import.couldnTFinishScanningProfilesRefreshThe') ?? "Сканирование профилей не завершилось. Обновите список."));
       const browsers=Array.isArray(scan.browsers)?scan.browsers:[];
-      $("importNotice").hidden=!scan.cookieNotice; $("importNotice").textContent=scan.cookieNotice||"";
+      $("importNotice").hidden=!scan.cookieNotice; $("importNotice").textContent=localLabel("import.scanNotice",scan.cookieNotice||"");
       $("importSummary").textContent=`${(globalThis.RootedI18n?.t('import.found') ?? "Найдено профилей: ")}${browsers.length}${scan.dbErrors?(globalThis.RootedI18n?.t('import.someDataIsUnavailableSeeTheProfile') ?? "; часть данных недоступна — причины указаны в карточках"):""}`;
       box.innerHTML=browsers.map((x,i)=>{
         const fields=[[(globalThis.RootedI18n?.t('common.bookmarks') ?? "Закладки"),"bookmarks"],[(globalThis.RootedI18n?.t('common.history') ?? "История"),"history"],["Cookies","cookies"],[(globalThis.RootedI18n?.t('import.passwords') ?? "Пароли"),"passwords"]];
@@ -921,7 +971,10 @@ if(page==="import"){
       for(const article of box.querySelectorAll(".import-card")){const input=article.querySelector(".import-profile"),name=(article.querySelector("strong")?.textContent||"").toLowerCase();if(!input)continue;const match=name.includes(names[from]);input.checked=match&&!hit;hit=hit||match;}
       parts.push(hit?(globalThis.RootedI18n?.t('import.theInstallerSelectedAProfileReviewIt') ?? "Установщик: выбран профиль для импорта — проверьте и нажмите «Начать импорт»."):(globalThis.RootedI18n?.t('import.theBrowserSelectedInTheInstallerWasn') ?? "Установщик: выбранный браузер не найден на этом компьютере."));
     }
-    if(h.transferExtension)parts.push("Расширение переноса cookies: chrome://extensions → «Режим разработчика» → «Загрузить распакованное» → "+(h.extensionDir||"папка transfer-extension рядом с rooted.exe")+".");
+    if(h.transferExtension){
+      const path=h.extensionDir||(globalThis.RootedI18n?.t("import.setupExtensionFolder") ?? "папка transfer-extension рядом с rooted.exe");
+      parts.push(globalThis.RootedI18n?.t("import.setupExtension",{path}) ?? "Расширение переноса cookies: chrome://extensions → «Режим разработчика» → «Загрузить распакованное» → "+path+".");
+    }
     if(parts.length){const note=document.createElement("p");note.className="import-result import-setup-note";note.setAttribute("role","status");note.textContent=parts.join(" ");box.before(note)}
     R.json({cmd:"setupHandoffDone"}).catch(()=>{});
   }
@@ -955,7 +1008,7 @@ if(page==="import"){
     dialog.addEventListener("close",()=>{pass.value="";dialog.remove()});
     form.addEventListener("submit",async event=>{
       event.preventDefault();if(!event.isTrusted || !form.reportValidity() || busy)return;
-      if(typeof window.cefQuery!=="function"){pass.value="";dialog.close();message("Импорт доступен только внутри ROOTED.");return;}
+      if(typeof window.cefQuery!=="function"){pass.value="";dialog.close();message(globalThis.RootedI18n?.t("import.browserOnly") ?? "Импорт доступен только внутри ROOTED.");return;}
       const fields={cmd:cookies?"importCookieTransfer":"importPasswordsCsv",consent:true,passphrase:cookies?pass.value:""};
       pass.value="";dialog.close(); const current=++generation;
       setBusy(true,"run");result.hidden=true;progress.hidden=false;progress.querySelector("progress").removeAttribute("value");

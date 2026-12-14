@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 #include "shell.h"
+#include "browser_labels.h"
 #include "storage.h"
 #include "include/cef_parser.h"
 namespace {
@@ -110,6 +111,7 @@ std::string SelectedWebUrl(const std::string& raw){
 }  // namespace
 void ContentClient::OnBeforeContextMenu(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame> f,CefRefPtr<CefContextMenuParams> p,CefRefPtr<CefMenuModel> m){
  m->Clear();
+ const auto labels = BrowserLabels();
  const std::string page=f->GetURL();
  const std::string selection=p->GetSelectionText();
  std::string link=p->GetLinkUrl();
@@ -128,82 +130,82 @@ void ContentClient::OnBeforeContextMenu(CefRefPtr<CefBrowser> b,CefRefPtr<CefFra
     for(size_t i=0;i<count;++i)
      m->AddItem(MENU_ID_SPELLCHECK_SUGGESTION_0+static_cast<int>(i),suggestions[i]);
    }else{
-    m->AddItem(MENU_ID_NO_SPELLING_SUGGESTIONS,L"Нет вариантов исправления");
+    m->AddItem(MENU_ID_NO_SPELLING_SUGGESTIONS,labels(L"No spelling suggestions",L"Нет вариантов исправления"));
     m->SetEnabled(MENU_ID_NO_SPELLING_SUGGESTIONS,false);
    }
-   m->AddItem(MENU_ID_ADD_TO_DICTIONARY,L"Добавить в словарь");
+   m->AddItem(MENU_ID_ADD_TO_DICTIONARY,labels(L"Add to dictionary",L"Добавить в словарь"));
    m->AddSeparator();
   }
   const int flags=p->GetEditStateFlags();
-  for(auto item:{std::make_pair(MENU_ID_UNDO,L"Отменить"),{MENU_ID_REDO,L"Повторить"},{MENU_ID_CUT,L"Вырезать"},{MENU_ID_COPY,L"Копировать"},{MENU_ID_PASTE,L"Вставить"}})m->AddItem(item.first,item.second);
-  m->AddItem(PasteAsPlainText,L"Вставить как обычный текст");
-  m->AddItem(MENU_ID_DELETE,L"Удалить");
-  m->AddItem(MENU_ID_SELECT_ALL,L"Выделить всё");
+  for(auto item:{std::make_pair(MENU_ID_UNDO,labels(L"Undo",L"Отменить")),{MENU_ID_REDO,labels(L"Redo",L"Повторить")},{MENU_ID_CUT,labels(L"Cut",L"Вырезать")},{MENU_ID_COPY,labels(L"Copy",L"Копировать")},{MENU_ID_PASTE,labels(L"Paste",L"Вставить")}})m->AddItem(item.first,item.second);
+  m->AddItem(PasteAsPlainText,labels(L"Paste as plain text",L"Вставить как обычный текст"));
+  m->AddItem(MENU_ID_DELETE,labels(L"Delete",L"Удалить"));
+  m->AddItem(MENU_ID_SELECT_ALL,labels(L"Select all",L"Выделить всё"));
   m->SetEnabled(MENU_ID_UNDO,flags&CM_EDITFLAG_CAN_UNDO);m->SetEnabled(MENU_ID_REDO,flags&CM_EDITFLAG_CAN_REDO);m->SetEnabled(MENU_ID_CUT,flags&CM_EDITFLAG_CAN_CUT);m->SetEnabled(MENU_ID_COPY,flags&CM_EDITFLAG_CAN_COPY);m->SetEnabled(MENU_ID_PASTE,flags&CM_EDITFLAG_CAN_PASTE);m->SetEnabled(PasteAsPlainText,flags&CM_EDITFLAG_CAN_PASTE);m->SetEnabled(MENU_ID_DELETE,flags&CM_EDITFLAG_CAN_DELETE);m->SetEnabled(MENU_ID_SELECT_ALL,flags&CM_EDITFLAG_CAN_SELECT_ALL);
   m->AddSeparator();
  }else if(!selection.empty()){
-  m->AddItem(MENU_ID_COPY,L"Копировать");m->AddSeparator();
+  m->AddItem(MENU_ID_COPY,labels(L"Copy",L"Копировать"));m->AddSeparator();
  }
  if(!selection.empty()){
   const std::wstring label=Ellipsize(selection,32);
   if(!label.empty()){
-   if(!SelectedWebUrl(selection).empty())m->AddItem(OpenSelectionUrl,L"Открыть ссылку в новой вкладке");
-   m->AddItem(SearchSelection,(L"Искать «"+label+L"» в "+SearchEngineName()).c_str());
+   if(!SelectedWebUrl(selection).empty())m->AddItem(OpenSelectionUrl,labels(L"Open link in new tab",L"Открыть ссылку в новой вкладке"));
+   m->AddItem(SearchSelection,labels.Search(label,SearchEngineName()).c_str());
    m->AddSeparator();
   }
  }
  if(!link.empty()){
   if(Web(link)){
-   m->AddItem(OpenLink,L"Открыть ссылку в новой вкладке");
-   m->AddItem(OpenLinkBg,L"Открыть ссылку в фоновой вкладке");
-   m->AddItem(OpenLinkWindow,L"Открыть ссылку в новом окне");
+   m->AddItem(OpenLink,labels(L"Open link in new tab",L"Открыть ссылку в новой вкладке"));
+   m->AddItem(OpenLinkBg,labels(L"Open link in background tab",L"Открыть ссылку в фоновой вкладке"));
+   m->AddItem(OpenLinkWindow,labels(L"Open link in new window",L"Открыть ссылку в новом окне"));
   }
-  m->AddItem(CopyLink,L"Копировать адрес ссылки");
-  if(Savable(link))m->AddItem(SaveLinkAs,L"Сохранить ссылку как…");
+  m->AddItem(CopyLink,labels(L"Copy link address",L"Копировать адрес ссылки"));
+  if(Savable(link))m->AddItem(SaveLinkAs,labels(L"Save link as…",L"Сохранить ссылку как…"));
   m->AddSeparator();
  }
  if(media==CM_MEDIATYPE_IMAGE&&!source.empty()){
-  if(Web(source))m->AddItem(OpenImage,L"Открыть изображение в новой вкладке");
-  m->AddItem(CopyPicture,L"Копировать изображение");
-  m->AddItem(CopyImageAddress,L"Копировать адрес изображения");
+  if(Web(source))m->AddItem(OpenImage,labels(L"Open image in new tab",L"Открыть изображение в новой вкладке"));
+  m->AddItem(CopyPicture,labels(L"Copy image",L"Копировать изображение"));
+  m->AddItem(CopyImageAddress,labels(L"Copy image address",L"Копировать адрес изображения"));
   if(Savable(source)){
-   m->AddItem(SaveImage,L"Скачать изображение");
-   m->AddItem(SaveImageAs,L"Сохранить изображение как…");
+   m->AddItem(SaveImage,labels(L"Download image",L"Скачать изображение"));
+   m->AddItem(SaveImageAs,labels(L"Save image as…",L"Сохранить изображение как…"));
   }
   m->AddSeparator();
  }
  if(media==CM_MEDIATYPE_VIDEO||media==CM_MEDIATYPE_AUDIO){
   const bool video=media==CM_MEDIATYPE_VIDEO;
-  m->AddItem(MediaPlayPause,(media_flags&CM_MEDIAFLAG_PAUSED)?L"Воспроизвести":L"Пауза");
+  m->AddItem(MediaPlayPause,(media_flags&CM_MEDIAFLAG_PAUSED)?labels(L"Play",L"Воспроизвести"):labels(L"Pause",L"Пауза"));
   if(!video||media_flags&CM_MEDIAFLAG_HAS_AUDIO){
-   m->AddCheckItem(MediaMute,L"Выключить звук");
+   m->AddCheckItem(MediaMute,labels(L"Mute",L"Выключить звук"));
    m->SetChecked(MediaMute,(media_flags&CM_MEDIAFLAG_MUTED)!=0);
   }
-  m->AddCheckItem(MediaLoop,L"Повторять");
+  m->AddCheckItem(MediaLoop,labels(L"Loop",L"Повторять"));
   m->SetChecked(MediaLoop,(media_flags&CM_MEDIAFLAG_LOOP)!=0);
-  m->AddCheckItem(MediaControls,L"Показывать элементы управления");
+  m->AddCheckItem(MediaControls,labels(L"Show controls",L"Показывать элементы управления"));
   m->SetChecked(MediaControls,(media_flags&CM_MEDIAFLAG_CONTROLS)!=0);
-  if(video)m->AddItem(MediaPip,L"Картинка в картинке");
+  if(video)m->AddItem(MediaPip,labels(L"Picture in picture",L"Картинка в картинке"));
   if(!source.empty()){
-   if(Web(source))m->AddItem(OpenMedia,video?L"Открыть видео в новой вкладке":L"Открыть аудио в новой вкладке");
-   m->AddItem(CopyMediaAddress,video?L"Копировать адрес видео":L"Копировать адрес аудио");
-   if(Savable(source))m->AddItem(SaveMedia,video?L"Сохранить видео как…":L"Сохранить аудио как…");
+   if(Web(source))m->AddItem(OpenMedia,video?labels(L"Open video in new tab",L"Открыть видео в новой вкладке"):labels(L"Open audio in new tab",L"Открыть аудио в новой вкладке"));
+   m->AddItem(CopyMediaAddress,video?labels(L"Copy video address",L"Копировать адрес видео"):labels(L"Copy audio address",L"Копировать адрес аудио"));
+   if(Savable(source))m->AddItem(SaveMedia,video?labels(L"Save video as…",L"Сохранить видео как…"):labels(L"Save audio as…",L"Сохранить аудио как…"));
   }
   m->AddSeparator();
  }
  if(Web(frame)&&frame!=main_frame){
-  m->AddItem(OpenFrame,L"Открыть этот кадр в новой вкладке");
-  m->AddItem(ReloadFrame,L"Перезагрузить кадр");
+  m->AddItem(OpenFrame,labels(L"Open frame in new tab",L"Открыть этот кадр в новой вкладке"));
+  m->AddItem(ReloadFrame,labels(L"Reload frame",L"Перезагрузить кадр"));
   m->AddSeparator();
  }
- m->AddItem(MENU_ID_BACK,L"Назад");m->SetEnabled(MENU_ID_BACK,b->CanGoBack());m->AddItem(MENU_ID_FORWARD,L"Вперёд");m->SetEnabled(MENU_ID_FORWARD,b->CanGoForward());m->AddItem(MENU_ID_RELOAD,L"Перезагрузить");m->AddSeparator();
- m->AddItem(SavePage,L"Скачать HTML страницы");m->SetEnabled(SavePage,Web(page));
- m->AddItem(SavePageAs,L"Сохранить страницу как…");m->SetEnabled(SavePageAs,Web(page));
- m->AddItem(CopyPageAddress,L"Копировать адрес страницы");
- m->AddItem(MENU_ID_PRINT,L"Печать…");m->AddSeparator();
- if(!selection.empty())m->AddItem(AskAI,L"Объяснить выделение в чате ИИ…");else m->AddItem(AskAI,L"Обсудить страницу в чате ИИ…");
- m->AddItem(AddAIContext,selection.empty()?L"Добавить страницу в контекст ИИ":L"Добавить выделение в контекст ИИ");m->AddItem(DesignAIContext,L"Отправить элемент в ИИ для Design API");m->SetEnabled(AskAI,Web(page));m->SetEnabled(AddAIContext,Web(page));m->SetEnabled(DesignAIContext,Web(page)&&!p->IsEditable());m->AddSeparator();
- m->AddItem(MENU_ID_VIEW_SOURCE,L"Просмотр кода страницы");m->AddItem(HideElement,L"Скрыть этот элемент");m->SetEnabled(HideElement,Web(page)&&!p->IsEditable());m->AddItem(InspectElement,L"Исследовать элемент");
+ m->AddItem(MENU_ID_BACK,labels(L"Back",L"Назад"));m->SetEnabled(MENU_ID_BACK,b->CanGoBack());m->AddItem(MENU_ID_FORWARD,labels(L"Forward",L"Вперёд"));m->SetEnabled(MENU_ID_FORWARD,b->CanGoForward());m->AddItem(MENU_ID_RELOAD,labels(L"Reload",L"Перезагрузить"));m->AddSeparator();
+ m->AddItem(SavePage,labels(L"Download page HTML",L"Скачать HTML страницы"));m->SetEnabled(SavePage,Web(page));
+ m->AddItem(SavePageAs,labels(L"Save page as…",L"Сохранить страницу как…"));m->SetEnabled(SavePageAs,Web(page));
+ m->AddItem(CopyPageAddress,labels(L"Copy page address",L"Копировать адрес страницы"));
+ m->AddItem(MENU_ID_PRINT,labels(L"Print…",L"Печать…"));m->AddSeparator();
+ if(!selection.empty())m->AddItem(AskAI,labels(L"Explain selection in AI chat…",L"Объяснить выделение в чате ИИ…"));else m->AddItem(AskAI,labels(L"Discuss page in AI chat…",L"Обсудить страницу в чате ИИ…"));
+ m->AddItem(AddAIContext,selection.empty()?labels(L"Add page to AI context",L"Добавить страницу в контекст ИИ"):labels(L"Add selection to AI context",L"Добавить выделение в контекст ИИ"));m->AddItem(DesignAIContext,labels(L"Send element to AI for the Design API",L"Отправить элемент в ИИ для Design API"));m->SetEnabled(AskAI,Web(page));m->SetEnabled(AddAIContext,Web(page));m->SetEnabled(DesignAIContext,Web(page)&&!p->IsEditable());m->AddSeparator();
+ m->AddItem(MENU_ID_VIEW_SOURCE,labels(L"View page source",L"Просмотр кода страницы"));m->AddItem(HideElement,labels(L"Hide this element",L"Скрыть этот элемент"));m->SetEnabled(HideElement,Web(page)&&!p->IsEditable());m->AddItem(InspectElement,labels(L"Inspect element",L"Исследовать элемент"));
  m->SetAccelerator(MENU_ID_RELOAD,'R',false,true,false);m->SetAccelerator(MENU_ID_PRINT,'P',false,true,false);m->SetAccelerator(MENU_ID_VIEW_SOURCE,'U',false,true,false);m->SetAccelerator(InspectElement,'I',true,true,false);
 }
 bool ContentClient::OnContextMenuCommand(CefRefPtr<CefBrowser> b,CefRefPtr<CefFrame> f,CefRefPtr<CefContextMenuParams> p,int id,CefContextMenuHandler::EventFlags){
@@ -324,20 +326,21 @@ bool RootedShell::BuildTabContextMenu(int64_t id,CefRefPtr<CefMenuModel> m){
  TabIt it=Find(id);if(it==tabs_.end())return false;
  size_t index=0;for(TabIt i=tabs_.begin();i!=it;++i)++index;
  const size_t count=tabs_.size();
+ const auto labels = BrowserLabels();
  const bool muted=it->browser?it->browser->GetHost()->IsAudioMuted():it->muted;
- m->AddItem(TabMenuNewRight,L"Новая вкладка справа");
- m->AddItem(TabMenuNewWindow,L"Открыть вкладку в новом окне");
+ m->AddItem(TabMenuNewRight,labels(L"New tab to the right",L"Новая вкладка справа"));
+ m->AddItem(TabMenuNewWindow,labels(L"Open tab in new window",L"Открыть вкладку в новом окне"));
  m->SetEnabled(TabMenuNewWindow,count>1&&!incognito_);
  m->AddSeparator();
- m->AddItem(TabMenuReload,L"Перезагрузить");m->SetAccelerator(TabMenuReload,'R',false,true,false);
- m->AddItem(TabMenuDuplicate,L"Дублировать");
- m->AddItem(TabMenuMute,muted?L"Включить звук на вкладке":L"Отключить звук на вкладке");
+ m->AddItem(TabMenuReload,labels(L"Reload",L"Перезагрузить"));m->SetAccelerator(TabMenuReload,'R',false,true,false);
+ m->AddItem(TabMenuDuplicate,labels(L"Duplicate tab",L"Дублировать"));
+ m->AddItem(TabMenuMute,muted?labels(L"Unmute tab",L"Включить звук на вкладке"):labels(L"Mute tab",L"Отключить звук на вкладке"));
  m->AddSeparator();
- m->AddItem(TabMenuClose,L"Закрыть");m->SetAccelerator(TabMenuClose,'W',false,true,false);
- m->AddItem(TabMenuCloseOthers,L"Закрыть другие вкладки");m->SetEnabled(TabMenuCloseOthers,count>1);
- m->AddItem(TabMenuCloseRight,L"Закрыть вкладки справа");m->SetEnabled(TabMenuCloseRight,index+1<count);
+ m->AddItem(TabMenuClose,labels(L"Close",L"Закрыть"));m->SetAccelerator(TabMenuClose,'W',false,true,false);
+ m->AddItem(TabMenuCloseOthers,labels(L"Close other tabs",L"Закрыть другие вкладки"));m->SetEnabled(TabMenuCloseOthers,count>1);
+ m->AddItem(TabMenuCloseRight,labels(L"Close tabs to the right",L"Закрыть вкладки справа"));m->SetEnabled(TabMenuCloseRight,index+1<count);
  m->AddSeparator();
- m->AddItem(TabMenuReopen,L"Открыть закрытую вкладку");m->SetAccelerator(TabMenuReopen,'T',true,true,false);
+ m->AddItem(TabMenuReopen,labels(L"Reopen closed tab",L"Открыть закрытую вкладку"));m->SetAccelerator(TabMenuReopen,'T',true,true,false);
  m->SetEnabled(TabMenuReopen,!closed_tabs_.empty());
  return true;
 }

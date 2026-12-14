@@ -275,7 +275,7 @@
   "shields.rule.https": "Только HTTPS",
   "shields.rule.params": "Чистить метки в ссылках",
   "shields.rule.referrer": "Обрезать referrer",
-  "shields.rule.shields": "Блокировщик включён",
+  "shields.rule.shields": "Защита включена",
   "shields.rule.trackers": "Блокировать трекеры",
   "shields.siteScope": "Для сайта: ",
   "shields.skipped": ", пропущено {skipped}"

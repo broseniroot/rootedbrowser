@@ -54,8 +54,8 @@ html[data-ai-style=studio] body.vw-on #composer .vw-row-tools{gap:0;padding:6px 
 html[data-ai-style=studio] body.vw-on #composer .vw-row-tools>*{position:relative}
 html[data-ai-style=studio] body.vw-on #composer .vw-row-tools>*+*:not(.vw-counter):before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:1px;background:var(--vw-line)}
 html[data-ai-style=studio] body.vw-on #attachMenuToggle,html[data-ai-style=studio] body.vw-on #voiceRecord,html[data-ai-style=studio] body.vw-on #composer #skillsOpen{display:inline-flex;align-items:center;gap:6px;width:auto;height:34px;padding:0 12px;border-radius:8px;color:#2a3042;font:500 13px var(--vw-font);background:transparent}
-html[data-ai-style=studio] body.vw-on #attachMenuToggle:after{content:"Прикрепить"}
-html[data-ai-style=studio] body.vw-on #voiceRecord:after{content:"Голосовое"}
+html[data-ai-style=studio] body.vw-on #attachMenuToggle:after{content:var(--vw-label-attach,"Прикрепить")}
+html[data-ai-style=studio] body.vw-on #voiceRecord:after{content:var(--vw-label-voice,"Голосовое")}
 html[data-ai-style=studio] body.vw-on #voiceRecord svg{width:16px;height:16px}
 html[data-ai-style=studio] body.vw-on #composer #skillsOpen{min-height:0}
 html[data-ai-style=studio] body.vw-on #composer .rooted-select-trigger{padding:0 10px;font-size:13px}
@@ -179,7 +179,7 @@ html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expa
 html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="0"]{--i:var(--ico-shield)}
 html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="1"]{--i:var(--ico-help)}
 html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop .rooted-select-option[data-index="2"]{--i:var(--ico-eye)}
-html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop::before{content:"Доступ";display:block;padding:6px 10px;color:var(--r5-faint);font:500 12.5px/1.3 var(--vw-font)}
+html[data-ai-style=studio] body.vw-on:has(#mode+.rooted-select-trigger[aria-expanded=true]) .rooted-select-pop::before{content:var(--vw-label-access,"Доступ");display:block;padding:6px 10px;color:var(--r5-faint);font:500 12.5px/1.3 var(--vw-font)}
 html[data-ai-style=studio] body.vw-on #attachImage{--i:var(--ico-image)}
 html[data-ai-style=studio] body.vw-on #attachScreenshot{--i:var(--ico-scan)}
 html[data-ai-style=studio] body.vw-on #attachSelection{--i:var(--ico-lines)}

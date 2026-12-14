@@ -81,10 +81,10 @@
     localNote = null;
     $("contextNote").textContent = text;
   }
-  function noteLabel(key, fallback) {
-    const text = uiText(key, fallback);
+  function noteLabel(key, fallback, params) {
+    const text = uiText(key, fallback, params);
     note(text);
-    localNote = { key, fallback, text };
+    localNote = { key, fallback, params, text };
   }
   let omniboxChain=Promise.resolve();
   function renderOmniboxPending(){
@@ -382,19 +382,33 @@
     const box = $("contextAttachments");
     box.replaceChildren();
     box.hidden = !contextAttachments.length && !imageAttachments.length;
-    if(!box.hidden){const clear=document.createElement("button");clear.type="button";clear.className="context-clear";clear.textContent="Убрать все вложения";clear.onclick=()=>{contextAttachments=[];imageAttachments=[];showAttachments();note("Вложения убраны из следующего сообщения")};box.append(clear)}
+    if(!box.hidden){const clear=document.createElement("button");clear.type="button";clear.className="context-clear";progressLabel(clear, () => { clear.textContent=uiText("attachment.clear", "Убрать все вложения"); });clear.onclick=()=>{contextAttachments=[];imageAttachments=[];showAttachments();noteLabel("attachment.cleared", "Вложения убраны из следующего сообщения")};box.append(clear)}
     for (const x of contextAttachments) {
       const chip = document.createElement("span");
       const quote = x.text ? "«"+x.text.replace(/\s+/g," ").slice(0,75)+(x.text.length>75?"…":"")+"»" : "";
       // v6.6: chat-side fragments carry their own label; page context keeps the old chip.
-      chip.textContent = x.label ? x.label + (quote ? " · " + quote : "") : (quote || "Страница · "+(x.title||x.url));
+      // These labels also travel with the request. Translate only a known
+      // visual prefix; keep stored names, quotations and payloads untouched.
+      const prefix = x.kind === "droppedFile" && x.origin === "file" ? ["file", "Файл · "]
+        : x.kind === "mentionChat" && x.origin === "history" ? ["chat", "Диалог · "]
+        : x.kind === "mentionTab" && !x.origin ? ["tab", "Вкладка · "] : null;
+      const suffix = quote ? " · " + quote : "";
+      const display = () => {
+        if (!x.label) return quote || uiText("attachment.page", "Страница · ") + (x.title || x.url);
+        if (prefix && typeof x.label === "string" && x.label.startsWith(prefix[1]))
+          return uiText("attachment." + prefix[0], prefix[1]) + x.label.slice(prefix[1].length) + suffix;
+        return x.label + suffix;
+      };
+      chip.textContent = display();
+      if (prefix || (!x.label && !quote))
+        progressLabel(chip, () => { if (chip.firstChild) chip.firstChild.data = display(); });
       if (x.label) chip.classList.add("chat-fragment");
       if (x.origin === "chat" && x.kind !== "toolCall") chip.classList.add("quote-chip");
       if (x.kind === "mentionTab" || x.kind === "mentionChat" || x.kind === "mentionFile") chip.classList.add("mention-chip");
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "×";
-      remove.setAttribute("aria-label", "Убрать контекст");
+      progressLabel(remove, () => remove.setAttribute("aria-label", uiText("attachment.removeContext", "Убрать контекст")));
       remove.onclick = () => {
         contextAttachments = contextAttachments.filter((a) => a !== x);
         showAttachments();
@@ -405,7 +419,7 @@
     }
     for (const x of imageAttachments) {
       const chip=document.createElement("span"),img=document.createElement("img"),label=document.createElement("span"),remove=document.createElement("button");
-      chip.className="image-attachment";img.src=x.dataUrl;img.alt=x.name;label.textContent=x.name;label.title=x.width+" × "+x.height;remove.textContent="×";remove.type="button";remove.setAttribute("aria-label","Убрать изображение");remove.onclick=()=>{imageAttachments=imageAttachments.filter(a=>a!==x);showAttachments();};chip.append(img,label,remove);box.append(chip);
+      chip.className="image-attachment";img.src=x.dataUrl;img.alt=x.name;label.textContent=x.name;label.title=x.width+" × "+x.height;remove.textContent="×";remove.type="button";progressLabel(remove, () => remove.setAttribute("aria-label", uiText("attachment.removeImage", "Убрать изображение")));remove.onclick=()=>{imageAttachments=imageAttachments.filter(a=>a!==x);showAttachments();};chip.append(img,label,remove);box.append(chip);
     }
     syncPlaceholder();
     chat.draftContext=contextAttachments;chat.draftImages=imageAttachments;chat.draftPageContext=pageContextEnabled;persist();
@@ -452,9 +466,9 @@
   greeting();
   updatePageContextUI();
   async function receiveContext(e) {
-    if (attachmentWork) {note("Дождитесь добавления предыдущего вложения");return;}
+    if (attachmentWork) {noteLabel("attachment.pending", "Дождитесь добавления предыдущего вложения");return;}
     if (contextAttachments.length >= 8) {
-      note("Можно прикрепить до 8 фрагментов");
+      noteLabel("attachment.limit", "Можно прикрепить до 8 фрагментов");
       return;
     }
     const x = {
@@ -471,17 +485,17 @@
     if (e.send) {
       if(!$("prompt").value.trim()) $("prompt").value = e.text ? "Объясни выделенный фрагмент." : "Что на этой странице?";
       chat.draft=$("prompt").value;chat.draftOrigin=e.tabId;persist();$("prompt").focus();
-      note("Фрагмент добавлен к черновику. Проверьте его и нажмите ↑ для отправки.");
+      noteLabel("attachment.review", "Фрагмент добавлен к черновику. Проверьте его и нажмите ↑ для отправки.");
     } else {
       $("prompt").focus();
-      note("Контекст добавлен. Он отправится с вашим следующим сообщением.");
+      noteLabel("attachment.added", "Контекст добавлен. Он отправится с вашим следующим сообщением.");
     }
   }
   // v6.6 drill-down: a quoted chat fragment or one tool call becomes draft context.
   function attachFragment(payload) {
-    if (!payload?.text?.trim()) {note("Выделенный фрагмент пустой");return;}
-    if (attachmentWork) {note("Дождитесь добавления предыдущего вложения");return;}
-    if (contextAttachments.length >= 8) {note("Можно прикрепить до 8 фрагментов");return;}
+    if (!payload?.text?.trim()) {noteLabel("attachment.empty", "Выделенный фрагмент пустой");return;}
+    if (attachmentWork) {noteLabel("attachment.pending", "Дождитесь добавления предыдущего вложения");return;}
+    if (contextAttachments.length >= 8) {noteLabel("attachment.limit", "Можно прикрепить до 8 фрагментов");return;}
     contextAttachments.push({
       untrusted: true,
       origin: "chat",
@@ -501,7 +515,7 @@
     persist();
     prompt.focus();
     try {prompt.setSelectionRange(prompt.value.length, prompt.value.length);} catch {}
-    note("Фрагмент добавлен к черновику. Уточните вопрос и нажмите ↑.");
+    noteLabel("attachment.question", "Фрагмент добавлен к черновику. Уточните вопрос и нажмите ↑.");
   }
   // Optional UI modules: the panel still works if a build omits them.
   if (globalThis.RootedDrillDown)
@@ -558,32 +572,41 @@
     renderRecovery();
   }
   $("retryModel").onclick=()=>recover(false);$("fallbackModel").onclick=()=>recover(true);$("recoveryClose").onclick=dismissRecovery;
+  // Only errors created by these UI handlers are safe to relabel. Messages
+  // from the runtime, the file reader or native IPC remain verbatim.
+  class AttachmentError extends Error {
+    constructor(key, fallback) { super(fallback); this.key = key; }
+  }
+  function attachmentFailure(error) {
+    if (error instanceof AttachmentError) noteLabel(error.key, error.message);
+    else note(error.message);
+  }
   async function attachImages(files){
-    if(attachmentWork){note("Дождитесь подготовки текущего вложения");return;}
+    if(attachmentWork){noteLabel("attachment.processing", "Дождитесь подготовки текущего вложения");return;}
     attachmentWork++;
     try{for(const f of files){
-      if(imageAttachments.length>=4)throw Error("Максимум 4 изображения в сообщении.");
+      if(imageAttachments.length>=4)throw new AttachmentError("attachment.imageLimit", "Максимум 4 изображения в сообщении.");
       const x=await R.imageFromBlob(f,f.name||"Из буфера обмена");
-      if(imageAttachments.reduce((n,a)=>n+a.dataUrl.length,0)+x.dataUrl.length>5*1024*1024)throw Error("Общий размер изображений после обработки: максимум 5 МБ.");
+      if(imageAttachments.reduce((n,a)=>n+a.dataUrl.length,0)+x.dataUrl.length>5*1024*1024)throw new AttachmentError("attachment.processedSize", "Общий размер изображений после обработки: максимум 5 МБ.");
       imageAttachments.push(x);showAttachments();
-    }note("Изображение прикреплено. Проверьте личные данные перед отправкой.");}
-    catch(e){note(e.message);}finally{attachmentWork--;}
+    }noteLabel("attachment.attached", "Изображение прикреплено. Проверьте личные данные перед отправкой.");}
+    catch(e){attachmentFailure(e);}finally{attachmentWork--;}
   }
   $("attachImage").onclick=()=>$("imageFile").click();
   $("imageFile").onchange=()=>{attachImages([...$("imageFile").files]);$("imageFile").value="";};
   $("prompt").addEventListener("paste",e=>{const files=[...e.clipboardData.items].filter(x=>x.kind==="file"&&x.type.startsWith("image/")).map(x=>x.getAsFile()).filter(Boolean);if(files.length){e.preventDefault();attachImages(files);}});
   $("attachScreenshot").onclick=async()=>{
-    if(attachmentWork){note("Дождитесь подготовки текущего вложения");return;}attachmentWork++;
-    try{const tabs=await rpc({cmd:"aiTool",op:"tabs"});const t=tabs.tabs.find(t=>t.id===tabs.active);if(!t)throw Error("Снимки доступны только для активной HTTP(S)-вкладки, не для настроек и ключей.");
-      if(imageAttachments.length>=4)throw Error("Максимум 4 изображения.");
-      note("Готовлю снимок активной вкладки…");const shot=await rpc({cmd:"aiTool",op:"screenshot",tabId:t.id,args:{}});
+    if(attachmentWork){noteLabel("attachment.processing", "Дождитесь подготовки текущего вложения");return;}attachmentWork++;
+    try{const tabs=await rpc({cmd:"aiTool",op:"tabs"});const t=tabs.tabs.find(t=>t.id===tabs.active);if(!t)throw new AttachmentError("attachment.tabRequired", "Снимки доступны только для активной HTTP(S)-вкладки, не для настроек и ключей.");
+      if(imageAttachments.length>=4)throw new AttachmentError("attachment.maxImages", "Максимум 4 изображения.");
+      noteLabel("attachment.capture", "Готовлю снимок активной вкладки…");const shot=await rpc({cmd:"aiTool",op:"screenshot",tabId:t.id,args:{}});
       const blob=new Blob([Uint8Array.from(atob(shot.image),c=>c.charCodeAt(0))],{type:shot.mime});
       const x=await R.imageFromBlob(blob,"Снимок · "+t.title);
-      if(imageAttachments.reduce((n,a)=>n+a.dataUrl.length,0)+x.dataUrl.length>5*1024*1024)throw Error("Общий размер вложений превышает 5 МБ.");
-      x.tabId=t.id;chat.draftOrigin ||= t.id;imageAttachments.push(x);showAttachments();note("Снимок добавлен. Поля ввода и iframe скрыты; проверьте остальные личные данные.");
-    }catch(e){note(e.message);}finally{attachmentWork--;}
+      if(imageAttachments.reduce((n,a)=>n+a.dataUrl.length,0)+x.dataUrl.length>5*1024*1024)throw new AttachmentError("attachment.maxSize", "Общий размер вложений превышает 5 МБ.");
+      x.tabId=t.id;chat.draftOrigin ||= t.id;imageAttachments.push(x);showAttachments();noteLabel("attachment.captured", "Снимок добавлен. Поля ввода и iframe скрыты; проверьте остальные личные данные.");
+    }catch(e){attachmentFailure(e);}finally{attachmentWork--;}
   };
-  $("attachSelection").onclick=async()=>{const target=chat;try{const tabs=await rpc({cmd:"aiTool",op:"tabs"});const x=await rpc({cmd:"aiTool",op:"selection",tabId:tabs.active,args:{}});if(chat!==target)throw Error("Диалог сменился. Добавьте выделение ещё раз.");if(!x.text)throw Error("Сначала выделите текст на веб-странице. Для iframe используйте ПКМ → добавить выделение.");await receiveContext({...x,tabId:tabs.active,send:false});}catch(e){note(e.message);}};
+  $("attachSelection").onclick=async()=>{const target=chat;try{const tabs=await rpc({cmd:"aiTool",op:"tabs"});const x=await rpc({cmd:"aiTool",op:"selection",tabId:tabs.active,args:{}});if(chat!==target)throw new AttachmentError("attachment.chatChanged", "Диалог сменился. Добавьте выделение ещё раз.");if(!x.text)throw new AttachmentError("attachment.select", "Сначала выделите текст на веб-странице. Для iframe используйте ПКМ → добавить выделение.");await receiveContext({...x,tabId:tabs.active,send:false});}catch(e){attachmentFailure(e);}};
   refreshUsage();
   addEventListener("focus",()=>{refreshUsage();rpc({cmd:"aiRead"}).catch(()=>{});});
   let picker;
@@ -597,6 +620,51 @@
     }));
     models();
   }
+  // Stages are also used by the runtime, persisted logs and model context.
+  // Translate their display only, never the underlying job or transcript.
+  const stageKeys = new Map([
+    ["Останавливаю…", "stage.stop"],
+    ["Получаю контекст страницы", "stage.context"],
+    ["Готовлю ответ", "stage.preparing"],
+    ["Пишу ответ", "stage.writing"],
+    ["Thinking · модель обрабатывает задачу", "stage.thinking"],
+    ["Ожидаю результаты подагентов", "stage.wait"],
+    ["Summary process", "stage.summary"],
+    ["Продолжаю после summary", "stage.afterSummary"],
+    ["Жду код из почты", "stage.mail"],
+    ["Ожидаю уточнения", "stage.clarify"],
+    ["Продолжаю после уточнения", "stage.afterClarify"],
+    ["Подготовка", "stage.prepare"],
+    ["Анализ задачи", "stage.analyze"],
+    ["Достигнут лимит шагов", "stage.limit"],
+    ["Готово", "stage.done"],
+    ["Остановлен", "stage.stopped"],
+    ["Ошибка", "stage.failed"],
+    ["Ожидаю пользователя: Решите капчу", "stage.captcha"],
+    ["Ожидаю пользователя: Войдите в аккаунт", "stage.login"],
+    ["Ожидаю пользователя: Подтвердите вход (2FA)", "stage.twoFactor"],
+    ["Ожидаю пользователя: Подтвердите оплату", "stage.payment"],
+    ["Ожидаю пользователя: Подтвердите действие", "stage.confirm"],
+    ["Ожидаю пользователя: Нужна ваша помощь", "stage.help"],
+  ]);
+  function stageLabel(stage) {
+    if (!stage) return "";
+    const key = stageKeys.get(stage);
+    if (key) return uiText(key, stage);
+    let m = /^(Выполняю|Готовлю вызов): (.*)$/s.exec(stage);
+    if (m) return uiText(m[1] === "Выполняю" ? "stage.run" : "stage.call", stage, {name:m[2]});
+    m = /^Повтор запроса · (\d+)$/.exec(stage);
+    if (m) return uiText("stage.retry", stage, {attempt:m[1]});
+    m = /^Summary process · (\d+) \/ (\d+)$/.exec(stage);
+    if (m) return uiText("stage.summaryProgress", stage, {part:m[1],total:m[2]});
+    m = /^Summary · повтор через (\d+(?:\.\d+)?) с$/.exec(stage);
+    if (m) return uiText("stage.summaryRetry", stage, {seconds:m[1]});
+    m = /^(Лимит провайдера|Провайдер отклонил запрос как «sensitive content»|Временный сбой), повторяю через (\d+(?:\.\d+)?) сек… \((\d+)\/(\d+)\)$/.exec(stage);
+    if (m) return uiText(m[1] === "Лимит провайдера" ? "stage.limitRetry"
+      : m[1] === "Временный сбой" ? "stage.temporaryRetry" : "stage.sensitiveRetry",
+      stage, {seconds:m[2],attempt:m[3],max:m[4]});
+    return stage;
+  }
   let busySignature="";
   function busy() {
     orb();
@@ -604,12 +672,27 @@
     if(signature===busySignature)return;
     busySignature=signature;
     $("activity").hidden = !active;
-    $("activityText").textContent = active?.stage || "";
+    $("activityText").textContent = stageLabel(active?.stage);
     $("send").title = active ? uiText("addQueue", "Добавить в очередь") : uiText("send", "Отправить");
     $("send").setAttribute("aria-label", $("send").title);
     $("send").textContent = active ? "＋" : "↑";
     $("stop").disabled = !!active?.stopped;
     $("stopAndSend").hidden = !active;
+  }
+  // Only repaint labels created here, never message text or incoming data.
+  // Keep the live nodes, disclosure state, focus and linger timers untouched.
+  const progressLabels = new WeakMap();
+  function progressLabel(node, paint) {
+    node.dataset.aiProgress = "";
+    progressLabels.set(node, paint);
+    paint();
+  }
+  function refreshProgressLabels() {
+    if (active) $("activityText").textContent = stageLabel(active.stage);
+    for (const id of ["messageQueue", "taskPlan", "subagentTasks", "contextAttachments", "composerNotice"]) {
+      for (const node of $(id).querySelectorAll("[data-ai-progress]"))
+        progressLabels.get(node)?.();
+    }
   }
   function renderQueue() {
     const el = $("messageQueue");
@@ -625,9 +708,9 @@
       text.textContent = q.text;
       const edit = document.createElement("button");
       edit.type = "button";
-      edit.textContent = "Изменить";
+      progressLabel(edit, () => { edit.textContent = uiText("queue.edit", "Изменить"); });
       edit.onclick = () => {
-        if($("prompt").value.trim()||contextAttachments.length||imageAttachments.length){note("Сначала отправьте или очистите текущий черновик");return;}
+        if($("prompt").value.trim()||contextAttachments.length||imageAttachments.length){noteLabel("queue.clearFirst", "Сначала отправьте или очистите текущий черновик");return;}
         imageAttachments=q.images||[];contextAttachments=q.attachments||[];pageContextEnabled=q.pageContext!==false;chat.draftPageContext=pageContextEnabled;chat.draftOrigin=q.tabId;showAttachments();updatePageContextUI();
         // Не возвращаем дефолтный вопрос в поле: иначе он остаётся
         // в черновике и юзер д��писывает свой запрос уже к нему.
@@ -641,7 +724,7 @@
       const del = document.createElement("button");
       del.type = "button";
       del.textContent = "×";
-      del.setAttribute("aria-label", "Убрать из очереди");
+      progressLabel(del, () => del.setAttribute("aria-label", uiText("queue.remove", "Убрать из очереди")));
       del.onclick = () => {
         chat.queue = chat.queue.filter((x) => x.id !== q.id);
         renderQueue();
@@ -653,7 +736,8 @@
     if (chat.queue.length && paused) {
       const button = document.createElement("button");
       button.className = "resume-queue";
-      button.textContent = "Продолжить очередь · " + chat.queue.length;
+      const count = chat.queue.length;
+      progressLabel(button, () => { button.textContent = uiText("queue.resume", "Продолжить очередь · " + count, {count}); });
       button.onclick = () => {
         paused = false;
         for (const q of chat.queue) q.ready = true;
@@ -690,15 +774,23 @@
     details.className = "plan-card"; details.open = wasOpen;
     const ring = document.createElement("span"); ring.className = "plan-ring"; ring.setAttribute("aria-hidden", "true");
     const title = document.createElement("span"); title.className = "plan-title";
-    const head = document.createElement("b"); head.textContent = "План задачи";
+    const head = document.createElement("b");
     const sub = document.createElement("small");
-    sub.textContent = state === "completed" ? "Все шаги выполнены" : state === "stopped" ? "Остановлено" : state === "error" ? "Запрос прервался" : (current?.text || "");
+    const total = plan.length;
+    if (!["completed", "stopped", "error"].includes(state)) sub.textContent = current?.text || "";
+    progressLabel(summary, () => {
+      head.textContent = uiText("plan.title", "План задачи");
+      if (state === "completed") sub.textContent = uiText("plan.completed", "Все шаги выполнены");
+      if (state === "stopped") sub.textContent = uiText("plan.stopped", "Остановлено");
+      if (state === "error") sub.textContent = uiText("plan.error", "Запрос прервался");
+      summary.setAttribute("aria-label", uiText(failed ? "plan.errors" : "plan.progress",
+        "План задачи: " + done + " из " + total + (failed ? ", есть ошибки" : ""), {done, total}));
+    });
     title.append(head, sub);
     const count = document.createElement("span"); count.className = "plan-count"; count.textContent = done + " / " + plan.length;
     const chevron = document.createElement("span"); chevron.className = "plan-chevron"; chevron.setAttribute("aria-hidden", "true");
     const bar = document.createElement("span"); bar.className = "plan-bar"; bar.setAttribute("aria-hidden", "true");
     summary.append(ring, title, count, chevron, bar);
-    summary.setAttribute("aria-label", "План задачи: " + done + " из " + plan.length + (failed ? ", есть ошибки" : ""));
     const list = document.createElement("ol"); list.className = "plan-steps";
     for (const item of plan) {
       const p = document.createElement("li");
@@ -896,17 +988,29 @@
       const li=document.createElement('li');li.dataset.role=m.role;
       if(m.role==='tool'){li.className='tool-row';li.dataset.error=m.error?'1':'';const name=document.createElement('b');name.textContent=m.name;const data=document.createElement('span');data.textContent=String(JSON.stringify(m.data)||'').slice(0,400);li.append(name,data);}
       else{
-        if(m.reasoning_content){const think=document.createElement('details');think.className='model-thinking';const s=document.createElement('summary');s.textContent='Рассуждения';const b=document.createElement('div');b.textContent=String(m.reasoning_content).slice(0,4000);think.append(s,b);li.append(think);}
-        const text=document.createElement('div');text.textContent=String(m.text||(m.calls?.length?'Вызывает: '+m.calls.map(c=>c.name).join(', '):'')).slice(0,4000);if(text.textContent)li.append(text);
+        if(m.reasoning_content){const think=document.createElement('details');think.className='model-thinking';const s=document.createElement('summary');progressLabel(s, () => { s.textContent=uiText('child.thinking','Рассуждения'); });const b=document.createElement('div');b.textContent=String(m.reasoning_content).slice(0,4000);think.append(s,b);li.append(think);}
+        const text=document.createElement('div');
+        if(m.text) text.textContent=String(m.text).slice(0,4000);
+        else if(m.calls?.length) {
+          const names=m.calls.map(c=>c.name).join(', ');
+          progressLabel(text, () => { text.textContent=uiText('child.calls','Вызывает: '+names,{names}).slice(0,4000); });
+        }
+        if(text.textContent)li.append(text);
       }
       if(li.childNodes.length)list.append(li);
     }
-    if(!list.childNodes.length){const li=document.createElement('li');li.className='subagent-empty';li.textContent=job.status==='running'?'Подагент начинает работу…':'Шагов нет';list.append(li);}
+    if(!list.childNodes.length){
+      const li=document.createElement('li'), running=job.status==='running';
+      li.className='subagent-empty';
+      progressLabel(li, () => { li.textContent=running ? uiText('child.start','Подагент начинает работу…') : uiText('child.empty','Шагов нет'); });
+      list.append(li);
+    }
     return list;
   }
   function subagentDuration(full){
     const start=full?.startedAt;if(!start)return '';const sec=Math.max(0,Math.round(((full.endedAt||Date.now())-start)/1000));
-    return sec<60?sec+' с':Math.floor(sec/60)+' мин '+(sec%60)+' с';
+    return sec<60 ? uiText('child.seconds',sec+' с',{sec})
+      : uiText('child.duration',Math.floor(sec/60)+' мин '+(sec%60)+' с',{min:Math.floor(sec/60),sec:sec%60});
   }
   const SUBAGENT_LINGER=2500;let subagentSweep=0;
   function renderSubagents(run){
@@ -940,14 +1044,14 @@
         const body=document.createElement('div');body.className='subagent-body';
         // The message the main chat sent to this sub-agent (full task prompt).
         const msg=document.createElement('section');msg.className='subagent-message';
-        const msgHead=document.createElement('header');msgHead.textContent='Сообщение от ROOTED AI';
+        const msgHead=document.createElement('header');progressLabel(msgHead, () => { msgHead.textContent=uiText('child.message','Сообщение от ROOTED AI'); });
         const msgText=document.createElement('div');msgText.className='subagent-message-text';msgText.textContent=job.task;
         const meta=document.createElement('small');meta.className='subagent-meta';
         msg.append(msgHead,msgText,meta);
         const result=document.createElement('p');result.className='subagent-result';
-        const stepsHead=document.createElement('header');stepsHead.className='subagent-steps-head';stepsHead.textContent='Ход работы';
+        const stepsHead=document.createElement('header');stepsHead.className='subagent-steps-head';progressLabel(stepsHead, () => { stepsHead.textContent=uiText('child.progress','Ход работы'); });
         const steps=document.createElement('div');steps.className='subagent-steps';
-        const cancel=document.createElement('button');cancel.type='button';cancel.className='subagent-cancel';cancel.textContent='Остановить подзадачу';cancel.onclick=()=>pool.cancel(job.id);
+        const cancel=document.createElement('button');cancel.type='button';cancel.className='subagent-cancel';progressLabel(cancel, () => { cancel.textContent=uiText('child.stop','Остановить подзадачу'); });cancel.onclick=()=>pool.cancel(job.id);
         body.append(msg,result,stepsHead,steps,cancel);
         row.append(title,body);box.append(row);
         // §11: open state lives in data (subagentOpen), not only in the DOM,
@@ -957,10 +1061,16 @@
       }
       if(row.open!==!!subagentOpen.get(job.id))row.open=!!subagentOpen.get(job.id);
       row.dataset.status=job.status;
-      const duration=subagentDuration(full);
-      row.querySelector('.subagent-status').textContent=job.stage+(job.steps?' · шаг '+job.steps+(full.maxSteps?' из '+full.maxSteps:''):'')+(duration?' · '+duration:'');
-      row.querySelector('.subagent-pill').textContent=SUBAGENT_LABEL[job.status]||job.status;
-      row.querySelector('.subagent-meta').textContent=full.tools?.length?'Инструменты: '+full.tools.join(', '):'';
+      const {stage,status,steps:step}=job, {maxSteps:max,startedAt,endedAt}=full;
+      const names=full.tools?.join(', ');
+      progressLabel(row, () => {
+        const duration=subagentDuration({startedAt,endedAt});
+        const counts=max ? uiText('child.steps','шаг '+step+' из '+max,{step,max}) : uiText('child.step','шаг '+step,{step});
+        row.querySelector('.subagent-status').textContent=stageLabel(stage)+(step?' · '+counts:'')+(duration?' · '+duration:'');
+        row.querySelector('.subagent-pill').textContent=Object.hasOwn(SUBAGENT_LABEL,status)
+          ? uiText('child.'+status,SUBAGENT_LABEL[status]) : status;
+        row.querySelector('.subagent-meta').textContent=names ? uiText('child.tools','Инструменты: '+names,{names}) : '';
+      });
       const result=row.querySelector('.subagent-result');const text=job.report||job.error||'';result.hidden=!text;result.dataset.error=job.error?'1':'';result.textContent=text;
       row.querySelector('.subagent-steps').replaceChildren(subagentTranscript({...full,status:job.status}));
       row.querySelector('.subagent-cancel').hidden=job.status!=='running';
@@ -2421,10 +2531,10 @@
       const provider=config.providers.find(x=>x.id===w.item?.providerId),
         meta=provider?M.meta(provider,w.item.model):selection().meta;
       if(meta?.visionStatus==="unsupported"){
-        imageNotice("В профиле модели этой задачи отключён Vision. Ответ и фото сохранены: выберите модель с изображениями или уберите вложение.",true);
+        imageNoticeLabel("attachment.replyVisionOff", "В профиле модели этой задачи отключён Vision. Ответ и фото сохранены: выберите модель с изображениями или уберите вложение.",true);
         return false;
       }
-      if(meta?.visionStatus==="unknown")imageNotice("Поддержка изображений для этой модели не подтверждена. Отправлю фото в формате выбранного API.",false);
+      if(meta?.visionStatus==="unknown")imageNoticeLabel("attachment.replyVisionUnknown", "Поддержка изображений для этой модели не подтверждена. Отправлю фото в формате выбранного API.",false);
       else hideImageNotice();
     }
     const record=target.messages.find(m=>m.role==="tool"&&m.callId===w.callId);
@@ -2720,7 +2830,16 @@
   bindAgentSettings();
 
 
-  function imageNotice(text,actions=true){const b=$('composerNotice');b.hidden=false;b.querySelector('p').textContent=text;$('imageModelPick').hidden=$('imageModelConfig').hidden=!actions;}
+  function imageNotice(text,actions=true){
+    const b=$('composerNotice'), p=b.querySelector('p');
+    progressLabels.delete(p);
+    b.hidden=false;p.textContent=text;$('imageModelPick').hidden=$('imageModelConfig').hidden=!actions;
+  }
+  function imageNoticeLabel(key,fallback,actions) {
+    imageNotice(uiText(key,fallback),actions);
+    const p=$('composerNotice').querySelector('p');
+    progressLabel(p, () => { p.textContent=uiText(key,fallback); });
+  }
   function hideImageNotice(){$('composerNotice').hidden=true;}
   $('noticeClose').onclick=hideImageNotice;
   $('imageModelPick').onclick=()=>$('modelChip').click();
@@ -2760,7 +2879,7 @@
       }
     }
     if(feedbackMutations.has(chat)){note("Wait for the clarification to finish saving.");return;}
-    if(attachmentWork){note("Дождитесь подготовки вложения");return;}
+    if(attachmentWork){noteLabel("attachment.wait", "Дождитесь подготовки вложения");return;}
     let text = composeText($("prompt").value, imageAttachments.length > 0), skill=selectedSkill;
     const slash=/^\/([A-Za-z0-9][A-Za-z0-9._-]{0,79})(?:\s+([\s\S]*))?$/.exec(text);
     if(slash){
@@ -2772,12 +2891,12 @@
     if (!text) return;
     if(chat.waiting){await answerWaiting(text);return;}
     if (chat.queue.length >= 20) {
-      note("В очереди уже 20 сообщений. Текст оставлен в поле ввода.");
+      noteLabel("attachment.queueLimit", "В очереди уже 20 сообщений. Текст оставлен в поле ввода.");
       return;
     }
     let { p, id, meta } = selection();
     if (!p) {
-      note("Сначала добавьте модель в настройках подключений");
+      noteLabel("attachment.connect", "Сначала добавьте модель в настройках подключений");
       return;
     }
     // §5.10 «Авто»: a message with photos goes to a vision model when the
@@ -2786,9 +2905,9 @@
       const pick=visionModel();
       if(pick){({p,id,meta}=pick);note("Авто: фото отправлю в "+(meta.name||id));}
     }
-    if(imageAttachments.length && meta.visionStatus==="unsupported"){imageNotice("В профиле этой модели отключён Vision. Выберите модель с изображениями или проверьте её возможности в настройках. Текст и фото сохранены в черновике.",true);return;}
+    if(imageAttachments.length && meta.visionStatus==="unsupported"){imageNoticeLabel("attachment.visionOff", "В профиле этой модели отключён Vision. Выберите модель с изображениями или проверьте её возможности в настройках. Текст и фото сохранены в черновике.",true);return;}
     hideImageNotice();
-    if(imageAttachments.length&&meta.visionStatus==="unknown")imageNotice("Поддержка изображений для этой модели ещё не подтверждена. Отправлю фото в формате выбранного API; окончательный ответ даст провайдер.",false);
+    if(imageAttachments.length&&meta.visionStatus==="unknown")imageNoticeLabel("attachment.visionUnknown", "Поддержка изображений для этой модели ещё не подтверждена. Отправлю фото в формате выбранного API; окончательный ответ даст провайдер.",false);
     $("prompt").value = "";
     chat.draft = "";
     delete chat.recovery;
@@ -3112,11 +3231,11 @@
   async function mentionPick(x){
     if(x.kind==="skill"){selectSkill(x.skill);return;}
     if(x.kind==="file"){
-      if(imageAttachments.length>=4){note("Максимум 4 изображения в сообщении.");return;}
+      if(imageAttachments.length>=4){noteLabel("attachment.imageLimit", "Максимум 4 изображения в сообщении.");return;}
       const {dataUrl,name,width,height,mime}=x.image;imageAttachments.push({dataUrl,name:name||x.title,width,height,mime});showAttachments();return;
     }
-    if(attachmentWork){note("Дождитесь добавления предыдущего вложения");return;}
-    if(contextAttachments.length>=8){note("Можно прикрепить до 8 фрагментов");return;}
+    if(attachmentWork){noteLabel("attachment.pending", "Дождитесь добавления предыдущего вложения");return;}
+    if(contextAttachments.length>=8){noteLabel("attachment.limit", "Можно прикрепить до 8 фрагментов");return;}
     attachmentWork++;
     try{
       if(x.kind==="tab"){
@@ -3170,7 +3289,7 @@
       if(images.length)await attachImages(images);
       for(const f of texts){if(contextAttachments.length>=8)break;contextAttachments.push({untrusted:true,origin:"file",kind:"droppedFile",label:"Файл · "+f.name.slice(0,60),text:(await f.text()).slice(0,60000)});}
       if(texts.length)showAttachments();
-      const rest=list.length-images.length-texts.length;if(rest>0)note("Пропущено файлов: "+rest+" — подходят PNG, JPEG, WebP и текстовые до 400 КБ");
+      const rest=list.length-images.length-texts.length;if(rest>0)noteLabel("attachment.skipped", "Пропущено файлов: "+rest+" — подходят PNG, JPEG, WebP и текстовые до 400 КБ", {count:rest});
     });
   }
   // Sub-agent registry: status/steps/report survive in the chat document.
@@ -3316,10 +3435,11 @@
   installChatStyles();
   addEventListener("rooted-locale", () => {
     view.refreshLabels();
+    refreshProgressLabels();
     renderRecovery();
     recorder?.refreshLabel();
     if (localNote && $("contextNote").textContent === localNote.text)
-      noteLabel(localNote.key, localNote.fallback);
+      noteLabel(localNote.key, localNote.fallback, localNote.params);
     for (const render of historyLabels) render();
     greeting(); syncPlaceholder(); contextLabels(); pageHints(true);
     renderUsage(); renderQuickActions();

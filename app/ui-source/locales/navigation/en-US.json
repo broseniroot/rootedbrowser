@@ -11,7 +11,7 @@
   "navigation.shieldDescription": "Ads, trackers, and filter lists",
   "navigation.keyCombination": "Keyboard shortcut",
   "navigation.browserActions": "Browser actions",
-  "navigation.shieldsEnabled": "Blocker on",
+  "navigation.shieldsEnabled": "Protection is on",
   "navigation.blockerMaster": "If you turn this off, no blocking rules apply.",
   "navigation.ads": "Block ads",
   "navigation.adsDescription": "Ad networks and banners on ad filter lists.",
