@@ -804,6 +804,8 @@ if(page==="import"){
   R.sectionActive("import");
   let busy=false, operation="", generation=0;
   const box=$("importBrowsers"), result=$("importResult"), progress=$("importProgress");
+  // Keep the header warning; the status belongs below the progress bar.
+  const stage=progress.querySelector("progress + span");
   const disabledTypes=new WeakMap([...document.querySelectorAll("[data-import-type]")].map(input=>[input,input.disabled]));
   const cancel=document.createElement("button"), status=document.createElement("button");
   cancel.id="importCancel"; cancel.type="button"; cancel.textContent="Отменить импорт"; cancel.hidden=true;
@@ -814,7 +816,14 @@ if(page==="import"){
   const reasons={source_missing:"Файл ещё не создан — записей нет",source_access_failed:"Нет доступа к файлу профиля",sqlite_unavailable:"Системный компонент SQLite недоступен",database_open_failed:"База не открывается: закройте исходный браузер и повторите",wal_snapshot_init_failed:"Не удалось прочитать снимок базы",wal_snapshot_failed_close_source_browser:"База занята или WAL недоступен: закройте исходный браузер",database_prepare_failed:"Таблица отсутствует или формат базы не поддерживается",database_step_failed:"Ошибка чтения базы",bookmarks_read_failed:"Не удалось прочитать файл закладок",firefox_nss_unsupported:"Прямой импорт паролей Firefox не поддерживается — используйте CSV",
     unsupported_transfer_format:"Файл переноса создан другой версией расширения или повреждён",invalid_transfer_file:"Это не файл переноса ROOTED: структура не распознана",invalid_transfer_encoding:"Не удалось декодировать поля файла переноса",transfer_read_failed:"Файл переноса не читается",transfer_file_too_large:"Файл переноса слишком большой",wrong_transfer_password_or_damaged_file:"Неверный пароль файла переноса или файл повреждён",invalid_transfer_payload:"Содержимое файла переноса повреждено",explicit_transfer_consent_required:"Не подтверждено согласие на перенос",transfer_path_unavailable:"Путь к выбранному файлу недоступен",file_dialog_unavailable:"Системный выбор файла недоступен",worker_unavailable:"Фоновый поток импорта недоступен",import_already_running:"Дождитесь завершения текущего импорта",password_csv_read_failed:"CSV не читается",expected_browser_password_csv:"Это не CSV-экспорт паролей браузера: нет нужных колонок",empty_password_csv:"CSV пустой",truncated_password_csv:"CSV оборван в середине записи",password_csv_too_large:"CSV слишком большой",invalid_csv_encoding:"CSV содержит недопустимые символы",v20_key_unavailable:"App-Bound v20: ключ браузера недоступен — используйте перенос через расширение",v20_elevator_failed:"App-Bound v20: сервис браузера отказал в ключе — используйте перенос через расширение"};
   const reason=code=>reasons[code]||(code?"Ошибка: "+code:"");
-  const errorText=e=>e?.message||String(e);
+  const phases={selecting:"выбор файла",reading:"чтение источников",applying:"импорт записей",flushing:"сохранение cookies"};
+  const bridgeErrors={
+    "No owned import operation.":"В этой вкладке нет активного импорта.",
+    "Unknown import command.":"Неизвестная команда импорта.",
+    "Wait for the current import or scan to finish.":"Дождитесь завершения импорта или поиска профилей.",
+    "Could not start import.":"Не удалось начать импорт."
+  };
+  const errorText=e=>{const text=e?.message||String(e);return bridgeErrors[text]||reasons[text]||text};
   function message(text){result.hidden=false;result.textContent=text}
   function setBusy(value,kind=""){
     busy=value; operation=kind;
@@ -834,14 +843,14 @@ if(page==="import"){
       `Пропущено изолированных cookies: ${count(d.skippedIsolationCookies)}; с истёкшим сроком: ${count(d.expiredCookies)}; некорректных: ${count(d.invalidCookies)}; отклонено CEF: ${count(d.rejectedCookies)}.`,
       `Ошибки базы: ${count(d.dbErrors)}; ошибки чтения: ${count(d.readErrors)}; сбои хранилища паролей: ${count(d.passwordStoreErrors)}; отклонено хранилищем паролей: ${count(d.rejectedPasswords)}; неподдерживаемые источники: ${count(d.unsupportedSources)}.`];
     if(d.flushFailed)lines.push("Сохранение cookies не подтверждено: сброс хранилища не запланирован. Счётчик принятых cookies не гарантирует запись на диск.");
-    else if(d.cookiesFlushed)lines.push("Хранилище cookies сохранено. Session-cookies остаются только на текущую сессию.");
+    else if(d.cookiesFlushed)lines.push("Хранилище cookies сохранено. Сеансовые cookies действуют только до конца текущего сеанса.");
     else if(d.cookiesQueued>0)lines.push("Сохранение cookies на диск ещё не подтверждено.");
     for(const issue of Array.isArray(d.errors)?d.errors:[])lines.push(`${issue.type==="cookies"||issue.type==="passwords"||issue.type==="bookmarks"||issue.type==="history"?"Импорт":"Перенос"}: ${reason(issue.code)||"Неизвестная ошибка"}`);
     message(lines.join("\n"));
   }
   function unknown(e){
     message(`Неизвестное состояние завершения: ${errorText(e)}. Часть данных могла уже быть принята. Управление заблокировано: проверьте статус или отмените импорт. Таймаут не означает «ноль импортировано» и не означает отмену.`);
-    progress.querySelector("span").textContent="Ожидание подтверждённого нативного результата";
+    stage.textContent="Ждём подтверждения от браузера";
   }
   let scanOk=false;
   async function load(){
@@ -894,7 +903,7 @@ if(page==="import"){
     const current=++generation;
     setBusy(true,"run"); result.hidden=true; progress.hidden=false;
     progress.querySelector("progress").removeAttribute("value");
-    progress.querySelector("span").textContent="Выберите файл HTML-закладок; чтение и импорт можно отменить";
+    stage.textContent="Выберите файл HTML-закладок; чтение и импорт можно отменить";
     try{
       const d=await R.json("importBookmarksHtml",{}, {timeout:600000});
       if(current!==generation)return;
@@ -922,13 +931,13 @@ if(page==="import"){
       const fields={cmd:cookies?"importCookieTransfer":"importPasswordsCsv",consent:true,passphrase:cookies?pass.value:""};
       pass.value="";dialog.close(); const current=++generation;
       setBusy(true,"run");result.hidden=true;progress.hidden=false;progress.querySelector("progress").removeAttribute("value");
-      progress.querySelector("span").textContent="Выберите файл. Дождитесь чтения, импорта и сохранения cookies.";
+      stage.textContent="Выберите файл. Дождитесь чтения, импорта и сохранения cookies.";
       try{
         // Private native request: do not route a transfer password through preview,
         // modules, logging wrappers or any generic automation interface.
         const pending=new Promise((resolve,reject)=>window.cefQuery({request:JSON.stringify(fields),persistent:false,
-          onSuccess:value=>{try{resolve(JSON.parse(value||"{}"))}catch(_){reject(new Error("Invalid import response"))}},
-          onFailure:(_,message)=>reject(new Error(message||"Import failed"))}));
+          onSuccess:value=>{try{resolve(JSON.parse(value||"{}"))}catch(_){reject(new Error("Браузер вернул некорректный ответ на запрос импорта."))}},
+          onFailure:(_,message)=>reject(new Error(message||"Ошибка импорта."))}));
         fields.passphrase="";
         const response=await pending;if(current!==generation)return;showReport(response);setBusy(false);
       }catch(error){if(current===generation)unknown(error)}finally{fields.passphrase=""}
@@ -941,12 +950,12 @@ if(page==="import"){
     if(busy)return;
     const profiles=Object.freeze([...document.querySelectorAll(".import-profile:checked")].map(x=>x.dataset.id));
     const types=Object.freeze([...document.querySelectorAll("[data-import-type]:checked")].map(x=>x.dataset.importType));
-    if(!types.length)return R.toast("Select at least one data type.");
-    if(!profiles.length)return R.toast("Select at least one profile.");
+    if(!types.length)return R.toast("Выберите хотя бы один тип данных.");
+    if(!profiles.length)return R.toast("Выберите хотя бы один профиль.");
     const current=++generation;
     setBusy(true,"run"); result.hidden=true; progress.hidden=false;
     progress.querySelector("progress").removeAttribute("value");
-    progress.querySelector("span").textContent="Reading sources, applying records, and waiting for cookie flush";
+    stage.textContent="Читаем источники, переносим записи и ждём сохранения cookies.";
     try{
       const d=await R.json("importRun",{profiles,types}, {timeout:600000});
       if(current!==generation)return;
@@ -958,7 +967,7 @@ if(page==="import"){
     const current=generation; cancel.disabled=true;
     try{
       const d=await R.json("importCancel",{}, {timeout:10000});
-      if(d.cancelRequested!==true)throw new Error(d.error||"Native cancellation was not acknowledged");
+      if(d.cancelRequested!==true)throw new Error(d.error||"Браузер не подтвердил отмену импорта.");
       if(current===generation&&busy)message("Отмена запрошена. Ожидание сохранений cookies и финального сброса; принятые изменения не откатываются.");
     }catch(e){if(current===generation&&busy){unknown(e);cancel.disabled=false}}
   };
@@ -968,9 +977,9 @@ if(page==="import"){
     try{
       const d=await R.json("importStatus",{}, {timeout:10000});
       if(current!==generation||!busy)return;
-      if(d.error||(!d.completed&&!d.phase))throw new Error(d.error||"Native status is unavailable");
+      if(d.error||(!d.completed&&!d.phase))throw new Error(d.error||"Не удалось узнать статус импорта.");
       if(d.completed){showReport(d);++generation;setBusy(false)}
-      else message(`Импорт ещё в состоянии «${d.phase||"выполняется"}». Пока принято cookies: ${count(d.cookies)}. Это не итоговый результат.`);
+      else message(`Импорт продолжается: ${phases[d.phase]||"обработка данных"}. Пока принято cookies: ${count(d.cookies)}. Это не итоговый результат.`);
     }catch(e){if(current===generation&&busy)unknown(e)}
     finally{if(current===generation)status.disabled=false}
   };
