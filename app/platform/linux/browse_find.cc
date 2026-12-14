@@ -21,7 +21,7 @@ struct FindBar::State {
   CefRefPtr<CefTextfield> edit;
   CefRefPtr<CefLabelButton> status, previous, next, close;
   CefRefPtr<CefBrowser> browser;
-  FindState model;
+  FindTabs model;
   FindAppearance appearance;
   UiScale scale;
   FindMetrics metrics;
@@ -76,12 +76,12 @@ struct FindBar::State {
     if (window && window->IsValid() && !window->IsClosed()) window->Layout();
   }
 
-  void End(bool restore_focus) {
+  void End(bool restore_focus, bool closing = false) {
     if (!browser) return;
     auto old = browser;
     browser = nullptr;
-    model = {};
-    if (old->IsValid()) old->GetHost()->StopFinding(true);
+    model.Close();
+    if (!closing && old->IsValid()) old->GetHost()->StopFinding(true);
     if (edit->IsValid()) {
       edit->SetText("");
       edit->ClearEditHistory();
@@ -209,6 +209,7 @@ bool FindBar::visible() const {
 void FindBar::Open(CefRefPtr<CefBrowser> target) {
   if (!state_ || !target || !target->IsValid() || !state_->edit->IsValid()) return;
   if (state_->browser && !state_->browser->IsSame(target)) Close();
+  state_->model.Open(target->GetIdentifier());
   state_->browser = target;
   state_->Show(true);
   state_->edit->RequestFocus();
@@ -219,10 +220,18 @@ void FindBar::Close() {
   if (state_) state_->End(false);
 }
 
+void FindBar::Forget(int browser) {
+  if (!state_) return;
+  if (state_->browser && state_->browser->GetIdentifier() == browser)
+    state_->End(false, /*closing=*/true);
+  state_->model.Forget(browser);
+}
+
 void FindBar::Result(CefRefPtr<CefBrowser> target, int count, int active,
                      bool final_update, int identifier) {
-  if (!visible() || !target || !target->IsValid() || !state_->browser->IsSame(target)) return;
-  if (state_->model.Update(identifier, count, active, final_update))
+  if (!state_ || !target || !target->IsValid()) return;
+  if (state_->model.Update(target->GetIdentifier(), identifier, count, active, final_update) &&
+      visible() && state_->browser->IsSame(target))
     state_->status->SetText(state_->model.Status());
 }
 

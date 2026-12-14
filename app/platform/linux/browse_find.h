@@ -1,6 +1,8 @@
 #pragma once
 
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "include/cef_browser.h"
@@ -32,6 +34,9 @@ struct FindState {
 
   Request Change(const std::string& text, bool step, bool forward) {
     if (text != query) {
+      // CEF returns no ID from Find(). Retire every ID observed so far;
+      // don't guess the next one, or drop partial updates to that search.
+      retired = latest;
       query = text;
       count = active = 0;
       pending = !query.empty();
@@ -42,8 +47,9 @@ struct FindState {
   }
 
   bool Update(int id, int total, int ordinal, bool finished) {
-    if (query.empty() || (id >= 0 && id < latest)) return false;
-    if (id >= 0) latest = id;
+    if (id < 0 || id < latest || id <= retired) return false;
+    latest = id;
+    if (query.empty()) return false;
     if (total >= 0) count = total;
     if (ordinal >= 0) active = ordinal;
     if (finished) pending = false;
@@ -57,8 +63,56 @@ struct FindState {
   }
 
   std::string query;
-  int count = 0, active = 0, latest = -1;
+  int count = 0, active = 0, latest = -1, retired = -1;
   bool pending = false;
+};
+
+// A find identifier belongs to a specific CEF browser. On close or tab
+// switch retain only its numeric high-water mark, never the search text.
+// OnBeforeClose discards the number for a destroyed browser as well.
+class FindTabs {
+ public:
+  void Open(int browser) {
+    if (target_ == browser) return;
+    Close();
+    target_ = browser;
+    auto it = inactive_.find(browser);
+    if (it != inactive_.end()) {
+      current_.latest = it->second;
+      inactive_.erase(it);
+    }
+  }
+
+  void Close() {
+    if (target_) inactive_[*target_] = current_.latest;
+    target_.reset();
+    current_ = {};
+  }
+
+  void Forget(int browser) {
+    if (target_ == browser) Close();
+    inactive_.erase(browser);
+  }
+
+  FindState::Request Change(const std::string& text, bool step, bool forward) {
+    return target_ ? current_.Change(text, step, forward) : FindState::Request::None;
+  }
+
+  bool Update(int browser, int id, int total, int ordinal, bool finished) {
+    if (target_ == browser) return current_.Update(id, total, ordinal, finished);
+    // A late reply while hidden also predates the next search. Never
+    // create an entry from an unsolicited or already-closed browser.
+    auto it = inactive_.find(browser);
+    if (it != inactive_.end() && id > it->second) it->second = id;
+    return false;
+  }
+
+  std::string Status() const { return current_.Status(); }
+
+ private:
+  std::optional<int> target_;
+  std::map<int, int> inactive_;
+  FindState current_;
 };
 
 // This control is outside web content. No injected scripts, page bridge,
@@ -71,9 +125,10 @@ class FindBar {
   void SetAppearance(const std::string& theme, const std::string& accent);
   void Open(CefRefPtr<CefBrowser> target);
   void Close();
+  void Forget(int browser);
   bool visible() const;
   void Result(CefRefPtr<CefBrowser> target, int count, int active,
-              bool final_update, int identifier = -1);
+              bool final_update, int identifier);
 
  private:
   struct State;

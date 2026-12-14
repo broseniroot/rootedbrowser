@@ -306,7 +306,10 @@ class CommonClient : public CefClient, public CefLifeSpanHandler,
   CefRefPtr<CefDragHandler> GetDragHandler() override { return this; }
   CefRefPtr<CefJSDialogHandler> GetJSDialogHandler() override { return this; }
   void OnAfterCreated(Browser) override { owner_->Created(slot_); }
-  void OnBeforeClose(Browser) override { owner_->Closed(slot_); }
+  void OnBeforeClose(Browser browser) override {
+    owner_->find_.Forget(browser->GetIdentifier());
+    owner_->Closed(slot_);
+  }
   bool DoClose(Browser) override {
     if (slot_ <= 0) return false;
     owner_->Retire(slot_);
@@ -473,7 +476,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
     ResetMenu();
     router_->OnBeforeClose(browser);
     router_->RemoveHandler(this);
-    owner_->Closed(slot_);
+    CommonClient::OnBeforeClose(browser);
   }
   bool OnBeforeBrowse(Browser browser, Frame frame, CefRefPtr<CefRequest> request,
                       bool, bool redirect) override {
