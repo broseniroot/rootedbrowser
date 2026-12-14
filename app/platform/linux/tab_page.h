@@ -11,6 +11,9 @@ inline constexpr int kStripHeight = 56;
 // to the local-only strip. Fail closed on a changed or ambiguous template.
 std::string MakeStrip(std::string html, const std::string& locale);
 
+bool SupportsLocalPage(const std::string& script);
+std::string MakeTabContent(std::string html, const std::string& locale);
+
 struct StripAsset {
   const char* file;
   const char* mime;

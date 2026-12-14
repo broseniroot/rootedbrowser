@@ -281,6 +281,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
   std::unique_ptr<PilotRoute> route;
   std::string strip;
   std::string strip_locale;
+  std::string local_script;
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
   CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return this; }
   void OnRegisterCustomSchemes(CefRawPtr<CefSchemeRegistrar> r) override {
@@ -301,7 +302,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
     }
     if (!strip.empty()) {
       rooted::linux_pilot::OpenTabWindow(path.ToString() + "/ui", std::move(strip_locale),
-          std::move(strip), std::move(route), opened);
+          std::move(strip), std::move(local_script), std::move(route), opened);
       return;
     }
     const auto first = route->Current();
@@ -383,7 +384,18 @@ int main(int argc, char** argv) {
     // Both strings come from exact allow-lists above. Measure, never force, desktop scale.
     smoke_script = std::string(kTest) + "('" + locale + "'," + expected_dpr + ");";
   }
+  std::string tab_content;
   if (tabs) {
+    app->local_script = ReadUi("local-page.js");
+    if (!rooted::linux_pilot::SupportsLocalPage(app->local_script)) {
+      std::cerr << "Linux tabs unavailable: missing or incompatible local-page.js\n";
+      return 4;
+    }
+    tab_content = rooted::linux_pilot::MakeTabContent(ReadUi("newtab.html"), locale);
+    if (tab_content.empty()) {
+      std::cerr << "Linux tabs unavailable: incompatible newtab.html content template\n";
+      return 4;
+    }
     app->strip = rooted::linux_pilot::MakeStrip(ReadUi("index.html"), locale);
     if (app->strip.empty()) {
       std::cerr << "Linux tabs unavailable: missing or incompatible index.html strip template\n";
@@ -414,7 +426,8 @@ int main(int argc, char** argv) {
       return 1;
     }
   }
-  app->route = PilotRoute::Open(wizard, locale, ReadUi("newtab.html"), std::move(welcome));
+  app->route = PilotRoute::Open(wizard, locale,
+      tabs ? std::move(tab_content) : ReadUi("newtab.html"), std::move(welcome));
   if (!app->route) {
     std::cerr << "Missing or invalid bundled page\n";
     return 1;

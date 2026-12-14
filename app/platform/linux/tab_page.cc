@@ -35,6 +35,43 @@ std::string MakeStrip(std::string html, const std::string& locale) {
   return html;
 }
 
+bool SupportsLocalPage(const std::string& script) {
+  constexpr char marker[] = "// rooted-local-page-v1\n";
+  return script.find(marker) == 0 && Once(script, marker) &&
+         script.find_first_not_of(" \r\n\t", sizeof(marker) - 1) != std::string::npos;
+}
+
+std::string MakeTabContent(std::string html, const std::string& locale) {
+  // Bind only the generated document, before the regular locale injection.
+  // The static status is outside the gate. Blocked/failed JS cannot reveal
+  // live controls or a search action on either the first or a later frame.
+  const std::string head = "<!doctype html>\n<html lang=\"ru\" data-theme=\"dark\" data-accent=\"mint\">";
+  const std::string body = "</head>\n<body>";
+  const std::string tail = "</script>\n</body>\n</html>";
+  const std::string form = R"(<form class="search" id="searchForm" role="search" autocomplete="off")";
+  const std::string action = R"( action="https://duckduckgo.com/" method="get" target="_blank")";
+  if ((locale != "en-US" && locale != "ru-RU") || html.find(head) != 0 ||
+      !Once(html, head) || !Once(html, body) || !Once(html, tail) ||
+      !Once(html, form + action + ">") || !Once(html, R"(id="q")") ||
+      !Once(html, "[hidden] { display: none !important; }") ||
+      html.find(form) <= html.find(body) || html.find(form) >= html.find(tail) ||
+      html.find_first_not_of(" \r\n\t", html.find(tail) + tail.size()) != std::string::npos ||
+      html.find("data-rooted-local-tabs") != std::string::npos ||
+      html.find("local-page.js") != std::string::npos ||
+      html.find("local-status") != std::string::npos ||
+      html.find("local-content") != std::string::npos) return {};
+  const std::string status = locale == "ru-RU" ? "Вкладка пока недоступна."
+                                               : "This tab is not available yet.";
+  html.insert(html.find(tail) + sizeof("</script>\n") - 1,
+              R"(</div><script src="local-page.js"></script>)");
+  html.erase(html.find(form + action) + form.size(), action.size());
+  html.insert(html.find(body) + body.size(),
+              R"(<p id="local-status" role="status" style="padding:24px">)" + status +
+              R"(</p><div id="local-content" hidden inert>)");
+  html.insert(head.size() - 1, R"( data-rooted-local-tabs="1")");
+  return html;
+}
+
 const StripAsset* FindStripAsset(const std::string& url) {
   static constexpr StripAsset assets[] = {
       {"app.css", "text/css"}, {"local-tabs.css", "text/css"},

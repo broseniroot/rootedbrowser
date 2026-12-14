@@ -54,9 +54,9 @@ class TabView final : public CefBrowserViewDelegate {
 class TabWindow final : public CefWindowDelegate {
  public:
   TabWindow(std::string directory, std::string locale, std::string strip,
-            std::unique_ptr<PilotRoute> route, bool& opened)
+            std::string script, std::unique_ptr<PilotRoute> route, bool& opened)
       : directory_(std::move(directory)), locale_(std::move(locale)), strip_(std::move(strip)),
-        route_(std::move(route)), opened_(opened) {}
+        script_(std::move(script)), route_(std::move(route)), opened_(opened) {}
 
   cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
   CefSize GetMinimumSize(CefRefPtr<CefView>) override { return CefSize(640, 420); }
@@ -253,6 +253,7 @@ class TabWindow final : public CefWindowDelegate {
   const std::string directory_;
   const std::string locale_;
   const std::string strip_;
+  const std::string script_;
   const std::unique_ptr<PilotRoute> route_;
   bool& opened_;
   bool ready_ = false;
@@ -278,8 +279,8 @@ class TabClient final : public CefClient,
                         public Router::Handler {
  public:
   TabClient(CefRefPtr<TabWindow> owner, TabId id, const std::string& directory,
-            const std::string& html)
-      : owner_(owner), id_(id), directory_(directory), html_(html),
+            const std::string& html, const std::string& script)
+      : owner_(owner), id_(id), directory_(directory), html_(html), script_(script),
         router_(Router::Create(CefMessageRouterConfig())) {
     router_->AddHandler(this, false);
   }
@@ -340,6 +341,12 @@ class TabClient final : public CefClient,
       mime = "text/html";
       stream = CefStreamReader::CreateForHandler(new CefByteReadHandler(
           reinterpret_cast<const unsigned char*>(html_.data()), html_.size(), this));
+    } else if (id_ && url == "rooted://app/local-page.js" && req->GetResourceType() == RT_SCRIPT) {
+      // Serve only the exact bytes validated at startup, never a subsequent
+      // disk replacement. The strip has no route to this resource.
+      mime = "text/javascript";
+      stream = CefStreamReader::CreateForHandler(new CefByteReadHandler(
+          reinterpret_cast<const unsigned char*>(script_.data()), script_.size(), this));
     } else if (id_ && url == "rooted://app/greeting.js") {
       mime = "text/javascript";
       stream = CefStreamReader::CreateForFile(directory_ + "/greeting.js");
@@ -386,13 +393,14 @@ class TabClient final : public CefClient,
   const TabId id_;
   const std::string directory_;
   const std::string html_;
+  const std::string script_;
   CefRefPtr<Router> router_;
   IMPLEMENT_REFCOUNTING(TabClient);
 };
 
 bool TabWindow::Add(TabId id) {
   if (!window_ || !ledger_.Reserve(id)) return false;
-  auto client = new TabClient(this, id, directory_, id ? route_->Current()->html : strip_);
+  auto client = new TabClient(this, id, directory_, id ? route_->Current()->html : strip_, script_);
   auto view = CefBrowserView::CreateBrowserView(
       client, id ? SetupSession::kHome : kStripUrl, CefBrowserSettings(),
       nullptr, nullptr, new TabView(!id));
@@ -418,9 +426,10 @@ bool TabWindow::Add(TabId id) {
 }  // namespace
 
 void OpenTabWindow(std::string directory, std::string locale, std::string strip,
-                   std::unique_ptr<PilotRoute> route, bool& opened) {
+                   std::string script, std::unique_ptr<PilotRoute> route, bool& opened) {
   if (!CefWindow::CreateTopLevelWindow(new TabWindow(
-          std::move(directory), std::move(locale), std::move(strip), std::move(route), opened))) {
+          std::move(directory), std::move(locale), std::move(strip), std::move(script),
+          std::move(route), opened))) {
     std::cerr << "Cannot create local tabs window\n";
     CefQuitMessageLoop();
   }
