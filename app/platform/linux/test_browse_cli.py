@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     ui = Path(temp) / "ui"
     shutil.copytree(pilot.parent / "ui", ui)
     for name in ("app.js", "common.js", "app.css", "data.html", "greeting.js", "browse.js",
-                 "browse.css", "menu.html", "downloads.js", "downloads.html", "downloads-popup.html",
+                 "browse.css", "menu.html", "settings.html", "downloads.js", "downloads.html", "downloads-popup.html",
                  "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
                  "omnibox-popup.js", "omnibox.css", "omnibox.js", "inter-rooted.woff2"):
         path = ui / name
@@ -73,6 +73,11 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("app.js", b"ctx.native=true;"),
                          ("app.js", b'cmd: "menuToggle", anchor: anchorOf("menubtn")'),
                          ("index.html", b'id="menubtn"'),
+                         ("settings.html", b'data-rooted-settings="1"'),
+                         ("settings.html", b'id="uiLocale"'),
+                         ("settings.html", b'id="search"'),
+                         ("settings.html", b'id="showBar"'),
+                         ("settings.html", b'<script src="common.js"></script>'),
                          ("menu.html", b'id="menuClose"'),
                          ("menu.html", b'cmd:"popupReady",page:"menu"'),
                          ("menu.html", b'<button class="menu-item" type="button" data-act="newtab">'),
@@ -90,6 +95,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     # Existing offline modes cannot acquire the browser controls accidentally.
     (ui / "browse.js").unlink()
     (ui / "menu.html").unlink()
+    (ui / "settings.html").unlink()
     invoke(copy, "--tabs", code=3)
     for flag in ("--print-newtab", "--print-setup"):
         for locale in ("en-US", "ru-RU"):
@@ -104,17 +110,25 @@ if policy.exists():
     # The test binary, not the browser, exposes the prepared templates.
     for lang in ("en-US", "ru-RU"):
         for name in ("index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                     "downloads.html", "downloads-popup.html", "menu.html"):
+                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html"):
             page = invoke(policy, pilot.parent / "ui", lang, name, code=0).stdout.decode()
             if (f'data-locale="{lang}" data-rooted-browse="1"' not in page or
                     "local-tabs.js" in page or "local-page.js" in page):
                 raise SystemExit(f"Unexpected browsing template {lang}/{name}")
             if name == "menu.html":
                 actions = re.findall(r'<button class="menu-item" type="button" data-act="([^"]+)"', page)
-                if actions != ["newtab", "newwindow", "newprivate", "history", "bookmarks", "downloads"]:
+                if actions != ["newtab", "newwindow", "newprivate", "history", "bookmarks", "downloads", "settings"]:
                     raise SystemExit("Unexpected main menu actions")
                 if 'id="menuClose"' not in page or 'class="menu-footer"' in page:
                     raise SystemExit("Unexpected menu close or destructive shortcut")
+            if name == "settings.html":
+                body = page.split('<body data-rooted-settings="1"', 1)[1]
+                controls = re.findall(r'<(input|select|button|textarea) [^>]*?id="([^"]+)"', body)
+                if controls != [("select", "uiLocale"), ("select", "search"), ("button", "showBar")]:
+                    raise SystemExit("Unbound Windows controls in settings")
+                if (re.findall(r'data-go="([^"]+)"', body) != ["settings", "history", "bookmarks", "downloads"]
+                        or re.findall(r'<script src="([^"]+)"', page) != ["common.js", "browse.js"]):
+                    raise SystemExit("Unexpected route or script in settings")
             if name == "index.html":
                 scripts = [page.index(f'<script src="{s}">') for s in
                            ("app.js", "omnibox-core.js", "browse.js", "omnibox.js")]

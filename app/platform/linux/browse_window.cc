@@ -191,6 +191,7 @@ class BrowseWindow final : public CefWindowDelegate {
   std::optional<std::string> Query(TabId slot, S page, Browser browser, Frame frame,
                                    bool persistent, const CefString& raw);
   void Send(TabId slot, const std::string& json);
+  void SyncSettings(TabId slot);
   void Publish();
   void Changed(bool settings = false);
   void Refresh(bool focus);
@@ -514,6 +515,12 @@ class LocalClient final : public CommonClient, public Router::Handler {
     else cb->Failure(403, owner_->shared_->session->locale() == "ru-RU"
         ? "Действие недоступно в этой сессии" : "Unavailable in this session");
     return true;
+  }
+  void OnLoadEnd(Browser browser, Frame frame, int) override {
+    // Assets were prepared for the startup locale. A newly opened document
+    // must also see any newer settings from its own workspace.
+    if (frame && frame->IsMain() && frame->GetURL() == document_ && owner_->Owns(slot_, browser))
+      owner_->SyncSettings(slot_);
   }
   void OnLoadError(Browser, Frame frame, ErrorCode error, const CefString&, const CefString&) override {
     if (frame && frame->IsMain() && error != ERR_ABORTED) owner_->Fail("bundled document unavailable");
@@ -942,6 +949,25 @@ void BrowseWindow::Send(TabId slot, const std::string& json) {
     frame->ExecuteJavaScript(EventScript(json), url, 0);
 }
 
+void BrowseWindow::SyncSettings(TabId slot) {
+  if (slot > 0 || !window_ || model_.stopping()) return;
+  // Only this bounded preferences event reaches inactive local documents.
+  // No web browser, even an empty one paired to a local tab, is a recipient.
+  S page;
+  if (slot == kStrip) page = S::Chrome;
+  else if (slot == kPopup) page = S::Suggestions;
+  else if (slot == kCard) page = S::DownloadCard;
+  else if (slot == kMenu) page = S::MainMenu;
+  else if (pages_.count(-slot)) page = pages_.at(-slot).surface;
+  else return;
+  if (page == S::Web) return;
+  const auto browser = Get(slot);
+  const auto frame = browser ? browser->GetMainFrame() : nullptr;
+  const auto url = Document(page, shared_->session->private_window());
+  if (frame && frame->IsValid() && frame->IsMain() && frame->GetURL() == url)
+    frame->ExecuteJavaScript(EventScript(shared_->session->Settings(true)), url, 0);
+}
+
 void BrowseWindow::Publish() {
   if (publish_pending_ || !ready_ || model_.stopping()) return;
   // Coalesce the address, title and loading callbacks into one fresh event.
@@ -955,7 +981,22 @@ void BrowseWindow::Publish() {
 
 void BrowseWindow::Changed(bool settings) {
   for (auto* window : shared_->windows) {
-    if (settings && window->ready_) window->Send(kStrip, R"({"type":"settingsChanged"})");
+    if (window->model_.stopping() || !window->window_) continue;
+    if (settings) {
+      const bool ru = shared_->session->locale() == "ru-RU";
+      window->find_.SetLocale(ru);
+      if (window->ready_ && shared_->session->private_window())
+        window->window_->SetTitle(ru ? "ROOTED Browser | Linux | Приватно" :
+                                       "ROOTED Browser | Linux | Private");
+      const int height = kChromeHeight - (shared_->session->show_bar() ? 0 : 26);
+      if (window->strip_ && window->views_.count(kStrip) && window->strip_->height != height) {
+        window->strip_->height = height;
+        window->views_.at(kStrip)->InvalidateLayout();
+        window->Refresh(false);
+      }
+      for (const auto& entry : window->views_)
+        if (entry.first <= 0) window->SyncSettings(entry.first);
+    }
     window->Publish();
   }
 }
@@ -1170,23 +1211,21 @@ bool BrowseWindow::Action(Key key, int code) {
     }
     case Key::ToggleBar:
       shared_->session->ToggleBar();
-      for (auto* window : shared_->windows) {
-        if (!window->strip_ || !window->views_.count(kStrip) || window->model_.stopping()) continue;
-        window->strip_->height = kChromeHeight - (shared_->session->show_bar() ? 0 : 26);
-        window->views_.at(kStrip)->InvalidateLayout();
-        window->Refresh(false);
-      }
+      Changed(true);
       return true;
-    case Key::Downloads:
+    case Key::Settings:
+    case Key::Downloads: {
+      const auto target = key == Key::Settings ? S::Settings : S::Downloads;
       ShowDownloads(false);
       for (const auto& tab : model_.tabs()) {
-        if (pages_.count(tab.id) && pages_.at(tab.id).surface == S::Downloads && ledger_.Live(tab.id)) {
+        if (pages_.count(tab.id) && pages_.at(tab.id).surface == target && ledger_.Live(tab.id)) {
           model_.Activate(tab.id);
           Refresh(true);
           return true;
         }
       }
-      return Open(Document(S::Downloads));
+      return Open(Document(target));
+    }
     case Key::History: return Open(Document(S::History));
     case Key::Bookmarks: return Open(Document(S::Bookmarks));
     case Key::Bookmark: {
@@ -1263,16 +1302,18 @@ bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
     return false;
   }
   const bool room = ledger_.CanCreate() && model_.tabs().size() < kTabLimit;
-  bool downloads_open = false;
+  bool downloads_open = false, settings_open = false;
   for (const auto& tab : model_.tabs()) {
-    if (pages_.count(tab.id) && pages_.at(tab.id).surface == S::Downloads && ledger_.Live(tab.id))
-      downloads_open = true;
+    if (!pages_.count(tab.id) || !ledger_.Live(tab.id)) continue;
+    if (pages_.at(tab.id).surface == S::Downloads) downloads_open = true;
+    if (pages_.at(tab.id).surface == S::Settings) settings_open = true;
   }
   auto event = CefDictionaryValue::Create();
   event->SetString("type", "panelMotion");
   event->SetBool("show", true);
   event->SetBool("canCreate", room);
   event->SetBool("downloadsOpen", downloads_open);
+  event->SetBool("settingsOpen", settings_open);
   event->SetBool("privateWindow", shared_->session->private_window());
   views_.at(kMenu)->RequestFocus();
   Send(kMenu, Json(event));
@@ -1488,6 +1529,7 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
     if (input.empty() && cmd == "newTab") ok = Open("");
     else if (const auto target = BrowseTarget(input, shared_->session->engine())) {
       if (*target == Document(S::Downloads)) ok = Action(Key::Downloads);
+      else if (*target == Document(S::Settings)) ok = Action(Key::Settings);
       else ok = cmd == "newTab" ? Open(*target) : Navigate(*target);
     }
   } else if (cmd == "activateTab" || cmd == "closeTab") {

@@ -31,6 +31,7 @@ sandbox.onmessage({data:{type:"sources", sources:{
 }}});
 assert.equal(query("localhost:8899/page")[0].url, "http://localhost:8899/page");
 assert.equal(query("https://site.test/address")[0].url, "https://site.test/address");
+assert.equal(query("rooted://settings")[0].url, "rooted://settings");
 assert.equal(query("other").find(r => r.kind === "tab")?.tabId, 1);
 assert.ok(query("star").some(r => r.kind === "bookmark"));
 assert.ok(query("history").some(r => r.kind === "history"));
@@ -38,7 +39,7 @@ for (const id of ["ddg","google","bing","brave"]) {
   assert.equal(query("два слова", id)[0].url, engine.engines[id][1] + encodeURIComponent("два слова"));
 }
 for (const text of ["file:///local", "rooted://app/index.html", "data:text/plain,local",
-                    "chrome://settings", "https://user:pass@example.test", "? private"]) {
+                    "chrome://settings", "rooted://settings#s-main", "https://user:pass@example.test", "? private"]) {
   assert.equal(query(text).length, 0);
 }
 sandbox.onmessage({data:{type:"clear"}});
@@ -172,15 +173,15 @@ for (const locale of ["en-US", "ru-RU"]) {
   assert.equal(events.length, 0);  // ready must follow the Linux bindings
   fire("DOMContentLoaded");
   assert.deepEqual(events, [{cmd:"popupReady",page:"menu"}]);
-  const show = (canCreate=true, downloadsOpen=false) => fire("rooted-native", {
-    detail:{type:"panelMotion",show:true,canCreate,downloadsOpen,privateWindow:true}
+  const show = (canCreate=true, downloadsOpen=false, settingsOpen=false) => fire("rooted-native", {
+    detail:{type:"panelMotion",show:true,canCreate,downloadsOpen,settingsOpen,privateWindow:true}
   });
   const press = key => fire("keydown", {key,preventDefault(){}});
   show();
   assert.equal(document.activeElement, rows[0]);
-  press("ArrowUp"); assert.equal(document.activeElement, rows[5]);
+  press("ArrowUp"); assert.equal(document.activeElement, rows[6]);
   press("ArrowDown"); assert.equal(document.activeElement, rows[0]);
-  press("End"); assert.equal(document.activeElement, rows[5]);
+  press("End"); assert.equal(document.activeElement, rows[6]);
   press("Home"); assert.equal(document.activeElement, rows[0]);
   press("Escape"); assert.deepEqual(events.at(-1), {cmd:"menuClose"});
   show(false, false);
@@ -190,10 +191,12 @@ for (const locale of ["en-US", "ru-RU"]) {
   press("ArrowDown"); assert.equal(document.activeElement, rows[1]);
   show(false, true);
   press("ArrowUp"); assert.equal(document.activeElement, rows[5]);
+  show(false, false, true);
+  press("End"); assert.equal(document.activeElement, rows[6]);
   const choices = [
     {cmd:"newTab",url:""}, {cmd:"newWindow"}, {cmd:"newPrivateWindow"},
     {cmd:"navigate",url:"rooted://history"}, {cmd:"navigate",url:"rooted://bookmarks"},
-    {cmd:"navigate",url:"rooted://downloads"}
+    {cmd:"navigate",url:"rooted://downloads"}, {cmd:"navigate",url:"rooted://settings"}
   ];
   assert.equal(rows.length, choices.length);
   for (const [i, row] of rows.entries()) {
@@ -209,3 +212,126 @@ for (const locale of ["en-US", "ru-RU"]) {
   assert.deepEqual(events.at(-1), {cmd:"menuClose"});
 }
 console.log("PASS generated EN/RU menu actions, changing tab limits, private label and keyboard navigation");
+
+// Use the actual staged i18n and locale handlers and Linux controller. The
+// transport connects two active documents and one separate private document;
+// the C++ test independently checks its allowed messages and profile codec.
+const makeSession = privateWindow => ({
+  data:{locale:"en-US",search:"ddg",showBar:"1",privateWindow,localProfile:!privateWindow},
+  peers:[], requests:[],
+  broadcast(update) {
+    Object.assign(this.data, update);
+    for (const peer of this.peers) peer({type:"settingsChanged",...this.data});
+  }
+});
+const tick = () => new Promise(resolve => setImmediate(resolve));
+async function settingsView(session) {
+  const html = script("settings.html");
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  assert.equal(scripts.length, 3);
+  const observers = new Map();
+  const handlers = () => {
+    const callbacks = {};
+    return {
+      addEventListener(name, fn, capture) {
+        const fns = callbacks[name] ??= [];
+        if (capture === true) fns.unshift(fn); else fns.push(fn);
+      },
+      dispatchEvent(e) { for (const fn of callbacks[e.type] || []) fn(e); }
+    };
+  };
+  const document = {
+    documentElement:{dataset:{rootedBrowse:"1",locale:"en-US"},lang:"en-US"},
+    body:{dataset:{rootedSettings:"1",page:"settings"}},
+    getElementById:id => fields[id] || null, querySelectorAll:() => []
+  };
+  document.activeElement = document.body;
+  const fields = {};
+  for (const [,id] of html.split('<body data-rooted-settings="1"')[1].matchAll(/\bid="([^"]+)"/g)) {
+    fields[id] = {
+      ...handlers(),hidden:true, attrs:{},
+      getAttribute(k){return this.attrs[k];}, setAttribute(k,v){this.attrs[k]=v;},
+      focus(){ if (!this.disabled) document.activeElement = this; },
+      set disabled(value){
+        this.off=value;
+        if (value && document.activeElement === this) document.activeElement = document.body;
+        if (observers.has(this)) queueMicrotask(observers.get(this));
+      },
+      get disabled(){return !!this.off;}
+    };
+  }
+  const transport = {
+    async json(message) {
+      const {cmd, k, v} = message;
+      if (cmd === "settingsData") return {...session.data};
+      assert.equal(cmd, "setSetting");
+      session.requests.push([k, v]);
+      if (session.reject) throw new Error("fixture denied");
+      if (session.pause) return new Promise(resolve => {session.reply=resolve;});
+      session.broadcast({[k]:v});
+      return {...session.data};
+    }
+  };
+  const env = vm.createContext({...handlers(), document, RootedUI:transport, cefQuery(){},
+    CustomEvent:class {constructor(type, options){this.type=type;this.detail=options.detail;}},
+    MutationObserver:class {
+      constructor(fn){this.fn=fn;}
+      observe(node){observers.set(node,this.fn);}
+    }});
+  env.window = env;
+  session.peers.push(detail => env.dispatchEvent({type:"rooted-native", detail}));
+  for (const source of scripts) vm.runInContext(source, env);
+  vm.runInContext(files["browse.js"], env);
+  await tick();
+  assert.equal(document.activeElement, fields.uiLocale);
+  return {...fields, document, change:async (name, value) => {
+    const field = fields[name];
+    field.focus();
+    if (value !== undefined) field.value = value;
+    field.dispatchEvent({type:value === undefined ? "click" : "change"});
+    await tick();
+  }};
+}
+{
+  const ordinary = makeSession(false), isolated = makeSession(true);
+  const a = await settingsView(ordinary), b = await settingsView(ordinary);
+  const p = await settingsView(isolated);
+  await a.change("uiLocale", "ru-RU");
+  assert.equal(a.document.activeElement, a.uiLocale);
+  await a.change("search", "brave");
+  await a.change("showBar");
+  assert.equal(b.document.documentElement.lang, "ru-RU");
+  assert.equal(b.uiLocale.value, "ru-RU");
+  assert.equal(b.uiLocaleLabel.textContent, "Язык интерфейса");
+  assert.equal(b.search.value, "brave");
+  assert.equal(b.showBar.getAttribute("aria-checked"), "false");
+  assert.equal(p.uiLocale.value, "en-US");
+  assert.equal(p.search.value, "ddg");
+  assert.equal(p.showBar.getAttribute("aria-checked"), "true");
+  await p.change("search", "google");
+  assert.equal(b.search.value, "brave");
+  await b.change("search", "bing");
+  await b.change("showBar");
+  assert.equal(a.search.value, "bing");
+  assert.equal(a.showBar.getAttribute("aria-checked"), "true");
+  assert.deepEqual(ordinary.requests, [
+    ["locale","ru-RU"], ["search","brave"], ["showBar","0"], ["search","bing"], ["showBar","1"]
+  ]);
+  ordinary.reject = true;
+  await a.change("search", "ddg");
+  assert.equal(a.search.value, "bing");
+  assert.equal(a.settingsStatus.hidden, false);
+  await a.change("uiLocale", "en-US");
+  assert.equal(a.uiLocale.value, "ru-RU");
+  assert.equal(a.uiLocaleError.hidden, false);
+  ordinary.reject = false;
+  ordinary.pause = true;
+  await a.change("search", "google");
+  ordinary.broadcast({search:"ddg"});
+  ordinary.reply({...ordinary.data,search:"google"}); // late reply, not a new event
+  await tick();
+  assert.equal(a.search.value, "ddg");
+  assert.equal(b.search.value, "ddg");
+  assert.equal(p.search.value, "google");
+}
+console.log("PASS staged settings: two live models, private isolation, rollback and late replies");

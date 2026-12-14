@@ -15,7 +15,7 @@ namespace rooted::linux_pilot {
 
 // No page value is inferred from the command payload.
 enum class Surface {
-  Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu
+  Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu, Settings
 };
 using Dict = CefRefPtr<CefDictionaryValue>;
 using Files = std::map<std::string, std::string>;
@@ -34,7 +34,7 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
 bool CanQuery(Surface surface, bool owned, bool current_main, bool persistent,
               const std::string& url, size_t size, bool private_window = false);
 Dict BrowseCommand(Surface surface, const CefString& request);
-// Only six fixed destinations. No general navigation, tab model, user data
+// Only seven fixed destinations. No general navigation, tab model, user data
 // or download management commands are accepted from the application menu.
 std::optional<BrowseKey> MenuShortcut(Dict object);
 std::string Json(Dict object);
@@ -102,6 +102,7 @@ class BrowseSession {
   std::optional<std::string> EncodeProfile() const;
   void Visit(const std::string& url, const std::string& title, std::int64_t now);
   bool Starred(const std::string& url) const;
+  std::string Settings(bool event = false) const;
   std::string Snapshot(const TabModel& model, const std::map<TabId, WebTab>& state,
                        bool can_create = true) const;
   // Nullopt = not a session operation. The caller handles navigation and

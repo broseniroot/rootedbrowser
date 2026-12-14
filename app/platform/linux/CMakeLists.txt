@@ -59,18 +59,30 @@ list(TRANSFORM staged_ui PREPEND "${CMAKE_CURRENT_BINARY_DIR}/ui/")
 list(TRANSFORM shared_ui PREPEND "${ui_build}/ui/")
 list(TRANSFORM linux_ui PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 set(pilot_assets ${shared_ui} ${linux_ui})
+# The complete Windows document is an input only. Never install it or put it
+# in the pilot's runtime directory: only the reviewed Linux subset is shipped.
+set(settings_input "${ui_build}/ui/settings.html")
+set(settings_output "${CMAKE_CURRENT_BINARY_DIR}/ui/settings.html")
+set(settings_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_settings.py")
 add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" --check-api
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ui"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${pilot_assets} "${CMAKE_CURRENT_BINARY_DIR}/ui"
-  BYPRODUCTS ${shared_ui} ${staged_ui}
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${settings_tool}" "${settings_input}" "${settings_output}"
+  BYPRODUCTS ${shared_ui} ${staged_ui} "${settings_input}" "${settings_output}"
   VERBATIM)
 add_dependencies(rooted-linux-pilot rooted_linux_assets)
 
 set(pilot_dir lib/rooted-linux-pilot)
 install(TARGETS rooted-linux-pilot RUNTIME DESTINATION "${pilot_dir}")
-install(FILES ${pilot_assets} DESTINATION "${pilot_dir}/ui")
+install(FILES ${pilot_assets} "${settings_output}" DESTINATION "${pilot_dir}/ui")
+add_test(NAME linux_settings_stage
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${settings_tool}" --test "${settings_input}")
+add_test(NAME linux_settings_readback
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_settings_package.py"
+    "${settings_input}" "${settings_output}")
+set_tests_properties(linux_settings_stage linux_settings_readback PROPERTIES TIMEOUT 30)
 foreach(binary IN LISTS CEF_BINARY_FILES)
   if(binary STREQUAL "chrome-sandbox")
     # No privileged helper installation or setuid bit. This build depends on

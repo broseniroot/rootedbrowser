@@ -9,7 +9,7 @@
   function blocked(value) {
     const text = String(value || "").trim();
     return /^(?:javascript|data|vbscript|file|about|chrome|devtools):/i.test(text) ||
-      /^rooted:/i.test(text) && !/^rooted:\/\/(?:history|bookmarks|newtab|downloads)\/?$/i.test(text) ||
+      /^rooted:/i.test(text) && !/^rooted:\/\/(?:history|bookmarks|newtab|downloads|settings)\/?$/i.test(text) ||
       /^https?:\/\/[^/?#]*@/i.test(text) || text.startsWith("? ") ||
       (!/^https?:\/\//i.test(text) && (/^[\\\/]/.test(text) || text.includes("@")));
   }
@@ -25,11 +25,10 @@
   }
   if (typeof document === "undefined" || document.documentElement.dataset.rootedBrowse !== "1") return;
   const R = window.RootedUI;
-  const ru = document.documentElement.lang === "ru-RU";
-  const tr = (en, russian) => ru ? russian : en;
+  const tr = (en, russian) => document.documentElement.lang === "ru-RU" ? russian : en;
   const byId = id => document.getElementById(id);
   const input = byId("omnibox");
-  const warn = tr("Use a web address or a search phrase", "Введите адрес сайта или поисковый запрос");
+  const warn = () => tr("Use a web address or a search phrase", "Введите адрес сайта или поисковый запрос");
   if (document.body.dataset.page === "menu") {
     const list = document.querySelector(".menu-items");
     const actions = [...list.querySelectorAll(".menu-item[data-act]")];
@@ -44,7 +43,8 @@
         const id = item.dataset.act;
         const windowAction = id === "newwindow" || id === "newprivate";
         item.disabled = !(windowAction || detail.canCreate ||
-                          (id === "downloads" && detail.downloadsOpen));
+                          (id === "downloads" && detail.downloadsOpen) ||
+                          (id === "settings" && detail.settingsOpen));
         if (id === "newwindow" && detail.privateWindow)
           item.querySelector("span:not([data-icon])").textContent =
             tr("Another private window", "Ещё одно приватное окно");
@@ -67,18 +67,84 @@
     }, true);
     return;
   }
+  if (document.body.dataset.rootedSettings === "1") {
+    const locale = byId("uiLocale"), search = byId("search"), bar = byId("showBar");
+    const status = byId("settingsStatus");
+    let latest, revision = 0;
+    const fail = () => {
+      status.hidden = false;
+      status.textContent = tr("Could not apply this setting.", "Не удалось применить настройку.");
+    };
+    function apply(data) {
+      if (!["en-US", "ru-RU"].includes(data?.locale) ||
+          !["ddg", "google", "bing", "brave"].includes(data.search) ||
+          !["0", "1"].includes(data.showBar)) return fail();
+      const first = !latest;
+      latest = data;
+      ++revision;
+      if (window.RootedI18n.locale !== data.locale) window.RootedI18n.setLocale(data.locale);
+      search.value = data.search;
+      bar.setAttribute("aria-checked", String(data.showBar === "1"));
+      status.hidden = true;
+      if (first) {
+        locale.disabled = search.disabled = bar.disabled = false;
+        if (document.activeElement === document.body) locale.focus({preventScroll:true});
+      }
+    }
+    // The generated settings-locale.js owns language persistence. Chromium
+    // blurs disabled selects; keep normal Tab order after a keyboard change.
+    let restoreLocale = false;
+    locale.addEventListener("change", () => {
+      restoreLocale = document.activeElement === locale;
+    }, true);
+    new MutationObserver(() => {
+      if (!restoreLocale || locale.disabled) return;
+      restoreLocale = false;
+      if (document.activeElement === document.body) locale.focus({preventScroll:true});
+    }).observe(locale, {attributes:true, attributeFilter:["disabled"]});
+    async function save(k, v) {
+      const before = revision;
+      try {
+        const data = await R.json({cmd:"setSetting", k, v});
+        // A native broadcast can precede this reply, including a change
+        // made from a second window. Never restore an older response.
+        if (before === revision) apply(data);
+      } catch (_) {
+        if (before !== revision) return;
+        if (latest) apply(latest);
+        fail();
+      }
+    }
+    locale.disabled = search.disabled = bar.disabled = true;
+    search.addEventListener("change", () => save("search", search.value));
+    bar.addEventListener("click", () => save("showBar",
+      bar.getAttribute("aria-checked") === "true" ? "0" : "1"));
+    addEventListener("rooted-native", ({detail}) => {
+      if (detail?.type === "settingsChanged") apply(detail);
+    });
+    R.json({cmd:"settingsData"}).then(data => { if (!latest) apply(data); })
+      .catch(() => { if (!latest) fail(); });
+    return;
+  }
   if (!input) {
     // The shared start-page form already submits raw user input to ROOTED.
     // Route only the supported internal links; never navigate this view to a site.
     for (const a of document.querySelectorAll(".native-link")) {
       const url = a.getAttribute("href");
-      if (!["rooted://history", "rooted://bookmarks", "rooted://downloads"].includes(url)) continue;
+      if (!["rooted://history", "rooted://bookmarks", "rooted://downloads", "rooted://settings"].includes(url)) continue;
       a.addEventListener("click", event => {
         event.preventDefault();
         R.send({cmd: "navigate", url});
       });
     }
     if (["data", "downloads"].includes(document.body.dataset.page)) {
+      // Keep the link, not the full Windows accordion with unsupported routes.
+      const group = document.querySelector(".sidebar .nav-group");
+      const link = group?.querySelector('a[data-go="settings"][href="rooted://settings"]');
+      if (link) {
+        link.classList.remove("has-toggle");
+        group.replaceWith(link);
+      }
       addEventListener("keydown", event => {
         if (event.ctrlKey && event.key.toLowerCase() === "k") event.stopImmediatePropagation();
       }, true);
@@ -92,20 +158,26 @@
   const isPrivate = location.search === "?private=1";
   const session = document.createElement("span");
   session.id = "browse-session";
-  if (isPrivate) {
-    session.textContent = tr("In memory · not anonymous", "В памяти · не анонимно");
-    session.title = tr(
-      "Private history, bookmarks and cookies are separate and disappear when this window closes. Sites and networks can still see your activity.",
-      "История, закладки и cookies изолированы и удаляются при закрытии этого окна. Сайты и сеть по-прежнему видят ваши действия.");
-    addEventListener("DOMContentLoaded", () => {
+  let savedProfile = false;
+  function labelSession() {
+    if (isPrivate) {
+      session.textContent = tr("In memory · not anonymous", "В памяти · не анонимно");
+      session.title = tr(
+        "Private history, bookmarks and cookies are separate and disappear when this window closes. Sites and networks can still see your activity.",
+        "История, закладки и cookies изолированы и удаляются при закрытии этого окна. Сайты и сеть по-прежнему видят ваши действия.");
       const badge = byId("private-badge");
       if (badge) badge.title = session.title;
-    }, {once:true});
-  } else {
-    session.textContent = tr("Session only", "До закрытия");
-    session.title = tr("History and bookmarks are kept until the last window closes.",
-                       "История и закладки хранятся до закрытия последнего окна.");
+    } else if (savedProfile) {
+      session.textContent = tr("Local profile", "Локальный профиль");
+      session.title = tr("Settings, history and bookmarks are saved locally on normal exit.",
+                         "Настройки, история и закладки сохраняются на диске при штатном выходе.");
+    } else {
+      session.textContent = tr("Session only", "До закрытия");
+      session.title = tr("History and bookmarks are kept until the last window closes.",
+                         "История и закладки хранятся до закрытия последнего окна.");
+    }
   }
+  addEventListener("DOMContentLoaded", labelSession, {once:true});
   const menu = byId("menubtn");
   controls.insertBefore(session, menu);
   menu.setAttribute("aria-haspopup", "menu");
@@ -123,35 +195,54 @@
   const engine = document.createElement("select");
   engine.id = "browse-engine";
   engine.dataset.rootedSelect = "off"; // native menu can extend beyond the CEF strip
-  engine.title = tr("Search engine", "Поисковая система");
-  engine.setAttribute("aria-label", engine.title);
   for (const [key, [name]] of Object.entries(core.engines)) engine.add(new Option(name, key));
   byId("url-wrap").before(engine);
   const downloads = byId("downloadsbtn");
-  const downloadsLabel = tr("Downloads (Ctrl+J)", "Загрузки (Ctrl+J)");
-  downloads.title = downloadsLabel;
-  downloads.setAttribute("aria-label", downloadsLabel);
+  const reload = byId("reload");
+  function labelDownloads() {
+    const active = downloads.dataset.transfers;
+    downloads.title = tr("Downloads (Ctrl+J)", "Загрузки (Ctrl+J)") +
+      (active ? tr(" · Active: ", " · Активно: ") + active : "");
+    downloads.setAttribute("aria-label", downloads.title);
+  }
+  function labelReload() {
+    reload.title = reload.dataset.stopping === "true" ?
+      tr("Stop (Esc)", "Остановить (Esc)") : window.RootedI18n.t("labels.index.reloadF5");
+    reload.setAttribute("aria-label", reload.title);
+  }
+  function labels() {
+    labelSession();
+    labelDownloads();
+    labelReload();
+    engine.title = tr("Search engine", "Поисковая система");
+    engine.setAttribute("aria-label", engine.title);
+  }
+  labels();
+  addEventListener("rooted-locale", labels);
   const status = document.createElement("span");
   status.id = "browse-status";
   status.setAttribute("role", "status");
   byId("toolbar").append(status);
-  let selected = "ddg";
+  let selected = "ddg", revision = 0;
+  function syncEngine(settings) {
+    ++revision;
+    if (Object.hasOwn(core.engines, settings.search)) selected = engine.value = settings.search;
+    savedProfile = settings.localProfile === true;
+    labelSession();
+  }
   async function loadEngine() {
+    const before = revision;
     try {
       const settings = await R.json({cmd:"settingsData"});
-      if (Object.hasOwn(core.engines, settings.search)) selected = engine.value = settings.search;
-      if (!isPrivate && settings.localProfile === true) {
-        session.textContent = tr("Local profile", "Локальный профиль");
-        session.title = tr("Settings, history and bookmarks are saved locally on normal exit.",
-                           "Настройки, история и закладки сохраняются на диске при штатном выходе.");
-      }
+      if (before === revision) syncEngine(settings);
     } catch (_) { engine.value = selected; }
   }
   engine.addEventListener("change", async () => {
     engine.disabled = true;
+    const before = revision;
     try {
-      await R.json({cmd:"setSetting", k:"search", v:engine.value});
-      selected = engine.value;
+      const settings = await R.json({cmd:"setSetting", k:"search", v:engine.value});
+      if (before === revision) syncEngine(settings);
     } catch (_) { engine.value = selected; }
     finally { engine.disabled = false; }
   });
@@ -163,8 +254,8 @@
         (blocked(input.value) || core.destination(input.value).kind === "external")) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      status.textContent = warn;
-      status.title = warn;
+      status.textContent = warn();
+      status.title = warn();
       input.select();
     }
   }, true);
@@ -172,9 +263,7 @@
     if (["download", "downloadSummary"].includes(detail?.type) && Number.isInteger(detail.active)) {
       if (detail.active) downloads.dataset.transfers = String(detail.active);
       else delete downloads.dataset.transfers;
-      downloads.title = downloadsLabel + (detail.active ?
-        tr(" · Active: ", " · Активно: ") + detail.active : "");
-      downloads.setAttribute("aria-label", downloads.title);
+      labelDownloads();
       if (detail.state === "interrupted" && detail.reason === "access") {
         status.textContent = tr("Choose a new file in Home", "Укажите новое имя в домашней папке");
         status.title = status.textContent;
@@ -186,7 +275,7 @@
       status.title = status.textContent;
       return;
     }
-    if (detail?.type === "settingsChanged") loadEngine();
+    if (detail?.type === "settingsChanged") syncEngine(detail);
     if (detail?.type !== "tabs") return;
     const tab = detail.tabs.find(t => t.id === detail.active);
     add.disabled = detail.tabs.length >= limit || !detail.canCreate;
@@ -194,14 +283,11 @@
     document.documentElement.toggleAttribute("data-not-web", !/^https?:/.test(tab?.url || ""));
     status.textContent = tab?.failed ? tr("Could not load", "Ошибка загрузки") : "";
     status.title = status.textContent;
-    const reload = byId("reload");
     const stopping = !!tab?.loading;
     if (reload.dataset.stopping !== String(stopping)) {
-      if (!reload.dataset.originalTitle) reload.dataset.originalTitle = reload.title;
       reload.dataset.stopping = String(stopping);
       R.buttonIcon(reload, stopping ? "close" : "reload");
-      reload.title = stopping ? tr("Stop (Esc)", "Остановить (Esc)") : reload.dataset.originalTitle;
-      reload.setAttribute("aria-label", reload.title);
+      labelReload();
     }
   });
   byId("reload").addEventListener("click", event => {

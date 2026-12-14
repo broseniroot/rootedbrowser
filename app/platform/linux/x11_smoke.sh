@@ -30,3 +30,8 @@ done
 echo "Native X11 local profile: save, reopen, reject unknown schema; private window separation"
 timeout --kill-after=5s 150s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
     "$pilot" --locale=ru-RU --local-profile --private-window
+# Exercise live settings in two ordinary windows. Never reuse the previous HOME
+# or mix this profile's expected language and search choice with a private run.
+echo "Native X11 settings: two-window language, search and bookmark bar"
+timeout --kill-after=5s 170s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
+    "$pilot" --locale=en-US --local-profile --settings

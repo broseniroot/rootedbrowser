@@ -167,7 +167,7 @@ def fixture_test(server):
 
 
 def run(pilot, locale, server, home, local_profile=False, private_window=False,
-        web_menu=False, main_menu=False):
+        web_menu=False, main_menu=False, settings=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -196,11 +196,12 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             time.sleep(.05)
         raise RuntimeError(f"Timeout waiting for {label}: {server.seen!r}")
 
-    def window(private=False):
+    def window(private=False, exclude=None):
         suffix = " [|] (Private|Приватно)" if private else ""
         matches = tool("search", "--onlyvisible", "--all", "--pid", str(proc.pid),
                        "--name", "^ROOTED Browser [|] Linux" + suffix + "$",
                        required=False).splitlines()
+        matches = [match for match in matches if match != exclude]
         return matches[0] if len(matches) == 1 else None
 
     def focus(target):
@@ -273,6 +274,46 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         focus(original)
         expect("two", lambda: key("ctrl+r"), "ordinary window after F10 menu")
 
+    def check_settings():
+        # Both pages must already be open at the time of the first change.
+        # Operate strictly via the installed UI. The test has no RPC or way
+        # to write settings, and only reads its own store after a clean quit.
+        def open_settings():
+            key("F10")
+            time.sleep(.8)
+            key("End")
+            key("Return")
+            time.sleep(.9)
+
+        original = wid
+        key("ctrl+n")
+        other = wait(lambda: window(exclude=original), "second ordinary window", 15)
+        focus(other)
+        open_settings()
+        focus(original)
+        open_settings()
+        key("End" if locale == "en-US" else "Home")
+        time.sleep(.45)
+        key("Tab")
+        key("End")  # Brave, not the default DuckDuckGo
+        time.sleep(.45)
+        key("Tab")
+        key("space")  # Hide the bookmarks bar
+        time.sleep(.45)
+        focus(other)
+        key("Tab")
+        key("Up")  # Brave -> Bing only if this existing window updated
+        time.sleep(.45)
+        key("Tab")
+        key("space")  # Show again (a stale switch would hide it)
+        time.sleep(.45)
+        key("ctrl+shift+w")
+        wait(lambda: window() == original, "second ordinary window closed")
+        focus(original)
+        key("ctrl+w")
+        time.sleep(.35)
+        expect("two", lambda: key("ctrl+r"), "ordinary page after settings")
+
     def check_private_windows():
         original = wid
         key("ctrl+shift+n")
@@ -325,6 +366,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")
+        if settings:
+            check_settings()
         if local_profile:
             key("ctrl+d")
             key("ctrl+shift+b")
@@ -341,7 +384,10 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             saved = json.loads(state.read_text(encoding="utf-8"))
             sites = {item["u"] for item in saved["history"]}
             expected = {base + path for path in ("one", "two", "three")}
-            if (saved["schema"] != 1 or saved["locale"] != locale or saved["showBar"] or
+            language = ("ru-RU" if locale == "en-US" else "en-US") if settings else locale
+            engine = "bing" if settings else "ddg"
+            if (saved["schema"] != 1 or saved["locale"] != language or saved["showBar"] or
+                    saved["search"] != engine or
                     sites != expected or [b["u"] for b in saved["bookmarks"]] != [base + "two"]):
                 raise RuntimeError("Unexpected profile state after first exit")
             seen = server.seen.copy()
@@ -364,6 +410,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             if invalid.returncode != 5 or state.read_bytes() != unsupported:
                 raise RuntimeError("Unsupported profile not preserved")
             print(f"ROOTED_PROFILE_PASS {locale} save/reopen/no-autoload/reject-unsupported")
+            if settings:
+                print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
         elif state.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
         if private_window:
@@ -395,7 +443,11 @@ def main():
     parser.add_argument("--private-window", action="store_true")
     parser.add_argument("--web-menu", action="store_true")
     parser.add_argument("--main-menu", action="store_true")
+    parser.add_argument("--settings", action="store_true",
+                        help="test two ordinary windows in a dedicated --local-profile run")
     args = parser.parse_args()
+    if args.settings and (not args.local_profile or args.private_window or args.web_menu or args.main_menu):
+        parser.error("--settings requires a dedicated --local-profile run")
     if (args.private_window or args.web_menu or args.main_menu) and (args.fixture_only or args.serve_downloads):
         parser.error("--private-window, --web-menu and --main-menu require a browser")
     if not args.fixture_only and not args.serve_downloads:
@@ -431,7 +483,7 @@ def main():
             else:
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
                     run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
-                        args.private_window, args.web_menu, args.main_menu)
+                        args.private_window, args.web_menu, args.main_menu, args.settings)
         finally:
             server.shutdown()
             thread.join()

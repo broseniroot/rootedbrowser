@@ -67,7 +67,8 @@ void ApplicationMenu() {
       {R"({"cmd":"newPrivateWindow"})", K::NewPrivateWindow},
       {R"({"cmd":"navigate","url":"rooted://history"})", K::History},
       {R"({"cmd":"navigate","url":"rooted://bookmarks"})", K::Bookmarks},
-      {R"({"cmd":"navigate","url":"rooted://downloads"})", K::Downloads}};
+      {R"({"cmd":"navigate","url":"rooted://downloads"})", K::Downloads},
+      {R"({"cmd":"navigate","url":"rooted://settings"})", K::Settings}};
   for (const auto& [raw, action] : items) {
     const auto d = BrowseCommand(page, raw);
     REQUIRE(d && MenuShortcut(d) == action);
@@ -80,7 +81,7 @@ void ApplicationMenu() {
   }
   const auto toggle = R"({"cmd":"menuToggle","anchor":{"x":318,"y":0,"w":46,"h":34}})";
   for (const auto surface : {S::Web, S::Chrome, S::NewTab, S::Downloads, S::DownloadCard,
-                             S::History, S::Bookmarks, S::Suggestions, page}) {
+                             S::History, S::Bookmarks, S::Suggestions, S::Settings, page}) {
     REQUIRE(!!BrowseCommand(surface, toggle) == (surface == S::Chrome));
     REQUIRE(!!BrowseCommand(surface, R"({"cmd":"popupReady","page":"menu"})") == (surface == page));
     REQUIRE(!!BrowseCommand(surface, R"({"cmd":"menuClose"})") ==
@@ -96,7 +97,7 @@ void ApplicationMenu() {
                          R"({"cmd":"navigate","url":"rooted://app/index.html"})",
                          R"({"cmd":"navigate","url":"rooted://history#jump"})",
                          R"({"cmd":"navigate","url":"rooted://bookmarks","id":3})",
-                         R"({"cmd":"navigate","url":"rooted://settings"})",
+                         R"({"cmd":"navigate","url":"rooted://settings#section"})",
                          R"({"cmd":"navigate","url":"rooted://automation"})",
                          R"({"cmd":"navigate","url":"rooted://passwords"})",
                          R"({"cmd":"menuToggle"})", R"({"cmd":"omniboxSources"})",
@@ -113,7 +114,7 @@ void TabMenus() {
   const auto target = R"({"cmd":"tabContextTarget","id":2})";
   const auto reorder = R"({"cmd":"reorderTabs","order":[3,1,2]})";
   for (const auto page : {S::Chrome, S::NewTab, S::Suggestions, S::History, S::Bookmarks,
-                          S::Web, S::Downloads, S::DownloadCard, S::MainMenu}) {
+                          S::Web, S::Downloads, S::DownloadCard, S::MainMenu, S::Settings}) {
     for (const auto raw : {target, reorder, R"({"cmd":"tabContextTarget","id":0})",
                            R"({"cmd":"reorderTabs","order":[1,2,3,4,5,6,7,8,9,10,11,12]})"})
       REQUIRE(!!BrowseCommand(page, raw) == (page == S::Chrome));
@@ -220,7 +221,7 @@ void Routes() {
   REQUIRE(BrowseTarget("two words", "bing") == "https://www.bing.com/search?q=two%20words");
   REQUIRE(BrowseTarget("two words", "brave") == "https://search.brave.com/search?q=two%20words");
   REQUIRE(!BrowseTarget("two words", "not-an-engine"));
-  for (const char* url : {"", " ", "file:///tmp/local", "rooted://app/index.html", "rooted://settings",
+  for (const char* url : {"", " ", "file:///tmp/local", "rooted://app/index.html", "rooted://passwords",
                           "chrome://settings", "about:blank", "data:text/plain,local",
                           "mailto:test@example.test", "http://name:pass@site.test", "https://@test/",
                           "https://", "https:///path", "http://[bad", "https://bad host/",
@@ -237,7 +238,7 @@ void Isolation() {
   REQUIRE(!HasOfflineViewInfo(nullptr));
   REQUIRE(!HasOfflineViewInfo(CefDictionaryValue::Create()));
   REQUIRE(HasOfflineViewInfo(OfflineViewInfo()));
-  for (const auto page : {S::Chrome, S::NewTab, S::Suggestions, S::History, S::Bookmarks}) {
+  for (const auto page : {S::Chrome, S::NewTab, S::Suggestions, S::History, S::Bookmarks, S::Settings}) {
     REQUIRE(LocalDocument(Document(page)) == page);
     REQUIRE(CanQuery(page, true, true, false, Document(page), 64));
     REQUIRE(!CanQuery(page, false, true, false, Document(page), 64));
@@ -275,6 +276,106 @@ void Isolation() {
   REQUIRE(BrowseCommand(S::Suggestions, R"({"cmd":"omniboxChoose","model":2,"index":0,"newTab":true})"));
   REQUIRE(!BrowseCommand(S::Suggestions, R"({"cmd":"omniboxChoose","model":2,"index":-1,"newTab":true})"));
   REQUIRE(!BrowseCommand(S::Chrome, R"({"cmd":"omniboxChoose","model":2,"index":0,"newTab":true})"));
+}
+
+void Settings() {
+  REQUIRE(LocalDocument(Document(S::Settings)) == S::Settings);
+  for (auto url : {"rooted://settings", "rooted://settings/", Document(S::Settings)})
+    REQUIRE(BrowseTarget(url, "ddg") == Document(S::Settings));
+  for (auto url : {"rooted://settings#s-main", "rooted://settings?tab=x", "rooted://app/settings.html?x"})
+    REQUIRE(!BrowseTarget(url, "ddg"));
+  for (const auto& file : BrowseFiles()) {
+    const bool allowed = file == "common.js" || file == "browse.js" || file == "browse.css" ||
+                         file == "inter-rooted.woff2";
+    REQUIRE(!!AssetMime(S::Settings, file) == allowed);
+  }
+  constexpr auto locale = R"({"cmd":"setSetting","k":"locale","v":"ru-RU"})";
+  constexpr auto search = R"({"cmd":"setSetting","k":"search","v":"brave"})";
+  constexpr auto bar = R"({"cmd":"setSetting","k":"showBar","v":"0"})";
+  for (auto page : {S::Web, S::Chrome, S::NewTab, S::History, S::Bookmarks, S::Suggestions,
+                    S::Downloads, S::DownloadCard, S::MainMenu, S::Settings}) {
+    REQUIRE(!!BrowseCommand(page, locale) == (page == S::Settings));
+    REQUIRE(!!BrowseCommand(page, bar) == (page == S::Settings));
+    REQUIRE(!!BrowseCommand(page, search) == (page == S::Chrome || page == S::Settings));
+  }
+  for (auto route : {"settings", "history", "bookmarks", "downloads"})
+    REQUIRE(BrowseCommand(S::Settings, std::string(R"({"cmd":"navigate","url":"rooted://)") +
+                                    route + R"("})"));
+  REQUIRE(BrowseCommand(S::Downloads, R"({"cmd":"navigate","url":"rooted://settings"})"));
+  REQUIRE(!BrowseCommand(S::DownloadCard, R"({"cmd":"navigate","url":"rooted://settings"})"));
+  REQUIRE(BrowseCommand(S::Settings, R"({"cmd":"sidebarState","scroll":10})"));
+  for (auto bad : {R"({"cmd":"navigate","url":"https://site.test/"})",
+                   R"({"cmd":"navigate","url":"rooted://design"})",
+                   R"({"cmd":"navigate","url":"rooted://settings#s-main"})",
+                   R"({"cmd":"newWindow"})", R"({"cmd":"newTab","url":""})",
+                   R"({"cmd":"bookmarkRemove","url":"https://site.test/"})",
+                   R"({"cmd":"bookmarksList","q":""})", R"({"cmd":"historyList","q":""})",
+                   R"({"cmd":"historyClear"})", R"({"cmd":"downloadsList"})",
+                   R"({"cmd":"omniboxSources"})", R"({"cmd":"settingsData","locale":"ru-RU"})",
+                   R"({"cmd":"setSetting","k":"locale","v":"de-DE"})",
+                   R"({"cmd":"setSetting","k":"locale","v":"en-US","v":"ru-RU"})",
+                   R"({"cmd":"setSetting","k":"showBar","v":true})",
+                   R"({"cmd":"setSetting","k":"showBar","v":"true"})",
+                   R"({"cmd":"setSetting","k":"showBar","v":1})",
+                   R"({"cmd":"setSetting","k":"search","v":"google","x":1})",
+                   R"({"cmd":"setSetting","k":"search","v":"custom"})",
+                   R"({"cmd":"setSetting","k":"search","v":["brave"]})",
+                   R"({"cmd":"setSetting","k":"localProfile","v":"1"})",
+                   R"({"cmd":"setSetting","k":"downloadAsk","v":"0"})",
+                   R"({"cmd":"setSetting","k":"codecGpu","v":"1"})",
+                   R"({"cmd":"setSetting","k":"privateWindow","v":"0"})"})
+    REQUIRE(!BrowseCommand(S::Settings, bad));
+
+  BrowseSession normal("en-US");
+  REQUIRE(normal.LoadProfile("", false));
+  const auto private_window = normal.NewPrivateSession();
+  const auto isolated = private_window->Settings();
+  TabIds ids;
+  TabModel first(ids), second(ids);
+  std::map<TabId, WebTab> tabs;
+  for (auto model : {&first, &second}) {
+    const auto id = model->Open().create;
+    model->Created(id);
+    tabs[id].surface = S::Settings;
+    const auto baseline = Parse(normal.Snapshot(*model, tabs));
+    REQUIRE(baseline->GetBool("showBar"));
+    REQUIRE(baseline->GetList("tabs")->GetDictionary(0)->GetString("title") == "Settings");
+  }
+  normal.Visit("https://site.test/private-title", "Not a preference", 42);
+  const auto saved = Ask(normal, S::Settings, locale, true);
+  REQUIRE(saved->GetString("locale") == "ru-RU" && !saved->HasKey("type"));
+  Ask(normal, S::Settings, locale);  // no-op: no second broadcast
+  Ask(normal, S::Settings, search, true);
+  Ask(normal, S::Settings, bar, true);
+  const auto update = Parse(normal.Settings(true));
+  REQUIRE(update->GetSize() == 6 && update->GetString("type") == "settingsChanged");
+  REQUIRE(update->GetString("locale") == "ru-RU" && update->GetString("search") == "brave");
+  REQUIRE(update->GetString("showBar") == "0" && update->GetBool("localProfile"));
+  REQUIRE(!update->GetBool("privateWindow") && !update->HasKey("history") && !update->HasKey("bookmarks"));
+  for (auto model : {&first, &second}) {
+    const auto current = Parse(normal.Snapshot(*model, tabs));
+    REQUIRE(!current->GetBool("showBar"));
+    REQUIRE(current->GetList("tabs")->GetDictionary(0)->GetString("title") == "Настройки");
+    REQUIRE(Ask(normal, S::Chrome, R"({"cmd":"omniboxSources"})")->GetString("engine") == "brave");
+  }
+  REQUIRE(private_window->Settings() == isolated);
+  const auto profile = normal.EncodeProfile();
+  REQUIRE(profile);
+  BrowseSession reopened("en-US");
+  REQUIRE(reopened.LoadProfile(*profile, false) && reopened.Settings() == normal.Settings());
+  Ask(*private_window, S::Settings, R"({"cmd":"setSetting","k":"search","v":"bing"})", true);
+  REQUIRE(!private_window->EncodeProfile() && normal.EncodeProfile() == profile);
+  for (auto engine : {"google", "ddg", "bing", "brave"}) {
+    const auto response = Ask(normal, S::Settings,
+        std::string(R"({"cmd":"setSetting","k":"search","v":")") + engine + R"("})", true);
+    REQUIRE(response->GetString("search") == engine && normal.engine() == engine);
+  }
+  normal.ToggleBar();
+  REQUIRE(Ask(normal, S::Settings, R"({"cmd":"settingsData"})")->GetString("showBar") == "1");
+  const auto current = normal.Settings();
+  bool changed = true;
+  REQUIRE(!normal.Query(Parse(R"({"cmd":"setSetting","k":"downloadAsk","v":"0"})"), changed));
+  REQUIRE(!changed && current == normal.Settings());
 }
 
 void Session(const std::string& lang) {
@@ -730,7 +831,7 @@ void DownloadCommands() {
   REQUIRE(BrowseCommand(S::Downloads, R"({"cmd":"downloadsClear","deleteFiles":false})"));
   REQUIRE(!BrowseCommand(S::DownloadCard, R"({"cmd":"downloadsClear","deleteFiles":false})"));
   for (auto page : {S::Chrome, S::Downloads, S::DownloadCard, S::NewTab, S::Bookmarks,
-                    S::History, S::Suggestions, S::Web}) {
+                    S::History, S::Suggestions, S::Web, S::Settings}) {
     const bool transfer = page == S::Downloads || page == S::DownloadCard;
     REQUIRE(bool(BrowseCommand(page, R"({"cmd":"downloadsList"})")) == transfer);
     REQUIRE(bool(BrowseCommand(page, R"({"cmd":"downloadRemove","id":1,"deleteFile":false})")) == transfer);
@@ -950,6 +1051,7 @@ int main(int argc, char** argv) {
   Routes();
   TabMenus();
   ApplicationMenu();
+  Settings();
   Isolation();
   Session("en-US");
   Session("ru-RU");

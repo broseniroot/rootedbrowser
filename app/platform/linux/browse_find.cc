@@ -22,7 +22,7 @@ class StripSize final : public CefPanelDelegate {
 struct FindBar::State {
   CefRefPtr<CefPanel> panel;
   CefRefPtr<CefTextfield> edit;
-  CefRefPtr<CefLabelButton> status;
+  CefRefPtr<CefLabelButton> status, previous, next, close;
   CefRefPtr<CefBrowser> browser;
   FindState model;
 
@@ -115,33 +115,36 @@ bool FindBar::Attach(CefRefPtr<CefWindow> window, bool ru) {
   state->edit = CefTextfield::CreateTextfield(events);
   state->status = CefLabelButton::CreateLabelButton(events, "");
   if (!layout || !state->edit || !state->status) return false;
-  const char* prompt = ru ? "Найти на странице" : "Find on page";
-  state->edit->SetPlaceholderText(prompt);
-  state->edit->SetAccessibleName(prompt);
   state->panel->AddChildView(state->edit);
   layout->SetFlexForView(state->edit, 1);
   state->status->SetMinimumSize(CefSize(80, 30));
   state->status->SetEnabled(false);
   state->panel->AddChildView(state->status);
-  const auto button = [&](int id, const char* glyph, const char* title) {
-    auto view = CefLabelButton::CreateLabelButton(events, glyph);
+  const auto button = [&](int id, const char* glyph, CefRefPtr<CefLabelButton>& view) {
+    view = CefLabelButton::CreateLabelButton(events, glyph);
     if (!view) return false;
     view->SetID(id);
     view->SetMinimumSize(CefSize(36, 30));
-    view->SetAccessibleName(title);
-    view->SetTooltipText(title);
     view->SetFocusable(true);
     state->panel->AddChildView(view);
     return true;
   };
-  if (!button(kPrevious, "↑", ru ? "Назад (Shift+Enter)" : "Previous (Shift+Enter)") ||
-      !button(kNext, "↓", ru ? "Далее (Enter)" : "Next (Enter)") ||
-      !button(kClose, "×", ru ? "Закрыть (Esc)" : "Close (Esc)"))
+  if (!button(kPrevious, "↑", state->previous) ||
+      !button(kNext, "↓", state->next) ||
+      !button(kClose, "×", state->close))
     return false;
   state->panel->SetVisible(false);
   window->AddChildView(state->panel);
   state_ = state;
+  SetLocale(ru);
   return true;
+}
+
+void FindBar::SetLocale(bool ru) {
+  if (!state_ || !state_->panel->IsValid() || !state_->edit->IsValid() ||
+      !state_->previous->IsValid() || !state_->next->IsValid() || !state_->close->IsValid())
+    return;
+  ApplyFindLocale(ru, *state_->edit, *state_->previous, *state_->next, *state_->close);
 }
 
 bool FindBar::visible() const {

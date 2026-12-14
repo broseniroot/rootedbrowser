@@ -8,6 +8,22 @@
 
 namespace rooted::linux_pilot {
 
+// Native controls are relabelled in place. Locale changes must not overwrite
+// an in-progress query, selection, focus or a pending result.
+template <typename Field, typename Button>
+void ApplyFindLocale(bool ru, Field& field, Button& previous, Button& next, Button& close) {
+  const char* prompt = ru ? "Найти на странице" : "Find on page";
+  field.SetPlaceholderText(prompt);
+  field.SetAccessibleName(prompt);
+  const auto label = [](Button& button, const char* text) {
+    button.SetAccessibleName(text);
+    button.SetTooltipText(text);
+  };
+  label(previous, ru ? "Назад (Shift+Enter)" : "Previous (Shift+Enter)");
+  label(next, ru ? "Далее (Enter)" : "Next (Enter)");
+  label(close, ru ? "Закрыть (Esc)" : "Close (Esc)");
+}
+
 // CEF may deliver partial updates (-1 means that field was not updated) or
 // late notifications from an earlier query. This model has no browser/DOM I/O.
 struct FindState {
@@ -49,6 +65,7 @@ struct FindState {
 class FindBar {
  public:
   bool Attach(CefRefPtr<CefWindow> window, bool ru);
+  void SetLocale(bool ru);
   void Open(CefRefPtr<CefBrowser> target);
   void Close();
   bool visible() const;

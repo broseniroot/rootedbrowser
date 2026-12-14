@@ -19,6 +19,7 @@ constexpr char kHistory[] = "rooted://app/data.html?tab=history";
 constexpr char kBookmarks[] = "rooted://app/data.html?tab=bookmarks";
 constexpr char kDownloads[] = "rooted://app/downloads.html";
 constexpr char kDownloadCard[] = "rooted://app/downloads-popup.html";
+constexpr char kSettings[] = "rooted://app/settings.html";
 constexpr char kMainMenu[] = "rooted://app/menu.html";
 constexpr char kPopup[] = "rooted://app/omnibox-popup.html";
 constexpr size_t kMaxURL = 8192;
@@ -30,6 +31,17 @@ const std::map<std::string, std::string> engines = {
     {"google", "https://www.google.com/search?q="},
     {"bing", "https://www.bing.com/search?q="},
     {"brave", "https://search.brave.com/search?q="}};
+
+bool ValidSetting(Dict d, bool search_only) {
+  if (!d || d->GetSize() != 3 || d->GetType("k") != VTYPE_STRING ||
+      d->GetType("v") != VTYPE_STRING) return false;
+  const auto key = d->GetString("k");
+  const auto value = d->GetString("v");
+  if (key == "search") return engines.count(value);
+  if (search_only) return false;
+  if (key == "locale") return value == "en-US" || value == "ru-RU";
+  return key == "showBar" && (value == "0" || value == "1");
+}
 
 bool Data(Surface page) { return page == Surface::History || page == Surface::Bookmarks; }
 
@@ -82,7 +94,7 @@ bool BindMainMenu(std::string& html) {
   html.replace(html.find(keys), keys.size(),
                R"ROOTED(const b = [...document.querySelectorAll("[data-act]:not(:disabled)")],)ROOTED");
   const std::set<std::string> supported{
-      "newtab", "newwindow", "newprivate", "history", "bookmarks", "downloads"};
+      "newtab", "newwindow", "newprivate", "history", "bookmarks", "downloads", "settings"};
   size_t cursor = html.find(R"(class="menu-items")");
   for (const char* name : {"newtab", "newwindow", "newprivate", "history", "bookmarks",
                             "passwords", "downloads", "automation", "modules", "design",
@@ -238,6 +250,7 @@ CefRefPtr<CefListValue> EncodeSites(const std::vector<Site>& sites, bool history
 }
 
 std::string PageTitle(Surface page, bool ru) {
+  if (page == Surface::Settings) return ru ? "Настройки" : "Settings";
   if (page == Surface::Downloads) return ru ? "Загрузки" : "Downloads";
   if (page == Surface::History) return ru ? "История" : "History";
   if (page == Surface::Bookmarks) return ru ? "Закладки" : "Bookmarks";
@@ -252,6 +265,7 @@ const char* Document(Surface page, bool private_window) {
     case Surface::Downloads: return kDownloads;
     case Surface::DownloadCard: return kDownloadCard;
     case Surface::MainMenu: return kMainMenu;
+    case Surface::Settings: return kSettings;
     case Surface::NewTab: return SetupSession::kHome;
     case Surface::History: return kHistory;
     case Surface::Bookmarks: return kBookmarks;
@@ -264,7 +278,7 @@ Surface LocalDocument(const std::string& url) {
   if (url == kPrivateStrip) return Surface::Chrome;
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
                     Surface::Bookmarks, Surface::Suggestions, Surface::Downloads,
-                    Surface::DownloadCard, Surface::MainMenu})
+                    Surface::DownloadCard, Surface::MainMenu, Surface::Settings})
     if (url == Document(page)) return page;
   return Surface::Web;
 }
@@ -274,7 +288,8 @@ const std::vector<std::string>& BrowseFiles() {
       "index.html", "newtab.html", "data.html", "app.css", "app.js", "greeting.js",
       "inter-rooted.woff2", "omnibox-core.js", "omnibox-worker.js", "omnibox.js",
       "omnibox.css", "omnibox-popup.html", "omnibox-popup.js", "common.js",
-      "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js", "menu.html"};
+      "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js",
+      "menu.html", "settings.html"};
   return files;
 }
 
@@ -283,6 +298,7 @@ const char* AssetMime(Surface page, const std::string& file) {
   if (file == "inter-rooted.woff2") return "font/woff2";
   if (file == "browse.css" && page != Surface::Suggestions) return "text/css";
   if (file == "browse.js" && page != Surface::Suggestions) return "text/javascript";
+  if (page == Surface::Settings && file == "common.js") return "text/javascript";
   if (page == Surface::NewTab && file == "greeting.js") return "text/javascript";
   if (page == Surface::Downloads || page == Surface::DownloadCard) {
     if (file == "downloads.js") return "text/javascript";
@@ -319,11 +335,16 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("app.js"), R"(cmd: "menuToggle", anchor: anchorOf("menubtn"))") ||
       !BindStrip(files.at("app.js")) ||
       !BindMainMenu(files.at("menu.html")) ||
+      !Once(files.at("settings.html"), R"(<body data-rooted-settings="1" class="" data-page="settings">)") ||
+      !Once(files.at("settings.html"), R"(<script src="common.js"></script>)") ||
+      !Once(files.at("settings.html"), R"(id="uiLocale")") ||
+      !Once(files.at("settings.html"), R"(id="search")") ||
+      !Once(files.at("settings.html"), R"(id="showBar")") ||
       !BindDownloads(files.at("downloads.js"), files.at("common.js")) ||
       !Once(files.at("omnibox-worker.js"), "importScripts('omnibox-core.js');"))
     return false;
   for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                           "downloads.html", "downloads-popup.html", "menu.html"}) {
+                           "downloads.html", "downloads-popup.html", "menu.html", "settings.html"}) {
     auto& html = files.at(name);
     const std::string tag = R"(<html lang="ru")";
     const auto pos = html.find(tag);
@@ -378,8 +399,10 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
   const auto start = input.find_first_not_of(' ');
   if (start == std::string::npos) return std::nullopt;
   input = input.substr(start, input.find_last_not_of(' ') - start + 1);
-  for (const auto page : {Surface::NewTab, Surface::History, Surface::Bookmarks, Surface::Downloads})
+  for (const auto page : {Surface::NewTab, Surface::History, Surface::Bookmarks,
+                          Surface::Downloads, Surface::Settings})
     if (input == Document(page)) return input;
+  if (input == "rooted://settings" || input == "rooted://settings/") return kSettings;
   if (input == "rooted://downloads" || input == "rooted://downloads/") return kDownloads;
   if (input == "rooted://history" || input == "rooted://history/") return kHistory;
   if (input == "rooted://bookmarks" || input == "rooted://bookmarks/") return kBookmarks;
@@ -414,6 +437,7 @@ std::optional<BrowseKey> MenuShortcut(Dict d) {
   if (url == "rooted://history") return BrowseKey::History;
   if (url == "rooted://bookmarks") return BrowseKey::Bookmarks;
   if (url == "rooted://downloads") return BrowseKey::Downloads;
+  if (url == "rooted://settings") return BrowseKey::Settings;
   return std::nullopt;
 }
 
@@ -440,6 +464,16 @@ Dict BrowseCommand(Surface page, const CefString& request) {
       return d;
     return MenuShortcut(d) ? d : nullptr;
   }
+  if (page == Surface::Settings) {
+    if (cmd == "setSetting" && ValidSetting(d, false)) return d;
+    if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;
+    if (cmd == "navigate" && n == 2 && str("url", 64)) {
+      const auto target = d->GetString("url");
+      if (target == "rooted://downloads" || target == "rooted://settings" ||
+          target == "rooted://bookmarks" || target == "rooted://history") return d;
+    }
+    return nullptr;
+  }
   if (page == Surface::DownloadCard || page == Surface::Downloads) {
     if (n == 1 && cmd == "downloadsList") return d;
     if (page == Surface::DownloadCard && cmd == "popupReady" && n == 2 &&
@@ -448,7 +482,8 @@ Dict BrowseCommand(Surface page, const CefString& request) {
     if (cmd == "navigate" && n == 2 && str("url", 64)) {
       const auto target = d->GetString("url");
       if (target == "rooted://downloads" || (page == Surface::Downloads &&
-          (target == "rooted://bookmarks" || target == "rooted://history"))) return d;
+          (target == "rooted://bookmarks" || target == "rooted://history" ||
+           target == "rooted://settings"))) return d;
     }
     if (page == Surface::Downloads) {
       if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;
@@ -511,8 +546,7 @@ Dict BrowseCommand(Surface page, const CefString& request) {
       if (anchor->GetType(key) != VTYPE_INT) return nullptr;
     return d;  // placement is computed by the native window, not the payload
   }
-  if (cmd == "setSetting" && n == 3 && str("k", 6) && d->GetString("k") == "search" &&
-      str("v", 6) && engines.count(d->GetString("v"))) return d;
+  if (cmd == "setSetting" && page == Surface::Chrome && ValidSetting(d, true)) return d;
   if (cmd == "newTab" && n == 2 && str("url", kMaxURL)) return d;
   if (d->GetType("id") == VTYPE_INT && d->GetInt("id") > 0) {
     if (n == 2 && (cmd == "closeTab" || cmd == "tabAudioToggle")) return d;
@@ -675,22 +709,38 @@ std::string BrowseSession::Snapshot(const TabModel& model, const std::map<TabId,
   return Json(out);
 }
 
+std::string BrowseSession::Settings(bool event) const {
+  auto out = CefDictionaryValue::Create();
+  if (event) out->SetString("type", "settingsChanged");
+  out->SetString("locale", locale_);
+  out->SetString("search", engine_);
+  out->SetString("showBar", show_bar_ ? "1" : "0");
+  out->SetBool("localProfile", local_profile_);
+  out->SetBool("privateWindow", private_window_);
+  return Json(out);
+}
+
 std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
   changed = false;
   if (!d) return std::nullopt;
   auto out = CefDictionaryValue::Create();
   const auto cmd = d->GetString("cmd").ToString();
-  if (cmd == "settingsData") {
-    out->SetString("locale", locale_);
-    out->SetString("search", engine_);
-    out->SetBool("localProfile", local_profile_);
-    out->SetBool("privateWindow", private_window_);
-  } else if (cmd == "designGet") {
+  if (cmd == "settingsData") return Settings();
+  if (cmd == "designGet") {
     return R"({"api":"rooted.design/v1","revision":1,"layout":{"tabsPosition":"top"}})";
   } else if (cmd == "setSetting") {
-    if (d->GetString("k") != "search" || !engines.count(d->GetString("v"))) return std::nullopt;
-    engine_ = d->GetString("v");
-    changed = true;
+    if (!ValidSetting(d, false)) return std::nullopt;
+    const auto key = d->GetString("k");
+    const auto value = d->GetString("v").ToString();
+    if (key == "showBar") {
+      changed = show_bar_ != (value == "1");
+      show_bar_ = value == "1";
+    } else {
+      auto& current = key == "locale" ? locale_ : engine_;
+      changed = current != value;
+      current = value;
+    }
+    return Settings();
   } else if (cmd == "omniboxSources") {
     out->SetString("engine", engine_);
     out->SetBool("online", false);
