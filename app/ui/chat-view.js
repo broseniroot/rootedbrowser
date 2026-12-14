@@ -30,6 +30,9 @@
     play: "Слушать голосовое",
     pause: "Пауза",
     user: "Вы",
+    thinking: "Thinking",
+    thought: "Thinking · завершено",
+    waitingModel: "Ожидаю ответ модели…",
     paused: "Задача приостановлена",
   };
   const messageText = key => root.RootedI18n?.t("ai.message." + key) ?? messageFallback[key];
@@ -49,6 +52,18 @@
     if (attribute) node.setAttribute(attribute, messageText(key));
     else node.textContent = messageText(key);
   }
+  // Card bindings are created only by this renderer. Locales change the
+  // presentation, not task records, quoted tool events, or provider data.
+  const act = (key, fallback, params) => root.RootedI18n?.t("ai.activity." + key, params) ?? fallback;
+  const cardLabels = new WeakMap();
+  function bindCard(node, paint) {
+    if (!cardLabels.has(node)) node.dataset.aiLabel = "";
+    cardLabels.set(node, paint);
+    paint(node);
+  }
+  function cardLabel(node, key, fallback) {
+    bindCard(node, el => { el.textContent = act(key, fallback); });
+  }
 // Tool group titles: browser actions vs MCP services vs background tasks.
 const MCP_TITLES = { telegram: "Telegram", gmail: "Gmail", mailru: "Mail.ru", discord: "Discord", steam: "Steam", github: "GitHub", zcode: "Z Code" };
 function toolKind(name) {
@@ -60,10 +75,10 @@ function toolKind(name) {
   return "browser";
 }
 function toolKindTitle(kind) {
-  if (kind === "bg") return "Фоновые задачи";
-  if (kind === "files") return "Файлы";
-  if (kind?.startsWith("mcp:")) { const id = kind.slice(4); return id ? (MCP_TITLES[id] || id.replace(/^custom-.*/, "MCP-сервер")) + " · MCP" : "MCP"; }
-  return "Действия в браузере";
+  if (kind === "bg") return act("bg","Фоновые задачи");
+  if (kind === "files") return act("files","Файлы");
+  if (kind?.startsWith("mcp:")) { const id = kind.slice(4); return id ? (MCP_TITLES[id] || id.replace(/^custom-.*/, act("mcp","MCP-сервер"))) + " · MCP" : "MCP"; }
+  return act("browser","Действия в браузере");
 }
   const md = markdownit({
     html: true,
@@ -505,11 +520,23 @@ function toolKindTitle(kind) {
     const last=records.at(-1),pending=records.some(m=>m.pending),failed=records.some(m=>m.error||closeTabRefusedAll(m)),sum=row.querySelector('summary');
     row.classList.toggle('failed',failed);sum.replaceChildren();
     const icon=document.createElement('span'),title=document.createElement('span'),meta=document.createElement('span'),state=document.createElement('span');
-    icon.className='tool-icon';icon.append(glyph(name));title.className='tool-title';title.textContent=names[name]||name;
-    const arg=argumentsLabel(name,last?.args);sum.title=(names[name]||name)+(arg?' · '+arg:'');
-    meta.className='tool-meta';meta.textContent=pending?'В работе':failed?(records.some(m=>m.error)?'Ошибка':'Не закрыто'):duration(last?.durationMs||0);state.className='tool-state';state.setAttribute('aria-label',pending?'Выполняется':failed?'Ошибка':'Завершено');
-    // v6.6 drill-down: quote this single call into the composer without expanding it.
-    const ask=document.createElement('button');ask.type='button';ask.className='tool-ask';ask.textContent='Спросить';ask.title='Спросить про этот вызов';ask.setAttribute('aria-label','Спросить про вызов: '+(names[name]||name));
+    icon.className='tool-icon';icon.append(glyph(name));title.className='tool-title';
+    const arg=argumentsLabel(name,last?.args),hasError=records.some(m=>m.error);
+    meta.className='tool-meta';state.className='tool-state';
+    const ask=document.createElement('button');ask.type='button';ask.className='tool-ask';
+    bindCard(sum,()=>{
+      const caption=Object.hasOwn(names,name) ? act("tool."+name,names[name]) : name;
+      title.textContent=caption;
+      sum.title=caption+(arg?' · '+arg:'');
+      meta.textContent=pending ? act("busy","В работе") : failed
+        ? (hasError ? act("error","Ошибка") : act("kept","Не закрыто")) : duration(last?.durationMs||0);
+      state.setAttribute('aria-label',pending ? act("running","Выполняется")
+        : failed ? act("error","Ошибка") : act("done","Завершено"));
+      ask.textContent=act("ask","Спросить");
+      ask.title=act("hint","Спросить про этот вызов");
+      ask.setAttribute('aria-label',act("askLabel","Спросить про вызов: "+caption,{name:caption}));
+    });
+    // Keep the original quote title and raw records independent of display language.
     ask.onclick=e=>{e.preventDefault();e.stopPropagation();row.dispatchEvent(new CustomEvent('rooted-ask-tool',{bubbles:true,detail:{name,title:names[name]||name,records:row.records?.length?row.records:records}}));};
     sum.append(icon,title,meta,state,ask);
   }
@@ -530,33 +557,48 @@ function toolKindTitle(kind) {
     const box=document.createElement('div');box.className='tool-friendly';const a=m.args||{},d=m.data||{};
     const cut=(v,n=700)=>String(v??'').slice(0,n)+(String(v??'').length>n?'…':'');
     const line=(text,cls)=>{const p=document.createElement('p');p.textContent=text;if(cls)p.className=cls;box.append(p);};
-    if(m.pending){line(m.name==='askUser'?'Агент ждёт ваш ответ. Действия приостановлены.':'Инструмент выполняется. Результат появится здесь.');return box;}
-    if(m.error){line(cut(d.error?.message||d.error||d.message||'Не удалось завершить действие.'));}
+    const status=(key,fallback,cls)=>{
+      const p=document.createElement('p');
+      cardLabel(p,key,fallback);
+      if(cls)p.className=cls;
+      box.append(p);
+    };
+    if(m.pending){
+      if(m.name==='askUser')status("pendingReply","Агент ждёт ваш ответ. Действия приостановлены.");
+      else status("pending","Инструмент выполняется. Результат появится здесь.");
+      return box;
+    }
+    if(m.error){
+      const detail=d.error?.message||d.error||d.message;
+      if(detail)line(cut(detail));else status("failed","Не удалось завершить действие.");
+    }
     else {
       const confirmations={memoryWrite:'Заметка сохранена в памяти диалога.',memoryRead:'Получено содержимое заметки.',memoryList:'Доступные файлы памяти.',askUser:'Ответ получен. Задача может продолжаться.',click:'Инструмент нажатия завершён.',fill:'Инструмент ввода завершён.',navigate:'Переход запрошен.',openTab:'Новая вкладка открыта; загрузка может продолжаться.',screenshot:'Получен снимок страницы.',scroll:'Прокрутка выполнена.',plan:'План задачи обновлён.'};
       if(m.name==='closeTab'&&d&&typeof d==='object'){for(const t of closeTabSummary(d))line(t,closeTabRefusedAll(m)?'result-refused':'');}
-      else line(confirmations[m.name]||(typeof d==='string'?'Получен ответ инструмента.':'Результат получен.'));
+      else if(Object.hasOwn(confirmations,m.name))status("result."+m.name,confirmations[m.name]);
+      else if(typeof d==='string')status("reply","Получен ответ инструмента.");
+      else status("result","Результат получен.");
     }
-    const dl=document.createElement('dl'),field=(label,value)=>{if(value===undefined||value===null||value==='')return;const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=cut(value,300);dl.append(dt,dd);};
-    if(a.name)field('Файл',a.name);if(a.url||d.url)field('Адрес',a.url||d.url);if(a.selector)field('Элемент',a.selector);else if(a.id!==undefined)field('Элемент','№ '+a.id);
-    if(a.question)field('Вопрос',a.question);if(m.name==='askUser')field('Ответ',d.answer||d.text);if(d.title)field('Страница',d.title);
-    if(m.name==='fill'&&a.text)field('Введено',String(a.text).length+' символов');
-    if(d.truncated)field('Объём','Показана часть данных. Полный результат может быть больше.');
+    const dl=document.createElement('dl'),field=(key,label,value)=>{if(value===undefined||value===null||value==='')return;const dt=document.createElement('dt'),dd=document.createElement('dd');cardLabel(dt,"field."+key,label);dd.textContent=cut(value,300);dl.append(dt,dd);};
+    if(a.name)field('file','Файл',a.name);if(a.url||d.url)field('address','Адрес',a.url||d.url);if(a.selector)field('element','Элемент',a.selector);else if(a.id!==undefined)field('element','Элемент','№ '+a.id);
+    if(a.question)field('question','Вопрос',a.question);if(m.name==='askUser')field('answer','Ответ',d.answer||d.text);if(d.title)field('page','Страница',d.title);
+    if(m.name==='fill'&&a.text)field('input','Введено',String(a.text).length+' символов');
+    if(d.truncated)field('size','Объём','Показана часть данных. Полный результат может быть больше.');
     const keys=[['elements','Элементов'],['links','Ссылок'],['requests','Запросов'],['cookies','Cookie'],['files','Файлов'],['tabs','Вкладок']];
-    for(const [key,label]of keys)if(Array.isArray(d[key]))field(label,d[key].length);
-    for(const [key,label]of [['count','Количество'],['total','Всего'],['status','Статус'],['statusCode','Код ответа']])if(typeof d[key]==='number'||typeof d[key]==='string')field(label,d[key]);
+    for(const [key,label]of keys)if(Array.isArray(d[key]))field(key,label,d[key].length);
+    for(const [key,label]of [['count','Количество'],['total','Всего'],['status','Статус'],['statusCode','Код ответа']])if(typeof d[key]==='number'||typeof d[key]==='string')field(key,label,d[key]);
     if(dl.childNodes.length)box.append(dl);
     const plan=a.steps||a.items||d.plan;
     if(m.name==='plan'&&Array.isArray(plan)){const list=document.createElement('ul');list.className='timeline-checklist';for(const item of plan.slice(0,40)){const li=document.createElement('li');li.textContent=(["done","completed"].includes(item.status)?'✓ ':'○ ')+cut(item.text||item.title||item.step||item,180);list.append(li);}box.append(list);}
     else if(Array.isArray(d.files)){const list=document.createElement('ul');for(const f of d.files.slice(0,8)){const li=document.createElement('li');li.textContent=cut(typeof f==='string'?f:f.name||f.filename||'Файл',120)+(Number.isFinite(f.bytes)?' · '+f.bytes.toLocaleString('ru-RU')+' байт':'');list.append(li);}box.append(list);}
     let text=typeof d==='string'?d:d.text||d.content||d.answer||(m.name==='closeTab'?'':d.note);
     if(typeof text==='string'&&text&&!m.error&&m.name!=='askUser')line(cut(text,900),'result-text');
-    if(!m.error&&!text&&!dl.childNodes.length&&m.name!=='plan'&&m.name!=='closeTab')line('Технические данные доступны ниже.','result-text');
+    if(!m.error&&!text&&!dl.childNodes.length&&m.name!=='plan'&&m.name!=='closeTab')status("below","Технические данные доступны ниже.","result-text");
     if(m.image&&/^image\/(png|jpeg|webp)$/.test(m.mime||'')){const img=document.createElement('img');img.className='shot';bindLabel(img,"screenshot","alt");img.src='data:'+m.mime+';base64,'+m.image;img.tabIndex=0;bindLabel(img,"zoom","title");box.append(img);}
     return box;
   }
   function toolDiagnostics(m){
-    const d=document.createElement('details');d.className='tool-diagnostic';const heading=document.createElement('summary');heading.textContent='Технические данные · JSON';d.append(heading);
+    const d=document.createElement('details');d.className='tool-diagnostic';const heading=document.createElement('summary');cardLabel(heading,"diagnostics","Технические данные · JSON");d.append(heading);
     d.addEventListener('toggle',()=>{if(!d.open||d.querySelector('pre'))return;const pre=document.createElement('pre');
       const val=JSON.stringify({arguments:m.args,result:m.pending?'Выполняется…':m.data,durationMs:m.durationMs},(key,v)=>/^(image|dataUrl)$/i.test(key)?'[изображение]':/^(password|token|authorization|api[_-]?key|secret)$/i.test(key)?'[скрыто]':v,2)||'';
       pre.textContent=val.length>20000?val.slice(0,20000)+'\n… Только отображение сокращено.':val;d.append(pre);
@@ -585,11 +627,11 @@ function toolKindTitle(kind) {
   }
   function plural(n,one,few,many){return n%100>=11&&n%100<=14?many:n%10===1?one:n%10>=2&&n%10<=4?few:many;}
   function duration(ms) {
-    if (ms < 1000) return Math.round(ms) + " мс";
+    if (ms < 1000) return Math.round(ms) + act("millis"," мс");
     const sec = Math.round(ms / 1000);
     return sec < 60
-      ? sec + " с"
-      : Math.floor(sec / 60) + " мин " + (sec % 60) + " с";
+      ? sec + act("seconds"," с")
+      : Math.floor(sec / 60) + act("minutes"," мин ") + (sec % 60) + act("seconds"," с");
   }
   function contextDetails(data) {
     const d = document.createElement("details");
@@ -689,16 +731,36 @@ function toolKindTitle(kind) {
   function stepLabel(m){
     const a=m.args||{};let host="";for(const raw of [a.url,m.data?.url]){try{if(raw)host=new URL(raw).hostname.replace(/^www\./,"");}catch{}if(host)break;}
     const n=String(m.name||"");
-    if(n==="navigate"||n==="openTab")return host?"Открывает "+host:"Открывает страницу";
-    if(["snapshot","extract","findText","query","inspect","source","styles","frames"].includes(n))return host?"Читает "+host:"Читает страницу";
-    if(n==="screenshot")return "Смотрит на страницу";
-    if(["click","fill","select","removeElement","setStyles"].includes(n))return "Действует на странице";
-    if(n==="runSubagent")return "Запускает помощника";
-    if(n==="askUser")return "Ждёт вашего ответа";
-    if(n.startsWith("memory"))return "Работает с памятью";
-    if(n.startsWith("mcp_"))return "Обращается к "+(MCP_TITLES[n.slice(4).split("_")[0]]||"сервису");
-    if(n.startsWith("file")||n==="archive")return "Работает с файлами";
-    return "Выполняет "+n;
+    if(n==="navigate"||n==="openTab")return host?act("step.open","Открывает ")+host:act("step.openPage","Открывает страницу");
+    if(["snapshot","extract","findText","query","inspect","source","styles","frames"].includes(n))return host?act("step.read","Читает ")+host:act("step.readPage","Читает страницу");
+    if(n==="screenshot")return act("step.look","Смотрит на страницу");
+    if(["click","fill","select","removeElement","setStyles"].includes(n))return act("step.act","Действует на странице");
+    if(n==="runSubagent")return act("step.helper","Запускает помощника");
+    if(n==="askUser")return act("step.reply","Ждёт вашего ответа");
+    if(n.startsWith("memory"))return act("step.memory","Работает с памятью");
+    if(n.startsWith("mcp_"))return act("step.call","Обращается к ")+(MCP_TITLES[n.slice(4).split("_")[0]]||act("step.service","сервису"));
+    if(n.startsWith("file")||n==="archive")return act("step.files","Работает с файлами");
+    return act("step.run","Выполняет ")+n;
+  }
+  function paintCount(el) {
+    const {running, fail, total}=el.counts;
+    el.textContent=running ? act("busy","В работе") : fail
+      ? total+" · "+act("errors","ошибок "+fail,{count:fail})
+      : act("actionCount",total+" "+plural(total,"действие","действия","действий"),{count:total});
+  }
+  const turnLabels={paused:"Приостановлено",completed:"Завершено за",waiting:"Ожидаю ответ",
+    working:"Работаю",stopped:"Прервано",actions:"Действия"};
+  function paintTurn(wrap) {
+    const {state,elapsed,count,failures,runningTool}=wrap.turnLabel;
+    const prefix=act(state,turnLabels[state])+(state==="completed" ? " " : " · ");
+    const suffix=" · "+act("calls",count+" "+plural(count,"вызов","вызова","вызовов"),{count})
+      +(failures ? " · "+act("errors","ошибок "+failures,{count:failures}) : "");
+    const time=wrap.liveStart ? Math.max(0,Date.now()-wrap.liveStart) : elapsed;
+    wrap.labelEl.textContent=prefix+duration(time)+suffix;
+    wrap.livePrefix=prefix; wrap.liveSuffix=suffix;
+    const step=runningTool ? stepLabel(runningTool) : "";
+    if(wrap.stepEl.textContent!==step)wrap.stepEl.textContent=step;
+    wrap.stepEl.hidden=!step;
   }
   function fmtClock(sec){sec=Math.max(0,Math.round(sec||0));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");}
   // §5.13: a voice message is shown like in Telegram: player, waveform,
@@ -753,6 +815,7 @@ function toolKindTitle(kind) {
       this.labelJump();
       // Only on a language change; no observer, first-paint or frame scan.
       for (const node of this.el.querySelectorAll("[data-ai-label]")) {
+        cardLabels.get(node)?.(node);
         const slots = labels.get(node);
         if (slots) for (const attr in slots) writeLabel(node, slots[attr], attr);
       }
@@ -796,10 +859,9 @@ function toolKindTitle(kind) {
       this.streamState(node,m);
       const box=node.thinkingBox;
       if(box){
-        const label=m.thinking?"Thinking":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
-        const labelNode=box.querySelector(".thinking-label")||box.firstChild;
-        if(labelNode.textContent!==label)labelNode.textContent=label;
-        box._text=m.reasoningText||"Провайдер пока не передал открытый текст thinking.";
+        bindLabel(box.querySelector(".thinking-label")||box.firstChild,
+          m.thinking?"thinking":m.reasoningText?"thought":"waitingModel");
+        box._text=m.reasoningText||act("providerWaiting","Провайдер пока не передал открытый текст thinking.");
         const live=!!m.incomplete&&!!m.reasoningText;
         box.ontoggle=()=>fillThinking(box,false);fillThinking(box,live);
       }
@@ -871,7 +933,9 @@ function toolKindTitle(kind) {
             heading.className = "task-heading";
             // Without an explicit task title the stage is the user's own prompt;
             // repeating it above the steps read as noise.
-            heading.textContent = stage === turnTitle && !m.args?.task && !m.task ? toolKindTitle(toolSegment.kind) : stage;
+            if (stage === turnTitle && !m.args?.task && !m.task)
+              bindCard(heading, el => { el.textContent=toolKindTitle(kind); });
+            else heading.textContent=stage;
             const count = document.createElement("span");
             count.className = "task-count";
             sum.append(heading, count);
@@ -925,9 +989,10 @@ function toolKindTitle(kind) {
             box.append(sum,body);node.insertBefore(box,node.body);node.thinkingBox=box;
           }
           const box=node.thinkingBox;box.hidden=!m.reasoningText&&!m.incomplete;
-          (box.querySelector(".thinking-label")||box.firstChild).textContent=m.thinking?"Thinking":m.reasoningText?"Thinking · завершено":"Ожидаю ответ модели…";
+          bindLabel(box.querySelector(".thinking-label")||box.firstChild,
+            m.thinking?"thinking":m.reasoningText?"thought":"waitingModel");
           // Only provider-supplied visible text. Encrypted/redacted reasoning never enters the UI.
-          box._text=m.reasoningText||"Провайдер пока не передал открытый текст thinking.";
+          box._text=m.reasoningText||act("providerWaiting","Провайдер пока не передал открытый текст thinking.");
           box.ontoggle=()=>fillThinking(box,false);
           fillThinking(box,!!m.incomplete&&!!m.reasoningText);
         }
@@ -1017,11 +1082,9 @@ function toolKindTitle(kind) {
             fill();
           }
         }
-        group.querySelector(".task-count").textContent = running
-          ? "В работе"
-          : fail
-            ? `${total} · ошибок ${fail}`
-            : `${total} ${plural(total,"действие","действия","действий")}`;
+        const countEl=group.querySelector(".task-count");
+        countEl.counts={running,fail,total};
+        bindCard(countEl,paintCount);
         group.classList.toggle("failed", !!fail);
       }
       const top = [],
@@ -1075,27 +1138,16 @@ function toolKindTitle(kind) {
           : tools.reduce((v, m) => v + (m.durationMs || 0), 0);
         const done = !!info?.user.completedAt;
         const failures = tools.filter((m) => m.error).length;
-        wrap.labelEl.textContent =
-          (info?.user.startedAt
-            ? done
-              ? (["error","stopped"].includes(info?.user.outcome)?"Приостановлено · ":"Завершено за ")
-              : active ? (tools.some(m=>m.name==="askUser"&&m.pending)?"Ожидаю ответ · ":"Работаю · ") : "Прервано · "
-            : "Действия · ") +
-          duration(elapsed) +
-          " · " +
-          tools.length +
-          " "+plural(tools.length,"вызов","вызова","вызовов") +
-          (failures ? " · ошибок " + failures : "");
-        // r8955 §19: remember the live pieces so the 1s clock can re-render
-        // "Работаю · N с" between renders instead of freezing the duration.
+        const state = info?.user.startedAt
+          ? done
+            ? (["error","stopped"].includes(info?.user.outcome) ? "paused" : "completed")
+            : active ? (tools.some(m=>m.name==="askUser"&&m.pending) ? "waiting" : "working") : "stopped"
+          : "actions";
+        // Refresh only the label and the two pieces reused by the 1s clock.
         wrap.liveStart = !done && active && info?.user.startedAt ? info.user.startedAt : 0;
-        wrap.livePrefix = wrap.labelEl.textContent.slice(0, wrap.labelEl.textContent.indexOf(" · ") + 3);
-        // §5.7: the current step, live («Открывает example.com…»), shimmering.
         const runningTool = !done && active ? [...tools].reverse().find(m => m.pending) : null;
-        const stepText = runningTool ? stepLabel(runningTool) : "";
-        if (wrap.stepEl.textContent !== stepText) wrap.stepEl.textContent = stepText;
-        wrap.stepEl.hidden = !stepText;
-        wrap.liveSuffix = " · " + tools.length + " " + plural(tools.length,"вызов","вызова","вызовов") + (failures ? " · ошибок " + failures : "");
+        wrap.turnLabel={state,elapsed,count:tools.length,failures,runningTool};
+        bindCard(wrap,paintTurn);
         if (done && !wrap.userTouched) wrap.open = false;
         wrap.dataset.state = done ? (["error","stopped"].includes(info?.user.outcome) ? "paused" : "done") : active ? "running" : "stopped";
         let previous = null;
