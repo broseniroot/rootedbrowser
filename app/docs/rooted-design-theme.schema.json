@@ -49,6 +49,9 @@
     "elements": {
       "$ref": "#/$defs/elements"
     },
+    "surfaces": {
+      "$ref": "#/$defs/surfaces"
+    },
     "customCSS": {
       "type": "string",
       "maxLength": 262144
@@ -122,6 +125,10 @@
         },
         "session": {
           "$ref": "#/$defs/scope"
+        },
+        "omnibox": {
+          "$ref": "#/$defs/scope",
+          "description": "8.9.10.16: address-bar suggestions; only panelMotion is read (the popup is styled by the chrome scope)"
         },
         "error": {
           "$ref": "#/$defs/scope"
@@ -266,6 +273,31 @@
         "video": {
           "type": "string",
           "maxLength": 6291456
+        },
+        "chrome": {
+          "enum": [
+            "always",
+            "service",
+            "never"
+          ]
+        },
+        "chromeService": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rooted": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": "boolean"
+            },
+            "pdf": {
+              "type": "boolean"
+            },
+            "viewSource": {
+              "type": "boolean"
+            }
+          }
         }
       }
     },
@@ -333,6 +365,28 @@
             "strong",
             "custom"
           ]
+        },
+        "popupBorder": {
+          "enum": [
+            "none",
+            "line",
+            "accent"
+          ],
+          "default": "none",
+          "description": "8.9.10.16: outline of popups (none = no faint border)"
+        },
+        "popupBorderTargets": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "menu",
+              "downloadsPopup",
+              "shieldsPopup",
+              "confirm"
+            ]
+          },
+          "description": "8.9.10.16: popups that get popupBorder"
         }
       }
     },
@@ -504,9 +558,202 @@
         "elements": {
           "$ref": "#/$defs/elements"
         },
+        "surfaces": {
+          "$ref": "#/$defs/surfaces"
+        },
         "customCSS": {
           "type": "string",
           "maxLength": 262144
+        },
+        "panelMotion": {
+          "$ref": "#/$defs/panelMotion"
+        }
+      }
+    },
+    "surfaces": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "8.9.9.9: opacity of panels over a non-default background (photo, video, gradient, colour). 100 = solid (default look).",
+      "properties": {
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 100
+        },
+        "sidebar": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "0–100 % opacity for this area; null = inherit surfaces.opacity"
+        },
+        "cards": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "0–100 % opacity for this area; null = inherit surfaces.opacity"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "0–100 % opacity for this area; null = inherit surfaces.opacity"
+        },
+        "chrome": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "0–100 % opacity for this area; null = inherit surfaces.opacity"
+        },
+        "ai": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "0–100 % opacity for this area; null = inherit surfaces.opacity"
+        },
+        "popups": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "8.9.10.15: ☰ menu, downloads, shields and the close dialog; null = inherit surfaces.opacity"
+        },
+        "session": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "8.9.10.15: restore-session strip; null = 100 (solid) — NOT linked to surfaces.opacity"
+        },
+        "blur": {
+          "type": "boolean",
+          "default": false,
+          "description": "backdrop-filter blur under see-through panels; without support panels fall back to ≥70 %"
+        },
+        "blurGroups": {
+          "anyOf": [
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "sidebar",
+                  "cards",
+                  "search",
+                  "chrome",
+                  "ai",
+                  "popups",
+                  "session"
+                ]
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "8.9.10.16: groups that get backdrop blur when blur is true; null = all"
+        },
+        "blurRadius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "default": 14,
+          "description": "8.9.10.16: blur radius, px"
+        }
+      }
+    },
+    "panelMotion": {
+      "type": "object",
+      "description": "Open / close animation of native popups (menu, downloadsPopup, shieldsPopup, confirm, session, ai, omnibox). Unknown or broken values fall back to the standard motion and are reported in osr.log — never blocked.",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "description": "inherit | genie | fold | field | fade | slide | lift | curtain | spring | jelly | depth | drift | none | custom (set depends on the surface)"
+        },
+        "duration": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 3000,
+          "description": "ms; 0 = instant, null/absent = default"
+        },
+        "easing": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "keyframes": {
+          "type": "string",
+          "maxLength": 16384,
+          "description": "CSS keyframes open → closed (transform, opacity)"
+        },
+        "shader": {
+          "type": "string",
+          "maxLength": 16384,
+          "description": "8.9.10.16: RSL distortion program (docs/CUSTOM-EFFECTS-PLAN.md); used with mode custom"
+        },
+        "mesh": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 256,
+          "default": 8,
+          "description": "8.9.10.16: shader grid step in px; 0–1 = per pixel (slower)"
+        },
+        "overflow": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4000,
+          "default": 0,
+          "description": "8.9.10.16: extra px around the card the shader may draw into"
         }
       }
     }

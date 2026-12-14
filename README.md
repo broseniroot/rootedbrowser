@@ -11,7 +11,10 @@
 | Состояние: что сделано, что работает, что дальше | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) |
 | Ветки: какая для чего, куда коммитить, как сливать | [`docs/BRANCHES.md`](docs/BRANCHES.md) |
 | Установщик: план и как он устроен | [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md) |
-| Текущий баг-репорт и исправления | [`reports/`](reports/) |
+| Ветки: какая для чего | [`docs/BRANCHES.md`](docs/BRANCHES.md) |
+| Текущие замечания владельца (не исправлены) | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) §0, [`docs/feedback/8.9.9.9/`](docs/feedback/8.9.9.9/) |
+| Виды ИИ-чата: референсы и требования к переделке | [`docs/AI-CHAT-STYLES-PLAN.md`](docs/AI-CHAT-STYLES-PLAN.md) §9 |
+| Старые баг-репорты (закрыты) | [`reports/`](reports/), [`docs/BUGS-8.9.9.8.md`](docs/BUGS-8.9.9.8.md) |
 | API для модулей и интеграций | [`app/docs/`](app/docs/) |
 | Старое и неактуальное | [`docs/archive/`](docs/archive/) |
 
@@ -24,13 +27,13 @@ python app/tests/run_revision_checks.py --group offline
 python app/tests/run_revision_checks.py --group browser   # нужен npm ci в app/tests
 ```
 
-Сборка на Windows: [`PROJECT-GUIDE.md` §3](PROJECT-GUIDE.md#3-сборка-и-запуск-windows).
+Сборка на Windows: [`PROJECT-GUIDE.md` §3](PROJECT-GUIDE.md#3-сборка-и-запуск-windows). Владелец сам не собирает: сборки для него делает CI (артефакт `installer` по черновому PR #4). Актуальная ветка — `feature/media-codecs` (8.9.9.9), в `main` — 8.9.9.6.
 
 ## Установщик
 
 ```powershell
-cmake --build app\build --config Release
-powershell -ExecutionPolicy Bypass -File tools\build_installer.ps1 -Build app\build\Release -DownloadNode
+cmake --build build --config Release -- /m
+powershell -ExecutionPolicy Bypass -File tools\build_installer.ps1 -Build build\Release -DownloadNode
 # → dist\RootedSetup-<версия>.exe и dist\RootedSetup-<версия>.exe.sha256 (нужен Inno Setup 6.7+)
 ```
 
@@ -39,8 +42,8 @@ powershell -ExecutionPolicy Bypass -File tools\build_installer.ps1 -Build app\bu
 **Установщик пока без цифровой подписи.** При первом запуске Windows SmartScreen покажет «Система Windows защитила ваш компьютер» → нажмите **«Подробнее»** → **«Выполнить в любом случае»**. Перед этим проверьте, что файл не подменён — SHA-256 должен совпасть с `.sha256` рядом с установщиком:
 
 ```powershell
-certutil -hashfile RootedSetup-8.9.5.5.exe SHA256
-# или: (Get-FileHash RootedSetup-8.9.5.5.exe).Hash
+certutil -hashfile RootedSetup-8.9.9.9.exe SHA256
+# или: (Get-FileHash RootedSetup-8.9.9.9.exe).Hash
 ```
 
 Тихая установка/удаление: `RootedSetup-<версия>.exe /VERYSILENT` (параметры — [`docs/INSTALLER-PLAN.md` §13](docs/INSTALLER-PLAN.md#13-реализация-как-сделано)).

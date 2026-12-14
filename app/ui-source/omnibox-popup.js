@@ -2,7 +2,7 @@
   'use strict';
   const R=window.RootedUI,card=document.getElementById('suggestion-card'),list=document.getElementById('suggestions'),status=document.getElementById('suggestion-status');
   const kinds={search:['search','Поиск'],url:['globe','Адрес'],history:['history','История'],bookmark:['bookmark','Закладка'],tab:['window','Вкладка'],suggestion:['search','Поиск'],ai:['','ИИ']};
-  let model=null,signature='',frame=0,pressed=-1,folded=true,openTimer=0;
+  let model=null,signature='',frame=0,pressed=-1,folded=true,openTimer=0,hoverSent=-1,statusText='';
   function motion(){
     const d=window.RootedDesign?.get?.()||{},scope=d.scopes?.chrome||{};
     const m={...d.motion,...scope.motion},elements={...d.elements,...scope.elements};
@@ -24,20 +24,25 @@
     R.json({cmd:'omniboxMeasure',model:model.model,height:Math.ceil(card.getBoundingClientRect().height),...motion()}).catch(()=>{});
   }
   function scheduleMeasure(){if(!frame)frame=requestAnimationFrame(measure);}
+  // 8.9.10.11: on a fresh open the native window only starts unfolding after
+  // omniboxMeasure. Waiting one more frame lets Chromium paint the new rows
+  // first, so the card never grows over stale or empty pixels.
+  function schedulePaintedMeasure(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(measure);});}
   function textWithMatch(target,value,query){
     const text=String(value||''),q=String(query||'').trim().toLocaleLowerCase(),at=q?text.toLocaleLowerCase().indexOf(q):-1;
     if(at<0){target.textContent=text;return;}
     target.append(document.createTextNode(text.slice(0,at)));const mark=document.createElement('mark');mark.textContent=text.slice(at,at+q.length);target.append(mark,document.createTextNode(text.slice(at+q.length)));
   }
+  function select(index){[...list.children].forEach((el,j)=>{const on=String(j===index);if(el.getAttribute('aria-selected')!==on)el.setAttribute('aria-selected',on);});}
   function choose(index,event){if(!model)return;event.preventDefault();R.json({cmd:'omniboxChoose',model:model.model,index,newTab:event.ctrlKey||event.metaKey||event.button===1}).catch(()=>{});}
   function render(data){
     // Первый кадр после сворачивания — раскрытие: строки заезжают каскадом.
     // Пока карточка открыта, перерисовки по вводу идут без повторной анимации.
     const reopening=folded;folded=false;
     card.classList.remove('folding');card.style.removeProperty('--rooted-fold-duration');
-    model=data;const next=JSON.stringify([data.rows,data.query]);
+    model=data;const next=JSON.stringify([data.rows,data.query]),rowsChanged=next!==signature||reopening;
     if(next!==signature){
-      signature=next;pressed=-1;list.replaceChildren();
+      signature=next;pressed=-1;hoverSent=-1;list.replaceChildren();
       (data.rows||[]).forEach((row,i)=>{
         const el=document.createElement('div');el.className='suggestion-row';el.dataset.kind=row.kind;el.setAttribute('role','option');el.id='visual-option-'+i;el.style.setProperty('--row',String(i));
         const icon=document.createElement('span');icon.className='suggestion-icon';icon.setAttribute('aria-hidden','true');
@@ -50,23 +55,29 @@
         el.addEventListener('pointerdown',event=>{if(event.button!==0&&event.button!==1){event.preventDefault();return;}pressed=i;choose(i,event);});
         el.addEventListener('click',event=>{if(pressed===i){pressed=-1;event.preventDefault();return;}choose(i,event);});
         el.addEventListener('auxclick',event=>{if(event.button!==1)return;if(pressed===i){pressed=-1;event.preventDefault();return;}choose(i,event);});
-        el.addEventListener('pointermove',()=>{if(model&&model.selected!==i)R.json({cmd:'omniboxHover',model:model.model,index:i}).catch(()=>{});});
+        // 8.9.10.18 (owner: «наводка отстаёт от курсора на полсекунды-секунду»): every
+        // pointermove sent omniboxHover until the round trip through the toolbar page
+        // came back, so a moving mouse queued dozens of requests (each answered by a
+        // full model + re-measure). Now: the row lights up here at once, one request
+        // per row change, and a selection-only model does not re-measure the card.
+        el.addEventListener('pointermove',()=>{if(!model||model.selected===i||hoverSent===i)return;hoverSent=i;model.selected=i;select(i);R.json({cmd:'omniboxHover',model:model.model,index:i}).catch(()=>{});});
         list.append(el);
       });
     }
-    [...list.children].forEach((el,i)=>el.setAttribute('aria-selected',String(i===data.selected)));
+    select(data.selected);
     const selected=list.children[data.selected];if(selected){const top=selected.offsetTop-list.offsetTop,bottom=top+selected.offsetHeight;if(top<list.scrollTop)list.scrollTop=top;else if(bottom>list.scrollTop+list.clientHeight)list.scrollTop=bottom-list.clientHeight;}
     if(reopening){
       card.classList.remove('opening');void card.offsetWidth;card.classList.add('opening');
       clearTimeout(openTimer);openTimer=setTimeout(()=>card.classList.remove('opening'),700);
     }
-    status.textContent=data.status==='loading'?'Поисковые подсказки…':data.status==='unavailable'?'Поисковик не ответил · локальные результаты':data.status==='unsupported'?'Для этого поисковика — локальные подсказки':data.online?'История, закладки и поиск':'Локально · сетевые подсказки выключены';
-    scheduleMeasure();
+    const nextStatus=data.status==='loading'?'Поисковые подсказки…':data.status==='unavailable'?'Поисковик не ответил · локальные результаты':data.status==='unsupported'?'Для этого поисковика — локальные подсказки':data.online?'История, закладки и поиск':'Локально · сетевые подсказки выключены';
+    const statusChanged=nextStatus!==statusText;statusText=nextStatus;if(statusChanged)status.textContent=nextStatus;
+    if(reopening)schedulePaintedMeasure();else if(rowsChanged||statusChanged)scheduleMeasure();
   }
   addEventListener('rooted-native',({detail})=>{
     if(detail?.type==='omniboxModel')render(detail);
     else if(detail?.type==='omniboxClosing')fold(detail.duration);
-    else if(detail?.type==='omniboxHidden'){folded=true;model=null;signature='';pressed=-1;clearTimeout(openTimer);card.classList.remove('folding','opening');card.style.removeProperty('--rooted-fold-duration');list.replaceChildren();}
+    else if(detail?.type==='omniboxHidden'){folded=true;model=null;signature='';pressed=-1;hoverSent=-1;statusText='';clearTimeout(openTimer);card.classList.remove('folding','opening');card.style.removeProperty('--rooted-fold-duration');list.replaceChildren();}
     else if(detail?.type==='settingsChanged')scheduleMeasure();
   });
   addEventListener('rooted-design',scheduleMeasure);addEventListener('resize',scheduleMeasure);

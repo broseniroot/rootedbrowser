@@ -91,7 +91,8 @@
     const ask = document.createElement("button");
     ask.type = "button";
     ask.className = "drill-primary";
-    ask.textContent = "↳ Спросить про фрагмент";
+    ask.textContent = "↳ Уточнить";
+    ask.title = "Добавить фрагмент цитатой к следующему сообщению";
     const copy = document.createElement("button");
     copy.type = "button";
     copy.textContent = "Копировать";

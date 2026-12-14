@@ -1,8 +1,9 @@
 /* H.264/AAC compatibility shim — docs/MEDIA-CODECS-PLAN.md §3.1, §9 step 8.
  * Private renderer closure: not a served UI asset. build.py embeds it in
  * app/src/codec_shim.generated.h; codec_renderer.cc evaluates it in
- * OnContextCreated, before any page script, for http(s) frames of the sites
- * in Settings «Совместимость H.264/AAC». The native transport arrives as the
+ * OnContextCreated, before any page script, for http(s) frames: on every
+ * site («Автоматически», minus the exclusions) or on the sites of the list in
+ * Settings «Совместимость H.264/AAC». The native transport arrives as the
  * IIFE argument and is never reachable from the page.
  *
  * MediaSource reports avc1/avc3/mp4a (+ hvc1/ac-3/ec-3 when Windows has the
@@ -19,9 +20,26 @@
   try {
     if (!native || typeof native.open !== 'function') return 'rooted-codec:no-native';
     if (location.protocol !== 'https:' && location.protocol !== 'http:') return 'rooted-codec:ineligible';
-    const host = String(location.hostname).toLowerCase().replace(/\.+$/, '');
-    const sites = String(native.sites || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
-    if (!sites.some((s) => host === s || host.endsWith('.' + s))) return 'rooted-codec:ineligible';
+    // Site check: the frame's own host and the tab's top-level host
+    // (location.ancestorOrigins), so a player embedded from another domain
+    // follows the site of the tab. sites "*" = every site («Автоматически»)
+    // except native.exclude.
+    const norm = (h) => String(h).toLowerCase().replace(/\.+$/, '');
+    const list = (v) => String(v || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+    const host = norm(location.hostname);
+    let top = host;
+    try {
+      const a = location.ancestorOrigins;
+      if (a && a.length) {
+        const m = /^[a-z][a-z0-9+.-]*:\/\/([^/:?#]+)/i.exec(String(a[a.length - 1]));
+        if (m) top = norm(m[1]);
+      }
+    } catch (_) { /* no ancestorOrigins: own host only */ }
+    const hosts = top === host ? [host] : [host, top];
+    const listed = (names) => hosts.some((h) => names.some((s) => h === s || h.endsWith('.' + s)));
+    const sites = list(native.sites);
+    if (listed(list(native.exclude))) return 'rooted-codec:ineligible';
+    if (!sites.includes('*') && !listed(sites)) return 'rooted-codec:ineligible';
     const caps = new Set(String(native.caps || '').split(',').filter(Boolean));
     if (!caps.size) return 'rooted-codec:no-decoders';
     const MS = globalThis.MediaSource, SB = globalThis.SourceBuffer;

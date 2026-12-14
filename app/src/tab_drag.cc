@@ -34,7 +34,7 @@ void Finish(bool cancelled) {
   if(!d->Alive())return;
   POINT client=point;ScreenToClient(d->owner,&client);
   RECT r{};GetClientRect(d->owner,&r);
-  const UINT dpi=GetDpiForWindow(d->owner);
+  const UINT dpi=RootedUiDpi(d->owner);
   // Tear off outside the configured top/left/right chrome rectangle.
   const auto design=RootedDesignCurrentGeometry();
   const bool band=design.tabs_position=="top"||design.tabs_position=="bottom";
@@ -67,7 +67,7 @@ void Tick() {
   POINT point{};GetCursorPos(&point);
   if(point.x==d->last.x&&point.y==d->last.y)return;
   d->last=point;
-  const UINT dpi=GetDpiForWindow(d->owner);
+  const UINT dpi=RootedUiDpi(d->owner);
   const int width=MulDiv(d->width,dpi,96),height=MulDiv(d->height,dpi,96);
   SetWindowPos(d->ghost,HWND_TOPMOST,point.x-MulDiv(d->grabX,dpi,96),
     point.y-MulDiv(d->grabY,dpi,96),width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW);
@@ -95,7 +95,7 @@ LRESULT CALLBACK GhostProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
       if(d){
         auto font=SelectObject(dc,d->font?d->font:GetStockObject(DEFAULT_GUI_FONT));
         SetBkMode(dc,TRANSPARENT);SetTextColor(dc,c.text);
-        const UINT dpi=GetDpiForWindow(d->owner);r.left+=MulDiv(12,dpi,96);r.right-=MulDiv(12,dpi,96);
+        const UINT dpi=RootedUiDpi(d->owner);r.left+=MulDiv(12,dpi,96);r.right-=MulDiv(12,dpi,96);
         DrawTextW(dc,d->title.c_str(),-1,&r,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
         SelectObject(dc,font);
       }
@@ -117,7 +117,7 @@ bool RootedBeginTabDrag(RootedShell* shell,int64_t id,int width,int height,int g
   d->width=(std::clamp)(width,40,520);d->height=(std::clamp)(height,26,64);
   d->grabX=(std::clamp)(grabX,0,d->width);d->grabY=(std::clamp)(grabY,0,d->height);
   d->title=CefString(shell->TabTitle(id)).ToWString();if(d->title.empty())d->title=L"Новая вкладка";
-  d->font=CreateFontW(-MulDiv(13,GetDpiForWindow(d->owner),96),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,
+  d->font=CreateFontW(-MulDiv(13,RootedUiDpi(d->owner),96),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,
     DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
   d->ghost=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_LAYERED,
     L"RootedTabDragV63",L"",WS_POPUP,0,0,1,1,d->owner,nullptr,GetModuleHandleW(nullptr),nullptr);

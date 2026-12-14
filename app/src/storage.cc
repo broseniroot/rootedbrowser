@@ -958,36 +958,50 @@ std::wstring RootedStorage::DownloadPathW(int id) {
 }
 
 std::string RootedStorage::SettingsJson() {
- LoadIfEmpty();auto d=CefDictionaryValue::Create();d->SetString("search",Setting("search").empty()?"ddg":Setting("search"));d->SetString("showBar",Setting("showBar").empty()?"1":Setting("showBar"));d->SetString("audioVisualizer",Setting("audioVisualizer")=="0"?"0":"1");{const std::string st=Setting("audioVizStyle");d->SetString("audioVizStyle",RootedAudioVizStyleId(st)?st:"bars");}d->SetString("audioVizScope",Setting("audioVizScope")=="tab"?"tab":"browser");d->SetString("audioVizOrder",RootedAudioVizOrderId(Setting("audioVizOrder")));d->SetString("audioVizFade",RootedAudioVizFadeId(Setting("audioVizFade")));d->SetString("audioVizFadeStrength",RootedAudioVizFadeStrength(Setting("audioVizFadeStrength")));d->SetString("lastTabClose",RootedLastTabCloseMode(Setting("lastTabClose")));d->SetString("displayName",Setting("displayName"));d->SetString("theme",Setting("theme"));d->SetString("accent",Setting("accent"));d->SetString("motion",Setting("motion").empty()?"macos":Setting("motion"));d->SetString("downloadCollision",Setting("downloadCollision").empty()?"rename":Setting("downloadCollision"));d->SetString("downloadAsk",Setting("downloadAsk").empty()?"0":Setting("downloadAsk"));d->SetString("downloadFolder",Setting("downloadFolder"));d->SetString("logoMode",Setting("logoMode").empty()?"theme":Setting("logoMode"));d->SetString("logoForeground",Setting("logoForeground").empty()?"#b6e9c7":Setting("logoForeground"));d->SetString("logoBackground",Setting("logoBackground").empty()?"#131916":Setting("logoBackground"));d->SetString("logoUseTheme",Setting("logoUseTheme").empty()?"1":Setting("logoUseTheme"));d->SetString("logoSeasonal",Setting("logoSeasonal").empty()?"0":Setting("logoSeasonal"));d->SetString("gpuMode",Setting("gpuMode").empty()?"auto":Setting("gpuMode"));d->SetString("errorPages",Setting("errorPages").empty()?"custom":Setting("errorPages"));d->SetString("codecCompat",Setting("codecCompat")=="0"?"0":"1");d->SetString("codecGpu",Setting("codecGpu")=="0"?"0":"1");
+ LoadIfEmpty();auto d=CefDictionaryValue::Create();d->SetString("search",Setting("search").empty()?"ddg":Setting("search"));d->SetString("showBar",Setting("showBar").empty()?"1":Setting("showBar"));d->SetString("audioVisualizer",Setting("audioVisualizer")=="0"?"0":"1");{const std::string st=Setting("audioVizStyle");d->SetString("audioVizStyle",RootedAudioVizStyleId(st)?st:"bars");}d->SetString("audioVizScope",Setting("audioVizScope")=="tab"?"tab":"browser");d->SetString("audioVizOrder",RootedAudioVizOrderId(Setting("audioVizOrder")));d->SetString("audioVizFade",RootedAudioVizFadeId(Setting("audioVizFade")));d->SetString("audioVizFadeStrength",RootedAudioVizFadeStrength(Setting("audioVizFadeStrength")));d->SetString("audioVizRound",RootedAudioVizRoundId(Setting("audioVizRound")));d->SetString("audioVizVolume",Setting("audioVizVolume")=="0"?"0":"1");d->SetString("lastTabClose",RootedLastTabCloseMode(Setting("lastTabClose")));d->SetString("displayName",Setting("displayName"));d->SetString("theme",Setting("theme"));d->SetString("accent",Setting("accent"));{const std::string mo=Setting("motion");d->SetString("motion",mo=="fade"||mo=="slide"||mo=="none"?mo:"genie");}d->SetString("downloadCollision",Setting("downloadCollision").empty()?"rename":Setting("downloadCollision"));d->SetString("downloadAsk",Setting("downloadAsk").empty()?"0":Setting("downloadAsk"));d->SetString("downloadFolder",Setting("downloadFolder"));d->SetString("logoMode",Setting("logoMode").empty()?"theme":Setting("logoMode"));d->SetString("logoForeground",Setting("logoForeground").empty()?"#b6e9c7":Setting("logoForeground"));d->SetString("logoBackground",Setting("logoBackground").empty()?"#131916":Setting("logoBackground"));d->SetString("logoUseTheme",Setting("logoUseTheme").empty()?"1":Setting("logoUseTheme"));d->SetString("logoSeasonal",Setting("logoSeasonal").empty()?"0":Setting("logoSeasonal"));d->SetString("gpuMode",Setting("gpuMode").empty()?"auto":Setting("gpuMode"));d->SetString("uiScale",Setting("uiScale").empty()?"auto":Setting("uiScale"));d->SetString("errorPages",Setting("errorPages").empty()?"custom":Setting("errorPages"));d->SetString("codecCompat",Setting("codecCompat")=="0"?"0":"1");{const std::string st=Setting("aiChatStyle");d->SetString("aiChatStyle",RootedAiChatStyleId(st)?st:"base");}{const std::string am=Setting("aiMotion");d->SetString("aiMotion",am=="curtain"||am=="genie"||am=="slide"||am=="spring"||am=="jelly"||am=="depth"||am=="drift"||am=="fade"?am:"auto");}d->SetString("aiSmoothText",Setting("aiSmoothText")=="0"?"0":"1");d->SetString("aiFollowups",Setting("aiFollowups")=="0"?"0":"1");d->SetString("aiQuickActions",RootedAiQuickActionsValid(Setting("aiQuickActions"))?Setting("aiQuickActions"):"summary,translate,find,compare");d->SetString("aiVoiceReview",Setting("aiVoiceReview")=="1"?"1":"0");{const std::string vm=Setting("aiVoiceModel");d->SetString("aiVoiceModel",vm=="base"||vm=="small"?vm:"small");}d->SetString("aiVoiceLang",Setting("aiVoiceLang")=="ru"||Setting("aiVoiceLang")=="en"?Setting("aiVoiceLang"):"auto");d->SetString("codecGpu",Setting("codecGpu")=="0"?"0":"1");
 #if defined(ROOTED_HAS_CODEC_HOST)
-  d->SetBool("codecAvailable",true);d->SetString("codecSites",Setting("codecSites").empty()?kRootedCodecDefaultSites:Setting("codecSites"));{const std::string caps=Setting("codecCaps");d->SetString("codecCaps",caps.empty()?"":caps);}
+  d->SetBool("codecAvailable",true);d->SetString("codecAuto",Setting("codecAuto")=="0"?"0":"1");d->SetString("codecSites",Setting("codecSites").empty()?kRootedCodecDefaultSites:Setting("codecSites"));{const std::string ex=Setting("codecExclude");d->SetString("codecExclude",ex=="none"?"":ex.empty()||!RootedCodecValidExclude(ex)?kRootedCodecDefaultExclude:ex);}{const std::string caps=Setting("codecCaps");d->SetString("codecCaps",caps.empty()?"":caps);}
 #else
-  d->SetBool("codecAvailable",false);d->SetString("codecSites","");d->SetString("codecCaps","");
+  d->SetBool("codecAvailable",false);d->SetString("codecAuto","0");d->SetString("codecSites","");d->SetString("codecExclude","");d->SetString("codecCaps","");
 #endif
   auto v=CefValue::Create();v->SetDictionary(d);return CefWriteJSON(v,JSON_WRITER_DEFAULT);
 }
 
 void RootedStorage::SetSetting(const std::string& key, const std::string& value) {
   LoadIfEmpty();
-  static const std::set<std::string> allowed={"jumplistRemoved","search","showBar","audioVisualizer","audioVizStyle","audioVizScope","audioVizOrder","audioVizFade","audioVizFadeStrength","lastTabClose","displayName","motion","hotkeys","downloadCollision","downloadAsk","downloadFolder","logoMode","logoForeground","logoBackground","logoUseTheme","logoSeasonal","gpuMode","errorPages","codecCompat","codecGpu","codecSites","codecCaps"};
+  static const std::set<std::string> allowed={"jumplistRemoved","search","showBar","audioVisualizer","audioVizStyle","audioVizScope","audioVizOrder","audioVizFade","audioVizFadeStrength","audioVizRound","audioVizVolume","lastTabClose","displayName","motion","hotkeys","downloadCollision","downloadAsk","downloadFolder","logoMode","logoForeground","logoBackground","logoUseTheme","logoSeasonal","gpuMode","uiScale","errorPages","codecCompat","codecGpu","codecAuto","codecSites","codecExclude","codecCaps","aiChatStyle","aiSmoothText","aiFollowups","aiQuickActions","aiVoiceReview","aiVoiceModel","aiVoiceLang","aiMotion"};
   if(!allowed.count(key))return;
   if(value.size()>256*1024)return;
   if(key=="displayName"&&value.size()>320)return;
-  if(key=="motion"&&value!="macos"&&value!="fade"&&value!="slide"&&value!="none")return;
+  // 8.9.10.13 (OSR-PLAN stage 3): «Анимация» of the AI chat.
+  if(key=="aiMotion"&&value!="auto"&&value!="curtain"&&value!="genie"&&value!="slide"&&value!="spring"&&value!="jelly"&&value!="depth"&&value!="drift"&&value!="fade")return;
+  if(key=="motion"&&value!="genie"&&value!="macos"&&value!="fade"&&value!="slide"&&value!="none")return;  // 8.9.10.13: genie (macos = old name)
   if(key=="errorPages"&&value!="custom"&&value!="chromium")return;
-  if((key=="codecCompat"||key=="codecGpu")&&value!="0"&&value!="1")return;
+  if((key=="codecCompat"||key=="codecGpu"||key=="codecAuto")&&value!="0"&&value!="1")return;
 #if defined(ROOTED_HAS_CODEC_HOST)
   if(key=="codecSites"&&!RootedCodecValidSites(value))return;
+  if(key=="codecExclude"&&!value.empty()&&!RootedCodecValidExclude(value))return;
   if(key=="codecCaps"&&!RootedCodecValidCaps(value))return;
 #else
-  if(key=="codecSites"||key=="codecCaps")return;  // no rooted_codec_host in this build
+  if(key=="codecAuto"||key=="codecSites"||key=="codecExclude"||key=="codecCaps")return;  // no rooted_codec_host in this build
 #endif
   if(key=="audioVizStyle"&&!RootedAudioVizStyleId(value))return;
   if(key=="audioVizScope"&&value!="browser"&&value!="tab")return;
+  if(key=="audioVizVolume"&&value!="0"&&value!="1")return;
   if(key=="audioVizOrder"&&RootedAudioVizOrderId(value)!=value)return;
   if(key=="audioVizFade"&&RootedAudioVizFadeId(value)!=value)return;
   if(key=="audioVizFadeStrength"&&RootedAudioVizFadeStrength(value)!=value)return;
+  // "" = back to «not set» (theme value, else the default) — used by «Сбросить визуализацию».
+  if(key=="audioVizRound"&&!value.empty()&&RootedAudioVizRoundId(value)!=value)return;
   if(key=="lastTabClose"&&RootedLastTabCloseMode(value)!=value)return;
+  // E3 (8.9.9.9): «Масштаб интерфейса» — only the offered steps.
+  if(key=="uiScale"){static const std::set<std::string> steps={"auto","80","90","100","110","125","150","175","200"};if(!steps.count(value))return;}
+  // AI-CHAT-STYLES-PLAN §2.3: «Вид ИИ-чата» and the chat feature switches.
+  if(key=="aiChatStyle"&&!RootedAiChatStyleId(value))return;
+  if((key=="aiSmoothText"||key=="aiFollowups"||key=="aiVoiceReview")&&value!="0"&&value!="1")return;
+  if(key=="aiQuickActions"&&!RootedAiQuickActionsValid(value))return;
+  if(key=="aiVoiceModel"&&value!="base"&&value!="small")return;
+  if(key=="aiVoiceLang"&&value!="auto"&&value!="ru"&&value!="en")return;
   g().settings[key] = value;
   SaveSettings();
 }

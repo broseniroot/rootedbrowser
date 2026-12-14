@@ -242,6 +242,9 @@
         ...m.data,
         note: "Снимок не сохраняется на диск; при необходимости сделайте новый.",
       };
+      // F2: media shown by attachMedia stays in history only up to ~2 MB;
+      // bigger items keep their source link and caption.
+      if (Array.isArray(m.media)) record.media = m.media.map(x => x && typeof x.dataUrl === "string" && x.dataUrl.length > 2800000 ? { ...x, dataUrl: "", expired: true } : x);
       return record;
     }) };
     if (copy.omniboxPending) copy.omniboxPending = copy.omniboxPending.map(({submitting, ...item}) => item);

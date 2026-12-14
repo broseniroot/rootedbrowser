@@ -176,6 +176,9 @@
     .toast { position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%); z-index: 10; width: max-content; max-width: min(560px, calc(100vw - 32px)); padding: 12px 20px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--dialog); color: var(--text); font-size: 14px; box-shadow: 0 4px 20px #00000020; text-align: center; pointer-events: none; }
     @keyframes arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
     @media (max-width: 800px) { .topbar { padding: 20px 24px; } .foot { padding: 16px 24px 20px; } .shortcut { display: none; } }
+    /* 8.9.10.14 (owner: AI-чат открыт → «Ctrl+L адрес» наезжал на «Настройки»): the centred hint
+       needs ~1120 px next to the nav and «Оформление»; narrower pages drop it. */
+    @media (max-width: 1120px) { .shortcut { display: none; } }
     @media (max-width: 640px) {
       .topbar { padding: 16px 20px; gap: 12px; } .top-actions { gap: 8px; } .preview-badge { display: none; }
       main { padding: 28px 20px 36px; } .hero { margin-bottom: 24px; } h1 { letter-spacing: -1.2px; }

@@ -136,7 +136,7 @@
     async function command(payload,button){
       if(working)return;working=true;
       try{snapshot=await busy(button,()=>R.json(payload));render(snapshot);}
-      catch(error){R.toast(error.message);}
+      catch(error){R.toast(error.message);if(snapshot)render(snapshot);}
       finally{working=false;}
     }
     function settingControl(module,item){
@@ -155,16 +155,16 @@
       if(!(data.modules||[]).length){const empty=make("div","p6-empty");const title=make("strong","","Модулей пока нет"),copy=make("span","","Добавьте папку с manifest.json или одиночный .js и нажмите «Пересканировать».");empty.append(title,copy);grid.append(empty);}
       for(const module of data.modules||[]){
         const card=make("article","module-card"+(module.error?" is-error":""));
-        const head=make("header","module-card-head"),glyph=make("div","module-glyph",String(module.name||module.id||"M").slice(0,1).toUpperCase()),title=make("div","module-title"),h3=make("h3","",module.name||module.id),sub=make("p","",`${module.id} · ${module.version||"0.0.0"}`),chip=make("span","p6-chip "+(module.status==="enabled"?"on":module.error?"error":""),statusLabels[module.status]||module.status||"—");title.append(h3,sub);head.append(glyph,title,chip);
+        const head=make("header","module-card-head"),glyph=make("div","module-glyph",String(module.name||module.id||"M").slice(0,1).toUpperCase()),title=make("div","module-title"),h3=make("h3","",module.name||module.id),sub=make("p","",`${module.id} · ${module.version||"0.0.0"}`),state=make("small","module-state "+(module.status==="enabled"?"on":module.error?"error":""),statusLabels[module.status]||module.status||"—"),toggle=document.createElement("button");title.append(h3,sub,state);toggle.type="button";toggle.className="switch module-switch";toggle.setAttribute("role","switch");toggle.setAttribute("aria-checked",String(!!module.enabled));toggle.setAttribute("aria-label",(module.enabled?"Выключить ":"Включить ")+(module.name||module.id));toggle.title=!module.valid?"Модуль повреждён — включение недоступно":!module.compatible?"Несовместимая версия Module API":module.enabled?"Выключить модуль":"Включить модуль";toggle.append(make("span","switch-track"));toggle.disabled=!module.valid||!module.compatible;toggle.onclick=()=>{toggle.setAttribute("aria-checked",String(!module.enabled));command({cmd:module.enabled?"moduleDisable":"moduleEnable",id:module.id},toggle);};head.append(glyph,title,toggle);
         const body=make("div","module-body"),description=make("p","module-description",module.manifest?.description||"Локальный модуль ROOTED."),meta=make("div","module-meta");
         for(const permission of module.manifest?.permissions||[])meta.append(make("span","p6-chip",permission));
         if(module.badge)meta.append(make("span","p6-chip on","Badge: "+module.badge));
         body.append(description,meta);
         if((module.manifest?.permissions||[]).includes("memory")){const danger=make("label","module-memory-grant"),box=document.createElement("input"),copy=make("span","","Разрешить модулю доступ к памяти браузера — небезопасно, включайте только для доверенных модулей");box.type="checkbox";box.checked=!!module.grantMemory;box.onchange=async()=>{const wanted=box.checked;box.disabled=true;try{snapshot=await R.json({cmd:"moduleGrantMemory",id:module.id,grant:wanted});render(snapshot);}catch(error){box.checked=!wanted;R.toast(error.message);}finally{box.disabled=false;}};danger.append(box,copy);body.append(danger);}
         if(module.error)body.append(make("p","module-error",module.error));
-        const actions=make("div","module-actions"),toggle=make("button","button",module.enabled?"Выключить":"Включить"),remove=make("button","button danger","Удалить");toggle.type=remove.type="button";toggle.disabled=!module.valid||!module.compatible;toggle.onclick=()=>command({cmd:module.enabled?"moduleDisable":"moduleEnable",id:module.id},toggle);remove.onclick=async()=>{if(await R.confirm({title:"Удалить модуль?",text:`${module.name||module.id} будет перемещён в корзину.`,accept:"Удалить"}))command({cmd:"moduleDelete",id:module.id},remove);};actions.append(toggle,remove);body.append(actions);
+        const actions=make("footer","module-actions"),remove=make("button","quiet-button module-remove","Удалить");remove.type="button";remove.onclick=async()=>{if(await R.confirm({title:"Удалить модуль?",text:`${module.name||module.id} будет перемещён в корзину.`,accept:"Удалить"}))command({cmd:"moduleDelete",id:module.id},remove);};actions.append(remove);
         const specs=module.manifest?.settings||[];if(specs.length){const details=make("details","module-settings"),summary=make("summary","",`Настройки · ${specs.length}`);details.append(summary);for(const item of specs)details.append(settingControl(module,item));body.append(details);}
-        card.append(head,body);grid.append(card);
+        card.append(head,body,actions);grid.append(card);
       }
       $("moduleLog").textContent=data.logTail||"Лог пока пуст.";
     }

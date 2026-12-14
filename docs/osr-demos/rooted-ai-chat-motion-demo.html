@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROOTED — новые анимации ИИ-чата (демо)</title>
+<style>*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--font)}
+body{display:flex;flex-direction:column;gap:12px;padding:16px;min-height:100vh}
+h1.title{font-size:17px;font-weight:650;margin:0;letter-spacing:-.02em}
+.sub{font-size:12.5px;color:var(--muted);margin:3px 0 0;line-height:1.55;max-width:980px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.controls>button,.seg button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:9px;padding:7px 13px;cursor:pointer}
+.controls>button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex-wrap:wrap}
+.seg button{border:0;border-radius:0;background:transparent;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--raised);color:var(--text)}
+.controls label{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.spacer{flex:1}
+.win{position:relative;flex:1;min-height:560px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--page);box-shadow:0 20px 60px #0006;transform-origin:50% 50%}
+.tabs{height:38px;background:var(--chrome);display:flex;align-items:flex-end;gap:4px;padding:0 0 0 10px}
+.tab{height:30px;width:190px;border-radius:9px 9px 0 0;background:var(--page);display:flex;align-items:center;gap:8px;padding:0 12px;font-size:12px;color:var(--muted)}
+.tab i{width:14px;height:14px;border-radius:4px;background:var(--accent);opacity:.75}
+.tab.dim{background:transparent}
+.winctl{margin-left:auto;display:flex;align-self:stretch}
+.winctl button{width:46px;border:0;background:transparent;color:var(--muted);font-size:15px;cursor:pointer}
+.winctl button:hover{background:var(--raised);color:var(--text)}
+.winctl button.x:hover{background:#c42b1c;color:#fff}
+.toolbar{height:46px;background:var(--page);display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line)}
+.tb{width:32px;height:32px;border-radius:9px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s,transform .2s}
+.tb:hover,.tb.on{background:var(--raised);color:var(--text)}
+.tb svg{width:17px;height:17px}
+.tb.pulse{animation:tbpulse .42s cubic-bezier(.34,1.45,.64,1)}
+@keyframes tbpulse{0%{transform:scale(1)}40%{transform:scale(1.22)}100%{transform:scale(1)}}
+.omni{flex:1;height:34px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-size:12.5px;color:var(--muted);display:flex;align-items:center;padding:0 4px 0 12px;gap:6px}
+.omni span{flex:1}
+.omni .tb{width:28px;height:28px}
+.content{padding:90px 40px 40px;display:grid;place-items:center;color:var(--muted);font-size:13px}
+.ghost{width:min(620px,90%);display:grid;gap:12px}
+.ghost div{height:12px;border-radius:6px;background:var(--surface)}
+.ghost div:nth-child(1){width:42%;height:22px}.ghost div:nth-child(3){width:86%}.ghost div:nth-child(5){width:64%}
+#stage{position:absolute;left:0;top:0;pointer-events:none;z-index:50}
+.meter{font:12px ui-monospace,Consolas,monospace;color:var(--muted);display:flex;gap:16px;flex-wrap:wrap}
+.notes{font-size:12.5px;color:var(--muted);line-height:1.6;margin:0;max-width:1100px}
+.notes b{color:var(--text);font-weight:600}
+.notes table{border-collapse:collapse;margin:6px 0}
+.notes td,.notes th{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top}
+
+.pick{display:flex;flex-direction:column;gap:6px}
+.pick small{font-size:11.5px;color:var(--muted)}
+.seg button .star{color:var(--accent);margin-left:4px}
+</style>
+<style id="aicss">
+.ai,.ai *{box-sizing:border-box}
+.ai{position:absolute;z-index:40;display:flex;flex-direction:column;overflow:hidden;font:13px/1.5 var(--ai-font,var(--font));color:var(--ai-text);background:var(--ai-bg);border:1px solid var(--ai-line)}
+.ai[hidden]{display:none}
+.ai[data-shape=panel]{border-width:0 0 0 1px}
+.ai[data-shape=card]{border-radius:18px;box-shadow:0 18px 44px rgba(0,0,0,.4),0 2px 8px rgba(0,0,0,.2)}
+.ai[data-shape=full]{border-width:0}
+.ai-h{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--ai-line)}
+.orb{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff8,transparent 45%),conic-gradient(from 200deg,var(--ai-accent),var(--ai-accent2),var(--ai-accent));box-shadow:0 0 14px color-mix(in srgb,var(--ai-accent) 55%,transparent);flex:none}
+.ai-h b{font-weight:650;letter-spacing:-.01em}
+.chip{margin-left:auto;font-size:11.5px;padding:3px 9px;border-radius:999px;border:1px solid var(--ai-line);color:var(--ai-muted)}
+.ai-b{flex:1;min-height:0;padding:14px;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.u{align-self:flex-end;max-width:80%;background:var(--ai-bubble);padding:8px 12px;border-radius:14px 14px 4px 14px}
+.a p{margin:0 0 6px}.a ul{margin:0;padding-left:18px;color:var(--ai-text)}.a li{margin:2px 0}
+.steps{font-size:12px;color:var(--ai-muted);display:flex;gap:8px;align-items:center}
+.steps i{width:6px;height:6px;border-radius:50%;background:var(--ai-accent);display:inline-block}
+.ai-c{margin:0 12px 12px;border:1px solid var(--ai-line);border-radius:14px;padding:10px 10px 10px 14px;display:flex;align-items:center;gap:8px;background:var(--ai-input)}
+.ai-c span{flex:1;color:var(--ai-muted)}
+.send{width:30px;height:30px;border-radius:10px;background:var(--ai-accent);color:var(--ai-bg);display:grid;place-items:center;font-weight:800}
+.cols{flex:1;min-height:0;display:flex}
+.cols .side{width:200px;border-right:1px solid var(--ai-line);padding:12px;display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--ai-muted)}
+.cols .side div{padding:6px 8px;border-radius:8px}.cols .side div.on{background:var(--ai-bubble);color:var(--ai-text)}
+.cols .main{flex:1;display:flex;flex-direction:column;min-width:0}
+.cols .ctx{width:220px;border-left:1px solid var(--ai-line);padding:12px;font-size:12px;color:var(--ai-muted)}
+.cols .ctx b{display:block;color:var(--ai-text);margin-bottom:6px}
+.ai[data-view=base]{--ai-bg:var(--surface);--ai-text:var(--text);--ai-muted:var(--muted);--ai-line:var(--line);--ai-accent:var(--accent);--ai-accent2:#7fc8a9;--ai-bubble:var(--raised);--ai-input:var(--page)}
+.ai[data-view=paper]{--ai-bg:#f6f1e7;--ai-text:#2b2620;--ai-muted:#7b7266;--ai-line:#e2d8c6;--ai-accent:#c2703d;--ai-accent2:#e8b27a;--ai-bubble:#ece3d2;--ai-input:#fffaf0}
+.ai[data-view=graphite]{--ai-bg:#26282b;--ai-text:#e9eaec;--ai-muted:#9a9ea5;--ai-line:#393c41;--ai-accent:#c9ccd2;--ai-accent2:#7d828b;--ai-bubble:#33363b;--ai-input:#1f2124}
+.ai[data-view=neon]{--ai-bg:#0b0a14;--ai-text:#f2ecff;--ai-muted:#9a8fc2;--ai-line:#2c2650;--ai-accent:#ff3df2;--ai-accent2:#29f0ff;--ai-bubble:#1b1733;--ai-input:#100e1d}
+.ai[data-view=neon]{box-shadow:0 0 0 1px #ff3df255,0 0 32px #ff3df233,0 18px 44px rgba(0,0,0,.5)}
+.ai[data-view=journal]{--ai-bg:#fbf7ee;--ai-text:#1f1b16;--ai-muted:#857c6f;--ai-line:#e7dfcf;--ai-accent:#b0352f;--ai-accent2:#e07b5f;--ai-bubble:#f1eadb;--ai-input:#fffdf8;--ai-font:Georgia,"Times New Roman",serif}
+.ai[data-view=aurora]{--ai-bg:#0d1020;--ai-text:#eef1ff;--ai-muted:#a3a9c9;--ai-line:#262b4a;--ai-accent:#7cf5c8;--ai-accent2:#9a7bff;--ai-bubble:#1b2040;--ai-input:#11152a;background:radial-gradient(60% 50% at 20% 0%,#7cf5c833,transparent 70%),radial-gradient(50% 60% at 90% 10%,#9a7bff40,transparent 70%),#0d1020}
+.ai[data-view=cosmos]{--ai-bg:#05060c;--ai-text:#e8ecff;--ai-muted:#8d93b5;--ai-line:#1d2140;--ai-accent:#ffd36e;--ai-accent2:#6e8bff;--ai-bubble:#141833;--ai-input:#0a0c18;background:radial-gradient(1px 1px at 12% 20%,#fff,transparent),radial-gradient(1px 1px at 72% 34%,#fff,transparent),radial-gradient(1.5px 1.5px at 40% 70%,#fff,transparent),radial-gradient(1px 1px at 86% 82%,#fff,transparent),radial-gradient(1px 1px at 28% 88%,#fff,transparent),radial-gradient(70% 60% at 70% 0%,#6e8bff30,transparent 70%),#05060c}
+.ai[data-view=studio]{--ai-bg:#181a1f;--ai-text:#eceef2;--ai-muted:#9196a1;--ai-line:#2c2f37;--ai-accent:#8ab4ff;--ai-accent2:#b28aff;--ai-bubble:#242730;--ai-input:#131519}
+</style>
+</head><body>
+<div>
+  <h1 class="title">Новые анимации ИИ-чата — для всех 8 видов и всех форм окна</h1>
+  <p class="sub">Выберите вид чата (он задаёт форму окна: панель справа, плавающая карточка или вся область страницы) и анимацию. Кнопка <b>✦</b> в тулбаре или «Открыть/Закрыть». Каждая анимация сама подстраивается под форму окна: панель выезжает справа, карточка и большие виды — снизу, «Джинн» всегда тянется к кнопке ✦. Можно кликать посреди анимации.</p>
+</div>
+<div class="controls">
+  <button class="primary" id="tog">Открыть / закрыть</button>
+  <button id="loop">Цикл</button>
+  <span class="seg" id="speed"><button data-v="1" aria-pressed="true">1×</button><button data-v="0.5" aria-pressed="false">0,5×</button><button data-v="0.25" aria-pressed="false">0,25×</button></span>
+  <span class="spacer"></span>
+  <label><input type="checkbox" id="light"> Светлая тема браузера</label>
+</div>
+<div class="controls"><span class="seg" id="view"></span></div>
+<div class="controls"><span class="seg" id="mode"></span><span class="meter" id="hint"></span></div>
+<div class="win" id="win">
+  <div class="tabs"><div class="tab"><i></i>GitHub</div><div class="tab dim">Новая вкладка</div><div class="winctl"><button>–</button><button>□</button><button class="x">✕</button></div></div>
+  <div class="toolbar">
+    <button class="tb">ICON:back</button><button class="tb">ICON:fwd</button><button class="tb">ICON:reload</button>
+    <div class="omni"><span>github.com/smsana/rootedbrowser</span><button class="tb">ICON:shield</button></div>
+    <button class="tb">ICON:down</button><button class="tb" id="bAi" title="ИИ">ICON:spark</button><button class="tb">ICON:menu</button>
+  </div>
+  <div class="content"><div class="ghost"><div></div><div></div><div></div><div></div><div></div><div></div></div></div>
+  <div class="ai" id="ai" hidden></div>
+  <canvas id="stage"></canvas>
+</div>
+<div class="meter"><span id="state">закрыто</span><span id="fps">кадры: —</span></div>
+<div class="notes">
+<p><b>Как это ляжет в браузер.</b> ИИ-чат остаётся обычным окном (ввод, выделение, IME — всё нативно). На время анимации браузер берёт снимок чата и анимирует картинку в прозрачном layered-окне, в покое показывает живой чат — ровно как в этом демо (холст во время движения, настоящая HTML-панель в покое). Пока идёт анимация (~0,4–0,7 с), печатающийся ответ на картинке стоит; после подмены он догоняет.</p>
+<table><tr><th>Анимация</th><th>Было (id в Design API)</th><th>Что делает</th></tr>
+<tr><td>Шторка ★</td><td>по умолчанию</td><td>выезжает от края окна с «живой» волнистой кромкой, по кромке бежит свет акцента вида</td></tr>
+<tr><td>Джинн</td><td>macos</td><td>вытекает из кнопки ✦ по воронке и обратно, для любой формы окна</td></tr>
+<tr><td>Выезд</td><td>slide</td><td>быстрый выезд со шлейфом (размытие движения)</td></tr>
+<tr><td>Пружина</td><td>spring</td><td>физическая пружина: проскакивает и растягивается, возвращаясь</td></tr>
+<tr><td>Желе</td><td>elastic</td><td>передний край прогибается и колышется, как желе</td></tr>
+<tr><td>Глубина</td><td>softScale</td><td>приходит из глубины с поворотом в перспективе</td></tr>
+<tr><td>Дрейф</td><td>drift</td><td>подплывает по диагонали с лёгким поворотом</td></tr>
+<tr><td>Растворение</td><td>fade</td><td>проявляется сверху вниз мягкой волной</td></tr></table>
+<p>Старые id остаются, поэтому темы и настройки не ломаются. «Своя анимация» (keyframes) применяется к снимку: сдвиг/масштаб/поворот/прозрачность работают, а остальное — нет. «Анимации: нет» — мгновенно.</p>
+</div>
+<script>// ---- shared motion engine (snapshot + per-strip warp), used by both demos ----
+const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)), lerp=(a,b,t)=>a+(b-a)*t;
+function bez(x1,y1,x2,y2){
+  const bx=u=>((1-3*x2+3*x1)*u+(3*x2-6*x1))*u*u+3*x1*u, by=u=>((1-3*y2+3*y1)*u+(3*y2-6*y1))*u*u+3*y1*u,
+        dx=u=>3*(1-3*x2+3*x1)*u*u+2*(3*x2-6*x1)*u+3*x1;
+  return t=>{ if(t<=0)return 0; if(t>=1)return 1; let u=t;
+    for(let i=0;i<8;i++){const e=bx(u)-t,d=dx(u);if(Math.abs(e)<1e-6)return by(u);if(Math.abs(d)<1e-6)break;u-=e/d;}
+    let lo=0,hi=1;u=t;for(let i=0;i<40;i++){const x=bx(u);if(Math.abs(x-t)<1e-6)break;if(x<t)lo=u;else hi=u;u=(lo+hi)/2;}return by(u);};
+}
+const E={soft:bez(.2,.8,.2,1),out:bez(.16,1,.3,1),inout:bez(.65,0,.35,1),fade:bez(.4,0,.2,1),pop:bez(.34,1.45,.64,1)};
+const $=id=>document.getElementById(id);
+let SPEED=1;
+const DPR=()=>Math.min(3,window.devicePixelRatio||1);
+
+// Snapshot of a live DOM card -> canvas (SVG foreignObject). In ROOTED this
+// is the OSR frame (menu/downloads/shields/confirm) or a page capture (AI chat).
+async function snapshot(el,cssText,vars,pad=0){
+  const r=el.getBoundingClientRect(),cw=Math.max(1,Math.round(r.width)),ch=Math.max(1,Math.round(r.height)),w=cw+2*pad,h=ch+2*pad,d=DPR();
+  const clone=el.cloneNode(true);
+  clone.removeAttribute('id');
+  clone.style.cssText+=`;position:relative;left:0;top:0;right:auto;bottom:auto;margin:0;width:${cw}px;height:${ch}px;visibility:visible;transform:none;opacity:1`;
+  const xml=new XMLSerializer().serializeToString(clone);
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${w*d}" height="${h*d}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml" class="snaproot" style="${vars.replace(/"/g,"'")};padding:${pad}px;width:${w}px;height:${h}px;box-sizing:border-box"><style>${cssText.replace(/</g,'\\3c ')}</style>${xml}</div></foreignObject></svg>`;
+  const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+  try{await img.decode();}catch(e){return null;}
+  const c=document.createElement('canvas');c.width=w*d;c.height=h*d;c.getContext('2d').drawImage(img,0,0,w*d,h*d);
+  return {c,w,h,d,pad};
+}
+
+// One overlay canvas over the mock window: every running motion draws here.
+const Stage={
+  init(win,canvas){this.win=win;this.cv=canvas;this.ctx=canvas.getContext('2d');this.list=new Set();this.raf=0;this.frames=[];this.last=0;this.resize();addEventListener('resize',()=>this.resize());},
+  resize(){const r=this.win.getBoundingClientRect(),d=DPR();this.W=r.width;this.H=r.height;this.cv.width=Math.round(r.width*d);this.cv.height=Math.round(r.height*d);this.cv.style.width=r.width+'px';this.cv.style.height=r.height+'px';this.kick();},
+  rect(el){const a=this.win.getBoundingClientRect(),b=el.getBoundingClientRect();return {x:b.left-a.left,y:b.top-a.top,w:b.width,h:b.height};},
+  add(m){this.list.add(m);this.kick();},
+  kick(){if(!this.raf)this.raf=requestAnimationFrame(t=>this.tick(t));},
+  tick(now){
+    this.raf=0;if(this.last)this.frames.push(now-this.last);this.last=now;if(this.frames.length>120)this.frames.shift();
+    const ctx=this.ctx,d=DPR();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,this.cv.width,this.cv.height);ctx.setTransform(d,0,0,d,0,0);
+    for(const m of [...this.list]){m.step(now);if(m.moving()){ctx.save();m.draw(ctx);ctx.restore();}else this.list.delete(m);}
+    if(this.list.size)this.kick();else{this.last=0;this.report();}
+  },
+  report(){if(!this.frames.length)return;const a=this.frames.reduce((s,x)=>s+x,0)/this.frames.length,w=Math.max(...this.frames);const el=$('fps');if(el)el.textContent=`кадры: ${(1000/a).toFixed(0)} fps · худший ${w.toFixed(1)} мс`;this.frames=[];}
+};
+
+// A popup/panel motion: u = 0 (hidden) .. 1 (open). Effects are functions of
+// u only, so a reversal mid-way is continuous; the DOM card is shown only at
+// rest (the "swap": snapshot during motion, live window at rest).
+class Motion{
+  constructor(o){Object.assign(this,{pad:0,openMs:420,closeMs:340,u:0,target:0,snap:null,from:0,start:0,dur:1},o);}
+  moving(){return this.u!==this.target||this.hold;}
+  async open(){
+    if(this.target===1&&this.u===1)return;
+    this.onBeforeOpen?.();
+    const el=this.el;el.hidden=false;el.style.visibility='hidden';
+    this.R=this.padded(Stage.rect(el));this.A=this.anchor?Stage.rect(this.anchor):null;
+    this.hold=true;Stage.add(this);
+    const s=await snapshot(el,this.css(),this.vars(),this.pad);this.hold=false;
+    if(!s){el.style.visibility='';this.u=this.target=1;return;}
+    this.snap=s;this.R={...this.R,w:s.w,h:s.h};this.go(1);
+  }
+  async close(){
+    if(this.target===0&&this.u===0)return;
+    const el=this.el;this.onClosing?.();
+    if(this.u===1){const s=await snapshot(el,this.css(),this.vars(),this.pad);if(s)this.snap=s;}
+    this.R=this.padded(Stage.rect(el));if(this.snap){this.R.w=this.snap.w;this.R.h=this.snap.h;}this.A=this.anchor?Stage.rect(this.anchor):null;
+    el.style.visibility='hidden';this.go(0);
+  }
+  padded(r){const p=this.pad;return {x:r.x-p,y:r.y-p,w:r.w+2*p,h:r.h+2*p,inner:r};}
+  toggle(){return this.target===1?this.close():this.open();}
+  go(t){this.from=this.u;this.target=t;this.start=performance.now();this.dur=(t?this.openMs:this.closeMs)*Math.abs(t-this.u)||1;this.anchor?.classList.toggle('on',t===1);Stage.add(this);}
+  step(now){
+    if(this.hold||this.u===this.target)return;
+    const k=clamp((now-this.start)*SPEED/this.dur);this.u=lerp(this.from,this.target,k);
+    if(k>=1){this.u=this.target;if(this.u===1){this.el.style.visibility='';this.onOpened?.();}else{this.el.hidden=true;this.el.style.visibility='';this.onClosed?.();}}
+  }
+  draw(ctx){if(this.snap&&this.u>0&&this.u<1)this.effect(ctx,this.snap,this.R,this.u,this);}
+}
+
+// ---------- warp helpers ----------
+// rows: fn(v) -> [x0,x1] (stage px) for source row v (0..1), drawn at y.
+function rowStrip(ctx,S,y,hgt,x0,x1,v){const sy=Math.min(S.c.height-1,Math.floor(v*S.c.height));ctx.drawImage(S.c,0,sy,S.c.width,1,x0,y,x1-x0,hgt);}
+function colStrip(ctx,S,x,wid,y0,y1,v){const sx=Math.min(S.c.width-1,Math.floor(v*S.c.width));ctx.drawImage(S.c,sx,0,1,S.c.height,x,y0,wid,y1-y0);}
+function rrect(ctx,x,y,w,h,r){r=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function accent(){return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#b6e9c7';}
+function withAlpha(c,a){const m=c.match(/^#([0-9a-f]{6})$/i);if(!m)return c;const n=parseInt(m[1],16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`;}
+
+// macOS-style genie: the window pours out of (into) the anchor through a
+// curved funnel. Two phases: edges bend toward the anchor, then the image
+// slides along the funnel. Target is above the window (toolbar button).
+function genie(ctx,S,R,u,A){
+  const q=1-u,a=E.inout(clamp(q/.42)),b=E.inout(clamp((q-.18)/.82));
+  const tx=A.x+A.w/2,ty=A.y+A.h*.55,tw=Math.max(10,A.w*.55),D=Math.max(1,R.y+R.h-ty);
+  const top=lerp(R.y,ty,clamp(b*1.35)),bot=lerp(R.y+R.h,ty,b);if(bot-top<.4)return;
+  const step=1/S.d;ctx.globalAlpha=clamp(u*7);
+  for(let y=top;y<bot;y+=step){
+    const v=clamp((y-ty)/D),s=.5-.5*Math.cos(Math.PI*v);
+    const L=lerp(R.x,lerp(tx-tw/2,R.x,s),a),Rr=lerp(R.x+R.w,lerp(tx+tw/2,R.x+R.w,s),a);
+    rowStrip(ctx,S,y,step+.05,L,Rr,(y-top)/(bot-top));
+  }
+}
+</script>
+<script>
+(()=>{'use strict';
+const ICONS={back:'<path d="M15 18l-6-6 6-6"/>',fwd:'<path d="M9 18l6-6-6-6"/>',reload:'<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',shield:'<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/>',down:'<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>',spark:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',menu:'<path d="M4 7h16M4 12h16M4 17h16"/>'};
+document.querySelectorAll('.tb').forEach(b=>b.innerHTML=b.innerHTML.replace(/ICON:(\w+)/,(m,n)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`));
+const THEMES={dark:{'--bg':'#131916','--surface':'#1d2521','--raised':'#29332d','--text':'#edf1ec','--muted':'#a2ada5','--line':'#38433c','--accent':'#b6e9c7','--accent-ink':'#172d1f','--page':'#0f1411','--chrome':'#18201b','--font':'"Segoe UI",Inter,-apple-system,Arial,sans-serif'},
+ light:{'--bg':'#f3f5ef','--surface':'#fcfdf9','--raised':'#e8ede3','--text':'#213127','--muted':'#55655a','--line':'#cdd5c8','--accent':'#2c6841','--accent-ink':'#ffffff','--page':'#ffffff','--chrome':'#e9eee5','--font':'"Segoe UI",Inter,-apple-system,Arial,sans-serif'}};
+let theme='dark';const apply=()=>{for(const [k,v] of Object.entries(THEMES[theme]))document.documentElement.style.setProperty(k,v);};apply();
+const vars=()=>Object.entries(THEMES[theme]).map(([k,v])=>`${k}:${v}`).join(';')+';font-family:var(--font);color:var(--text)';
+const VIEWS=[['base','Базовый','panel','curtain'],['paper','Бумага','card','jelly'],['graphite','Графит','card','depth'],['neon','Неон','card','curtain'],['journal','Журнал','card','fade'],['aurora','Аврора','full','curtain'],['cosmos','Космос','full','genie'],['studio','Студия','full','depth']];
+const SHAPE={panel:'панель справа',card:'карточка справа снизу',full:'вся область страницы'};
+const MODES=[['curtain','Шторка',560,420],['genie','Джинн',580,460],['slide','Выезд',420,320],['spring','Пружина',760,520],['jelly','Желе',700,460],['depth','Глубина',480,340],['drift','Дрейф',540,380],['fade','Растворение',440,320]];
+let view='base',mode='curtain',picked=false;
+const ai=$('ai'),win=$('win');Stage.init(win,$('stage'));
+const chat=`<div class="u">Сравни OSR и обычные окна для анимаций</div><div class="steps"><i></i>Прочитал 3 страницы · 2 с</div><div class="a"><p>Коротко: OSR даёт попиксельную прозрачность и гладкие края, обычное окно — нативный ввод и меньше нагрузки.</p><ul><li>Маленькие попапы — OSR целиком.</li><li>Большие панели — снимок на время анимации.</li><li>Вкладки с сайтами — без изменений.</li></ul></div>`;
+function fill(){
+  const v=VIEWS.find(x=>x[0]===view),shape=v[2];ai.dataset.view=view;ai.dataset.shape=shape;
+  const head=`<div class="ai-h"><div class="orb"></div><b>ROOTED AI · ${v[1]}</b><span class="chip">Авто</span></div>`,comp=`<div class="ai-c"><span>Спросите что-нибудь…</span><div class="send">↑</div></div>`;
+  ai.innerHTML=view==='studio'?head+`<div class="cols"><div class="side"><div class="on">OSR и окна</div><div>План релиза 8.9.11</div><div>Кодеки H.264</div><div>Тема «Неон»</div></div><div class="main"><div class="ai-b">${chat}</div>${comp}</div><div class="ctx"><b>Контекст</b>github.com/smsana/rootedbrowser<br><br><b>Вкладки</b>3 страницы</div></div>`:head+`<div class="ai-b">${chat}</div>`+comp;
+  place();
+}
+function place(){
+  const W=Stage.W,H=Stage.H,top=84,shape=ai.dataset.shape;let r;
+  if(shape==='panel')r={x:W-400,y:top,w:400,h:H-top};else if(shape==='card'){const h=Math.min(540,H-top-32);r={x:W-380-16,y:H-h-16,w:380,h};}else r={x:0,y:top,w:W,h:H-top};
+  Object.assign(ai.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'});
+}
+// ---------- effects (functions of u only; origin follows the window shape) ----------
+const geo=m=>{const right=ai.dataset.shape==='panel',R=m.R;return right?{right,b0:R.x,ext:R.w,dist:Stage.W-R.x+30}:{right,b0:R.y,ext:R.h,dist:Stage.H-R.y+30};};
+const aiAccent=()=>getComputedStyle(ai).getPropertyValue('--ai-accent').trim()||accent();
+function strips(ctx,S,R,right,span,alpha){const step=1/S.d;
+  if(right){for(let y=0;y<R.h;y+=step){const v=y/R.h,[a0,a1]=span(v);if(alpha)ctx.globalAlpha=alpha(v);rowStrip(ctx,S,R.y+y,step+.05,a0,a1,v);}}
+  else{for(let x=0;x<R.w;x+=step){const v=x/R.w,[a0,a1]=span(v);if(alpha)ctx.globalAlpha=alpha(v);colStrip(ctx,S,R.x+x,step+.05,a0,a1,v);}}}
+function edge(ctx,R,right,lead,alpha){if(alpha<=.01)return;ctx.save();ctx.beginPath();for(let i=0;i<=60;i++){const v=i/60,a=lead(v);if(right)ctx.lineTo(a,R.y+v*R.h);else ctx.lineTo(R.x+v*R.w,a);}
+  const c=aiAccent();ctx.strokeStyle=c;ctx.lineWidth=2.2;ctx.shadowColor=c;ctx.shadowBlur=18;ctx.globalAlpha=alpha;ctx.stroke();ctx.restore();}
+const FX={
+  curtain(ctx,S,R,u,m){const g=geo(m),o=(1-E.soft(u))*g.dist,env=Math.sin(Math.PI*u),amp=(g.right?18:22)*env;
+    const w=v=>amp*Math.sin(2*Math.PI*v*1.3+u*7);const lead=v=>g.b0+o+w(v);
+    strips(ctx,S,R,g.right,v=>[lead(v),g.b0+g.ext+o+w(v)*.2]);edge(ctx,R,g.right,lead,env*.95);},
+  jelly(ctx,S,R,u,m){const g=geo(m),o=(1-E.out(u))*g.dist,B=(g.right?80:90)*Math.sin(Math.PI*1.5*u)*Math.pow(1-u,.6);
+    const lead=v=>g.b0+o+B*(1-(2*v-1)**2);strips(ctx,S,R,g.right,v=>[lead(v),g.b0+g.ext+o]);},
+  spring(ctx,S,R,u,m){const g=geo(m),s=1-Math.exp(-5.2*u)*Math.cos(9.4*u),o=(1-Math.min(1,s))*g.dist,st=Math.max(0,s-1)*g.ext*.32;
+    const sq=Math.max(0,s-1)*.5;strips(ctx,S,R,g.right,v=>{const k=st*(1-sq*(2*v-1)**2);return [g.b0+o-k,g.b0+g.ext+o];});},
+  slide(ctx,S,R,u,m){const g=geo(m),o=(1-E.soft(u))*g.dist,sp=Math.sin(Math.PI*u);
+    const at=(off,a)=>{ctx.globalAlpha=a;if(g.right)ctx.drawImage(S.c,R.x+off,R.y,R.w,R.h);else ctx.drawImage(S.c,R.x,R.y+off,R.w,R.h);};
+    for(let k=3;k>=1;k--)at(o+k*16*sp,.12*sp);at(o,1);},
+  depth(ctx,S,R,u,m){const g=geo(m),e=E.out(u),sc=lerp(.84,1,e),tilt=(1-e)*.16,step=1/S.d;ctx.globalAlpha=clamp(u*1.6);
+    if(g.right){const W=R.w*sc,x0=R.x+R.w-W-(1-e)*40;for(let x=0;x<W;x+=step){const v=x/W,h=R.h*sc*(1-tilt*(1-v));colStrip(ctx,S,x0+x,step+.05,R.y+R.h/2-h/2,R.y+R.h/2+h/2,v);}}
+    else{const H=R.h*sc,y0=R.y+R.h-H+(1-e)*40;for(let y=0;y<H;y+=step){const v=y/H,w=R.w*sc*(1-tilt*(1-v));rowStrip(ctx,S,y0+y,step+.05,R.x+R.w/2-w/2,R.x+R.w/2+w/2,v);}}},
+  drift(ctx,S,R,u,m){const g=geo(m),e=E.soft(u),dx=g.right?110:50,dy=g.right?-50:110,px=R.x+R.w,py=R.y+(g.right?0:R.h);
+    ctx.globalAlpha=clamp(u*1.4);ctx.translate((1-e)*dx,(1-e)*dy);ctx.translate(px,py);ctx.rotate((1-e)*(g.right?.08:-.05));ctx.scale(lerp(.94,1,e),lerp(.94,1,e));ctx.translate(-px,-py);ctx.drawImage(S.c,R.x,R.y,R.w,R.h);},
+  fade(ctx,S,R,u){const dy=(1-E.soft(u))*16,step=1/S.d;for(let y=0;y<R.h;y+=step){const v=y/R.h;ctx.globalAlpha=E.fade(clamp(u*1.6-v*.6));if(ctx.globalAlpha>0)rowStrip(ctx,S,R.y+y+dy,step+.05,R.x,R.x+R.w,v);}},
+  genie(ctx,S,R,u,m){genie(ctx,S,R,u,m.A);}
+};
+const M=new Motion({el:ai,anchor:$('bAi'),css:()=>$('aicss').textContent,vars,effect:(ctx,S,R,u,m)=>FX[mode](ctx,S,R,u,m),
+  onOpened:()=>$('state').textContent='открыто',onClosed:()=>{$('state').textContent='закрыто';}});
+function setMode(id){mode=id;const md=MODES.find(x=>x[0]===id);M.openMs=md[2];M.closeMs=md[3];M.pad=ai.dataset.shape==='card'?28:0;
+  [...$('mode').children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===id)));}
+function buildSegs(){
+  $('view').innerHTML=VIEWS.map(v=>`<button data-v="${v[0]}" aria-pressed="${v[0]===view}">${v[1]}</button>`).join('');
+  const rec=VIEWS.find(v=>v[0]===view)[3];
+  $('mode').innerHTML=MODES.map(m=>`<button data-v="${m[0]}" aria-pressed="${m[0]===mode}">${m[1]}${m[0]===rec?'<span class="star">★</span>':''}</button>`).join('');
+  $('hint').textContent='форма окна: '+SHAPE[VIEWS.find(v=>v[0]===view)[2]]+' · ★ — рекомендуем для этого вида';
+}
+async function setView(id){const was=M.target===1;if(was){await M.close();await new Promise(r=>{const t=()=>M.u===0?r():setTimeout(t,30);t();});}
+  view=id;fill();if(!picked)mode=VIEWS.find(v=>v[0]===id)[3];buildSegs();setMode(mode);if(was)M.open();}
+$('view').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v);});
+$('mode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;picked=true;setMode(b.dataset.v);});
+const tog=()=>{$('state').textContent=M.target===1?'закрывается…':'открывается…';M.toggle();};
+$('tog').onclick=tog;$('bAi').onclick=tog;
+let loop=null;$('loop').onclick=()=>{if(loop){clearInterval(loop);loop=null;$('loop').textContent='Цикл';return;}$('loop').textContent='Стоп';tog();loop=setInterval(tog,1700/SPEED);};
+$('speed').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;[...$('speed').children].forEach(x=>x.setAttribute('aria-pressed',String(x===b)));SPEED=+b.dataset.v;});
+$('light').onchange=e=>{theme=e.target.checked?'light':'dark';apply();};
+addEventListener('resize',place);addEventListener('keydown',e=>{if(e.key==='Escape'&&M.target===1)tog();});
+fill();buildSegs();setMode(mode);setTimeout(()=>tog(),500);
+})();
+</script>
+</body></html>

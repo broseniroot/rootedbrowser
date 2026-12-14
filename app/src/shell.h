@@ -6,10 +6,14 @@
 #include <memory>
 #include <list>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include <deque>
 #include "import_wizard.h"
+#include "session_osr.h"
+#include "osr_popup.h"
+#include "osr_ai.h"
 
 #include "include/cef_app.h"
 #include "include/base/cef_bind.h"
@@ -38,6 +42,28 @@ class RootedShell;
 // Windows display scaling clips the strip.
 inline constexpr int kToolbarH = 90;
 
+// 8.9.9.9: служебные окна (интерфейс, панели ИИ/загрузок/щитов, меню, оверлеи,
+// подсказки омнибокса) никогда не создают нативных окон-попапов. Ссылка
+// target=_blank / window.open из них: http(s) и rooted:// — вкладка ROOTED,
+// внешний протокол — обычный диалог, остальное блокируется. Всегда true.
+bool RootedRouteUiPopup(RootedShell* shell, CefRefPtr<CefBrowser> browser,
+                        CefRefPtr<CefFrame> frame, const std::string& url,
+                        CefLifeSpanHandler::WindowOpenDisposition disposition,
+                        bool user_gesture);
+// E3 (8.9.9.9): applies «Масштаб интерфейса» to a trusted UI browser.
+void RootedApplyUiZoom(CefRefPtr<CefBrowser> browser);
+
+#define ROOTED_UI_NO_NATIVE_POPUPS(SHELL)                                              \
+  bool OnBeforePopup(CefRefPtr<CefBrowser> popup_opener, CefRefPtr<CefFrame> popup_frame, \
+                     int, const CefString& popup_url, const CefString&,                \
+                     CefLifeSpanHandler::WindowOpenDisposition popup_disposition,       \
+                     bool popup_gesture, const CefPopupFeatures&, CefWindowInfo&,       \
+                     CefRefPtr<CefClient>&, CefBrowserSettings&,                        \
+                     CefRefPtr<CefDictionaryValue>&, bool*) override {                  \
+    return RootedRouteUiPopup(SHELL, popup_opener, popup_frame, popup_url.ToString(),   \
+                              popup_disposition, popup_gesture);                        \
+  }
+
 // ---------------------------------------------------------------------------
 // UIClient hosts the rooted://app chrome layer. Routes window.cefQuery()
 // commands (tabs/navigation) into RootedShell via the browser-side router.
@@ -54,6 +80,7 @@ class UIClient : public CefClient, public CefLifeSpanHandler, public CefLoadHand
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+  ROOTED_UI_NO_NATIVE_POPUPS(shell_)
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
@@ -253,9 +280,15 @@ class UiCommandHandler : public CefMessageRouterBrowserSide::Handler {
 // window that has more than one tab.
 class ConfirmClient : public CefClient, public CefLifeSpanHandler {
  public:
-  explicit ConfirmClient(RootedShell* shell) : shell_(shell) {}
+  // 8.9.10.13: osr != null -> off-screen confirm (osr_popup.cc).
+  explicit ConfirmClient(RootedShell* shell, CefRefPtr<RootedOsrSurface> osr = nullptr) : shell_(shell), osr_(osr) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefRenderHandler> GetRenderHandler() override { return osr_.get(); }
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return osr_.get(); }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return osr_.get(); }  // 8.9.10.16: renderer hang/crash -> osr.log
+  ROOTED_UI_NO_NATIVE_POPUPS(shell_)
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
@@ -267,6 +300,7 @@ class ConfirmClient : public CefClient, public CefLifeSpanHandler {
 
  private:
   RootedShell* shell_;
+  CefRefPtr<RootedOsrSurface> osr_;
 
   IMPLEMENT_REFCOUNTING(ConfirmClient);
   DISALLOW_COPY_AND_ASSIGN(ConfirmClient);
@@ -282,6 +316,7 @@ class ErrorOverlayClient : public CefClient, public CefLifeSpanHandler, public C
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
   CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
+  ROOTED_UI_NO_NATIVE_POPUPS(shell_)
   bool OnPreKeyEvent(CefRefPtr<CefBrowser>,const CefKeyEvent&,CefEventHandle,bool*) override;
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
@@ -299,9 +334,17 @@ class ErrorOverlayClient : public CefClient, public CefLifeSpanHandler, public C
 // whether to reopen tabs from the previous run.
 class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFocusHandler {
  public:
-  explicit SessionClient(RootedShell* shell) : shell_(shell) {}
+  // 8.9.10.12: osr != null -> windowless strip (render/display/context menu
+  // handled by RootedSessionOsr, a RootedOsrSurface); null -> the classic windowed strip.
+  explicit SessionClient(RootedShell* shell, CefRefPtr<RootedSessionOsr> osr = nullptr) : shell_(shell), osr_(osr) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefRenderHandler> GetRenderHandler() override { return osr_.get(); }
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
+  // 8.9.10.13: the shared OSR surface also drops the (windowless) context menu.
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return osr_.get(); }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return osr_.get(); }  // 8.9.10.16: renderer hang/crash -> osr.log
+  ROOTED_UI_NO_NATIVE_POPUPS(shell_)
   CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   bool OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) override {
     return source == FOCUS_SOURCE_NAVIGATION;
@@ -317,6 +360,7 @@ class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFoc
 
  private:
   RootedShell* shell_;
+  CefRefPtr<RootedSessionOsr> osr_;
 
   IMPLEMENT_REFCOUNTING(SessionClient);
   DISALLOW_COPY_AND_ASSIGN(SessionClient);
@@ -327,9 +371,15 @@ class SessionClient : public CefClient, public CefLifeSpanHandler, public CefFoc
 // opened from the ≡ button; the card sits top-right, backdrop closes it.
 class MenuClient : public CefClient, public CefLifeSpanHandler {
  public:
-  explicit MenuClient(RootedShell* shell) : shell_(shell) {}
+  // 8.9.10.13: osr != null -> off-screen menu (osr_popup.cc).
+  explicit MenuClient(RootedShell* shell, CefRefPtr<RootedOsrSurface> osr = nullptr) : shell_(shell), osr_(osr) {}
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
+  CefRefPtr<CefRenderHandler> GetRenderHandler() override { return osr_.get(); }
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return osr_.get(); }
+  CefRefPtr<CefContextMenuHandler> GetContextMenuHandler() override { return osr_.get(); }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return osr_.get(); }  // 8.9.10.16: renderer hang/crash -> osr.log
+  ROOTED_UI_NO_NATIVE_POPUPS(shell_)
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
@@ -341,6 +391,7 @@ class MenuClient : public CefClient, public CefLifeSpanHandler {
 
  private:
   RootedShell* shell_;
+  CefRefPtr<RootedOsrSurface> osr_;
 
   IMPLEMENT_REFCOUNTING(MenuClient);
   DISALLOW_COPY_AND_ASSIGN(MenuClient);
@@ -549,6 +600,13 @@ class RootedShell {
   // DPI-scaled rect of a centered card dialog (wCss x hCss in CSS px).
   CefRect CenteredRect(int w_css, int h_css) const;
   CefRect SessionRect() const;
+  // 8.9.10.12 OSR strip: window that currently hosts the strip (layered OSR
+  // child or the windowed browser HWND), its rect (strip + glow margins),
+  // and the end of the page-driven hide motion.
+  HWND SessionHwnd() const;
+  CefRect SessionOsrRect() const;
+  void FinishSessionHide(int serial);
+  bool SessionIsOsr() const { return session_osr_ != nullptr; }
   void NewPrivateWindow();  // same handoff, "private|" payload
   void NewWindow();  // spawns a second Rooted window via the WM_COPYDATA path
   void ShowDevTools(int inspectX=-1,int inspectY=-1);
@@ -582,6 +640,8 @@ class RootedShell {
   void OpenDownload(int id);
   void OnFavicon(int64_t id, std::string icon_url);
   void OnAudioState(int64_t id, bool audible);
+  // Embedded frame sound (cefQuery «frameAudio» from a non-main frame).
+  void OnFrameAudio(int64_t id, const std::string& frame_id, bool audible);
   void SaveSession();
   static std::vector<std::string> LoadSavedSession();
   static void SetSessionPath(std::wstring path);
@@ -599,6 +659,9 @@ class RootedShell {
 
   // Commands from content tabs (keyboard shortcuts):
   int64_t ActiveId() const { return active_id_; }
+  // OWNER-REQUESTS-8.9.10.6 §2 «Фон в области вкладок»: kind of the active tab —
+  // "rooted" | "error" | "pdf" | "viewSource" | "web" (by the committed URL).
+  std::string ActivePageKind() const;
   CefRefPtr<CefBrowser> ActiveBrowser();
   // Ф4: Shields needs the URL of the tab the panel is talking about.
   std::string ActiveTabUrl() const;
@@ -657,6 +720,8 @@ class RootedShell {
   void ToggleAI();
   void SetAIVisible(bool visible);
   void BeginAIMotion(bool show);
+  bool BeginAISnapshotMotion(bool show);  // 8.9.10.13 OSR-PLAN stage 3
+  std::string AiSnapKey() const;
   void TickAIMotion();
   void SendAIMotionState();
   static void FinishHideAI(RootedShell* s,int serial);
@@ -664,12 +729,22 @@ class RootedShell {
   // V6.7 — щиты открываются такой же дочерней панелью, как загрузки.
   void ToggleShields(); void HideShields();
   void ToolbarMotion(PanelKind kind,bool show);
+  // 8.9.10.4: native reveal of the downloads/shields popups (like the menu).
+  void TickToolbarMotion();
+  void ApplyToolbarClip(PanelKind kind);
   bool ShieldsVisible() const { return shields_visible_; }
   CefRect DownloadsRect() const;
   CefRect ShieldsRect() const;
   void AttachPanel(CefRefPtr<CefBrowser> browser, PanelKind kind);
   void ClosePanel(CefRefPtr<CefBrowser> browser, PanelKind kind);
   bool HandlePanelCommand(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefDictionaryValue>, CefRefPtr<CefMessageRouterBrowserSide::Callback>);
+  // 8.9.10.13 (OSR-PLAN §5.1): toolbar button rects reported by the chrome
+  // page with the toggle commands. 0 menu, 1 downloads, 2 shields, 3 AI, 4 close.
+  enum PopupAnchor { kAnchorMenu = 0, kAnchorDownloads, kAnchorShields, kAnchorAi, kAnchorClose, kAnchorCount };
+  void NotePopupAnchor(int which, CefRefPtr<CefDictionaryValue> d);
+  RECT PopupAnchorRect(int which, const CefRect& card) const;
+  rooted::osr::Effect PopupEffect(const char* scope, rooted::osr::Timing* timing) const;
+  void PlaceOsrPopup(CefRefPtr<RootedOsrPopup> popup, const CefRect& card, int which);
   bool IsAI(CefRefPtr<CefBrowser> b) const { return ai_browser_ && b->IsSame(ai_browser_); }
   void AiEvent(const std::string& s);
   // v8.9.3 — команда управления из Telegram. Доставляется панели ИИ; если панель
@@ -693,6 +768,33 @@ class RootedShell {
   CefRefPtr<CefBrowser> ai_browser_, downloads_browser_, shields_browser_;
   bool ai_ready_=false,downloads_ready_=false,shields_ready_=false;
   int toolbar_motion_serial_=0;
+  struct ToolbarAnim{double progress=0.0,from=0.0,to=0.0;ULONGLONG started=0;int duration=220;bool active=false;int clip[4]{-1,-1,-1,-1};};
+  ToolbarAnim toolbar_anim_[2];  // [0] downloads, [1] shields
+  // 8.9.10.13: off-screen popups (null = windowed path / kill switch).
+  CefRefPtr<RootedOsrPopup> menu_osr_, downloads_osr_, shields_osr_, overlay_osr_;
+  // 8.9.10.13 (OSR-PLAN stage 3): AI snapshot stage, its cache and the rest rect.
+  CefRefPtr<RootedAiStage> ai_stage_;
+  bool ai_snap_hold_ = false;  // live AI window kept hidden under the opening snapshot
+  rooted::osr::Image ai_snap_image_;
+  RECT ai_snap_rect_{0, 0, 0, 0};
+  std::string ai_snap_key_;
+  RECT ai_rest_rect_{0, 0, 0, 0};
+  int ai_rest_radius_ = 0;
+  bool ai_rest_valid_ = false;
+  // No cached snapshot (first open, size/theme/design changed): the chat is
+  // laid out at rest with an empty window region while DevTools takes its
+  // picture (osr_ai.h RootedAiDevToolsShot), then the open plays from it.
+  bool ai_priming_ = false, ai_prime_capturing_ = false;
+  int ai_prime_serial_ = 0, ai_prime_radius_ = 0;
+  RECT ai_prime_rect_{0, 0, 0, 0};
+  std::string ai_prime_key_, ai_prime_failed_key_;
+  void BeginAiPrime(const std::string& key);
+  void AiPrimeStep(int serial);
+  void AiPrimeCapture(int serial);
+  void AiPrimeDone(int serial, bool ok, rooted::osr::Image image);
+  void CancelAiPrime();
+  RECT popup_anchor_[kAnchorCount]{};
+  bool popup_anchor_set_[kAnchorCount]{};
   std::vector<std::string> pending_ai_events_;
   int ai_width_=410;
   int ai_motion_serial_=0,menu_motion_serial_=0;
@@ -701,7 +803,7 @@ class RootedShell {
   ULONGLONG ai_motion_started_=0;
   int ai_motion_duration_=560;
   std::string ai_motion_mode_="macos";
-  int ai_clip_width_=-1,ai_clip_height_=-1;
+  int ai_clip_width_=-1,ai_clip_height_=-1,ai_clip_radius_=0,ai_clip_full_h_=-1;  // cached AI window region (§10)
   bool ai_visible_=false, ai_creating_=false, downloads_visible_=false, downloads_creating_=false, shields_visible_=false, shields_creating_=false;
   static int g_aliveWindows;
   static int g_aliveBrowsers;
@@ -737,13 +839,16 @@ class RootedShell {
     bool loading = false;
     bool can_back = false;
     bool can_forward = false;
-    bool audible = false;
+    bool audible = false;          // page_audible || audible_frames
+    bool page_audible = false;     // main-frame media report
+    std::set<std::string> audible_frames;  // embedded frames with sound
     bool muted = false;
     uint64_t created_at = 0;  // GetTickCount64 at CreateBrowser time
   };
 
   using TabIt = std::list<Tab>::iterator;
   TabIt Find(int64_t id);
+  void UpdateTabAudible(TabIt it);
   // Design-aware chrome geometry. ToolbarH() is zero for vertical chrome;
   // ChromeRect() then occupies the configured left/right sidebar.
   int ToolbarH() const;
@@ -771,13 +876,17 @@ class RootedShell {
   // BUGS-r8954 DO-NOT: никакого региона/флага на session HWND (см. shell.cc).
   double session_motion_progress_=0.0,session_motion_from_=0.0,session_motion_to_=0.0;
   ULONGLONG session_motion_started_=0;
-  int session_motion_duration_=560;
+  int session_motion_duration_=220;
+  int session_clip_[4]{-1,-1,-1,-1};  // 8.9.10.6: reveal region cache
   int64_t session_placeholder_tab_id_=0;
+  CefRefPtr<RootedSessionOsr> session_osr_;  // 8.9.10.12, null = windowed strip
+  int session_hide_serial_=0;
   CefRefPtr<CefBrowser> menu_browser_;
   bool menu_visible_=false,menu_ready_=false,menu_motion_active_=false;
   double menu_motion_progress_=0.0,menu_motion_from_=0.0,menu_motion_to_=0.0;
   ULONGLONG menu_motion_started_=0;
-  int menu_motion_duration_=240;
+  int menu_motion_duration_=220;
+  int menu_clip_[4]{-1,-1,-1,-1};  // 8.9.10.5: reveal region cache (RootedRevealClip)
   // Parked (hidden) tab browsers. CEF 144 crashes when destroying browsers
   // mid-session, so closed tabs are parked and reused for new tabs instead.
   std::vector<CefRefPtr<CefBrowser>> browser_pool_;

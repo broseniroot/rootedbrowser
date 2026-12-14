@@ -7,3 +7,5 @@ void RootedOmniboxLayout(RootedShell*);
 void RootedOmniboxTick(RootedShell*);
 void RootedOmniboxShutdown(RootedShell*);
 void RootedOmniboxSettingsChanged(RootedShell*,const std::string& event);
+// «Фон в области вкладок»: active page kind for the suggestion card (sent only on change).
+void RootedOmniboxPageKind(RootedShell*,const std::string& kind);
