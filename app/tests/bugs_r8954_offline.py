@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline falling regression for docs/reports/BUGS-r8954-session-corners-2026-09-19.md.
+"""Offline falling regression for docs/archive/reports/BUGS-r8954-session-corners-2026-09-19.md.
 
 Owner rejected variant (a) (round window region at rest): a hard GDI region
 cuts renderer anti-aliasing on the 16px arc ("pixel corners", confirmed twice:

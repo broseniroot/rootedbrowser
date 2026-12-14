@@ -120,7 +120,7 @@
 - `build.py` без аргумента пишет прямо в `app/` (как шаг CMake), поэтому второй копии больше нет.
   Сгенерированные логотипы `app/ui/logo-*.png` теперь в гите (без них чистый клон был неполным и
   `generated_resources_offline.py` падал).
-- Ревизии — `docs/revisions/`, баг-репорты — `docs/reports/`, старые заметки — `docs/notes/`,
+- Ревизии — `docs/revisions/`, баг-репорты — `docs/archive/reports/`, старые заметки — `docs/notes/`,
   PowerShell-утилиты и исходные логотипы — `tools/windows/` (пути в скриптах относительно
   `$PSScriptRoot`). Добавлен корневой `README.md`.
 - `.gitignore`: `node_modules/`, `*.obj`, служебные папки, `app/generated/`.

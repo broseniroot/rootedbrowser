@@ -1,7 +1,9 @@
 // Executes extracted production desktop_services.cc feedback/poll/reply code.
 // Platform, transport, scheduling and CEF values are fakes; no Telegram traffic.
 #include <algorithm>
-#include <codecvt>
+#include <climits>
+#include <clocale>
+#include <cuchar>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
@@ -9,7 +11,6 @@
 #include <deque>
 #include <functional>
 #include <iostream>
-#include <locale>
 #include <map>
 #include <memory>
 #include <regex>
@@ -25,9 +26,31 @@ struct CefString:std::string {
  using std::string::string;
  CefString()=default;
  CefString(const std::string& s):std::string(s){}
- CefString(const std::wstring& s):std::string(std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>>{}.to_bytes(s)){}
+ CefString(const std::wstring& s) {
+  std::mbstate_t state{};
+  char bytes[MB_LEN_MAX];
+  for (wchar_t ch : s) {
+   const auto n = std::c16rtomb(bytes, static_cast<char16_t>(ch), &state);
+   if (n == std::size_t(-1)) throw std::range_error("invalid wide character");
+   append(bytes, n);
+  }
+  if (!std::mbsinit(&state)) throw std::range_error("incomplete surrogate pair");
+ }
  std::string ToString()const{return *this;}
- std::wstring ToWString()const{return std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>>{}.from_bytes(*this);}
+ std::wstring ToWString() const {
+  std::mbstate_t state{};
+  std::wstring result;
+  // Windows uses UTF-16 even when the test host has 32-bit wchar_t.
+  // A pending low surrogate consumes no additional input.
+  for (std::size_t i = 0; i < size() || !std::mbsinit(&state);) {
+   char16_t ch{};
+   const auto n = std::mbrtoc16(&ch, data() + i, size() - i, &state);
+   if (n == std::size_t(-1) || n == std::size_t(-2)) throw std::range_error("invalid UTF-8");
+   result.push_back(ch);
+   if (n != std::size_t(-3)) i += n ? n : 1;
+  }
+  return result;
+ }
 };
 enum {VTYPE_INVALID,VTYPE_INT,VTYPE_DOUBLE,VTYPE_STRING,VTYPE_BOOL,VTYPE_DICTIONARY,VTYPE_LIST};
 struct CefDictionaryValue;
@@ -130,7 +153,15 @@ void setup(){
  notificationRun=std::make_shared<RootedHttpRun>();telegramRun=std::make_shared<RootedHttpRun>();feedbackWaits.clear();feedbackGeneration=0;feedbackSerial=0;feedbackPolling=false;feedbackScheduled=false;feedbackOffset=0;feedbackLimit=10;feedbackHandledAhead.clear();feedbackEarlyPlainAnswers.clear();telegramReplies.clear();telegramSending=false;feedbackOversizedWarned=false;controlWindows={1};controlFailures=0;controlAcceptSince=std::time(nullptr)-1;
  config=CefDictionaryValue::Create();auto t=CefDictionaryValue::Create();t->SetString("target","123");t->SetString("token","123:fixture_not_a_real_token");t->SetBool("enabled",true);t->SetBool("feedback",true);t->SetBool("control",true);config->SetDictionary("telegram",t);
 }
-int main(){int passed=0,failed=0;auto test=[&](const char* name,const std::function<void()>& run){try{setup();run();++passed;std::cout<<"PASS "<<name<<'\n';}catch(const std::exception& e){++failed;std::cout<<"FAIL "<<name<<": "<<e.what()<<'\n';}};
+int main(){
+ // Only the mock CEF strings use the process locale. Exercise the same
+ // UTF-8 conversion on Linux even when CI starts with LC_ALL=C.
+ if (!std::setlocale(LC_CTYPE,"C.UTF-8") && !std::setlocale(LC_CTYPE,".UTF-8"))
+  throw std::runtime_error("UTF-8 locale required");
+ constexpr char utf8[] = "Ответ\0OK🔑";
+ const CefString sample(std::string(utf8, sizeof(utf8) - 1));
+ if (CefString(sample.ToWString()) != sample) throw std::runtime_error("UTF-8 round trip failed");
+ int passed=0,failed=0;auto test=[&](const char* name,const std::function<void()>& run){try{setup();run();++passed;std::cout<<"PASS "<<name<<'\n';}catch(const std::exception& e){++failed;std::cout<<"FAIL "<<name<<": "<<e.what()<<'\n';}};
  test("early Reply retains offset but stop/status run once",[]{wait();auto a=message(10,"Two",500);poll({a,message(11,"/stop"),message(12,"/status")});check(feedbackOffset==10);check(commands==std::vector<std::string>({"/stop","/status"}));poll({a,message(11,"/stop"),message(12,"/status")});check(commands.size()==2);AskSent(1,"q",0,1,500);poll({a,message(11,"/stop"),message(12,"/status")});check(feedbackOffset==13);check(count("aiTelegramAnswer")==1);});
  test("early plain answer cannot become command after cancel",[]{wait();auto a=message(10,"do something");poll({a});check(feedbackOffset==10);RootedCancelFeedback(1);poll({a});check(feedbackOffset==11);check(commands.empty());check(count("aiTelegramAnswer")==0);});
  test("early answer cannot target re-registered identical ID",[]{wait();auto a=message(10,"Two");poll({a});wait(600,2);poll({a});check(feedbackWaits.size()==1);check(commands.empty());check(count("aiTelegramAnswer")==0);});

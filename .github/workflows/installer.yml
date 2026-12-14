@@ -1,6 +1,5 @@
 # GitHub Actions: full offline installer (docs/INSTALLER-PLAN.md §11).
-# COPY of .github/workflows/installer.yml. All logic is in tools/ci/installer-ci.ps1,
-# so fixes do not need edits here (the automation token cannot write workflows).
+# Build and test steps live in tools/ci/installer-ci.ps1.
 name: installer
 
 on:

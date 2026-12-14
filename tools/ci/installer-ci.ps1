@@ -1,6 +1,5 @@
 # Steps of the installer CI (.github/workflows/installer.yml).
-# The workflow only wires caches/artifacts and calls this script, so the logic can
-# be fixed without touching .github/workflows/ (the automation token cannot).
+# The workflow wires the caches and artifacts and calls this script.
 #   pwsh tools/ci/installer-ci.ps1 -Step offline|cef|inno|build|installer|stubtests|smoke
 param([Parameter(Mandatory)][ValidateSet("offline", "cef", "inno", "build", "installer", "stubtests", "smoke")][string]$Step)
 $ErrorActionPreference = "Stop"

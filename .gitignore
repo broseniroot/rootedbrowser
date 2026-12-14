@@ -51,3 +51,14 @@ app/ui/*.woff2
 app/ui/bg-*.webm
 # Локальные результаты run_revision_checks.py и вспомогательных тестов
 /app/verification/
+# Reviewed README screenshots from the local preview
+!docs/images/*.png
+# Local build products and temporary archives
+*.bak
+*.tmp
+*.pdb
+*.ilk
+*.py[co]
+/reports/screenshots.rar
+/app/tests/test-results/
+/app/tests/playwright-report/

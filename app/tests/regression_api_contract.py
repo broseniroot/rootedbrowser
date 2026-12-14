@@ -249,6 +249,7 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(archive.read(name), source.read_bytes(), name)
         with zipfile.ZipFile(ROOT/"ui/rooted-design-docs.zip") as archive:
             self.assertIsNone(archive.testzip())
+            self.assertIn("MODULE-API.md", archive.namelist())
             for name in archive.namelist():
                 if not name.endswith("/"):
                     self.assertEqual(archive.read(name), (ROOT/"docs"/name).read_bytes(), name)

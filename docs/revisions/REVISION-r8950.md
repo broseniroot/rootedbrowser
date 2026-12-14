@@ -6,7 +6,7 @@ API revision: `api-71ba460da7cd210d7662` (26 permissions, 109 methods, 21 help t
 но только settings-Layout часть (§0 из r8949), которая не входит в `CODE`-доказательства
 контракта — ревизия не сдвинулась.
 
-Основание: `docs/reports/BUGS-r8949-settings-design-2026-09-18.md` — живая проверка r8949
+Основание: `docs/archive/reports/BUGS-r8949-settings-design-2026-09-18.md` — живая проверка r8949
 владельцем (Windows, MSVC). Приоритет из репорта: §2 scrollspy, §1 Design, §3 анимации.
 
 ## 1. Наложения контролов Design-страницы (§1)

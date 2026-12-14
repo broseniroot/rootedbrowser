@@ -6,7 +6,7 @@ API revision: `api-5eaf093ca076053dc6b4` (26 permissions, 109 methods, 21 help t
 артефактах сменились только строки revision (предсуществующий дрейф `api/` —
 билд его легализовал, содержательного diff нет).
 
-Основание: `docs/reports/BUGS-r8953-owner-2026-09-18.md` (коммит 8374868).
+Основание: `docs/archive/reports/BUGS-r8953-owner-2026-09-18.md` (коммит 8374868).
 Не тронуто/не сломано из подтверждённого списка: access-чип «Full access»
 (`!important`-цепочка), sticky-подсайдбар, scrollspy, наложения Design,
 фильтр истории по датам (тесты `flash_chips_r8952`, `history_filter` зелёные).

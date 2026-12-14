@@ -239,10 +239,9 @@ class Tests(unittest.TestCase):
             snake = re.sub(r"(?<!^)([A-Z])", r"_\1", t).lower()
             self.assertIn(f"t_{snake}()", sh)
 
-    def test_ci_workflow_template(self):
-        # The template is moved to .github/workflows/ to enable it; check whichever exists.
+    def test_ci_workflow(self):
         live = REPO / ".github" / "workflows" / "installer.yml"
-        yml = (live if live.is_file() else REPO / "tools" / "ci" / "installer.yml").read_text(encoding="utf-8")
+        yml = live.read_text(encoding="utf-8")
         # Steps live in tools/ci/installer-ci.ps1 (the workflow only calls it).
         yml += (REPO / "tools" / "ci" / "installer-ci.ps1").read_text(encoding="utf-8")
         cmake = (REPO / "app" / "CMakeLists.txt").read_text(encoding="utf-8")

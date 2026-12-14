@@ -6,7 +6,7 @@ API revision: `api-f4901605745a50b3f567` (26 permissions, 109 methods, 21 help t
 `ui-source/api_contract.py` включает в хеш digest `ui-source/build.py` (список `CODE`),
 а эта ревизия правит его (фильтр истории). Содержательный diff — только строка revision.
 
-Основание: `docs/reports/BUGS-r8952-flash-chips-2026-09-18.md` + два допа владельца
+Основание: `docs/archive/reports/BUGS-r8952-flash-chips-2026-09-18.md` + два допа владельца
 (крестик поиска, фильтр истории по дате/времени).
 
 ## 1. Мигание темы (§1) — найден и закрыт зазор в нативе

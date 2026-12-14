@@ -286,7 +286,7 @@ with zipfile.ZipFile(UI/'phase6-docs.zip','w',zipfile.ZIP_DEFLATED) as archive:
  for source in sorted((WORK.parent/'examples'/'modules').rglob('*')):
   if source.is_file() and '__pycache__' not in source.parts:archive.write(source,'examples/modules/'+source.relative_to(WORK.parent/'examples'/'modules').as_posix())
 with zipfile.ZipFile(UI/'rooted-design-docs.zip','w',zipfile.ZIP_DEFLATED) as archive:
- for source,name in [(docs/'ROOTED-DESIGN-API.md','ROOTED-DESIGN-API.md'),(docs/'rooted-design-theme.schema.json','rooted-design-theme.schema.json')]:archive.write(source,name)
+ for source,name in [(docs/'ROOTED-DESIGN-API.md','ROOTED-DESIGN-API.md'),(docs/'MODULE-API.md','MODULE-API.md'),(docs/'rooted-design-theme.schema.json','rooted-design-theme.schema.json')]:archive.write(source,name)
  for source in sorted((docs/'examples').iterdir()):
   if source.is_file():archive.write(source,'examples/'+source.name)
 shutil.copy(WORK/'vendor'/'markdown-it.min.js',UI/'markdown-it.min.js')

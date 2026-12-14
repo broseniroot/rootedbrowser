@@ -6,7 +6,7 @@ API revision: `api-f9443d287e33a7bba0bc` (26 permissions, 109 methods, 21 help t
 `ui-source/api_contract.py` включает в хеш digest `ui-source/build.py` (список `CODE`),
 а эта ревизия правит его (§2 — переименование). Содержательный diff — только строка revision.
 
-Основание: `docs/reports/BUGS-r8951-search-danger-2026-09-18.md` — живая проверка r8951.
+Основание: `docs/archive/reports/BUGS-r8951-search-danger-2026-09-18.md` — живая проверка r8951.
 
 ## 1. Поиск прятал секцию сброса целиком (§1)
 

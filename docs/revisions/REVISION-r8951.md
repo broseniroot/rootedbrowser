@@ -4,7 +4,7 @@ API revision: `api-71ba460da7cd210d7662` (26 permissions, 109 methods, 21 help t
 Предыдущая ревизия документа: `REVISION-r8950.md` (та же API-ревизия).
 Контракт не менялся.
 
-Основание: `docs/reports/BUGS-r8950-subnav-sticky-2026-09-18.md` — под-сайдбар настроек
+Основание: `docs/archive/reports/BUGS-r8950-subnav-sticky-2026-09-18.md` — под-сайдбар настроек
 уезжал со страницей вместо того, чтобы липнуть.
 
 ## Причина

@@ -78,7 +78,7 @@ namespace {
 // round-регион в любом состоянии (показ, покой, после анимации). Окно всегда
 // прямоугольное; с r8955 это док-панель на всю ширину под тулбаром, у которой
 // нет скруглений вовсе (см. SessionRect). Отдельной sync-функции для session
-// нет — см. DO-NOT в docs/reports/BUGS-r8954-session-corners-2026-09-19.md.
+// нет — см. DO-NOT в docs/archive/reports/BUGS-r8954-session-corners-2026-09-19.md.
 
 // Closing a browser that was created moments ago crashes CEF internals
 // (observers_ CHECK while still initializing). Fresh closes are deferred

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline regression suite for docs/reports/BUGS-r8953-owner-2026-09-18.md.
+"""Offline regression suite for docs/archive/reports/BUGS-r8953-owner-2026-09-18.md.
 
 Covers all four sections of the owner bug report against r8953, plus the
 explicit do-not-break list. C++ changes are verified by source contract;
@@ -137,7 +137,7 @@ check(
 
 # ------------------------------------------------------- §3 session sheet
 # NOTE: variant (a) (region-at-rest) was REJECTED by the owner in
-# docs/reports/BUGS-r8954-session-corners-2026-09-19.md (hard pixel arc, confirmed
+# docs/archive/reports/BUGS-r8954-session-corners-2026-09-19.md (hard pixel arc, confirmed
 # twice). The checks below assert the SUPERSEDING state: rectangular window,
 # no region in any state; geometry lives in CSS. The strict falling invariant
 # lives in tests/bugs_r8954_offline.py.
