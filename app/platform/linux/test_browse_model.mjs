@@ -279,6 +279,23 @@ for (const tab of ["history","bookmarks"]) {
     assert.equal(action()["aria-pressed"],"true");
   }
   assert.equal(q.value,"Fixture");
+  const clear=$("clearbtn");
+  assert.equal(clear.hidden,tab!=="history");
+  if(tab==="history"){
+    const review=deferred();
+    let prompts=0,toasts=0;
+    R.toast=()=>++toasts;
+    R.confirm=()=>{++prompts;return review.promise;};
+    const first=clear.onclick(), repeated=clear.onclick();
+    await tick();
+    assert.equal(prompts,1);assert.deepEqual(changes,[]);
+    review.resolve(false);await Promise.all([first,repeated]);
+    assert.deepEqual(changes,[]);assert.equal(toasts,0);
+    R.confirm=()=>{++prompts;return true;};
+    await clear.onclick();
+    assert.equal(prompts,2);assert.equal(toasts,1);
+    assert.deepEqual(changes,[{cmd:"historyClear"}]);
+  }
 }
 {
   const startPage=script("newtab.html");
@@ -1029,6 +1046,10 @@ const makeSession = privateWindow => ({
     for (const peer of this.peers) peer({type:"settingsChanged",...this.data});
   }
 });
+const commonSource = script("common.js");
+const confirmFrom = commonSource.indexOf("  function confirm({ title, text, accept =");
+const confirmTo = commonSource.indexOf("  function date(ts) {",confirmFrom);
+assert.ok(confirmFrom>0 && confirmTo>confirmFrom);
 async function settingsView(session) {
   const html = script("settings.html");
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
@@ -1046,7 +1067,29 @@ async function settingsView(session) {
   };
   const document = {
     documentElement:{dataset:{rootedBrowse:"1",locale:"en-US"},lang:"en-US"},
-    body:{dataset:{rootedSettings:"1",page:"settings"}},
+    ...handlers(), hidden:false, body:{dataset:{rootedSettings:"1",page:"settings"},appendChild(){}},
+    querySelector:selector=>selector.startsWith("dialog") && session.dialog?.open ? session.dialog : null,
+    createElement(tag) {
+      const node = {...handlers(),tag,children:[],isConnected:true,open:false,
+        append(...nodes){this.children.push(...nodes);},setAttribute(k,v){this[k]=v;},
+        showModal(){this.open=true;session.dialog=this;},
+        querySelectorAll(selector) {
+          assert.equal(selector,".dialog-actions button");
+          return this.children[2].children;
+        },
+        classList:{contains:value=>node.className.split(" ").includes(value)},
+        close(){this.open=false;},
+        remove(){this.isConnected=false;for(const child of this.children)child.remove();},
+        focus(){document.activeElement=this;},
+        click(isTrusted=false){
+          if (this.disabled || !this.isConnected) return;
+          let blocked=false;
+          this.dispatchEvent({type:"click",isTrusted,preventDefault(){},stopImmediatePropagation(){blocked=true;}});
+          if(!blocked)this.onclick?.();
+        }
+      };
+      return node;
+    },
     getElementById:id => fields[id] || null, querySelectorAll:() => []
   };
   document.activeElement = document.body;
@@ -1068,6 +1111,7 @@ async function settingsView(session) {
     async json(message) {
       const {cmd, k, v} = message;
       if (cmd === "settingsData") return {...session.data};
+      if (session.library && cmd !== "setSetting") return session.library({...message});
       assert.equal(cmd, "setSetting");
       session.requests.push([k, v]);
       if (session.reject) throw new Error("fixture denied");
@@ -1077,6 +1121,8 @@ async function settingsView(session) {
     }
   };
   const env = vm.createContext({...handlers(), document, RootedUI:transport, cefQuery(){},
+    setTimeout(fn,ms){assert.equal(ms,60000);session.timer=fn;return 1;},
+    clearTimeout(){session.timer=null;},
     CustomEvent:class {constructor(type, options){this.type=type;this.detail=options.detail;}},
     MutationObserver:class {
       constructor(fn){this.fn=fn;}
@@ -1085,7 +1131,10 @@ async function settingsView(session) {
   env.window = env;
   session.peers.push(detail => env.dispatchEvent({type:"rooted-native", detail}));
   for (const source of scripts) vm.runInContext(source, env);
+  vm.runInContext("(()=>{let dialogOpen=false;" + commonSource.slice(confirmFrom,confirmTo) +
+                  "RootedUI.confirm=confirm;})();",env);
   vm.runInContext(files["browse.js"], env);
+  session.event = event => env.dispatchEvent(event);
   await tick();
   assert.equal(document.activeElement, fields.uiLocale);
   return {...fields, document, change:async (name, value) => {
@@ -1096,6 +1145,95 @@ async function settingsView(session) {
     await tick();
   }};
 }
+// Use the generated common.js dialog above, including its focus and cancel
+// handlers. Only the DOM widgets, timers and asynchronous IPC are doubles.
+for (const lang of ["en-US","ru-RU"]) for (const scope of ["ordinary","temporary","private"]) {
+  const session = makeSession(scope==="private"), sent=[], pending=[];
+  Object.assign(session.data,{locale:lang,localProfile:scope==="ordinary"});
+  session.library = message => {
+    sent.push(message);
+    if (message.cmd==="bookmarksClearCancel") return {};
+    const reply=deferred();
+    pending.push(reply);
+    return reply.promise;
+  };
+  const answer=async value=>{pending.shift().resolve(value);await tick();};
+  const ui = await settingsView(session);
+  const {clearHistory:history,clearBookmarks:marks,browserDataHint:hint,browserDataStatus:status}=ui;
+  assert.ok(!ui.browserDataControls.hidden && !marks.disabled && !history.disabled);
+  assert.ok(hint.textContent.includes(lang==="ru-RU"?"История откроется":"History opens"));
+  const trusted={isTrusted:true};
+  for (const button of [history,marks]) {
+    await button.onclick({isTrusted:false});
+    await button.onclick({...trusted,repeat:true});
+    ui.document.hidden=true;await button.onclick(trusted);ui.document.hidden=false;
+  }
+  assert.equal(sent.length,0);
+  history.onclick(trusted);history.onclick(trusted);
+  assert.deepEqual(sent,[{cmd:"navigate",url:"rooted://history"}]);
+  await answer({});
+  marks.onclick(trusted);await answer({count:0});
+  assert.ok(!session.dialog && !status.hidden);
+  for(const response of [{count:201,ticket:1},{count:2,ticket:0},{count:2,ticket:1,rows:[]}]){
+    marks.onclick(trusted);await answer(response);
+    assert.ok(!session.dialog && !status.hidden);
+  }
+  let ticket=10;
+  const invalidate = id=>session.event({type:"rooted-native",detail:{type:"bookmarkClearExpired",ticket:id}});
+  marks.onclick(trusted);invalidate(ticket);
+  await answer({count:3,ticket});
+  assert.deepEqual(sent.at(-1),{cmd:"bookmarksClearCancel",ticket});
+  assert.ok(!session.dialog);
+  for (const action of ["early","cancel","escape","timeout","expired","hidden","accept"]) {
+    const prior = sent.length;
+    ++ticket;
+    const completed=marks.onclick(trusted);
+    marks.onclick(trusted);
+    assert.deepEqual(sent.slice(prior),[{cmd:"bookmarksClearPreview"}]);
+    await answer({count:3,ticket});
+    assert.deepEqual(sent.at(-1),{cmd:"bookmarksClearShown",ticket});
+    const dialog=session.dialog,[no,yes]=dialog.children[2].children;
+    assert.ok(dialog.open && no.autofocus && ui.document.activeElement===no && yes.disabled);
+    assert.ok(dialog.children[1].textContent.includes("3"));
+    assert.equal(no.textContent,lang==="ru-RU"?"Отмена":"Cancel");
+    yes.click(true);assert.ok(dialog.open);
+    if(action==="early")no.click(true);
+    await answer({});
+    if(action!=="early"){
+      assert.ok(!yes.disabled && dialog.open);
+      yes.click(false);
+      invalidate(ticket-1);
+      assert.ok(dialog.open);
+      for(const key of ["Enter"," "]){
+        let blocked=false;
+        session.event({type:"keydown",repeat:true,key,preventDefault(){blocked=true;},stopImmediatePropagation(){}});
+        assert.ok(blocked);
+      }
+      if(action==="cancel")no.click(true);
+      if(action==="escape")dialog.dispatchEvent({type:"cancel",preventDefault(){}});
+      if(action==="timeout")session.timer();
+      if(action==="expired")invalidate(ticket);
+      if(action==="hidden"){
+        ui.document.hidden=true;
+        ui.document.dispatchEvent({type:"visibilitychange"});
+        ui.document.hidden=false;
+      }
+      if(action==="accept"){
+        yes.click(true);yes.click(true);await tick();
+        assert.deepEqual(sent.at(-1),{cmd:"bookmarksClearConfirm",ticket});
+        await answer({removed:3});
+        assert.ok(!status.hidden && status.textContent.endsWith("(3)"));
+      }
+    }
+    await completed;
+    assert.ok(!dialog.open && !session.timer && !pending.length);
+    assert.deepEqual(sent.slice(prior+2),[
+      {cmd:action==="accept"?"bookmarksClearConfirm":"bookmarksClearCancel",ticket}]);
+  }
+  assert.equal(sent.filter(x=>x.cmd==="bookmarksClearConfirm").length,1);
+  assert.ok(!sent.some(x=>x.cmd==="historyClear" || x.cmd==="bookmarksList"));
+}
+console.log("PASS shared data controls: EN/RU in three scopes, cancel first, 60 s, stale requests and one approval");
 {
   const ordinary = makeSession(false), isolated = makeSession(true);
   const a = await settingsView(ordinary), b = await settingsView(ordinary);

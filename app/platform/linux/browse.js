@@ -663,6 +663,111 @@
         event.stopImmediatePropagation();
       }
     }, true);
+    const controls = byId("browserDataControls"), dataHint = byId("browserDataHint");
+    const history = byId("clearHistory"), bookmarks = byId("clearBookmarks");
+    const dataStatus = byId("browserDataStatus");
+    let clearing, collection;
+    const message = text => {
+      dataStatus.textContent = text;
+      dataStatus.hidden = !text;
+    };
+    const blocked = (event, button) => !event.isTrusted || event.repeat || button.disabled ||
+      document.hidden || controls.hidden || !!clearing;
+    history.onclick = async event => {
+      if (blocked(event, history)) return;
+      // The existing History page, not Settings, owns this confirmation.
+      history.disabled = true;
+      message("");
+      try { await R.json({cmd:"navigate",url:"rooted://history"}); }
+      catch { message(tr("Couldn’t open History.", "Не удалось открыть историю.")); }
+      finally { history.disabled = false; }
+    };
+    function expire() {
+      if (!clearing || clearing.submitted) return;
+      clearing.invalid = true;
+      clearing.no?.click();  // only cancellation may be synthetic
+    }
+    bookmarks.onclick = async event => {
+      if (blocked(event, bookmarks) || document.querySelector("dialog[open]")) return;
+      const tx = clearing = {};
+      message("");
+      try {
+        const data = await R.json({cmd:"bookmarksClearPreview"});
+        if (!Number.isInteger(data?.count) || data.count < 0 || data.count > 200)
+          throw Error("count");
+        if (data.count === 0 && Object.keys(data).length === 1) {
+          message(tr("There are no bookmarks to remove.", "Нет закладок для удаления."));
+          return;
+        }
+        if (!data.count || !Number.isInteger(data.ticket) || data.ticket < 1 ||
+            data.ticket > 2147483647 || Object.keys(data).length !== 2) throw Error("receipt");
+        tx.ticket = data.ticket;
+        if (tx.invalid || tx.revoked === tx.ticket || document.hidden ||
+            document.querySelector("dialog[open]")) throw Error("expired");
+
+        // The common Windows dialog defaults to Cancel. Keep acceptance
+        // disabled until native code has acknowledged this exact presentation.
+        const t = key => window.RootedI18n.t(key);
+        const answer = R.confirm({
+          title:t("settings.deleteAllBookmarks"),
+          text:collection + " " + tr("Bookmarks: ", "Закладок: ") + data.count + ". " +
+               t("settings.allSavedBookmarksWillBePermanentlyDeleted"),
+          accept:t("settings.deleteAll")
+        });
+        const dialog = document.querySelector("dialog.ui-dialog[open]");
+        if (!dialog) throw Error("dialog");
+        const [no, yes] = dialog.querySelectorAll(".dialog-actions button");
+        tx.no = no;
+        if (!no?.autofocus || document.activeElement !== no || !yes?.classList.contains("danger"))
+          throw Error("focus");
+        yes.disabled = true;
+        yes.addEventListener("click", e => {
+          if (!e.isTrusted || yes.disabled || document.hidden || tx.invalid || tx !== clearing) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          } else tx.accepted = true;
+        }, true);
+        tx.timer = setTimeout(() => { if (clearing === tx) expire(); }, 60000);
+        const shown = await Promise.race([
+          R.json({cmd:"bookmarksClearShown",ticket:tx.ticket}).then(() => true),
+          answer.then(() => false)
+        ]);
+        if (shown && dialog.open && !tx.invalid && !document.hidden) yes.disabled = false;
+        const approved = await answer;
+        if (tx.invalid || document.hidden) throw Error("expired");
+        if (!approved || !shown || !tx.accepted) return;
+        tx.submitted = true;
+        const receipt = await R.json({cmd:"bookmarksClearConfirm",ticket:tx.ticket});
+        if (receipt?.removed !== data.count) throw Error("count");
+        message(t("settings.bookmarksDeleted") + " (" + data.count + ")");
+      } catch {
+        message(tx.submitted ?
+          tr("No confirmation received. Check your bookmarks before trying again.",
+             "Нет ответа. Перед повторной попыткой проверьте закладки.") :
+          tr("Confirmation is no longer valid. Check your bookmarks and try again.",
+             "Подтверждение недействительно. Проверьте закладки и повторите попытку."));
+      } finally {
+        clearTimeout(tx.timer);
+        if (tx.no?.isConnected) tx.no.click();
+        if (tx.ticket && !tx.submitted)
+          R.json({cmd:"bookmarksClearCancel",ticket:tx.ticket}).catch(() => {});
+        clearing = undefined;
+      }
+    };
+    addEventListener("keydown", event => {
+      if (event.repeat && (event.key === "Enter" || event.key === " ") &&
+          (clearing || event.target === history || event.target === bookmarks)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+    addEventListener("blur", event => { if (event.target === window) expire(); });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) expire(); });
+    addEventListener("rooted-native", ({detail}) => {
+      if (detail?.type !== "bookmarkClearExpired" || !clearing) return;
+      if (!clearing.ticket) clearing.revoked = detail.ticket;
+      else if (clearing.ticket === detail.ticket) expire();
+    });
     const closing = new Set(["confirm", "close", "keep"]);
     const scales = new Set(["auto", "80", "90", "110", "125", "150", "175", "200"]);
     let latest, revision = 0;
@@ -683,6 +788,15 @@
       scale.value = data.uiScale;
       last.value = data.lastTabClose;
       importer.hidden = data.localProfile !== true || data.privateWindow !== false;
+      const scopeKnown = typeof data.localProfile === "boolean" && typeof data.privateWindow === "boolean";
+      if (first || controls.hidden || !scopeKnown) history.disabled = bookmarks.disabled = !scopeKnown;
+      controls.hidden = !scopeKnown;
+      collection = data.privateWindow ? tr("Only this private window.", "Только это приватное окно.") :
+        data.localProfile ? tr("This profile. Saved on normal exit.", "Этот профиль. Сохранение при штатном выходе.") :
+                            tr("This session only.", "Только этот сеанс.");
+      dataHint.textContent = collection + tr(
+        " History opens separately. Use the trash button there to review deletion. Deleting all bookmarks requires confirmation.",
+        " История откроется отдельно. Для очистки нажмите значок корзины на её странице. Удаление всех закладок требует подтверждения.");
       importHint.textContent = tr("Review bookmarks from an HTML file",
                                   "Предпросмотр закладок из HTML-файла");
       let scope = tr("This session only.", "Только до закрытия браузера.");

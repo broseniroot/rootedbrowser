@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -83,17 +84,28 @@ struct WebTab {
 struct BookmarkInput;
 
 // Never supplied by a renderer. Tab IDs are unique for all windows in the
-// workspace. Recheck the main frame as well as the active tab after a chooser.
-struct ImportSource {
+// workspace. Recheck the main frame and active tab after every prompt.
+struct LocalSource {
   TabId tab = 0;
   std::string frame;
   bool valid() const { return tab > 0 && !frame.empty(); }
-  bool Is(const ImportSource& other) const { return tab == other.tab && frame == other.frame; }
+  bool Is(const LocalSource& other) const { return tab == other.tab && frame == other.frame; }
 };
+using ImportSource = LocalSource;
 struct ImportTicket {
   ImportSource source;
   int number = 0;
 };
+
+// Only the originating native window holds this exact object. The renderer
+// sees a one-use number and a count, never the collection or the source.
+struct BookmarkClearTicket {
+  LocalSource source;
+  int number;
+  size_t count;
+};
+using ClearRequest = std::shared_ptr<const BookmarkClearTicket>;
+using ClearTime = std::chrono::steady_clock::time_point;
 
 struct Site {
   std::string url;
@@ -142,6 +154,12 @@ class BrowseSession {
   bool cancelled_welcome() const { return welcome_ == Welcome::Cancelled; }
   void CancelWelcome();
   std::optional<std::string> WelcomeQuery(const CefString& raw, bool active);
+  // One outstanding request per collection, including each private session.
+  ClearRequest BeginBookmarkClear(const LocalSource& source, ClearTime now);
+  bool PendingBookmarkClear(const ClearRequest& request, ClearTime now) const;
+  bool PresentBookmarkClear(const ClearRequest& request, ClearTime now);
+  bool ConfirmBookmarkClear(const ClearRequest& request, ClearTime now);
+  bool CancelBookmarkClear(const ClearRequest& request);
   // At most one manually initiated import in the ordinary local profile.
   // No file path, HTML, renderer-provided URL or title enters this protocol.
   std::optional<ImportTicket> BeginImport(const ImportSource& source);
@@ -211,6 +229,15 @@ class BrowseSession {
     size_t skipped = 0, duplicates = 0, excess = 0;
   } import_;
   int import_serial_ = 0;
+  struct ClearState {
+    ClearRequest request;
+    ClearTime started;
+    std::vector<Site> snapshot;
+    bool presented = false;
+  } clear_;
+  int clear_serial_ = 0;
+  void BookmarksChanged();
+
   RestorePlan restore_;
   // Up to kTabLimit URLs. Revoked on history removal/eviction; revisiting
   // the same URL later cannot recreate a grant for a forgotten card.

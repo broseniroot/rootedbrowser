@@ -51,6 +51,17 @@ def digest(path):
     return sha.hexdigest()
 
 
+def data_dialog_receipt(common, library):
+    # Settings loads common.js; History embeds the same runtime. Do not
+    # accept a stale or substituted confirmation handler in either copy.
+    source = HERE.parent.parent / "ui-source"
+    expected = "\n".join((source / file).read_text(encoding="utf-8")
+                         for file in ("common.js", "module-design.js", "design-api.js"))
+    embedded = "<script>" + expected.replace("</script", "<\\/script") + "</script>"
+    if common != expected or library.count(embedded) != 1:
+        raise ValueError("unexpected confirmation runtime in Settings or History")
+
+
 def settings_receipt(text):
     """Check the staged settings page, never the full Windows controller."""
     from stage_settings import Controls, MOUNT, verify_card_head
@@ -62,7 +73,11 @@ def settings_receipt(text):
                 "labels.settings.settingsRooted", "labels.settings.whenTheLastTabCloses",
                 "labels.settings.chooseWhatHappensWhenYouClose",
                 "labels.settings.askBeforeClosingTheWindow",
-                "labels.settings.closeTheWindowImmediately", "labels.settings.keepANewTabOpen"}
+                "labels.settings.closeTheWindowImmediately", "labels.settings.keepANewTabOpen",
+                "labels.settings.browserData", "labels.settings.clearBrowsingHistory",
+                "labels.settings.deleteAllBookmarks", "settings.deleteAllBookmarks",
+                "settings.allSavedBookmarksWillBePermanentlyDeleted", "settings.deleteAll",
+                "settings.bookmarksDeleted", "common.cancel"}
     labels = form_receipt(text, marker, Controls, MOUNT, required, locale)
     # Reading back just the values is insufficient: a visible "80 %" must
     # not activate a different zoom. Verify both the native-select fallback
@@ -113,12 +128,27 @@ def settings_receipt(text):
                   '<span data-icon="downloads" aria-hidden="true"></span><span>'
                   '<strong data-rl="0:labels.settings.importData">' + setting("importData") +
                   '</strong><small id="bookmarkImportHint"></small></span></a></div>')
-    end = ('<div class="setting-row">' + row + '</div>' + closing + import_row +
-           '</section><div id="settingsStatus" role="status" hidden></div>'
+    # Read back both action targets, not just two trash icons. Swapping the
+    # labels must not turn a history link into a destructive bookmark action.
+    def danger(name, key):
+        return (f'<button type="button" class="danger-row" id="{name}" '
+                'aria-describedby="browserDataHint" disabled>'
+                '<span data-icon="trash" aria-hidden="true"></span>'
+                f'<span data-rl="0:labels.settings.{key}">{setting(key)}</span>'
+                '<span data-icon="chevron" aria-hidden="true"></span></button>')
+
+    data = ('<div id="browserDataControls" hidden>'
+            '<h2 data-rl="0:labels.settings.browserData" id="browser-data" class="section-title">' +
+            setting("browserData") + '</h2><p id="browserDataHint"></p><section class="panel">' +
+            danger("clearHistory", "clearBrowsingHistory") +
+            danger("clearBookmarks", "deleteAllBookmarks") +
+            '</section><p id="browserDataStatus" role="status" hidden></p></div>')
+    end = ('<div class="setting-row">' + row + '</div>' + closing + import_row + '</section>' +
+           data + '<div id="settingsStatus" role="status" hidden></div>'
            '</section></div></div></main>')
-    if (controls.count('<section class="panel">') != 1 or '<!' in controls or
+    if (controls.count('<section class="panel">') != 2 or '<!' in controls or
             '<?' in controls or not controls.endswith(end)):
-        raise ValueError("unexpected settings panel, last-tab labels or default choice")
+        raise ValueError("unexpected settings panel, last-tab choice or inactive browser-data actions")
     return labels, locale
 
 
@@ -241,6 +271,8 @@ def check(prefix):
         raise SystemExit(f"Missing: {sorted(missing)}")
     try:
         settings_receipt((prefix / LIB / "ui/settings.html").read_text(encoding="utf-8"))
+        data_dialog_receipt((prefix / LIB / "ui/common.js").read_text(encoding="utf-8"),
+                            (prefix / LIB / "ui/data.html").read_text(encoding="utf-8"))
         design_receipt((prefix / LIB / "ui/design.html").read_text(encoding="utf-8"))
         error_receipt((prefix / LIB / "ui/error.html").read_text(encoding="utf-8"))
         confirm_receipt((prefix / LIB / "ui/confirm.html").read_text(encoding="utf-8"))

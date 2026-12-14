@@ -182,6 +182,7 @@ class BrowseWindow final : public CefWindowDelegate {
   void OnWindowDestroyed(Window) override;
   void OnWindowActivationChanged(Window, bool active) override {
     if (!active) {
+      DiscardBookmarkClear(true);
       HideSuggestions(false);
       ShowMenu(false);
     }
@@ -203,6 +204,9 @@ class BrowseWindow final : public CefWindowDelegate {
   }
   void StartBrowser(Window window);
   void FinishWelcome();
+  bool VisibleDocument(const LocalSource& source, S expected) const;
+  void DiscardBookmarkClear(bool notify);
+  std::optional<std::string> ClearCommand(const LocalSource& source, Dict request);
   bool ImportView(const ImportSource& source) const;
   bool AllowPicker(TabId slot, Browser browser) const;
   void LaunchPicker(ImportTicket ticket);
@@ -290,6 +294,7 @@ class BrowseWindow final : public CefWindowDelegate {
   StripContext tab_context_;
   // Only this window owns the operation; workers hold a weak cancellation
   // token and never own a window, browser, JS callback or profile.
+  ClearRequest clearing_;
   std::shared_ptr<ImportTicket> importing_;
   TabId restore_seed_ = 0;
   CefRefPtr<CefOverlayController> restore_bar_;
@@ -573,6 +578,8 @@ class LocalClient final : public CommonClient, public Router::Handler {
     if (slot_ == kCard) owner_->card_ready_ = false;
     if (slot_ == kMenu) owner_->menu_ready_ = false;
     if (slot_ == kSession) owner_->restore_ready_ = false;
+    if (page_ == S::Settings && owner_->clearing_ && slot_ == -owner_->clearing_->source.tab)
+      owner_->DiscardBookmarkClear(false);
     if (page_ == S::Import) owner_->AbandonImport(-slot_);
     if (slot_ == kConfirm) owner_->confirm_ready_ = false;
     if (slot_ == kError) {
@@ -935,16 +942,72 @@ void BrowseWindow::StartBrowser(Window window) {
   Refresh(true);
 }
 
-bool BrowseWindow::ImportView(const ImportSource& source) const {
+bool BrowseWindow::VisibleDocument(const LocalSource& source, S expected) const {
   if (!source.valid() || !window_ || !window_->IsVisible() || !ready_ || model_.stopping() ||
-      !shared_->session->local_profile() || shared_->session->private_window() ||
       restore_seed_ || close_gate_.pending() || menu_wanted_ || WithDownloads() ||
       model_.Replacing(source.tab) || !ledger_.Live(source.tab) || ShownSlot() != -source.tab ||
-      !pages_.count(source.tab) || pages_.at(source.tab).surface != S::Import) return false;
+      !pages_.count(source.tab) || pages_.at(source.tab).surface != expected) return false;
   const auto browser = Get(-source.tab);
   const auto frame = browser ? browser->GetMainFrame() : nullptr;
-  return frame && frame->IsValid() && frame->IsMain() && frame->GetURL() == Document(S::Import) &&
+  return frame && frame->IsValid() && frame->IsMain() && frame->GetURL() == Document(expected) &&
          frame->GetIdentifier() == source.frame && views_.at(-source.tab)->IsVisible();
+}
+
+void BrowseWindow::DiscardBookmarkClear(bool notify) {
+  if (!clearing_) return;
+  const auto ticket = std::move(clearing_);
+  shared_->session->CancelBookmarkClear(ticket);
+  if (!notify) return;
+  // No title, address, bookmark count or cross-profile broadcast. Even a
+  // reloaded Settings document must not receive an earlier dialog's event.
+  const auto browser = Get(-ticket->source.tab);
+  const auto frame = browser ? browser->GetMainFrame() : nullptr;
+  if (frame && frame->IsValid() && frame->IsMain() && frame->GetURL() == Document(S::Settings) &&
+      frame->GetIdentifier() == ticket->source.frame) {
+    const auto event = R"({"type":"bookmarkClearExpired","ticket":)" +
+                       std::to_string(ticket->number) + "}";
+    frame->ExecuteJavaScript(EventScript(event), Document(S::Settings), 0);
+  }
+}
+
+std::optional<std::string> BrowseWindow::ClearCommand(const LocalSource& source, Dict request) {
+  auto& session = *shared_->session;
+  const auto cmd = request->GetString("cmd");
+  const auto now = Clock::now();
+  if (cmd == "bookmarksClearPreview") {
+    if (!VisibleDocument(source, S::Settings) || !window_->IsActive()) return std::nullopt;
+    if (clearing_ && !session.PendingBookmarkClear(clearing_, now)) DiscardBookmarkClear(true);
+    auto ticket = session.BeginBookmarkClear(source, now);
+    if (!ticket) return std::nullopt;
+    if (!ticket->count) return R"({"count":0})";
+    clearing_ = std::move(ticket);
+    return R"({"count":)" + std::to_string(clearing_->count) +
+           R"(,"ticket":)" + std::to_string(clearing_->number) + "}";
+  }
+  if (!clearing_ || !clearing_->source.Is(source) || request->GetInt("ticket") != clearing_->number)
+    return std::nullopt;
+  if (cmd == "bookmarksClearCancel") {
+    DiscardBookmarkClear(false);
+    return "{}";
+  }
+  if (VisibleDocument(source, S::Settings) && window_->IsActive()) {
+    if (cmd == "bookmarksClearShown" && session.PresentBookmarkClear(clearing_, now))
+      return "{}";
+    if (cmd == "bookmarksClearConfirm" && session.ConfirmBookmarkClear(clearing_, now)) {
+      const auto removed = clearing_->count;
+      clearing_.reset();
+      NotifyLibrary(LibraryChange::Bookmarks, -source.tab);
+      Changed();
+      return R"({"removed":)" + std::to_string(removed) + "}";
+    }
+  }
+  DiscardBookmarkClear(true);
+  return std::nullopt;
+}
+
+bool BrowseWindow::ImportView(const ImportSource& source) const {
+  return shared_->session->local_profile() && !shared_->session->private_window() &&
+         VisibleDocument(source, S::Import);
 }
 
 bool BrowseWindow::AllowPicker(TabId slot, Browser browser) const {
@@ -1232,6 +1295,7 @@ void BrowseWindow::ReviewClose() {
 }
 
 void BrowseWindow::ScheduleConfirm() {
+  if (close_gate_.pending()) DiscardBookmarkClear(true);
   if (confirm_posted_ || !window_ || model_.stopping()) return;
   confirm_posted_ = Post([self = CefRefPtr<BrowseWindow>(this)] {
     self->confirm_posted_ = false;
@@ -1355,6 +1419,7 @@ std::optional<std::string> BrowseWindow::ConfirmCommand(Dict request) {
 void BrowseWindow::Stop() {
   if (model_.stopping()) return;
   find_.Close();
+  DiscardBookmarkClear(false);
   if (importing_) AbandonImport(importing_->source.tab);
   ready_ = popup_ready_ = card_ready_ = card_wanted_ = false;
   menu_ready_ = menu_wanted_ = false;
@@ -1486,6 +1551,7 @@ void BrowseWindow::Drop(TabId slot) {
 
 void BrowseWindow::Retire(TabId id) {
   if (id <= 0 || model_.stopping() || !ledger_.Retire(id)) return;
+  if (clearing_ && clearing_->source.tab == id) DiscardBookmarkClear(false);
   AbandonImport(id);
   shared_->downloads->Detach(id);
   errors_.Forget(id);
@@ -1499,6 +1565,8 @@ void BrowseWindow::Retire(TabId id) {
 void BrowseWindow::Closed(TabId slot) {
   if (slot >= 0 ? !ledger_.Release(slot) : !local_slots_.erase(slot)) return;
   views_.erase(slot);
+  if (clearing_ && (slot == clearing_->source.tab || slot == -clearing_->source.tab))
+    DiscardBookmarkClear(false);
   if (slot > 0) {
     AbandonImport(slot);
     shared_->downloads->Detach(slot);
@@ -1659,6 +1727,7 @@ bool BrowseWindow::Navigate(const std::string& target) {
   const bool leaving_local = pages_.at(id).surface != S::Web;
   if (leaving_local) {
     auto& page = pages_.at(id);
+    if (clearing_ && clearing_->source.tab == id) DiscardBookmarkClear(false);
     AbandonImport(id);
     page.ForgetReturn();
     page.ForgetDeferred();
@@ -1745,6 +1814,9 @@ void BrowseWindow::NotifyLibrary(LibraryChange change, TabId origin) {
     const auto& target = *window->shared_->session;
     if (!window->window_ || window->model_.stopping() ||
         !source.MayNotify(target, S::Chrome, change)) continue;
+    if (change == LibraryChange::Bookmarks && window->clearing_ &&
+        !target.PendingBookmarkClear(window->clearing_, Clock::now()))
+      window->DiscardBookmarkClear(true);
     if (change == LibraryChange::Bookmarks && window->importing_ &&
         !target.ImportPending(*window->importing_)) {
       const auto id = window->importing_->source.tab;
@@ -1872,6 +1944,7 @@ void BrowseWindow::Refresh(bool focus) {
   const bool showing_import = active != displayed_ && active < 0 && pages_.count(-active) &&
                               pages_.at(-active).surface == S::Import;
   if (active != displayed_) {
+    if (clearing_ && active != -clearing_->source.tab) DiscardBookmarkClear(true);
     if (importing_ && active != -importing_->source.tab) AbandonImport(importing_->source.tab);
     if (displayed_ > 0) shared_->downloads->Leave(displayed_);
     ShowMenu(false);
@@ -2102,6 +2175,11 @@ bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& even
       find_.Close();
       return true;
     }
+    // Chromium's native <dialog> cancel event must reach the shared
+    // History and Settings confirmations, not be swallowed as StopLoad.
+    if ((clearing_ && slot == -clearing_->source.tab) ||
+        (slot < 0 && !Overlay(slot) && pages_.count(-slot) && pages_.at(-slot).surface == S::History))
+      return false;
     // The system chooser owns its Escape. On the review page let the
     // trusted controller discard a preview rather than stop an idle view.
     if (importing_ && slot == -importing_->source.tab) return false;
@@ -2518,6 +2596,10 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
       if (it != pages_.end() && it->second.surface == page) it->second.library_dirty = true;
     }
     return std::nullopt;
+  }
+  if (page == S::Settings && cmd.rfind("bookmarksClear", 0) == 0) {
+    if (slot >= 0 || Overlay(slot)) return std::nullopt;
+    return ClearCommand({-slot, frame->GetIdentifier().ToString()}, request);
   }
   if (page == S::Import && cmd.rfind("import", 0) == 0) {
     if (slot >= 0 || Overlay(slot)) return std::nullopt;

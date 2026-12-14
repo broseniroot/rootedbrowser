@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from package import settings_receipt
+from package import data_dialog_receipt, settings_receipt
 from stage_settings import stage
 
 source, output = map(Path, sys.argv[1:])
@@ -49,7 +49,7 @@ for old, new in [
 
 def altered(old, new):
     if not old or old not in text or old == new:
-        raise SystemExit("Missing last-tab fixture: " + old[:60])
+        raise SystemExit("Missing settings fixture: " + old[:60])
     tests.append(text.replace(old, new))
 
 
@@ -89,6 +89,56 @@ for old, new in [
         ('<head>', '<head><base href="other">'),
         ('rooted://app/inter-rooted.woff2', 'other.woff2')]:
     altered(old, new)
+# The history route and bookmark-deletion request share their Windows
+# styling, not their permissions. Require the complete inert first paint.
+history = "labels.settings.clearBrowsingHistory"
+marks = "labels.settings.deleteAllBookmarks"
+rows = []
+for name, other, key, opposite in (("clearHistory", "clearBookmarks", history, marks),
+                                   ("clearBookmarks", "clearHistory", marks, history)):
+    visible = catalog["ru-RU"][key]
+    row = (f'<button type="button" class="danger-row" id="{name}" '
+           'aria-describedby="browserDataHint" disabled>'
+           '<span data-icon="trash" aria-hidden="true"></span>'
+           f'<span data-rl="0:{key}">{visible}</span>'
+           '<span data-icon="chevron" aria-hidden="true"></span></button>')
+    rows.append(row)
+    for replacement in ("", row + row, row.replace(name, other), row.replace(key, opposite),
+                        row.replace(visible, catalog["ru-RU"][opposite]),
+                        row.replace(" disabled", ""), row.replace(" disabled", " hidden"),
+                        row.replace(" disabled", ' disabled="false"'),
+                        row.replace(" disabled", " disabled autofocus"),
+                        row.replace("browserDataHint", "settingsStatus"),
+                        row.replace('type="button"', 'type="submit"'),
+                        row.replace("danger-row", "danger-row primary"),
+                        row.replace(" disabled", ' disabled onclick="clear()"')):
+        altered(row, replacement)
+altered("".join(rows), "".join(reversed(rows)))
+for old, new in (
+        ('id="browserDataControls" hidden>', 'id="browserDataControls">'),
+        ('id="browserDataControls" hidden>', 'id="browserDataControls" hidden style="display:block">'),
+        ('id="browser-data"', 'id="other"'), ('<p id="browserDataHint"></p>', ''),
+        ('<p id="browserDataHint"></p>', '<p id="browserDataHint">Wrong scope</p>'),
+        ('<p id="browserDataStatus" role="status" hidden></p>', ''),
+        ('id="browserDataStatus" role="status" hidden>', 'id="browserDataStatus" role="status">'),
+        ('id="browserDataStatus" role="status" hidden>', 'id="browserDataStatus" role="alert" hidden>')):
+    altered(old, new)
+
+
+def encode(labels):
+    return json.dumps(labels, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+
+
+for key in ("labels.settings.browserData", history, marks, "settings.deleteAllBookmarks",
+            "settings.allSavedBookmarksWillBePermanentlyDeleted", "settings.deleteAll",
+            "settings.bookmarksDeleted", "common.cancel"):
+    for lang, labels in catalog.items():
+        # Simulate Cancel displayed over the positive action or vice versa.
+        opposite = "settings.deleteAll" if key == "common.cancel" else "common.cancel"
+        altered(encode(labels), encode({**labels, key: labels[opposite]}))
+    reduced = {lang: {k: v for k, v in labels.items() if k != key} for lang, labels in catalog.items()}
+    altered(encode(catalog), encode(reduced))
+
 for num, test in enumerate(tests):
     try:
         settings_receipt(test)
@@ -97,6 +147,29 @@ for num, test in enumerate(tests):
     raise SystemExit("Accepted altered settings payload: " + str(num))
 print("PASS", len(tests), "settings readback refusals;",
       sum(len(entries) for entries in catalog.values()), "packaged translations match source")
+
+common = output.with_name("common.js").read_text(encoding="utf-8")
+library = output.with_name("data.html").read_text(encoding="utf-8")
+data_dialog_receipt(common, library)
+substitutions = [
+    ("no.autofocus = true;", "yes.autofocus = true;"),
+    ("no.onclick = () => finish(false);", "no.onclick = () => finish(true);"),
+    ("yes.onclick = () => finish(true);", "yes.onclick = () => finish(false);"),
+    ("d.showModal();\n      no.focus();", "d.showModal();\n      yes.focus();"),
+    ('d.addEventListener("cancel",', 'd.addEventListener("other",'),
+    ("if (dialogOpen) return Promise.resolve(false);", "if (dialogOpen) return Promise.resolve(true);"),
+]
+for old, new in substitutions:
+    if common.count(old) != 1 or library.count(old) != 1:
+        raise SystemExit("Unexpected shared dialog: " + old)
+    for pair in ((common.replace(old, new), library), (common, library.replace(old, new)),
+                 (common.replace(old, new), library.replace(old, new))):
+        try:
+            data_dialog_receipt(*pair)
+        except ValueError:
+            continue
+        raise SystemExit("Accepted altered shared confirmation: " + old)
+print("PASS", 3 * len(substitutions), "confirmation script substitutions rejected across both pages")
 
 node = shutil.which("node")
 if node:

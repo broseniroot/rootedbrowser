@@ -1,7 +1,7 @@
 """Stage a small, positive selection from the generated Windows settings UI.
 
-The full document is never installed. Copy five reviewed controls, their
-labels, the shared shell's styles and five sidebar links. Do not run the
+The full document is never installed. Copy five reviewed settings,
+two dormant browser-data actions, their labels and five sidebar links. Do not run the
 full settings controller or just cover unsupported forms with CSS.
 """
 import argparse
@@ -17,7 +17,9 @@ NAV = ("settings", "design", "history", "bookmarks", "downloads")
 IDS = {"settingsCrumb", "pageTitle", "pageSubtitle", "s-main", "uiLocaleRow",
        "uiLocaleLabel", "uiLocaleHint", "uiLocale", "uiLocaleError", "search",
        "barLabel", "showBar", "uiScale", "uiScaleNote", "uiScaleHint",
-       "lastTabClose", "lastTabCloseHint", "settingsStatus", "bookmarkImport", "bookmarkImportHint"}
+       "lastTabClose", "lastTabCloseHint", "settingsStatus", "bookmarkImport", "bookmarkImportHint",
+       "browserDataControls", "browser-data", "browserDataHint", "clearHistory", "clearBookmarks",
+       "browserDataStatus"}
 LAST_TAB = ["confirm", "close", "keep"]
 SCALES = ["auto", "80", "90", "110", "125", "150", "175", "200"]
 PROVIDERS = ["ddg", "google", "bing", "brave"]
@@ -55,10 +57,43 @@ IMPORT_ROW = ('<div class="p6-settings-links" id="bookmarkImport" hidden>' + IMP
               '<small id="bookmarkImportHint"></small></span></a></div>')
 
 
+# Scope the two data actions separately from ordinary settings. Rendering a
+# new page must not activate either an old click or a Windows page handler.
+DATA_LABELS = {"settings.deleteAllBookmarks", "settings.allSavedBookmarksWillBePermanentlyDeleted",
+               "settings.deleteAll", "settings.bookmarksDeleted", "common.cancel"}
+DATA_HEADING = ('<h2 data-rl="0:labels.settings.browserData" id="browser-data" '
+                'class="section-title">Данные браузера</h2>')
+DATA_ACTIONS = (("clearHistory", "clearBrowsingHistory", "Очистить историю посещений"),
+                ("clearBookmarks", "deleteAllBookmarks", "Удалить все закладки"))
+
+
+def data_panel(body):
+    # Match the complete reviewed Windows panel, including which visible
+    # text belongs to which action. Never adopt an extra control by position.
+    buttons = "".join(
+        f'<button type="button" class="danger-row" id="{name}">'
+        '<span data-icon="trash" aria-hidden="true"></span>'
+        f'<span data-rl="0:labels.settings.{label}">{title}</span>'
+        '<span data-icon="chevron" aria-hidden="true"></span></button>'
+        for name, label, title in DATA_ACTIONS)
+    source = DATA_HEADING + '<section class="panel">' + buttons + '</section>'
+    at = once(body, source)
+    panel = body[at:at + len(source)]
+    once(body, 'id="browser-data"')
+    for name, _, _ in DATA_ACTIONS:
+        marker = f'id="{name}"'
+        once(body, marker)
+        panel = panel.replace(marker, marker + ' aria-describedby="browserDataHint" disabled')
+    panel = panel.replace(DATA_HEADING, DATA_HEADING + '<p id="browserDataHint"></p>')
+    return ('<div id="browserDataControls" hidden>' + panel +
+            '<p id="browserDataStatus" role="status" hidden></p></div>')
+
+
 class Controls(HTMLParser):
     ids_expected = IDS
     inputs_expected = [("select", "uiLocale"), ("select", "search"),
-                       ("button", "showBar"), ("select", "uiScale"), ("select", "lastTabClose")]
+                       ("button", "showBar"), ("select", "uiScale"), ("select", "lastTabClose"),
+                       ("button", "clearHistory"), ("button", "clearBookmarks")]
     options_expected = {"uiLocale": ["en-US", "ru-RU"], "search": PROVIDERS,
                         "uiScale": SCALES, "lastTabClose": LAST_TAB}
     select_mode = "off"
@@ -72,12 +107,18 @@ class Controls(HTMLParser):
         self.inputs = []
 
     def handle_starttag(self, tag, attrs):
+        data_page = "browserDataControls" in self.ids_expected
         check(tag in {"aside", "nav", "a", "div", "main", "header", "h1", "p", "span",
-                      "section", "label", "strong", "small", "select", "option", "button"}, tag)
+                      "section", "label", "strong", "small", "select", "option", "button"} or
+              (data_page and tag == "h2"), tag)
         self.inside.append(tag)
         props = dict(attrs)
         check(len(props) == len(attrs), "duplicate attribute")
+        data_action = (data_page and tag == "button" and
+                       props.get("id") in {"clearHistory", "clearBookmarks"})
         for name in props:
+            if data_action and name == "disabled":
+                continue
             check(name in {"class", "id", "role", "title", "hidden", "lang", "translate",
                            "value", "for", "type", "href", "data-rl", "data-icon", "data-go",
                            "data-rooted-select"} or name.startswith("aria-"), name)
@@ -96,6 +137,9 @@ class Controls(HTMLParser):
             if tag == "select":
                 check(props.get("data-rooted-select") == self.select_mode, "wrong select mode")
                 self.options[props.get("id")] = []
+            elif data_action:
+                check(props == {"type": "button", "class": "danger-row", "id": props["id"],
+                                "aria-describedby": "browserDataHint", "disabled": None}, "data action")
             else:
                 check(props.get("type") == "button" and props.get("role") == "switch" and
                       props.get("aria-labelledby") == "barLabel" and
@@ -116,6 +160,9 @@ class Controls(HTMLParser):
         if "bookmarkImport" in self.ids_expected:
             once(text, IMPORT_ROW)
             routes.append("import")
+        if "browserDataControls" in self.ids_expected:
+            once(text, '<h2 ')
+            once(text, '<div id="browserDataControls" hidden>' + DATA_HEADING)
         check(self.ids == self.ids_expected and self.links == routes, "controls or routes")
         check(self.inputs == self.inputs_expected, "unexpected input")
         check(self.options == self.options_expected, "unexpected options")
@@ -229,13 +276,14 @@ def stage(source):
     # Use the Windows settings link, but never offer profile discovery.
     # Keep it entirely hidden until the native ordinary-profile receipt.
     once(body, IMPORT_LINK + IMPORT_HINT)
-    kept += IMPORT_ROW
-    kept += ('</section><div id="settingsStatus" role="status" hidden></div>'
+    kept += IMPORT_ROW + "</section>"
+    kept += data_panel(body)
+    kept += ('<div id="settingsStatus" role="status" hidden></div>'
              '</section></div></div></main>')
     Controls().verify(kept)
 
     head = stage_head(head, kept, {"settings.locale.label", "settings.locale.hint",
-                                   "settings.locale.error"})
+                                   "settings.locale.error"} | DATA_LABELS)
     locale_js = (SOURCE / "settings-locale.js").read_text(encoding="utf-8")
     locale_script = "<script>" + locale_js + "</script>"
     once(body, locale_script)
@@ -247,11 +295,13 @@ def test(source):
     selected = stage(source)
     check(selected == stage(source), "non-deterministic staging")
     check(selected.count("<script") == 4, "unexpected code")
-    for marker in ("mcpCommand", "notify-telegram-token", "aiVoiceDownload", "clearBookmarks",
+    for marker in ("mcpCommand", "notify-telegram-token", "aiVoiceDownload", "importPasswordsCsv",
                    "defaultBrowserOpen", "codecGpu", "displayName"):
         check('id="' + marker + '"' not in selected, "unsupported control")
     check("window.ROOTED_PALETTE=" not in selected, "palette")
     once(selected, IMPORT_ROW)
+    once(selected, data_panel(source))
+    check(selected.count(' aria-describedby="browserDataHint" disabled>') == 2, "inactive actions")
     check("chromeEdgeBraveFirefoxAndMore" not in selected, "unsupported import sources")
     check("labels.settings.matchWindows" not in selected and
           "labels.settings.changesTabsPanelsMenusAiAnd" not in selected and
@@ -284,9 +334,22 @@ def test(source):
              (IMPORT_LINK, IMPORT_LINK.replace("Импорт данных", "Другое действие")),
              (IMPORT_LINK, IMPORT_LINK + '<input type="file">'),
              (IMPORT_HINT, '<script>read()</script>'),
+             (DATA_HEADING, DATA_HEADING + DATA_HEADING),
+             ('id="browser-data"', 'id="other"'),
+             ('id="clearHistory"', 'id="clearBookmarks"'),
+             ('id="clearHistory"', 'id="clearHistory" autofocus'),
+             ('id="clearBookmarks"', 'id="clearHistory"'),
+             ('id="clearBookmarks"', 'id="clearBookmarks" onclick="unsupported"'),
+             ('id="clearBookmarks"', 'id="clearBookmarks"><button id="unsupported"'),
+             ('labels.settings.clearBrowsingHistory">', 'labels.settings.deleteAllBookmarks">'),
+             ('labels.settings.deleteAllBookmarks">', 'labels.settings.clearBrowsingHistory">'),
+             ('>Удалить все закладки</span>', '>Очистить историю посещений</span>'),
+             ('>Очистить историю посещений</span>', '>Удалить все закладки</span>'),
              ('RootedI18n.mount()', 'missing()'),
              ('<head>', '<head><script>extra()</script>'),
              ('k: "locale", v: locale', 'k: "unknown", v: locale')]
+    for label in sorted(DATA_LABELS):
+        tests.append((f'"{label}":', f'"unsupported.{label}":'))
     for marker, bad in tests:
         check(marker in source, "test marker " + marker)
         try:
@@ -294,7 +357,7 @@ def test(source):
         except ValueError:
             continue
         raise ValueError("Accepted altered settings template: " + marker)
-    print("PASS five Windows settings, five fixed routes, gated import, EN/RU, deterministic output,",
+    print("PASS five Windows settings, two gated data actions, five fixed routes, gated import, EN/RU,",
           len(tests), "drift checks")
 
 

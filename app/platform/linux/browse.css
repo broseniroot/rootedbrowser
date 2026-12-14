@@ -9,6 +9,24 @@ html[data-rooted-browse] .sidebar :is(.nav-group,[data-palette-open]),
 html[data-rooted-browse] .sidebar .nav-link:not([data-go="history"],[data-go="bookmarks"],[data-go="downloads"],[data-go="settings"],[data-go="design"]) {
   display: none !important;
 }
+body[data-rooted-settings] :is(#browserDataControls,#browserDataStatus)[hidden] {
+  display:none !important;
+}
+body[data-rooted-settings] #browserDataControls {
+  margin-block:28px 12px;
+}
+body[data-rooted-settings] :is(#browserDataHint,#browserDataStatus) {
+  margin:8px 0 12px; font-size:14px; line-height:1.5; overflow-wrap:anywhere;
+}
+body[data-rooted-settings] #browserDataHint { color:var(--muted); }
+body[data-rooted-settings] #browserDataControls .danger-row {
+  min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:start;
+}
+body[data-rooted-settings] .ui-dialog h2 { overflow-wrap:anywhere; }
+body[data-rooted-settings] .ui-dialog .button {
+  min-width:0; max-width:100%; height:auto; min-height:36px;
+  white-space:normal; overflow-wrap:anywhere;
+}
 /* An import route exists only for the explicitly opened ordinary profile.
    Do not let Windows grid rules override the hidden state. */
 body[data-rooted-settings] #bookmarkImport[hidden],

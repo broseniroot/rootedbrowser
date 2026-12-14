@@ -91,6 +91,35 @@ bool Once(const std::string& html, const std::string& mark) {
   return p != std::string::npos && html.find(mark, p + mark.size()) == std::string::npos;
 }
 
+// Reject a different label/action pair, an enabled-by-default button or a
+// duplicate ID before wiring either command to a trusted Settings document.
+bool DataControls(const std::string& html) {
+  constexpr char controls[] =
+      R"(<div id="browserDataControls" hidden><h2 data-rl="0:labels.settings.browserData" )"
+      R"(id="browser-data" class="section-title">Данные браузера</h2><p id="browserDataHint"></p>)"
+      R"(<section class="panel"><button type="button" class="danger-row" id="clearHistory" )"
+      R"(aria-describedby="browserDataHint" disabled><span data-icon="trash" aria-hidden="true"></span>)"
+      R"(<span data-rl="0:labels.settings.clearBrowsingHistory">Очистить историю посещений</span>)"
+      R"(<span data-icon="chevron" aria-hidden="true"></span></button>)"
+      R"(<button type="button" class="danger-row" id="clearBookmarks" aria-describedby="browserDataHint" disabled>)"
+      R"(<span data-icon="trash" aria-hidden="true"></span><span data-rl="0:labels.settings.deleteAllBookmarks">)"
+      R"(Удалить все закладки</span><span data-icon="chevron" aria-hidden="true"></span></button></section>)"
+      R"(<p id="browserDataStatus" role="status" hidden></p></div><div id="settingsStatus" role="status" hidden>)";
+  if (!Once(html, controls)) return false;
+  for (auto id : {"browserDataControls", "browser-data", "browserDataHint",
+                  "clearHistory", "clearBookmarks", "browserDataStatus"})
+    if (!Once(html, std::string("id=\"") + id + "\"")) return false;
+  return true;
+}
+
+bool CancelByDefault(const std::string& script) {
+  return Once(script, "no.autofocus = true;") &&
+         Once(script, "no.onclick = () => finish(false);") &&
+         Once(script, "yes.onclick = () => finish(true);") &&
+         Once(script, "d.showModal();\n      no.focus();") &&
+         Once(script, "d.addEventListener(\"cancel\", (e) => {\n        e.preventDefault();\n        finish(false);");
+}
+
 // The installed receipt also checks the exact shared catalogue and layout.
 // Reject an unfiltered Windows controller or an extra entry point before
 // creating a local view, including when the executable runs out of a build.
@@ -587,6 +616,8 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !BindStrip(files.at("app.js")) ||
       !Once(files.at("browse.js"), R"JS(engine.dispatchEvent(new Event("rooted-provider"));)JS") ||
       !BindSearch(files.at("omnibox.js")) ||
+      !DataControls(files.at("settings.html")) || !CancelByDefault(files.at("common.js")) ||
+      !CancelByDefault(files.at("data.html")) ||
       !BindLibrary(files.at("data.html"), files.at("newtab.html")) ||
       !BindNewTabAppearance(files.at("newtab.html")) ||
       !Once(files.at("error.html"), R"(<body data-rooted-error="1" class="error-page" data-page="error">)") ||
@@ -901,6 +932,12 @@ Dict BrowseCommand(Surface page, const CefString& request, bool local_profile) {
     return ValidAppearance(d) ? d : nullptr;
   if (page == Surface::Settings || page == Surface::Design) {
     if (page == Surface::Settings && cmd == "setSetting" && ValidSetting(d, false)) return d;
+    if (page == Surface::Settings && raw.size() <= 128) {
+      if (cmd == "bookmarksClearPreview" && n == 1) return d;
+      if ((cmd == "bookmarksClearShown" || cmd == "bookmarksClearConfirm" ||
+           cmd == "bookmarksClearCancel") && n == 2 && d->GetType("ticket") == VTYPE_INT &&
+          d->GetInt("ticket") > 0) return d;
+    }
     if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;
     if (cmd == "navigate" && n == 2 && str("url", 64)) {
       const auto target = d->GetString("url");
@@ -1057,6 +1094,61 @@ bool WindowLifetime::Drained(Id id) {
 
 BrowseSession::BrowseSession(std::string locale) : locale_(std::move(locale)) {}
 
+ClearRequest BrowseSession::BeginBookmarkClear(const LocalSource& source, ClearTime now) {
+  if (!source.valid() || pending_welcome() || cancelled_welcome() ||
+      PendingBookmarkClear(clear_.request, now) || clear_serial_ == std::numeric_limits<int>::max())
+    return nullptr;
+  clear_ = {};
+  if (bookmarks_.empty())
+    return std::make_shared<BookmarkClearTicket>(BookmarkClearTicket{source, 0, 0});
+  clear_.request = std::make_shared<BookmarkClearTicket>(
+      BookmarkClearTicket{source, ++clear_serial_, bookmarks_.size()});
+  clear_.started = now;
+  clear_.snapshot = bookmarks_;
+  return clear_.request;
+}
+
+bool BrowseSession::PendingBookmarkClear(const ClearRequest& request, ClearTime now) const {
+  return request && request == clear_.request && now >= clear_.started &&
+         now - clear_.started < std::chrono::seconds(60);
+}
+
+bool BrowseSession::PresentBookmarkClear(const ClearRequest& request, ClearTime now) {
+  if (!PendingBookmarkClear(request, now) || clear_.presented) return false;
+  clear_.presented = true;
+  return true;
+}
+
+bool BrowseSession::CancelBookmarkClear(const ClearRequest& request) {
+  if (!request || request != clear_.request) return false;
+  clear_ = {};
+  return true;
+}
+
+bool BrowseSession::ConfirmBookmarkClear(const ClearRequest& request, ClearTime now) {
+  if (!PendingBookmarkClear(request, now) || !clear_.presented) return false;
+  const auto same = [](const Site& a, const Site& b) {
+    return a.url == b.url && a.title == b.title && a.at == b.at && a.visits == b.visits;
+  };
+  if (!request->count || bookmarks_.size() != request->count ||
+      !std::equal(bookmarks_.begin(), bookmarks_.end(), clear_.snapshot.begin(),
+                  clear_.snapshot.end(), same)) {
+    clear_ = {};
+    return false;
+  }
+  // One UI-thread mutation. Never toggle rows one at a time or touch history.
+  bookmarks_.clear();
+  BookmarksChanged();
+  return true;
+}
+
+void BrowseSession::BookmarksChanged() {
+  // A subsequent change back to the same rows must not revive either dialog.
+  // Do not retain any title/address from an invalidated snapshot.
+  clear_ = {};
+  import_ = {};
+}
+
 std::optional<ImportTicket> BrowseSession::BeginImport(const ImportSource& source) {
   if (!source.valid() || !local_profile_ || private_window_ || pending_welcome() ||
       cancelled_welcome() || import_.phase != ImportPhase::Idle ||
@@ -1163,6 +1255,7 @@ std::optional<size_t> BrowseSession::ConfirmImport(const ImportTicket& ticket) {
     bookmarks_.resize(previous);
     return std::nullopt;
   }
+  BookmarksChanged();
   return rows.size();
 }
 
@@ -1667,7 +1760,7 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed,
     const auto visit = Find(history_, *url);
     if (visit != history_.end() && !Starred(*url)) {
       if (bookmarks_.size() >= kBookmarkLimit) return std::nullopt;
-      import_ = {};
+      BookmarksChanged();
       bookmarks_.insert(bookmarks_.begin(), {*url, visit->title, 0, 0});
       changed = true;
     }
@@ -1689,7 +1782,7 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed,
     out->SetBool("removed", remove);
     out->SetBool("starred", Starred(*url));
     changed = remove || cmd == "bookmarkToggle";
-    if (changed && cmd != "historyRemove") import_ = {};
+    if (changed && cmd != "historyRemove") BookmarksChanged();
   } else if (cmd == "sidebarState") {
     // The common data-page sidebar asks on startup; its scroll is intentionally transient.
     out->SetInt("scroll", 0);

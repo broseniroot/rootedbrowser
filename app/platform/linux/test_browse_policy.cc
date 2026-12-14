@@ -334,6 +334,171 @@ void Routes() {
   REQUIRE(!BrowseTarget(std::string("bad\0input", 9), "ddg"));
 }
 
+void ClearContract() {
+  for (auto page : {S::Web,S::Chrome,S::NewTab,S::History,S::Bookmarks,S::Suggestions,S::Downloads,
+       S::DownloadCard,S::MainMenu,S::Settings,S::Design,S::PageError,S::CloseConfirm,S::Welcome,
+       S::Session,S::Import}) {
+    for (bool local : {false,true}) {
+      for (auto message : {R"({"cmd":"bookmarksClearPreview"})",R"({"cmd":"bookmarksClearShown","ticket":8})",
+                           R"({"cmd":"bookmarksClearCancel","ticket":8})",R"({"cmd":"bookmarksClearConfirm","ticket":8})"})
+        REQUIRE(!!BrowseCommand(page,message,local) == (page == S::Settings));
+      REQUIRE(!!BrowseCommand(page,R"({"cmd":"historyClear"})",local) == (page == S::History));
+      REQUIRE(!BrowseCommand(page,R"({"cmd":"bookmarksClear"})",local));
+    }
+  }
+  for (const auto* msg : {R"({"cmd":"bookmarksClearPreview","ticket":1})",
+       R"({"cmd":"bookmarksClearConfirm"})",R"({"cmd":"bookmarksClearConfirm","ticket":0})",
+       R"({"cmd":"bookmarksClearConfirm","ticket":1.0})",R"({"cmd":"bookmarksClearConfirm","ticket":"1"})",
+       R"({"cmd":"bookmarksClearConfirm","ticket":1,"ticket":1})",
+       R"({"cmd":"bookmarksClearConfirm","ticket":1,"url":"https://test.example/"})",
+       R"({"cmd":"bookmarksClearShown","ticket":1,"count":1})",R"({"cmd":"bookmarksClearCancel","ticket":false})",
+       R"({"cmd":"bookmarksList","q":""})",R"({"cmd":"bookmarkRemove","url":"https://example.test/"})"})
+    REQUIRE(!BrowseCommand(S::Settings,msg,true));
+  REQUIRE(BrowseCommand(S::Settings,R"({"cmd":"navigate","url":"rooted://history"})"));
+  REQUIRE(!BrowseCommand(S::Settings, std::string(110,' ') + R"({"cmd":"bookmarksClearPreview"})"));
+}
+
+void ClearSnapshot() {
+  using namespace std::chrono_literals;
+  const auto now = ClearTime{} + 1h;
+  const LocalSource owner{1,"frame-A"}, other{2,"frame-B"};
+  const auto toggle = R"({"cmd":"bookmarkToggle","url":"https://sample.test/","title":"Same"})";
+  const auto add = R"({"cmd":"bookmarkAdd","url":"https://visit.test/"})";
+  const auto remove = R"({"cmd":"bookmarkRemove","url":"https://visit.test/"})";
+  const auto history = R"({"cmd":"historyList","q":""})";
+  const auto count = [](BrowseSession& session) {
+    return Ask(session,S::Bookmarks,R"({"cmd":"bookmarksList","q":""})")->GetList("b")->GetSize();
+  };
+  for (const auto* lang : {"en-US","ru-RU"}) {
+    BrowseSession ordinary(lang), temporary(lang);
+    REQUIRE(ordinary.LoadProfile("",false));
+    auto isolated = ordinary.NewPrivateSession();
+    auto sibling = isolated->NewPrivateSession();
+    const std::vector<BrowseSession*> scopes{&ordinary,&temporary,isolated.get(),sibling.get()};
+    std::vector<ClearRequest> approvals;
+    for (auto* s : scopes) {
+      REQUIRE(!s->BeginBookmarkClear({0,"no"},now) && !s->BeginBookmarkClear({1,""},now));
+      auto empty = s->BeginBookmarkClear(owner,now);
+      REQUIRE(empty && !empty->number && !empty->count && !s->PresentBookmarkClear(empty,now));
+      REQUIRE(!s->ConfirmBookmarkClear(empty,now) && !s->CancelBookmarkClear(empty));
+      REQUIRE(s->Visit("https://visit.test/","Visit",7));
+      Ask(*s,S::Chrome,toggle,true);
+      auto ticket = s->BeginBookmarkClear(owner,now);
+      REQUIRE(ticket && ticket->number == 1 && ticket->count == 1 && ticket->source.Is(owner));
+      REQUIRE(!s->BeginBookmarkClear(other,now) && !s->BeginBookmarkClear(owner,now));
+      REQUIRE(!s->ConfirmBookmarkClear(ticket,now));
+      REQUIRE(s->PresentBookmarkClear(ticket,now) && !s->PresentBookmarkClear(ticket,now));
+      approvals.push_back(ticket);
+    }
+    // Identical frame, tab, number and collection in every scope. Ownership
+    // still follows the actual request object retained by the native window.
+    for (size_t i=0;i<scopes.size();++i) {
+      auto& s = *scopes[i];
+      for (size_t j=0;j<scopes.size();++j) {
+        auto foreign = i==j ? std::make_shared<const BookmarkClearTicket>(*approvals[j]) : approvals[j];
+        REQUIRE(!s.PendingBookmarkClear(foreign,now) && !s.PresentBookmarkClear(foreign,now));
+        REQUIRE(!s.ConfirmBookmarkClear(foreign,now) && !s.CancelBookmarkClear(foreign));
+      }
+      REQUIRE(s.PendingBookmarkClear(approvals[i],now) && count(s)==1);
+    }
+    REQUIRE(isolated->ConfirmBookmarkClear(approvals[2],now));
+    REQUIRE(count(*isolated)==0 && count(*sibling)==1 && count(ordinary)==1 && count(temporary)==1);
+    for (size_t i=0;i<scopes.size();++i) {
+      auto& s = *scopes[i];
+      REQUIRE(s.CancelBookmarkClear(approvals[i]) == (i!=2));
+      REQUIRE(!s.CancelBookmarkClear(approvals[i]) && !s.ConfirmBookmarkClear(approvals[i],now));
+      if (i==2) Ask(s,S::Chrome,toggle,true);
+      auto stale=s.BeginBookmarkClear(owner,now);
+      REQUIRE(stale && !s.PresentBookmarkClear(stale,now-1ms) && s.PresentBookmarkClear(stale,now));
+      REQUIRE(!s.ConfirmBookmarkClear(stale,now+60s));
+      auto fresh=s.BeginBookmarkClear(other,now+60s);
+      REQUIRE(fresh && fresh->number>stale->number && !s.CancelBookmarkClear(stale));
+      REQUIRE(!s.PresentBookmarkClear(stale,now+60s) && s.CancelBookmarkClear(fresh));
+      for (bool shown : {false,true}) {
+        for (bool history_add : {false,true}) {
+          auto token=s.BeginBookmarkClear(owner,now);
+          REQUIRE(token && (!shown || s.PresentBookmarkClear(token,now)));
+          const auto saved=s.EncodeProfile();
+          // Add->remove or remove->add restores the same visible data.
+          if (history_add) {
+            Ask(s,S::History,add,true);
+            Ask(s,S::Bookmarks,remove,true);
+          } else {
+            Ask(s,S::Chrome,toggle,true);
+            Ask(s,S::Chrome,toggle,true);
+          }
+          REQUIRE(saved == s.EncodeProfile() && count(s)==1);
+          REQUIRE(!s.PendingBookmarkClear(token,now) && !s.ConfirmBookmarkClear(token,now));
+        }
+      }
+      auto final=s.BeginBookmarkClear(owner,now);
+      REQUIRE(final && final->count==1 && s.PresentBookmarkClear(final,now));
+      REQUIRE(s.ConfirmBookmarkClear(final,now+59999ms) && !s.ConfirmBookmarkClear(final,now+59999ms));
+      REQUIRE(count(s)==0 && Ask(s,S::History,history)->GetList("v")->GetSize()==1);
+    }
+
+    // A completed import revokes an earlier deletion, and an approved
+    // deletion revokes a pending export preview. Neither touches history.
+    const BookmarkInput data{{{"https://additional.test/","Imported"}},0};
+    Ask(ordinary,S::Chrome,toggle,true);
+    const auto erase = ordinary.BeginBookmarkClear(owner,now);
+    REQUIRE(ordinary.PresentBookmarkClear(erase,now));
+    auto importing=*ordinary.BeginImport(other);
+    REQUIRE(ordinary.BeginRead(importing) && ordinary.PreviewImport(importing,&data) && ordinary.ImportStatus(other));
+    REQUIRE(ordinary.ConfirmImport(importing)==1 && !ordinary.ConfirmBookmarkClear(erase,now));
+    const BookmarkInput another{{{"https://more.test/","More"}},0};
+    importing=*ordinary.BeginImport(other);
+    REQUIRE(ordinary.BeginRead(importing) && ordinary.PreviewImport(importing,&another) && ordinary.ImportStatus(other));
+    auto clear=ordinary.BeginBookmarkClear(owner,now);
+    REQUIRE(clear && clear->count==2 && ordinary.PresentBookmarkClear(clear,now));
+    REQUIRE(ordinary.ConfirmBookmarkClear(clear,now) && !ordinary.ConfirmImport(importing));
+    REQUIRE(count(ordinary)==0 && Ask(ordinary,S::History,history)->GetList("v")->GetSize()==1);
+  }
+}
+
+void ClearRoundTrip() {
+  using namespace std::chrono_literals;
+  namespace fs = std::filesystem;
+  char root[] = "/tmp/rooted-test-clear-XXXXXX";
+  REQUIRE(mkdtemp(root));
+  const auto dir = fs::path(root);
+  REQUIRE(setenv("HOME",root,1)==0 && setenv("XDG_STATE_HOME",(dir/"state").c_str(),1)==0);
+  const LocalSource owner{9,"frame"};
+  const auto now=ClearTime{}+1h;
+  std::string original,error,data;
+  std::ostringstream errors;
+  for (int i=0;i<4;++i) {
+    auto store=ProfileStore::Open(error);
+    BrowseSession s("en-US");
+    REQUIRE(store && store->Read(data,error) && s.LoadProfile(data,false));
+    if (!i) {
+      REQUIRE(s.Visit("https://preserved.test/","History",81));
+      Ask(s,S::Settings,R"({"cmd":"setSetting","k":"search","v":"bing"})",true);
+      for (int n=0;n<200;++n)
+        Ask(s,S::Chrome,R"({"cmd":"bookmarkToggle","title":"Entry","url":"https://item.test/)" +
+            std::to_string(n) + R"("})",true);
+      original=*s.EncodeProfile();
+    } else {
+      REQUIRE(s.engine()=="bing" && Ask(s,S::History,R"({"cmd":"historyList","q":""})")->GetList("v")->GetSize()==1);
+      const auto receipt=Parse(data);
+      REQUIRE(receipt->GetList("bookmarks")->GetSize()==(i==3?0u:200u));
+      if (i==3) {
+        REQUIRE(data.find("item.test")==std::string::npos && data.find("preserved.test")!=std::string::npos);
+        break;
+      }
+      REQUIRE(data==original);
+      auto clear=s.BeginBookmarkClear(owner,now);
+      REQUIRE(clear && clear->count==200 && s.PresentBookmarkClear(clear,now));
+      REQUIRE(s.EncodeProfile()==original);
+      if (i==1) REQUIRE(s.CancelBookmarkClear(clear) && s.EncodeProfile()==original);
+      else REQUIRE(s.ConfirmBookmarkClear(clear,now));
+    }
+    REQUIRE(PendingProfile(s).Commit(*store,errors) && errors.str().empty());
+  }
+  fs::remove_all(dir);
+  std::cout << "PASS bookmark collection: isolated snapshots, cancel, expiry, atomic clear and 200-entry reopen\n";
+}
+
 void ImportContract() {
   constexpr auto role = S::Import;
   const std::string route = Document(role);
@@ -2795,6 +2960,9 @@ int main(int argc, char** argv) {
   InterfaceScale();
   LastTabSettings();
   HomeNavigation();
+  ClearContract();
+  ClearSnapshot();
+  ClearRoundTrip();
   ImportContract();
   ImportPreview();
   ImportCapacity();

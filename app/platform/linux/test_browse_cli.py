@@ -128,6 +128,20 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("import.html", b'id="importCancel" type="button" hidden disabled>'),
                          ("import.html", b'<script src="common.js"></script>'),
                          ("import.html", b'<script>RootedI18n.mount()</script>'),
+                         ("settings.html", b'id="browserDataControls" hidden>'),
+                         ("settings.html", b'id="browser-data" class="section-title"'),
+                         ("settings.html", b'id="browserDataHint"'),
+                         ("settings.html", b'id="clearHistory" aria-describedby="browserDataHint" disabled>'),
+                         ("settings.html", b'id="clearBookmarks" aria-describedby="browserDataHint" disabled>'),
+                         ("settings.html", b'0:labels.settings.clearBrowsingHistory"'),
+                         ("settings.html", b'0:labels.settings.deleteAllBookmarks"'),
+                         ("settings.html", b'id="browserDataStatus" role="status" hidden>'),
+                         ("data.html", b'no.autofocus = true;'),
+                         ("common.js", b'no.autofocus = true;'),
+                         ("common.js", b'no.onclick = () => finish(false);'),
+                         ("common.js", b'yes.onclick = () => finish(true);'),
+                         ("common.js", b'd.showModal();\n      no.focus();'),
+                         ("common.js", b'd.addEventListener("cancel", (e) => {'),
                          ("settings.html", b'id="uiLocale"'),
                          ("settings.html", b'id="search"'),
                          ("settings.html", b'id="showBar"'),
@@ -198,6 +212,13 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
         path.write_bytes(saved.replace(marker, b"missing"))
         invoke(copy, "--browse", code=4, contains=b"incompatible UI assets")
         path.write_bytes(saved)
+    file = ui / "settings.html"
+    original = file.read_bytes()
+    for marker in (b"clearHistory", b"clearBookmarks", b"browserDataStatus", b"browserDataControls"):
+        extra = b'<button id="' + marker + b'"></button>'
+        file.write_bytes(original.replace(b'</main>', extra + b'</main>'))
+        invoke(copy, "--browse", code=4, contains=b"incompatible UI assets")
+    file.write_bytes(original)
     file = ui / "import.html"
     original = file.read_bytes()
     for extra in (b'<script src="unexpected.js"></script>', b'<script>unavailable()</script>',
@@ -305,13 +326,18 @@ if policy.exists():
                 body = page.split("<body " + marker, 1)[1]
                 controls = re.findall(r'<(input|select|button|textarea) [^>]*?id="([^"]+)"', body)
                 wanted = ([("select", "uiLocale"), ("select", "search"),
-                           ("button", "showBar"), ("select", "uiScale"), ("select", "lastTabClose")]
+                           ("button", "showBar"), ("select", "uiScale"), ("select", "lastTabClose"),
+                           ("button", "clearHistory"), ("button", "clearBookmarks")]
                           if settings else [("select", "baseTheme"), ("select", "baseAccent")])
                 if controls != wanted:
                     raise SystemExit("Unbound Windows controls in " + name)
                 routes = ["settings", "design", "history", "bookmarks", "downloads"]
                 if settings:
                     routes.append("import")
+                    if ('id="browserDataControls" hidden>' not in body or
+                            body.count('aria-describedby="browserDataHint" disabled>') != 2 or
+                            'id="browserDataStatus" role="status" hidden>' not in body):
+                        raise SystemExit("Destructive actions must be disabled before Settings loads")
                     if 'id="bookmarkImport" hidden>' not in body:
                         raise SystemExit("Import must be hidden until profile receipt")
                 if (re.findall(r'data-go="([^"]+)"', body) != routes
