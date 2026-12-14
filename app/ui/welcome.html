@@ -4122,6 +4122,7 @@ html[data-motion="none"] #welcomeWizard *::before { transition:none !important; 
   // обрывает загрузку всего файла и вместе с ним остальных помощников.
   if (typeof HTMLSelectElement !== "function" || typeof document === "undefined") return;
   const registry = new WeakMap();
+  const radioOption = new WeakMap();
   const proto = HTMLSelectElement.prototype;
   const valueHook = Object.getOwnPropertyDescriptor(proto, "value");
   const indexHook = Object.getOwnPropertyDescriptor(proto, "selectedIndex");
@@ -4205,12 +4206,17 @@ html[data-motion="none"] #welcomeWizard *::before { transition:none !important; 
     const buttons = () => [...wrap.querySelectorAll(":scope > button")];
     function render() {
       nameSelect(select, wrap);
+      // Keep the native option identity; labels, values and indexes can change.
+      const focused = radioOption.get(document.activeElement);
+      let restore;
       buttons().forEach((b) => b.remove());
       for (const option of select.options) {
         if (cards && option.disabled && option.index !== select.selectedIndex) continue;
         const b = document.createElement("button");
         b.type = "button";
         b.setAttribute("role", "radio");
+        radioOption.set(b, option);
+        if (option === focused) restore = b;
         b.dataset.index = String(option.index);
         b.dataset.value = option.value;
         b.disabled = option.disabled;
@@ -4231,6 +4237,8 @@ html[data-motion="none"] #welcomeWizard *::before { transition:none !important; 
         wrap.append(b);
       }
       sync();
+      if (restore && document.activeElement === document.body && document.hasFocus())
+        restore.focus({ preventScroll: true });
     }
     function sync() {
       for (const b of buttons()) {
@@ -4723,7 +4731,7 @@ html[data-motion="none"] #welcomeWizard *::before { transition:none !important; 
   if (window.RootedUI) window.RootedUI.select = api;
   window.RootedSelect = api;
   addEventListener("rooted-locale", () => {
-    api.closeAll();
+    if (current) current.close(current.pop.contains(document.activeElement) && document.hasFocus());
     document.querySelectorAll("select").forEach(api.refresh);
   });
   if (document.readyState === "loading")

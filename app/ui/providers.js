@@ -128,6 +128,21 @@
     for(const p of config.providers.filter(p=>p.enabled!==false))for(const id of p.models||[]) el.append(new Option(p.name+" · "+id,JSON.stringify([p.id,id])));
     el.value=config.fallback?JSON.stringify([config.fallback.providerId,config.fallback.model]):"";
   }
+  function relabelFallback() {
+    // Preserve native option identity for keyboard focus, unless edits changed the list.
+    const options = $("fallbackChoice").options;
+    let index = 1;
+    for (const p of config.providers) {
+      if (p.enabled === false) continue;
+      for (const id of p.models || []) {
+        const option = options[index++];
+        if (option?.value !== JSON.stringify([p.id, id]) || option.textContent !== p.name + " · " + id)
+          return renderFallback();
+      }
+    }
+    if (index !== options.length || options[0].value !== "") return renderFallback();
+    options[0].textContent = tr("providers.noFallback", "Не выбрана");
+  }
   $("fallbackChoice").onchange=()=>{const value=$("fallbackChoice").value;config.fallback=value?{providerId:JSON.parse(value)[0],model:JSON.parse(value)[1]}:null;changed();};
   function render() {
     renderFallback();
@@ -166,8 +181,13 @@
   function selectField(label, value, options, onchange) {
     const l = document.createElement("label");
     l.className = "field";
-    l.append(modelText(document.createTextNode(""), label));
+    const caption = modelText(document.createTextNode(""), label);
+    l.append(caption);
     const input = document.createElement("select");
+    // Shared selects refresh first. Sync their names without rebuilding the controls again.
+    modelLabels.push(() => {
+      l.querySelector('[role="radiogroup"], .rooted-select-trigger')?.setAttribute("aria-label", caption.data);
+    });
     for (const [v, text] of options) input.append(modelText(new Option("", v), text));
     input.value = value;
     input.onchange = () => {
@@ -729,7 +749,7 @@
   $("globalSave").onclick = save;
   addEventListener("rooted-locale", () => {
     const p = current();
-    renderFallback();
+    relabelFallback();
     list();
     if (p) {
       $("pEnabled").textContent = p.enabled ? tr("providers.enabled", "Включено") : tr("providers.disabled", "Отключено");
