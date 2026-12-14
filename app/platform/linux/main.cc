@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <string>
 #include <unistd.h>
@@ -17,6 +18,7 @@
 #include "browse_window.h"
 #include "offline_view.h"
 #include "pilot_route.h"
+#include "profile_store.h"
 #include "window_layout.h"
 #include "tab_page.h"
 #include "tab_window.h"
@@ -61,7 +63,7 @@ using Frame = CefRefPtr<CefFrame>;
 using Router = CefMessageRouterBrowserSide;
 using Renderer = CefMessageRouterRendererSide;
 
-// This is a single-window process. The smoke test only passes after a real
+// The offline smoke test only passes after a real
 // renderer's DOM interaction and an IPC round trip; opening a window is not enough.
 std::string smoke_script;
 bool passed = false;
@@ -284,7 +286,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
  public:
   std::string backend;
   rooted::linux_pilot::Files browse_files;
-  std::string browse_locale;
+  std::shared_ptr<rooted::linux_pilot::BrowseSession> browse_session;
   std::unique_ptr<PilotRoute> route;
   std::string strip;
   std::string strip_locale;
@@ -304,7 +306,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
   void OnContextInitialized() override {
     if (!browse_files.empty()) {
       rooted::linux_pilot::OpenBrowseWindow(
-          std::move(browse_locale), std::move(browse_files), opened);
+          browse_session, std::move(browse_files), opened);
       return;
     }
     CefString path;
@@ -383,6 +385,8 @@ int main(int argc, char** argv) {
   bool setup = false;
   bool tabs = false;
   bool browse = false;
+  bool local_profile = false;
+  bool explicit_locale = false;
   bool smoke = false;
   std::string expected_dpr = "0";
   const char* wayland = std::getenv("WAYLAND_DISPLAY");
@@ -397,30 +401,38 @@ int main(int argc, char** argv) {
     else if (arg == "--setup") setup = true;
     else if (arg == "--tabs") tabs = true;
     else if (arg == "--browse") browse = true;
-    else if (arg == "--locale=en-US" || arg == "--locale=ru-RU") locale = arg.substr(9);
+    else if (arg == "--local-profile") local_profile = true;
+    else if (arg == "--locale=en-US" || arg == "--locale=ru-RU") {
+      locale = arg.substr(9);
+      explicit_locale = true;
+    }
     else if (arg == "--ozone-platform=x11") app->backend = "x11";
     else if (arg == "--ozone-platform=wayland") app->backend = "wayland";
     else {
       std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
-                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse | --setup | --print-setup | "
+                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile] | --setup | --print-setup | "
                    "--smoke-test [--expect-dpr=1|1.5|2]]\n";
       return 2;
     }
   }
   if (print_page + print_setup + setup + smoke + tabs + browse > 1 ||
-      (expected_dpr != "0" && !smoke)) return 2;
+      (local_profile && !browse) || (expected_dpr != "0" && !smoke)) return 2;
   if (smoke) {
     // Both strings come from exact allow-lists above. Measure, never force, desktop scale.
     smoke_script = std::string(kTest) + "('" + locale + "'," + expected_dpr + ");";
   }
+  rooted::linux_pilot::Files raw_files;
   if (browse) {
     for (const auto& file : rooted::linux_pilot::BrowseFiles())
       app->browse_files.emplace(file, ReadUi(file.c_str()));
+    // Validate before opening any profile. Keep unmodified bytes for a saved
+    // locale, so we never bind a template twice or reopen it from disk.
+    if (local_profile && !explicit_locale) raw_files = app->browse_files;
     if (!rooted::linux_pilot::PrepareBrowseFiles(app->browse_files, locale)) {
       std::cerr << "Linux browsing unavailable: missing or incompatible UI assets\n";
       return 4;
     }
-    app->browse_locale = locale;
+    app->browse_session = std::make_shared<rooted::linux_pilot::BrowseSession>(locale);
   }
   std::string tab_content;
   if (tabs) {
@@ -488,6 +500,27 @@ int main(int argc, char** argv) {
     std::cerr << "Missing desktop session: " << app->backend << '\n';
     return 3;
   }
+  std::unique_ptr<rooted::linux_pilot::ProfileStore> store;
+  if (local_profile) {
+    std::string error, json;
+    store = rooted::linux_pilot::ProfileStore::Open(error);
+    if (!store || !store->Read(json, error)) {
+      std::cerr << "Cannot open local browser profile: " << error << '\n';
+      return 5;
+    }
+    if (!app->browse_session->LoadProfile(json, explicit_locale)) {
+      std::cerr << "Invalid or unsupported browser profile; existing file left unchanged\n";
+      return 5;
+    }
+    if (locale != app->browse_session->locale()) {
+      locale = app->browse_session->locale();
+      if (!rooted::linux_pilot::PrepareBrowseFiles(raw_files, locale)) return 4;
+      app->browse_files = std::move(raw_files);
+    }
+    raw_files.clear();
+    std::cerr << "Local profile enabled: settings, history and bookmarks only\n";
+  }
+  // Never give CEF the store path, even in explicit local profile mode.
   char profile[] = "/tmp/rooted-linux-pilot-XXXXXX";
   if (!mkdtemp(profile)) {
     std::perror("Cannot create isolated profile");
@@ -509,8 +542,19 @@ int main(int argc, char** argv) {
             << app->backend << " " << locale << std::endl;
   if (CefInitialize(args, settings, app, nullptr)) {
     CefRunMessageLoop();
-    CefShutdown();
     code = !opened || (smoke && !passed) ? 1 : 0;
+    // The CEF JSON APIs are only used while CEF is still available. Commit
+    // after orderly shutdown, and never overwrite state on an init/UI error.
+    std::optional<std::string> snapshot;
+    if (store && !code) snapshot = app->browse_session->EncodeProfile();
+    CefShutdown();
+    if (store && !code) {
+      std::string reason = "could not encode bounded profile";
+      if (!snapshot || !store->Write(*snapshot, reason)) {
+        std::cerr << "Cannot save local browser profile: " << reason << '\n';
+        code = 5;
+      }
+    }
   } else {
     code = CefGetExitCode();
     if (!code) code = 1;

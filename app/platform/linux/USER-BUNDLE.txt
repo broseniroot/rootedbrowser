@@ -5,7 +5,13 @@ Verify the archive SHA-256 against the trusted source before running anything.
 The manifest detects damage, not a forged download. Test with a dedicated normal
 desktop account on a Linux host supporting the stock Chromium user-namespace
 sandbox. Do not enter private data or disable OS security. This is not the
-Windows release. Profiles are temporary; a crash can leave temporary data.
+Windows release. CEF data is temporary; a crash can leave temporary files.
+By default settings, bookmarks and history are not kept between runs.
+Optional: ./Rooted --local-profile saves these items after a normal exit.
+The file is not encrypted. URLs may include sensitive information. Its path is
+$XDG_STATE_HOME/rooted-linux-pilot/profile-v1/state.json (default under
+~/.local/state). Updating, rolling back or removing shortcuts leaves it alone.
+If the file is busy or invalid, opening it fails rather than resetting it.
 
 From this directory:
   python3 -I -B install.py verify       Check files and versions (Python 3.9+)
@@ -28,8 +34,13 @@ RU
 повреждение, но не подделку. Это неподписанная экспериментальная сборка,
 а не релиз для Windows. Нужна отдельная учётная запись обычного пользователя
 с рабочим столом Linux и поддержкой штатной песочницы Chromium. Не отключайте
-защиту ОС и не вводите личные данные. Профиль временный; после аварии файлы
-могут остаться на диске.
+защиту ОС и не вводите личные данные. Данные CEF временные, но после аварии
+файлы могут остаться на диске. По умолчанию настройки, история и закладки
+не сохраняются. С параметром ./Rooted --local-profile они записываются после
+штатного выхода в $XDG_STATE_HOME/rooted-linux-pilot/profile-v1/state.json
+(по умолчанию в ~/.local/state). Файл не зашифрован. Адреса могут содержать
+личные данные. Обновление, откат и удаление ярлыков не затрагивают файл.
+Если он занят или повреждён, запуск прерывается без сброса данных.
 
 Проверка: python3 -I -B install.py verify
 Диагностика (не проверяет отрисовку): ./usr/bin/rooted-linux-pilot --check-host

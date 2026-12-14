@@ -1,0 +1,226 @@
+#include "profile_store.h"
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/random.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <utility>
+#include <vector>
+
+namespace rooted::linux_pilot {
+namespace {
+constexpr char kState[] = "state.json";
+constexpr int kDirectory = O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW;
+
+class Fd {
+ public:
+  explicit Fd(int fd) : fd_(fd) {}
+  Fd(const Fd&) = delete;
+  Fd& operator=(const Fd&) = delete;
+  ~Fd() { Reset(-1); }
+  int Get() const { return fd_; }
+  int Release() { return std::exchange(fd_, -1); }
+  void Reset(int fd) {
+    if (fd_ >= 0) close(fd_);
+    fd_ = fd;
+  }
+
+ private:
+  int fd_;
+};
+
+bool Fail(std::string& error, const char* reason) {
+  error = reason;
+  return false;
+}
+
+bool SafeDirectory(int fd, bool dedicated) {
+  struct stat st {};
+  if (fstat(fd, &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+  if (dedicated)
+    return st.st_uid == geteuid() && (st.st_mode & 07777) == 0700;
+  // An ordinary home path may include a sticky temporary directory, but
+  // another account must not be able to replace an ancestor we accepted.
+  return (st.st_uid == 0 || st.st_uid == geteuid()) &&
+         (!(st.st_mode & 0022) || (st.st_mode & S_ISVTX));
+}
+
+bool StatePath(std::vector<std::string>& parts) {
+  const char* state = std::getenv("XDG_STATE_HOME");
+  const bool fallback = !state || !*state;
+  if (fallback) state = std::getenv("HOME");
+  if (!state || *state != '/') return false;
+  const std::string base(state);
+  if (base.size() > 4096) return false;
+  for (unsigned char c : base)
+    if (c < 32 || c == 127) return false;
+  for (size_t at = 1; at < base.size();) {
+    const size_t end = base.find('/', at);
+    const auto part = base.substr(at, end - at);
+    if (part == "." || part == ".." || part.size() > 255) return false;
+    if (!part.empty()) parts.push_back(part);
+    if (end == std::string::npos) break;
+    at = end + 1;
+  }
+  if (parts.empty()) return false;
+  if (fallback) {
+    parts.emplace_back(".local");
+    parts.emplace_back("state");
+  }
+  parts.emplace_back("rooted-linux-pilot");
+  parts.emplace_back("profile-v1");
+  return true;
+}
+
+bool SafeFile(const struct stat& st) {
+  return S_ISREG(st.st_mode) && st.st_uid == geteuid() &&
+         (st.st_mode & 07777) == 0600 && st.st_nlink == 1 && st.st_size > 0 &&
+         st.st_size <= static_cast<off_t>(ProfileStore::kMaxBytes);
+}
+
+bool SameFile(const struct stat& a, const struct stat& b) {
+  return SafeFile(b) && a.st_dev == b.st_dev && a.st_ino == b.st_ino &&
+         a.st_size == b.st_size && a.st_mtim.tv_sec == b.st_mtim.tv_sec &&
+         a.st_mtim.tv_nsec == b.st_mtim.tv_nsec &&
+         a.st_ctim.tv_sec == b.st_ctim.tv_sec && a.st_ctim.tv_nsec == b.st_ctim.tv_nsec;
+}
+
+std::string TemporaryName() {
+  unsigned char bytes[16];
+  ssize_t n;
+  do {
+    n = getrandom(bytes, sizeof(bytes), 0);
+  } while (n < 0 && errno == EINTR);
+  if (n != sizeof(bytes)) return {};
+  constexpr char digits[] = "0123456789abcdef";
+  std::string name(".new-");
+  for (auto byte : bytes) {
+    name += digits[byte >> 4];
+    name += digits[byte & 15];
+  }
+  return name;
+}
+
+bool SaveFile(int fd, const std::string& data) {
+  for (size_t done = 0; done < data.size();) {
+    const auto n = write(fd, data.data() + done, data.size() - done);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) return false;
+    done += static_cast<size_t>(n);
+  }
+  struct stat st {};
+  return fstat(fd, &st) == 0 && SafeFile(st) &&
+         st.st_size == static_cast<off_t>(data.size()) && fsync(fd) == 0;
+}
+}  // namespace
+
+std::unique_ptr<ProfileStore> ProfileStore::Open(std::string& error) {
+  error.clear();
+  std::vector<std::string> parts;
+  if (geteuid() == 0 || geteuid() != getuid() || getegid() != getgid() ||
+      !StatePath(parts)) {
+    error = "Local profile requires a regular account and an absolute XDG state path.";
+    return nullptr;
+  }
+  // Walk relative to pinned directory descriptors, never through a symlink.
+  Fd parent(open("/", kDirectory));
+  if (!SafeDirectory(parent.Get(), false)) {
+    error = "Cannot access the local profile filesystem.";
+    return nullptr;
+  }
+  for (size_t i = 0; i < parts.size(); ++i) {
+    const auto* name = parts[i].c_str();
+    int child = openat(parent.Get(), name, kDirectory);
+    if (child == -1 && errno == ENOENT) {
+      if (mkdirat(parent.Get(), name, 0700) == 0 || errno == EEXIST)
+        child = openat(parent.Get(), name, kDirectory);
+    }
+    parent.Reset(child);
+    if (!SafeDirectory(parent.Get(), i + 2 >= parts.size())) {
+      error = "Cannot open a private local profile directory. Check ownership, links and permissions.";
+      return nullptr;
+    }
+  }
+  if (flock(parent.Get(), LOCK_EX | LOCK_NB) != 0) {
+    error = "Local profile is in use or this filesystem cannot lock it.";
+    return nullptr;
+  }
+  return std::unique_ptr<ProfileStore>(new ProfileStore(parent.Release()));
+}
+
+ProfileStore::~ProfileStore() { close(directory_); }
+
+bool ProfileStore::Unchanged() const {
+  if (!SafeDirectory(directory_, true)) return false;
+  struct stat now {};
+  if (fstatat(directory_, kState, &now, AT_SYMLINK_NOFOLLOW) != 0)
+    return !existed_ && errno == ENOENT;
+  return existed_ && SameFile(observed_, now);
+}
+
+bool ProfileStore::Read(std::string& json, std::string& error) {
+  json.clear();
+  error.clear();
+  ready_ = false;
+  if (!SafeDirectory(directory_, true))
+    return Fail(error, "Local profile directory is no longer private.");
+  existed_ = fstatat(directory_, kState, &observed_, AT_SYMLINK_NOFOLLOW) == 0;
+  if (!existed_) {
+    if (errno != ENOENT) return Fail(error, "Cannot inspect local profile.");
+    ready_ = true;
+    return true;
+  }
+  if (!SafeFile(observed_))
+    return Fail(error, "Invalid local profile file, access mode or size.");
+  Fd file(openat(directory_, kState, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
+  struct stat st {};
+  if (fstat(file.Get(), &st) != 0 || !SameFile(observed_, st))
+    return Fail(error, "Cannot open a stable local profile.");
+  std::string data(static_cast<size_t>(st.st_size), '\0');
+  for (size_t done = 0; done < data.size();) {
+    const auto n = read(file.Get(), data.data() + done, data.size() - done);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) return Fail(error, "Cannot read complete local profile.");
+    done += static_cast<size_t>(n);
+  }
+  if (data.find('\0') != std::string::npos || !Unchanged())
+    return Fail(error, "Local profile is malformed or changed while reading.");
+  json.swap(data);
+  ready_ = true;
+  return true;
+}
+
+bool ProfileStore::Write(const std::string& json, std::string& error) {
+  error.clear();
+  if (!ready_ || json.empty() || json.size() > kMaxBytes ||
+      json.find('\0') != std::string::npos)
+    return Fail(error, "Refusing to save invalid or unread local profile.");
+  if (!Unchanged()) return Fail(error, "Local profile changed. Existing data kept.");
+  const auto name = TemporaryName();
+  if (name.empty()) return Fail(error, "Cannot allocate a local profile file name.");
+  Fd file(openat(directory_, name.c_str(), O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC |
+                 O_WRONLY, 0600));
+  if (file.Get() < 0) return Fail(error, "Could not create a private local profile file.");
+  const bool saved = SaveFile(file.Get(), json);
+  const bool closed = close(file.Release()) == 0;
+  // Commit only complete, private bytes. Never overwrite an intervening first save.
+  if (!saved || !closed || !Unchanged() ||
+      renameat2(directory_, name.c_str(), directory_, kState,
+                existed_ ? 0 : RENAME_NOREPLACE) != 0) {
+    unlinkat(directory_, name.c_str(), 0);
+    return Fail(error, "Cannot save local profile. Existing data kept.");
+  }
+  existed_ = true;
+  ready_ = false;
+  if (fsync(directory_) != 0 ||
+      fstatat(directory_, kState, &observed_, AT_SYMLINK_NOFOLLOW) != 0 ||
+      !SafeFile(observed_))
+    return Fail(error, "Local profile replaced, but durable storage is not confirmed.");
+  ready_ = true;
+  return true;
+}
+}  // namespace rooted::linux_pilot

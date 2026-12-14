@@ -1,7 +1,7 @@
 Name: rooted-linux-pilot
 Version: @VERSION@
 Release: @RELEASE@
-Summary: ROOTED Linux pilot (experimental browser, temporary profile)
+Summary: ROOTED Linux pilot (experimental browser, opt-in local data)
 License: MIT AND BSD-3-Clause AND OFL-1.1
 ExclusiveArch: x86_64
 Requires: wayland-libs gtk3 libdrm

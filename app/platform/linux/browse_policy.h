@@ -24,6 +24,7 @@ const char* AssetMime(Surface surface, const std::string& file);
 const std::vector<std::string>& BrowseFiles();
 // Validate the actual generated templates and bind only the in-memory copy.
 bool PrepareBrowseFiles(Files& files, const std::string& locale);
+std::string SafeTitle(const CefString& title);
 std::optional<std::string> HttpURL(const std::string& input);
 std::optional<std::string> BrowseTarget(std::string input, const std::string& engine);
 bool CanQuery(Surface surface, bool owned, bool current_main, bool persistent,
@@ -51,17 +52,25 @@ struct Site {
   unsigned visits;
 };
 
-// Shared by explicitly opened windows in this process. No import, disk
-// profile, network suggestions, credential storage or cross-launch state.
+// All windows within a process share these values. The default is ephemeral.
+// Only the main process may opt into loading/writing the bounded local schema.
+// No page can turn this on, choose a file, import credentials or save cookies.
 class BrowseSession {
  public:
   explicit BrowseSession(std::string locale);
   const std::string& locale() const { return locale_; }
   const std::string& engine() const { return engine_; }
+  bool show_bar() const { return show_bar_; }
+  void ToggleBar() { show_bar_ = !show_bar_; }
+  bool local_profile() const { return local_profile_; }
+  // Empty input denotes a new store; a real empty file is rejected by ProfileStore.
+  // Invalid input never modifies live state. A command-line locale takes priority.
+  bool LoadProfile(const std::string& json, bool keep_locale);
+  std::optional<std::string> EncodeProfile() const;
   void Visit(const std::string& url, const std::string& title, std::int64_t now);
   bool Starred(const std::string& url) const;
   std::string Snapshot(const TabModel& model, const std::map<TabId, WebTab>& state,
-                       bool can_create = true, bool show_bar = true) const;
+                       bool can_create = true) const;
   // Nullopt = not a session operation. The caller handles navigation and
   // window/tab commands separately, after validating the sender and shape.
   std::optional<std::string> Query(Dict request, bool& changed);
@@ -69,6 +78,8 @@ class BrowseSession {
  private:
   std::string locale_;
   std::string engine_ = "ddg";
+  bool show_bar_ = true;
+  bool local_profile_ = false;
   std::vector<Site> history_;
   std::vector<Site> bookmarks_;
 };

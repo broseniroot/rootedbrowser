@@ -1,7 +1,7 @@
 pkgname=rooted-linux-pilot
 pkgver=@VERSION@
 pkgrel=@RELEASE@
-pkgdesc='ROOTED Linux pilot (experimental browser, temporary profile)'
+pkgdesc='ROOTED Linux pilot (experimental browser, opt-in local data)'
 arch=('x86_64')
 license=('MIT' 'BSD-3-Clause' 'OFL-1.1')
 depends=('alsa-lib' 'at-spi2-core' 'cairo' 'dbus' 'expat' 'gcc-libs' 'glib2'

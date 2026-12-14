@@ -8,7 +8,12 @@ Icon=org.rooted.LinuxPilot
 StartupWMClass=org.rooted.LinuxPilot
 Terminal=false
 Categories=Network;WebBrowser;
-Actions=Offline;LocalTabs;Setup;
+Actions=LocalProfile;Offline;LocalTabs;Setup;
+
+[Desktop Action LocalProfile]
+Name=Browse and save settings, history and bookmarks
+Name[ru]=Сохранять настройки, историю и закладки
+Exec=rooted-linux-pilot --browse --local-profile
 
 [Desktop Action Offline]
 Name=Offline New Tab

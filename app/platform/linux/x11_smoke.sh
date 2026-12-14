@@ -25,3 +25,8 @@ for locale in en-US ru-RU; do
     timeout --kill-after=5s 90s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
         "$pilot" --locale="$locale"
 done
+# New, disposable XDG state; a second process must read the first one's
+# settings/bookmarks/history without navigating to a stored URL at startup.
+echo "Native X11 local profile: save, reopen, reject unknown schema"
+timeout --kill-after=5s 120s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
+    "$pilot" --locale=ru-RU --local-profile

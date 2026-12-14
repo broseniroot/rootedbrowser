@@ -1,11 +1,14 @@
 #include "browse_policy.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <set>
 #include <utility>
 
 #include "../../src/omnibox_policy.h"
 #include "include/cef_parser.h"
+#include "profile_store.h"
 #include "setup_session.h"
 #include "tab_page.h"
 
@@ -17,6 +20,7 @@ constexpr char kPopup[] = "rooted://app/omnibox-popup.html";
 constexpr size_t kMaxURL = 8192;
 constexpr size_t kHistoryLimit = 500;
 constexpr size_t kBookmarkLimit = 200;
+constexpr std::int64_t kLastTimestamp = 253402300799;  // 9999-12-31 UTC
 const std::map<std::string, std::string> engines = {
     {"ddg", "https://duckduckgo.com/?q="},
     {"google", "https://www.google.com/search?q="},
@@ -36,7 +40,7 @@ bool HasControl(const std::string& input) {
 
 // CEF collapses repeated JSON keys. Compare the outer object's member count
 // without confusing a colon in an address, escaped title, or nested model.
-size_t Members(const std::string& json) {
+size_t Members(const std::string& json, bool nested = false) {
   size_t count = 0;
   int depth = 0;
   bool quoted = false;
@@ -46,7 +50,7 @@ size_t Members(const std::string& json) {
     else if (c == '"') quoted = !quoted;
     else if (!quoted && (c == '{' || c == '[')) ++depth;
     else if (!quoted && (c == '}' || c == ']')) --depth;
-    else if (!quoted && c == ':' && depth == 1) ++count;
+    else if (!quoted && c == ':' && (depth == 1 || nested)) ++count;
   }
   return count;
 }
@@ -82,6 +86,51 @@ CefRefPtr<CefListValue> Sites(const std::vector<Site>& sites,
 
 auto Find(std::vector<Site>& sites, const std::string& url) {
   return std::find_if(sites.begin(), sites.end(), [&](const Site& s) { return s.url == url; });
+}
+
+// CEF may represent a JSON number as either int32 or double.
+bool PositiveInteger(Dict d, const char* key, double maximum, double& value) {
+  if (d->GetType(key) == VTYPE_INT) value = d->GetInt(key);
+  else if (d->GetType(key) == VTYPE_DOUBLE) value = d->GetDouble(key);
+  else return false;
+  return std::isfinite(value) && value >= 1 && value <= maximum && std::floor(value) == value;
+}
+
+bool DecodeSites(CefRefPtr<CefListValue> rows, bool history, std::vector<Site>& sites) {
+  if (!rows || rows->GetSize() > (history ? kHistoryLimit : kBookmarkLimit)) return false;
+  std::set<std::string> urls;
+  for (size_t i = 0; i < rows->GetSize(); ++i) {
+    if (rows->GetType(i) != VTYPE_DICTIONARY) return false;
+    const auto row = rows->GetDictionary(i);
+    if (!row || row->GetSize() != (history ? 4U : 2U) ||
+        row->GetType("u") != VTYPE_STRING || row->GetType("t") != VTYPE_STRING) return false;
+    const auto url = row->GetString("u").ToString();
+    const auto title = row->GetString("t").ToString();
+    // Reject aliases, credentials and internal URLs. Decoding never navigates.
+    if (HttpURL(url) != url || !urls.insert(url).second || SafeTitle(title) != title) return false;
+    double at = 0, visits = 0;
+    if (history && (!PositiveInteger(row, "at", kLastTimestamp, at) ||
+                    !PositiveInteger(row, "n", std::numeric_limits<unsigned>::max(), visits)))
+      return false;
+    sites.push_back({url, title, static_cast<std::int64_t>(at), static_cast<unsigned>(visits)});
+  }
+  return true;
+}
+
+// Do not serialize the broader UI DTO, favicons, open tabs or arbitrary fields.
+CefRefPtr<CefListValue> EncodeSites(const std::vector<Site>& sites, bool history) {
+  auto rows = CefListValue::Create();
+  for (const auto& site : sites) {
+    auto row = CefDictionaryValue::Create();
+    row->SetString("u", site.url);
+    row->SetString("t", site.title);
+    if (history) {
+      row->SetDouble("at", static_cast<double>(site.at));
+      row->SetDouble("n", static_cast<double>(site.visits));
+    }
+    rows->SetDictionary(rows->GetSize(), row);
+  }
+  return rows;
 }
 
 std::string PageTitle(Surface page, bool ru) {
@@ -171,6 +220,17 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
   return true;
 }
 
+std::string SafeTitle(const CefString& title) {
+  if (title.length() > 1024) return {};
+  auto text = title.ToWString();
+  text.erase(std::remove_if(text.begin(), text.end(), [](wchar_t c) {
+    return c < 32 || (c >= 127 && c <= 159) || (c >= 0x2028 && c <= 0x202e) ||
+           (c >= 0x2066 && c <= 0x2069);
+  }), text.end());
+  auto utf8 = CefString(text).ToString();
+  return utf8.size() <= 1024 ? utf8 : std::string();
+}
+
 std::optional<std::string> HttpURL(const std::string& input) {
   if (input.empty() || input.size() > kMaxURL || HasControl(input) ||
       input.find_first_of(" \\") != std::string::npos) return std::nullopt;
@@ -253,7 +313,7 @@ Dict BrowseCommand(Surface page, const CefString& request) {
     if ((cmd == "historyList" || cmd == "bookmarksList") && n == 2 && str("q", 1024)) return d;
     if (page == Surface::History && ((cmd == "historyRemove" && n == 2 && str("url", kMaxURL)) ||
                                     (cmd == "historyClear" && n == 1))) return d;
-    if (cmd == "sidebarState" && n == 2 && num("scroll")) return d;
+    if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;
     return nullptr;
   }
   if (n == 1 && (cmd == "ready" || cmd == "back" || cmd == "forward" || cmd == "stop" ||
@@ -296,9 +356,53 @@ std::string EventScript(const std::string& json) {
 
 BrowseSession::BrowseSession(std::string locale) : locale_(std::move(locale)) {}
 
+bool BrowseSession::LoadProfile(const std::string& json, bool keep_locale) {
+  if (local_profile_ || json.size() > ProfileStore::kMaxBytes) return false;
+  BrowseSession candidate(locale_);
+  candidate.local_profile_ = true;
+  if (!json.empty()) {
+    CefString input(json);
+    if (input.ToString() != json) return false;
+    const auto parsed = CefParseJSON(input, JSON_PARSER_RFC);
+    if (!parsed || parsed->GetType() != VTYPE_DICTIONARY) return false;
+    const auto d = parsed->GetDictionary();
+    if (d->GetSize() != 6 || d->GetType("schema") != VTYPE_INT || d->GetInt("schema") != 1 ||
+        d->GetType("locale") != VTYPE_STRING || d->GetType("search") != VTYPE_STRING ||
+        d->GetType("showBar") != VTYPE_BOOL || d->GetType("history") != VTYPE_LIST ||
+        d->GetType("bookmarks") != VTYPE_LIST) return false;
+    const auto saved_locale = d->GetString("locale").ToString();
+    if (saved_locale != "en-US" && saved_locale != "ru-RU") return false;
+    if (!keep_locale) candidate.locale_ = saved_locale;
+    candidate.engine_ = d->GetString("search").ToString();
+    candidate.show_bar_ = d->GetBool("showBar");
+    if (!engines.count(candidate.engine_) ||
+        !DecodeSites(d->GetList("history"), true, candidate.history_) ||
+        !DecodeSites(d->GetList("bookmarks"), false, candidate.bookmarks_) ||
+        Members(json, true) != 6 + 4 * candidate.history_.size() + 2 * candidate.bookmarks_.size())
+      return false;
+  }
+  *this = std::move(candidate);
+  return true;
+}
+
+std::optional<std::string> BrowseSession::EncodeProfile() const {
+  if (!local_profile_ || (locale_ != "en-US" && locale_ != "ru-RU") ||
+      !engines.count(engine_)) return std::nullopt;
+  auto data = CefDictionaryValue::Create();
+  data->SetInt("schema", 1);
+  data->SetString("locale", locale_);
+  data->SetString("search", engine_);
+  data->SetBool("showBar", show_bar_);
+  data->SetList("history", EncodeSites(history_, true));
+  data->SetList("bookmarks", EncodeSites(bookmarks_, false));
+  auto json = Json(data);
+  if (json.empty() || json.size() > ProfileStore::kMaxBytes) return std::nullopt;
+  return json;
+}
+
 void BrowseSession::Visit(const std::string& url, const std::string& title, std::int64_t now) {
   const auto target = HttpURL(url);
-  if (!target || !now) return;
+  if (!target || now <= 0 || now > kLastTimestamp) return;
   auto previous = Find(history_, *target);
   unsigned count = 1;
   if (previous != history_.end()) {
@@ -306,7 +410,7 @@ void BrowseSession::Visit(const std::string& url, const std::string& title, std:
     if (count < std::numeric_limits<unsigned>::max()) ++count;
     history_.erase(previous);
   }
-  history_.insert(history_.begin(), {*target, title.size() <= 1024 ? title : "", now, count});
+  history_.insert(history_.begin(), {*target, SafeTitle(title), now, count});
   if (history_.size() > kHistoryLimit) history_.pop_back();
 }
 
@@ -316,11 +420,11 @@ bool BrowseSession::Starred(const std::string& url) const {
 }
 
 std::string BrowseSession::Snapshot(const TabModel& model, const std::map<TabId, WebTab>& state,
-                                    bool can_create, bool show_bar) const {
+                                    bool can_create) const {
   auto out = CefDictionaryValue::Create();
   out->SetString("type", "tabs");
   out->SetInt("active", model.active());
-  out->SetBool("showBar", show_bar);
+  out->SetBool("showBar", show_bar_);
   out->SetBool("canCreate", can_create);
   out->SetBool("audioViz", false);
   out->SetList("bookmarks", Sites(bookmarks_));
@@ -357,6 +461,7 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
   if (cmd == "settingsData") {
     out->SetString("locale", locale_);
     out->SetString("search", engine_);
+    out->SetBool("localProfile", local_profile_);
   } else if (cmd == "designGet") {
     return R"({"api":"rooted.design/v1","revision":1,"layout":{"tabsPosition":"top"}})";
   } else if (cmd == "setSetting") {
@@ -393,12 +498,15 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
     if (remove) list.erase(it);
     else if (cmd == "bookmarkToggle") {
       if (list.size() >= kBookmarkLimit) return std::nullopt;
-      list.insert(list.begin(), {*url, d->GetString("title").ToString(), 0, 0});
+      list.insert(list.begin(), {*url, SafeTitle(d->GetString("title")), 0, 0});
     }
     out->SetBool("removed", remove);
     out->SetBool("starred", Starred(*url));
     changed = true;
-  } else if (cmd != "sidebarState" && cmd != "omniboxCancel") {
+  } else if (cmd == "sidebarState") {
+    // The common data-page sidebar asks on startup; its scroll is intentionally transient.
+    out->SetInt("scroll", 0);
+  } else if (cmd != "omniboxCancel") {
     return std::nullopt;
   }
   return Json(out);

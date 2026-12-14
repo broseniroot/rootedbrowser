@@ -10,8 +10,10 @@ if [ "$#" -eq 1 ]; then
     case "$1" in
         --help|-h)
             cat <<'HELP'
-ROOTED Linux pilot (experimental, temporary profiles)
+ROOTED Linux pilot (experimental, temporary by default)
   rooted-linux-pilot --browse         Browser window; network requests possible
+  rooted-linux-pilot --browse --local-profile
+      Keep settings, history and bookmarks on disk in plain text (opt-in)
   rooted-linux-pilot                  Offline New Tab
   rooted-linux-pilot --tabs           Offline local tabs
   rooted-linux-pilot --setup          Language and theme for this session

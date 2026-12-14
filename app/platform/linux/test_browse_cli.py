@@ -26,6 +26,21 @@ for option in ("--setup", "--tabs", "--print-setup", "--print-newtab", "--versio
                "--browse=https://example.test/", "https://example.test/", "--no-sandbox"):
     invoke(pilot, "--browse", option, code=2)
 
+for mode in ([], ["--tabs"], ["--smoke-test"], ["--setup"], ["--print-setup"],
+             ["--print-newtab"], ["--version"], ["--browse", "--tabs"],
+             ["--browse", "--print-newtab"]):
+    invoke(pilot, "--local-profile", *mode, code=2)
+
+with tempfile.TemporaryDirectory(prefix="rooted-no-display-") as unavailable:
+    state = Path(unavailable) / "state"
+    previous = env
+    env = dict(env, HOME=unavailable, XDG_STATE_HOME=str(state))
+    for extra in ([], ["--locale=ru-RU"], ["--locale=en-US", "--ozone-platform=wayland"]):
+        invoke(pilot, "--browse", "--local-profile", *extra, code=3)
+    if state.exists():
+        raise SystemExit("Headless launch touched the local browser store")
+    env = previous
+
 for locale in ("en-US", "ru-RU"):
     for backend in ("x11", "wayland"):
         result = invoke(pilot, "--browse", "--locale=" + locale,

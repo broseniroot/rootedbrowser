@@ -28,7 +28,7 @@ add_subdirectory("${CEF_LIBCEF_DLL_WRAPPER_PATH}" libcef_dll_wrapper)
 ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
 
 add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc window_layout.cc
-  browse_window.cc browse_policy.cc browse_find.cc
+  browse_window.cc browse_policy.cc browse_find.cc profile_store.cc
   tab_page.cc tab_window.cc tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(rooted-linux-pilot)
 set_target_properties(rooted-linux-pilot PROPERTIES
@@ -169,7 +169,7 @@ add_executable(test_window_layout test_window_layout.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_window_layout)
 add_test(NAME linux_window_layout COMMAND test_window_layout)
 
-add_executable(test_browse_policy browse_policy.cc test_browse_policy.cc
+add_executable(test_browse_policy browse_policy.cc test_browse_policy.cc profile_store.cc
   tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_policy)
 target_link_libraries(test_browse_policy PRIVATE libcef_dll_wrapper libcef_lib)
@@ -199,3 +199,8 @@ add_test(NAME linux_launcher
     "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_launcher.py"
     "$<TARGET_FILE:rooted-linux-pilot>")
 set_tests_properties(linux_launcher PROPERTIES TIMEOUT 45)
+
+add_executable(test_profile_store profile_store.cc test_profile_store.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_profile_store)
+add_test(NAME linux_profile_store COMMAND test_profile_store)
+set_tests_properties(linux_profile_store PROPERTIES TIMEOUT 30)

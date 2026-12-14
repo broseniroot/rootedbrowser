@@ -244,7 +244,7 @@ Close any running copy before rebuilding. Optional components include the codec 
 
 ### Linux pilot
 
-The [experimental Linux x86_64 build](docs/linux-pilot.md) uses the shared Windows 8.9.10.19 UI sources and CEF 144. It is **not a supported release**. [Browser mode](docs/linux-browse.md) uses temporary sessions. [Feature parity and remaining checks](docs/linux-parity.md) include native rendering and input on X11 and Wayland.
+The [experimental Linux x86_64 build](docs/linux-pilot.md) uses the shared Windows 8.9.10.19 UI sources and CEF 144. It is **not a supported release**. [Browser mode](docs/linux-browse.md) is temporary by default. Only `--browse --local-profile` saves settings, history and bookmarks in a plain-text file. [Feature parity and remaining checks](docs/linux-parity.md) include native rendering and input on X11 and Wayland.
 
 On an ordinary Linux account with the [listed dependencies](docs/linux-pilot.md), build into a fresh directory:
 

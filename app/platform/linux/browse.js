@@ -81,11 +81,16 @@
   status.id = "browse-status";
   status.setAttribute("role", "status");
   byId("toolbar").append(status);
-  let selected = "ddg", active = 0;
+  let selected = "ddg";
   async function loadEngine() {
     try {
       const settings = await R.json({cmd:"settingsData"});
       if (Object.hasOwn(core.engines, settings.search)) selected = engine.value = settings.search;
+      if (settings.localProfile === true) {
+        session.textContent = tr("Local profile", "Локальный профиль");
+        session.title = tr("Settings, history and bookmarks are saved locally on normal exit.",
+                           "Настройки, история и закладки сохраняются на диске при штатном выходе.");
+      }
     } catch (_) { engine.value = selected; }
   }
   engine.addEventListener("change", async () => {
@@ -113,7 +118,6 @@
     if (detail?.type === "settingsChanged") loadEngine();
     if (detail?.type !== "tabs") return;
     const tab = detail.tabs.find(t => t.id === detail.active);
-    active = tab?.id || 0;
     add.disabled = detail.tabs.length >= limit || !detail.canCreate;
     document.documentElement.toggleAttribute("data-hide-lock", !tab?.secure);
     document.documentElement.toggleAttribute("data-not-web", !/^https?:/.test(tab?.url || ""));

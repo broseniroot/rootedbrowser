@@ -25,7 +25,9 @@ class InstallTest(unittest.TestCase):
         self.menu = self.data / "applications" / f"{installer.APP_ID}.desktop"
         self.cli = self.home / ".local/bin" / installer.NAME
         self.current = self.data / installer.NAME / "current"
-        env = patch.dict(os.environ, {"HOME": str(self.home), "XDG_DATA_HOME": str(self.data)})
+        self.state = self.home / ".local/state"
+        env = patch.dict(os.environ, {"HOME": str(self.home), "XDG_DATA_HOME": str(self.data),
+                                     "XDG_STATE_HOME": str(self.state)})
         env.start()
         self.addCleanup(env.stop)
         self.first = self.fixture("1")
@@ -64,7 +66,17 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(self.home.exists())
         self.command(self.first, "install")
         self.assertEqual(self.version(), "test 1")
-        self.assertIn(f'Exec="{self.current}/usr/bin/{installer.NAME}" --browse', self.menu.read_text())
+        self.assertFalse(self.state.exists())
+        launch = f'Exec="{self.current}/usr/bin/{installer.NAME}" --browse'
+        commands = [line for line in self.menu.read_text().splitlines() if line.startswith("Exec=")]
+        self.assertEqual(commands[0], launch)
+        self.assertEqual([line for line in commands if "--local-profile" in line],
+                         [launch + " --local-profile"])
+        saved = self.state / installer.NAME / "profile-v1/state.json"
+        saved.parent.mkdir(parents=True)
+        saved.write_bytes(b'{"test":"do not replace"}')
+        saved.chmod(0o600)
+        original = saved.stat()
         if shutil.which("desktop-file-validate"):
             subprocess.run(["desktop-file-validate", self.menu], check=True)
         self.command(self.first, "rollback", 1)
@@ -79,6 +91,11 @@ class InstallTest(unittest.TestCase):
         self.assertTrue(self.current.is_dir())
         self.command(self.second, "install")
         self.assertEqual(self.version(), "test 2")
+
+        self.assertEqual(saved.read_bytes(), b'{"test":"do not replace"}')
+        self.assertEqual(saved.stat().st_ino, original.st_ino)
+        self.assertEqual(saved.stat().st_mtime_ns, original.st_mtime_ns)
+        self.assertEqual(saved.stat().st_mode, original.st_mode)
 
     def test_corrupt_update(self):
         self.command(self.first, "install")

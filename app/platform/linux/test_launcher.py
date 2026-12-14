@@ -23,6 +23,9 @@ with tempfile.TemporaryDirectory(prefix="ROOTED тест ") as tmp:
     link.symlink_to(launcher.relative_to(root))
     env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
 
+    state = root / "state"
+    env.update(HOME=str(root), XDG_STATE_HOME=str(state))
+
     def call(entry, *args, expected=0):
         result = subprocess.run([entry, *args], cwd=root, env=env, capture_output=True, timeout=15)
         if result.returncode != expected:
@@ -31,11 +34,18 @@ with tempfile.TemporaryDirectory(prefix="ROOTED тест ") as tmp:
 
     if b"--browse" not in call(link, "--help"):
         raise SystemExit("Web mode missing from the launcher help")
+    if b"--local-profile" not in call(link, "--help"):
+        raise SystemExit("Local profile opt-in is undocumented")
     for args in [("--version",), ("--print-newtab", "--locale=ru-RU"),
                  ("--print-newtab", "--locale=en-US")]:
         if call(link, *args) != call(exe, *args):
             raise SystemExit(f"Launcher altered response for {args}")
-    for args in [("--browse", "--setup"), ("--browse", "https://example.invalid"),
+    for entry in (launcher, link):
+        call(entry, "--browse", "--local-profile", expected=3)
+    if state.exists():
+        raise SystemExit("Unavailable desktop must not create a local profile")
+    for args in [("--local-profile",), ("--local-profile", "--tabs"),
+                 ("--browse", "--local-profile=/tmp/test"), ("--browse", "--setup"), ("--browse", "https://example.invalid"),
                  ("--browse", "--check-host"), ("--help", "--version")]:
         call(link, *args, expected=2)
 print("Launcher path, symlink, argument separation, language and CLI checks passed")

@@ -7,6 +7,7 @@ import argparse
 from collections import Counter
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 from pathlib import Path
 import secrets
@@ -82,13 +83,16 @@ def fixture_test(server):
     print("PASS loopback fixture routes and responses (no browser)")
 
 
-def run(pilot, locale, server, home):
+def run(pilot, locale, server, home, local_profile=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
     os.mkdir(env["XDG_RUNTIME_DIR"], mode=0o700)
-    proc = subprocess.Popen([str(pilot), "--browse", "--ozone-platform=x11", "--locale=" + locale],
-                            env=env)
+    state = Path(env["XDG_STATE_HOME"]) / "rooted-linux-pilot" / "profile-v1" / "state.json"
+    command = [str(pilot), "--browse", "--ozone-platform=x11"]
+    if local_profile:
+        command.append("--local-profile")
+    proc = subprocess.Popen([*command, "--locale=" + locale], env=env)
     base = "http://127.0.0.1:" + str(server.server_port) + "/" + server.token + "/"
 
     def tool(*args, required=True):
@@ -157,11 +161,46 @@ def run(pilot, locale, server, home):
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")
+        if local_profile:
+            key("ctrl+d")
+            key("ctrl+shift+b")
+            if state.exists():
+                raise RuntimeError("Profile committed before orderly exit")
         key("ctrl+shift+w")
         if proc.wait(timeout=10) != 0:
             raise RuntimeError("Browser did not shut down cleanly")
         if any(key.endswith("/unexpected") for key in server.seen):
             raise RuntimeError("A web document observed the native bridge")
+        if local_profile:
+            saved = json.loads(state.read_text(encoding="utf-8"))
+            sites = {item["u"] for item in saved["history"]}
+            expected = {base + path for path in ("one", "two", "three")}
+            if (saved["schema"] != 1 or saved["locale"] != locale or saved["showBar"] or
+                    sites != expected or [b["u"] for b in saved["bookmarks"]] != [base + "two"]):
+                raise RuntimeError("Unexpected profile state after first exit")
+            seen = server.seen.copy()
+            # Reopen with no explicit locale. A profile load must not turn
+            # history/bookmarks into automatic traffic or restore open tabs.
+            proc = subprocess.Popen(command, env=env)
+            wid = wait(window, "reopened profile", 15)
+            tool("windowfocus", "--sync", wid)
+            wait(lambda: tool("getwindowfocus", "-f") == wid, "profile focus")
+            key("ctrl+shift+b")
+            key("ctrl+shift+w")
+            if proc.wait(timeout=10) != 0:
+                raise RuntimeError("Reopened browser did not shut down cleanly")
+            saved["showBar"] = True
+            if json.loads(state.read_text(encoding="utf-8")) != saved or server.seen != seen:
+                raise RuntimeError("Profile failed to round-trip or loaded a site automatically")
+            # Test a newer version inside this test's disposable store only.
+            unsupported = b'{"schema":2}'
+            state.write_bytes(unsupported)
+            invalid = subprocess.run(command, env=env, timeout=8, capture_output=True)
+            if invalid.returncode != 5 or state.read_bytes() != unsupported:
+                raise RuntimeError("Unsupported profile not preserved")
+            print(f"ROOTED_PROFILE_PASS {locale} save/reopen/no-autoload/reject-unsupported")
+        elif state.exists():
+            raise RuntimeError("Default browsing unexpectedly created a persistent profile")
         print(f"ROOTED_BROWSE_PASS {locale} typed/redirect/back/forward/reload/tabs/isolated/exit")
     finally:
         if proc.poll() is None:
@@ -177,7 +216,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("pilot", nargs="?", type=Path)
     parser.add_argument("--locale", choices=["en-US", "ru-RU"], default="en-US")
-    parser.add_argument("--fixture-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fixture-only", action="store_true")
+    mode.add_argument("--local-profile", action="store_true")
     args = parser.parse_args()
     if not args.fixture_only:
         if not args.pilot or not args.pilot.is_file():
@@ -201,7 +242,7 @@ def main():
                 fixture_test(server)
             else:
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
-                    run(args.pilot.resolve(), args.locale, server, home)
+                    run(args.pilot.resolve(), args.locale, server, home, args.local_profile)
         finally:
             server.shutdown()
             thread.join()
