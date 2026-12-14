@@ -1,7 +1,30 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {SubagentPool}=require('../ui-source/agent-runtime.js');
+// Reload in a fresh realm, with only the fixture's storage retained.
+const storage=new Map();
+const runtime=fs.readFileSync(new URL('../ui-source/agent-runtime.js',import.meta.url),'utf8');
+function freshOptions() {
+  const context={localStorage:{getItem:key=>storage.get(key)??null, setItem:(k,v)=>storage.set(k,v)}};
+  vm.runInNewContext(runtime,context);
+  return context.RootedAgent;
+}
+assert.equal(freshOptions().loadOptions().subagents,false);
+assert.equal(freshOptions().loadOptions().subagentSteps,150);
+// HTML rejects empty/out-of-range input. Stored numeric strings are normalized
+// separately by options(): Number('') is 0, absent/invalid options default to 150.
+for (const [value,expected] of [[undefined,150],['invalid',150],['',1],[0,1],[1,1],[150,150],[500,500],[501,500]]) {
+  storage.clear();
+  const saved=freshOptions().saveOptions({subagents:true,subagentSteps:value});
+  const restored=freshOptions().loadOptions();
+  assert.equal(saved.subagentSteps,expected);
+  assert.equal(restored.subagentSteps,expected);
+  assert.equal(restored.subagents,true);
+}
+console.log('PASS: agent defaults, step boundaries and options persisted across reload');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 let changes=0;
 const pool=new SubagentPool(()=>changes++),gates=[];

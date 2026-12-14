@@ -72,9 +72,24 @@ try {
   await ai.locator("#agentOptions").click();
   await ai.locator("#agentSettings[open]").waitFor({state:"visible"});
   check(!(await ai.locator("#subagentsEnabled").isChecked()),"AI: subagents are disabled by default");
-  check((await ai.locator("#subagentSteps").inputValue())==="20","AI: subagent step cap defaults to 20");
-  check((await ai.locator("#subagentSteps").getAttribute("max"))==="20","AI: subagent control has hard max 20");
+  const steps=ai.locator("#subagentSteps");
+  check(await steps.inputValue()==="150","AI: subagent step cap defaults to 150");
+  check(await steps.getAttribute("min")==="1" && await steps.getAttribute("max")==="500","AI: allowed range 1–500");
   await page.screenshot({path:path.join(output,"ai-subagents-desktop.png")});
+  for (const value of ["","0","1","150","500","501"]) {
+    await steps.fill(value);
+    check(await steps.evaluate(n=>n.checkValidity())===["1","150","500"].includes(value),
+      "AI: step field validity for "+JSON.stringify(value));
+  }
+  await steps.fill("500");
+  await ai.locator("#agentSettingsForm button[type=submit]").click();
+  await ai.locator("#agentSettings").waitFor({state:"hidden"});
+  await page.reload();
+  await ai.locator("#aiMenuToggle").click();
+  await ai.locator("#agentOptions").click();
+  await steps.waitFor({state:"visible"});
+  check(await steps.inputValue()==="500","AI: saved step cap restored after reload");
+  check(!(await ai.locator("#subagentsEnabled").isChecked()),"AI: saving the cap does not enable subagents");
   await page.close();
   check(runtimeErrors.length===0,`preview has no uncaught runtime errors${runtimeErrors.length?`: ${runtimeErrors.join(" | ")}`:""}`);
 } finally { await browser.close(); }
