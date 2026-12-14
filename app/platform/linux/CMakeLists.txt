@@ -38,7 +38,11 @@ set(ui_build "${CMAKE_CURRENT_BINARY_DIR}/generated")
 add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" --check-api
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ui"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js" "${CMAKE_CURRENT_BINARY_DIR}/ui"
   BYPRODUCTS "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
+    "${CMAKE_CURRENT_BINARY_DIR}/ui/newtab.html" "${CMAKE_CURRENT_BINARY_DIR}/ui/greeting.js"
   VERBATIM)
 add_dependencies(rooted-linux-pilot rooted_linux_assets)
 
@@ -95,3 +99,8 @@ endif()
 add_test(NAME linux_requires_opt_in
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_default.py"
     "${CMAKE_COMMAND}" "${PROJECT_SOURCE_DIR}" "${CMAKE_GENERATOR}" "${CEF_ROOT}")
+
+add_test(NAME linux_native_locale
+  COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
+    "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_locale.py"
+    "$<TARGET_FILE:rooted-linux-pilot>" "${ui_build}/ui/newtab.html")

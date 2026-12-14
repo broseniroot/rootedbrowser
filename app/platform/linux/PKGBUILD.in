@@ -14,5 +14,5 @@ sha256sums=('@SHA256@')
 
 package() {
     mkdir -p "$pkgdir/usr"
-    cp -a "$srcdir"/{bin,lib,share} "$pkgdir/usr/"
+    cp -R --preserve=mode,timestamps "$srcdir"/{bin,lib,share} "$pkgdir/usr/"
 }

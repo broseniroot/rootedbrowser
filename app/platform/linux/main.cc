@@ -4,7 +4,9 @@
 #include <cstdlib>
 #include <sys/socket.h>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <utility>
 #include <string>
 #include <unistd.h>
 
@@ -19,6 +21,7 @@
 #include "include/views/cef_browser_view_delegate.h"
 #include "include/views/cef_window.h"
 #include "include/views/cef_window_delegate.h"
+#include "include/wrapper/cef_byte_read_handler.h"
 #include "include/wrapper/cef_message_router.h"
 #include "include/wrapper/cef_stream_resource_handler.h"
 
@@ -29,6 +32,32 @@ constexpr char kCsp[] =
     "default-src 'none'; script-src 'self' 'unsafe-inline'; "
     "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+
+// The common bootstrap reads data-locale before the first paint. Keep the
+// generated file byte-for-byte unchanged on disk and never read a user profile.
+std::string NewTab(const std::string& locale) {
+  if (locale != "en-US" && locale != "ru-RU") return {};
+  std::error_code error;
+  const auto exe = std::filesystem::read_symlink("/proc/self/exe", error);
+  if (error) return {};
+  std::ifstream input(exe.parent_path() / "ui/newtab.html",
+                      std::ios::binary | std::ios::ate);
+  const auto length = input.tellg();
+  if (length <= 0 || length > 4 * 1024 * 1024) return {};
+  std::string html(static_cast<size_t>(length), '\0');
+  if (!input.seekg(0).read(html.data(), length)) return {};
+  const auto start = html.find("<html ");
+  if (start == std::string::npos) return {};
+  const auto end = html.find('>', start);
+  const auto attr = html.find(" lang=\"", start);
+  if (end == std::string::npos || attr >= end ||
+      html.find(" data-locale=", start) < end) return {};
+  const auto close = html.find('"', attr + 7);
+  if (close >= end) return {};
+  html.replace(attr + 7, close - attr - 7, locale + "\" data-locale=\"" + locale);
+  return html;
+}
 
 using Browser = CefRefPtr<CefBrowser>;
 using Frame = CefRefPtr<CefFrame>;
@@ -74,7 +103,8 @@ class Client final : public CefClient,
                      public CefDisplayHandler,
                      public Router::Handler {
  public:
-  explicit Client(const std::string& directory) : directory_(directory) {
+  Client(const std::string& directory, std::string html)
+      : directory_(directory), html_(std::move(html)) {
     router_ = Router::Create(CefMessageRouterConfig());
     router_->AddHandler(this, false);
   }
@@ -121,8 +151,11 @@ class Client final : public CefClient,
     if (req->GetMethod() != "GET") return nullptr;
     const bool page = req->GetURL() == kHome;
     if (!page && req->GetURL() != kGreeting) return nullptr;
-    auto stream = CefStreamReader::CreateForFile(
-        directory_ + (page ? "/newtab.html" : "/greeting.js"));
+    // The byte reader retains the client until its immutable HTML is consumed.
+    auto stream = page
+        ? CefStreamReader::CreateForHandler(new CefByteReadHandler(
+              reinterpret_cast<const unsigned char*>(html_.data()), html_.size(), this))
+        : CefStreamReader::CreateForFile(directory_ + "/greeting.js");
     if (!stream) return nullptr;
     return new CefStreamResourceHandler(
         200, "OK", page ? "text/html" : "text/javascript",
@@ -180,6 +213,7 @@ class Client final : public CefClient,
 
  private:
   const std::string directory_;
+  const std::string html_;
   CefRefPtr<Router> router_;
   IMPLEMENT_REFCOUNTING(Client);
 };
@@ -228,6 +262,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
                   public CefRenderProcessHandler {
  public:
   std::string backend;
+  std::string html;
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
   CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return this; }
   void OnRegisterCustomSchemes(CefRawPtr<CefSchemeRegistrar> r) override {
@@ -247,7 +282,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
       return;
     }
     auto view = CefBrowserView::CreateBrowserView(
-        new Client(path.ToString() + "/ui"), kHome, CefBrowserSettings(),
+        new Client(path.ToString() + "/ui", std::move(html)), kHome, CefBrowserSettings(),
         nullptr, nullptr, new ViewDelegate());
     CefWindow::CreateTopLevelWindow(new WindowDelegate(view));
   }
@@ -290,17 +325,32 @@ int main(int argc, char** argv) {
     std::cout << "ROOTED Linux pilot " ROOTED_VERSION_STRING " | CEF " CEF_VERSION "\n";
     return 0;
   }
+  std::string locale = "en-US";
+  bool print_page = false;
   const char* wayland = std::getenv("WAYLAND_DISPLAY");
   app->backend = wayland && *wayland ? "wayland" : "x11";
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--smoke-test") smoke = true;
+    else if (arg == "--print-newtab") print_page = true;
+    else if (arg == "--locale=en-US" || arg == "--locale=ru-RU") locale = arg.substr(9);
     else if (arg == "--ozone-platform=x11") app->backend = "x11";
     else if (arg == "--ozone-platform=wayland") app->backend = "wayland";
     else {
-      std::cerr << "Usage: rooted-linux-pilot --version | [--ozone-platform=x11|wayland] [--smoke-test]\n";
+      std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
+                   "[--ozone-platform=x11|wayland] [--print-newtab | --smoke-test]\n";
       return 2;
     }
+  }
+  if (print_page && smoke) return 2;
+  app->html = NewTab(locale);
+  if (app->html.empty()) {
+    std::cerr << "Missing or invalid packaged New Tab\n";
+    return 1;
+  }
+  if (print_page) {
+    std::cout << app->html;
+    return std::cout ? 0 : 1;
   }
   // Fail early with an actionable diagnostic in a restricted/headless session
   // instead of letting CEF abort in process_singleton_posix.
@@ -325,7 +375,14 @@ int main(int argc, char** argv) {
   settings.no_sandbox = false;
   CefString(&settings.root_cache_path) = profile;
   CefString(&settings.log_file) = std::string(profile) + "/cef.log";
-  std::cerr << "ROOTED Linux offline pilot: " << app->backend << std::endl;
+  // On Linux CEF uses process-local LANGUAGE instead of CefSettings.locale.
+  if (setenv("LANGUAGE", locale == "ru-RU" ? "ru_RU" : "en_US", 1) != 0) {
+    std::perror("Cannot select CEF language");
+    std::error_code error;
+    std::filesystem::remove_all(profile, error);
+    return 1;
+  }
+  std::cerr << "ROOTED Linux offline pilot: " << app->backend << " " << locale << std::endl;
   if (CefInitialize(args, settings, app, nullptr)) {
     CefRunMessageLoop();
     CefShutdown();

@@ -243,7 +243,9 @@ Close any running copy before rebuilding. Optional components include the codec 
 
 ### Linux pilot
 
-The [Linux x86_64 pilot](docs/linux-pilot.md) is a build experiment, **not a browser release**. It requires `-DROOTED_LINUX_PILOT=ON`. It uses real CEF for the internal New Tab page only, with no external navigation or access to your existing profile. DEB and RPM packages were built locally. Other package formats are only partially prepared. Window display on X11 or Wayland has not been confirmed.
+The [Linux x86_64 pilot](docs/linux-pilot.md) is a build experiment, **not a browser release**. It requires `-DROOTED_LINUX_PILOT=ON`. It uses real CEF for the internal New Tab page only, with no external navigation or access to your existing profile. Use `--locale=en-US` (default) or `--locale=ru-RU` for one run. The pilot does not save this choice.
+
+Local packaging tests based on `8e513a6` produced DEB, RPM, Arch and AppImage packages. The Arch package was built on Debian without checking dependencies on Arch. The unpacked AppImage was checked with `AppRun --version`, not launched through FUSE. Flatpak reached `build-finish` only; there is no bundle. Installation and window display under X11 or Wayland remain unverified.
 
 ## Development and testing
 
