@@ -39,6 +39,8 @@ class BrowseDownloads final : public std::enable_shared_from_this<BrowseDownload
               const Choose& choose, Clock::time_point now = Clock::now());
   void Updated(TabId source, Item item, Control control);
   bool Choosing(TabId source) const;
+  // Do not replace a source between CanDownload and the destination picker.
+  bool Busy(TabId source, Clock::time_point now = Clock::now()) const;
   void Leave(TabId source);   // switched away before a picker returned
   void Detach(TabId source);  // source tab closed
   std::optional<std::string> Query(Dict command);

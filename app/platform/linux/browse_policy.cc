@@ -91,6 +91,15 @@ bool Once(const std::string& html, const std::string& mark) {
 // animation and accessible keyboard path. Only the native Win32 drag/drop
 // transport is removed from the in-memory copy. Leaving the strip cancels.
 bool BindStrip(std::string& js) {
+  // Back on Home is bound to a fresh tab ID, never to a renderer-supplied
+  // URL. A queued click from the former tab cannot trigger a later return.
+  const std::string back = R"JS($("back").onclick = () => cmd({ cmd: "back" });)JS";
+  if (!Once(js, back)) return false;
+  js.replace(js.find(back), back.size(), R"JS($("back").onclick = event => {
+  const tab = state.tabs.find(t => t.id === state.active);
+  if (!event?.isTrusted || !tab?.canBack || !Number.isSafeInteger(tab.id) || tab.id <= 0) return;
+  return cmd({cmd:"back",id:tab.id});
+};)JS");
   const std::string reconcile =
       "for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id)) closingTabIds.delete(id);";
   if (!Once(js, reconcile)) return false;
@@ -490,6 +499,7 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
     if (!files.count(name) || files.at(name).empty()) return false;
   if (files.at("inter-rooted.woff2").compare(0, 4, "wOF2") ||
       files.at("browse.js").find("// rooted-browse-v1\n") != 0 ||
+      !Once(files.at("index.html"), R"(id="back")") ||
       !Once(files.at("index.html"), R"(<script src="app.js"></script><script src="omnibox-core.js"></script><script src="omnibox.js"></script>)") ||
       !Once(files.at("index.html"), R"(id="omnibox")") ||
       !Once(files.at("newtab.html"), R"(id="searchForm")") ||
@@ -590,6 +600,27 @@ std::optional<std::string> HttpURL(const std::string& input) {
   const auto canonical = CefString(&parts.spec).ToString();
   if ((scheme != "http" && scheme != "https") || canonical.size() > kMaxURL) return std::nullopt;
   return canonical;
+}
+
+bool WebTab::CanGoHome(const std::string& frame, const std::string& visible,
+                       const std::string& original, int status, bool has_post_data) const {
+  return surface == Surface::Web && direct_get && !loading && !failed && !has_post_data &&
+         status == 200 && frame == url && visible == url && original == url &&
+         (url.compare(0, 8, "https://") != 0 || secure) && HttpURL(url) == url;
+}
+
+bool WebTab::ForgetReturn(const std::string& removed) {
+  if (previous_get.empty() || (!removed.empty() && previous_get != removed)) return false;
+  previous_get.clear();
+  if (surface == Surface::NewTab) back = false;
+  return true;
+}
+
+std::optional<std::string> WebTab::TakeReturn() {
+  if (surface != Surface::NewTab || !back || previous_get.empty()) return std::nullopt;
+  auto target = HttpURL(previous_get);
+  ForgetReturn();  // consume before dispatch, even if validation or loading fails
+  return target;
 }
 
 std::optional<std::string> BrowseTarget(std::string input, const std::string& engine,
@@ -747,7 +778,9 @@ Dict BrowseCommand(Surface page, const CefString& request) {
     if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;
     return nullptr;
   }
-  if (n == 1 && (cmd == "ready" || cmd == "back" || cmd == "forward" || cmd == "stop" ||
+  if (page == Surface::Chrome && cmd == "back" && n == 2 && d->GetType("id") == VTYPE_INT &&
+      d->GetInt("id") > 0) return d;
+  if (n == 1 && (cmd == "ready" || cmd == "forward" || cmd == "stop" ||
                  cmd == "reload" || cmd == "omniboxCancel" || cmd == "omniboxSources" ||
                  cmd == "newWindow" || cmd == "newPrivateWindow")) return d;
   if (cmd == "tabContextTarget" && n == 2 && d->GetType("id") == VTYPE_INT &&
@@ -1052,7 +1085,8 @@ std::string BrowseSession::Settings(bool event) const {
   return Json(out);
 }
 
-std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
+std::optional<std::string> BrowseSession::Query(Dict d, bool& changed,
+                                                const std::string& omit_from_start) {
   changed = false;
   if (!d) return std::nullopt;
   auto out = CefDictionaryValue::Create();
@@ -1102,6 +1136,12 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
     out->SetList("history", Sites(history_));
   } else if (cmd == "newtabData") {
     auto top = history_;
+    // Ordinary start pages show popular sites. On Alt+Home exclude this
+    // tab's return even if it was already in the regular history list.
+    if (!omit_from_start.empty()) {
+      const auto it = Find(top, omit_from_start);
+      if (it != top.end()) top.erase(it);
+    }
     std::stable_sort(top.begin(), top.end(), [](const Site& a, const Site& b) {
       return a.visits > b.visits;
     });

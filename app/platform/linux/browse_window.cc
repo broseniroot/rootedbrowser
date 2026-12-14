@@ -206,6 +206,7 @@ class BrowseWindow final : public CefWindowDelegate {
   bool Apply(const Effects& out, const std::string& url = {});
   bool Open(const std::string& target, bool foreground = true, TabId opener = 0,
             TabId after = 0);
+  bool GoHome(TabId id);
   bool Navigate(const std::string& target);
   bool Action(Key key, int code = 0);
   bool Shortcut(TabId slot, Browser browser, const CefKeyEvent& key);
@@ -644,7 +645,7 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
   bool CanDownload(Browser browser, const CefString& url, const CefString& method) override {
     // A download has its own save/cancel path, never a page retry.
     if (owner_->Page(slot_, browser)) owner_->errors_.Finish(slot_, url);
-    return owner_->ready_ && !owner_->close_gate_.pending() &&
+    return owner_->ready_ && !owner_->close_gate_.pending() && !owner_->model_.Replacing(slot_) &&
            owner_->window_ && owner_->window_->IsActive() &&
            slot_ == owner_->ShownSlot() && owner_->Page(slot_, browser) &&
            owner_->shared_->downloads->Offer(slot_, url, method);
@@ -653,7 +654,8 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
                         BrowseDownloads::Decision decision) override {
     const auto strip = owner_->Get(kStrip);
     if (!strip || !owner_->ready_ || owner_->close_gate_.pending() || !owner_->window_->IsActive() ||
-        slot_ != owner_->ShownSlot() || !owner_->Page(slot_, browser)) return false;
+        owner_->model_.Replacing(slot_) || slot_ != owner_->ShownSlot() ||
+        !owner_->Page(slot_, browser)) return false;
     if (item) owner_->errors_.Finish(slot_, item->GetURL());
     const bool ru = owner_->shared_->session->locale() == "ru-RU";
     return owner_->shared_->downloads->Before(slot_, item, suggested, decision,
@@ -673,7 +675,9 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
     const auto url = HttpURL(request->GetURL());
     if (!url) return true;
     if (!frame || !frame->IsMain()) return false;
+    if (owner_->model_.Replacing(slot_)) return true;
     if (auto* page = owner_->Page(slot_, browser)) {
+      page->direct_get = false;
       page->failed = false;
       const bool replacing = owner_->errors_.Failed(slot_);
       owner_->errors_.Begin(slot_, *url, request->GetMethod(), !!request->GetPostData(), redirect);
@@ -696,6 +700,7 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
     if (auto* page = owner_->Page(slot_, browser)) {
       const auto address = HttpURL(url);
       if (!address) return;
+      if (page->url != *address) page->direct_get = false;
       page->url = *address;
       owner_->Publish();
     }
@@ -716,6 +721,7 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
       page->back = back;
       page->forward = forward;
       if (loading) {
+        page->direct_get = false;
         if (!failed) page->failed = false;
         page->secure = false;
       }
@@ -727,10 +733,10 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
     auto* page = owner_->Page(slot_, browser);
     auto url = HttpURL(frame->GetURL());
     if (!page || !url || page->failed) return;
-    owner_->errors_.Finish(slot_, *url);
+    page->direct_get = owner_->errors_.Finish(slot_, *url) && code == 200;
     page->url = *url;
     const auto entry = browser->GetHost()->GetVisibleNavigationEntry();
-    const auto ssl = entry && entry->GetURL() == *url ? entry->GetSSLStatus() : nullptr;
+    const auto ssl = entry && entry->IsValid() && entry->GetURL() == *url ? entry->GetSSLStatus() : nullptr;
     page->secure = ssl && ssl->IsSecureConnection() && !CefIsCertStatusError(ssl->GetCertStatus()) &&
                    ssl->GetContentStatus() == SSL_CONTENT_NORMAL_CONTENT;
     if (code >= 200 && code < 400 &&
@@ -740,7 +746,10 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
   }
   void OnLoadError(Browser browser, Frame frame, ErrorCode error,
                    const CefString&, const CefString& failed_url) override {
-    if (!frame || !frame->IsMain() || !owner_->Page(slot_, browser)) return;
+    if (!frame || !frame->IsMain()) return;
+    auto* page = owner_->Page(slot_, browser);
+    if (!page) return;
+    page->direct_get = false;
     const auto url = HttpURL(failed_url);
     if (!url) return;
     const auto result = owner_->errors_.Fail(slot_, error, *url);
@@ -1051,8 +1060,16 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
 void BrowseWindow::Created(TabId slot) {
   if (slot >= 0 && !ledger_.Created(slot)) return;
   if (slot > 0) Apply(model_.Created(slot));
-  if (!model_.stopping() && !Overlay(slot))
-    Post([self = CefRefPtr<BrowseWindow>(this)] { self->Refresh(false); });
+  if (!model_.stopping() && !Overlay(slot)) {
+    // Do not move focus off a newer selection when an asynchronous pair
+    // arrives. Either the local or network view can finish attaching first.
+    Post([self = CefRefPtr<BrowseWindow>(this), slot] {
+      const auto id = self->model_.active();
+      const bool home = id && (slot == id || slot == -id) && self->pages_.count(id) &&
+                        !self->pages_.at(id).previous_get.empty();
+      self->Refresh(home);
+    });
+  }
 }
 
 void BrowseWindow::Drop(TabId slot) {
@@ -1172,19 +1189,62 @@ bool BrowseWindow::Open(const std::string& target, bool foreground, TabId opener
   return ok;
 }
 
+bool BrowseWindow::GoHome(TabId id) {
+  if (!id || !ready_ || !window_->IsActive() || !model_.CanChangeOrder() ||
+      !ledger_.Live(id) || !pages_.count(id)) return false;
+  auto& page = pages_.at(id);
+  if (page.surface == S::NewTab) {
+    HideSuggestions(false);
+    Refresh(true);  // preserve the pending one-step Back
+    return true;
+  }
+  if (shared_->downloads->Busy(id)) {
+    Send(kStrip, R"({"type":"keepDownload"})");
+    return false;
+  }
+  const auto unavailable = [&] {
+    Send(kStrip, R"({"type":"homeUnavailable"})");
+    return false;
+  };
+  const auto browser = Get(id);
+  if (!browser || browser->IsLoading() || ShownSlot() != id || !ledger_.CanCreate()) return unavailable();
+  const auto frame = browser->GetMainFrame();
+  const auto entry = browser->GetHost()->GetVisibleNavigationEntry();
+  if (!frame || !frame->IsValid() || !entry || !entry->IsValid() ||
+      !page.CanGoHome(frame->GetURL(), entry->GetURL(), entry->GetOriginalURL(),
+                      entry->GetHttpStatusCode(), entry->HasPostData())) return unavailable();
+
+  // Never navigate the web renderer to a privileged URL. Give this position
+  // fresh views, leaving the current one intact if creation fails. No address
+  // is loaded, added to closed tabs, or handed to the trusted start page.
+  const auto out = model_.ReplaceActive(id);
+  if (!out.create) return unavailable();
+  auto& home = pages_[out.create];
+  home.previous_get = page.url;
+  home.back = true;
+  if (!Apply(out)) {
+    pages_.erase(out.create);
+    return unavailable();
+  }
+  Refresh(model_.active() == out.create);
+  return true;
+}
+
 bool BrowseWindow::Navigate(const std::string& target) {
   if (LocalDocument(target) != S::Web) return Open(target);
   const auto url = HttpURL(target);
   if (!url) return false;
   const auto id = model_.active();
   auto browser = Get(id);
-  if (!browser || !id) return false;
+  if (!browser || !id || model_.Replacing(id)) return false;
   auto frame = browser->GetMainFrame();
   if (!frame || !frame->IsValid()) return false;
   errors_.LeaveFailure(id);
+  pages_.at(id).direct_get = false;
   const bool leaving_local = pages_.at(id).surface != S::Web;
   if (leaving_local) {
     auto& page = pages_.at(id);
+    page.ForgetReturn();
     page.surface = S::Web;
     page.url = *url;
     page.loading = true;
@@ -1600,6 +1660,7 @@ bool BrowseWindow::Action(Key key, int code) {
       HideSuggestions(false);
       window_->SetFullscreen(!window_->IsFullscreen());
       return true;
+    case Key::Home: return GoHome(id);
     case Key::Location: Location(); return true;
     case Key::NewTab: return Open("");
     case Key::NewWindow:
@@ -1678,16 +1739,26 @@ bool BrowseWindow::Action(Key key, int code) {
   if (!browser || !slot) return false;
   switch (key) {
     case Key::Back:
-      if (slot <= 0 || !browser->CanGoBack()) return false;
+      if (id && slot == -id && window_->IsActive() && ledger_.Live(id)) {
+        const auto url = pages_.at(id).TakeReturn();
+        if (url && Navigate(*url)) return true;
+        Publish();
+        return false;
+      }
+      if (slot <= 0 || model_.Replacing(id) || !browser->CanGoBack()) return false;
+      pages_.at(id).direct_get = false;
       errors_.LeaveFailure(slot);
       browser->GoBack();
       break;
     case Key::Forward:
-      if (slot <= 0 || !browser->CanGoForward()) return false;
+      if (slot <= 0 || model_.Replacing(id) || !browser->CanGoForward()) return false;
+      pages_.at(id).direct_get = false;
       errors_.LeaveFailure(slot);
       browser->GoForward();
       break;
     case Key::Reload:
+      if (model_.Replacing(id)) return false;
+      if (slot > 0) pages_.at(id).direct_get = false;
       if (errors_.Failed(slot) && !error_disabled_) return RetryError(slot, errors_.TicketFor(slot));
       browser->Reload();
       break;
@@ -1994,12 +2065,16 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
       (ActiveSlot() <= 0 || pages_.at(model_.active()).url != request->GetString("url").ToString()))
     return std::nullopt;
   bool changed;
-  auto result = shared_->session->Query(request, changed);
+  const bool start = cmd == "newtabData" && slot < 0 && page == S::NewTab && pages_.count(-slot);
+  auto result = shared_->session->Query(request, changed, start ? pages_.at(-slot).previous_get : "");
   if (result) {
     if (changed) {
       if (cmd == "historyClear" || cmd == "historyRemove") {
         for (auto* window : shared_->windows) {
           auto& recent = window->closed_;
+          const auto removed = cmd == "historyClear" ? std::string() : request->GetString("url").ToString();
+          for (auto& [id, tab] : window->pages_)
+            if (tab.ForgetReturn(removed)) window->Publish();
           if (cmd == "historyClear") recent.clear();
           else recent.erase(std::remove(recent.begin(), recent.end(), request->GetString("url").ToString()),
                             recent.end());
@@ -2039,7 +2114,8 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
     ok = model_.Reorder(order);
     Publish();  // also reconcile a stale optimistic UI after close/create
   } else if (cmd == "tabAudioToggle") ok = ToggleAudio(request->GetInt("id"));
-  else if (cmd == "back") ok = Action(Key::Back);
+  else if (cmd == "back" && slot == kStrip && request->GetInt("id") == model_.active() &&
+           window_->IsActive()) ok = Action(Key::Back);
   else if (cmd == "forward") ok = Action(Key::Forward);
   else if (cmd == "reload") ok = Action(Key::Reload);
   else if (cmd == "stop") ok = Action(Key::Stop);

@@ -59,6 +59,13 @@ struct WebTab {
   bool muted = false;
   bool secure = false;
   bool library_dirty = false;  // deferred while this local tab is inactive
+  bool direct_get = false;  // only set by a matching successful OnLoadEnd
+  // Never serialize the one-step Home return to the strip, disk or start view.
+  std::string previous_get;
+  bool CanGoHome(const std::string& frame, const std::string& visible,
+                 const std::string& original, int status, bool has_post_data) const;
+  bool ForgetReturn(const std::string& removed = {});
+  std::optional<std::string> TakeReturn();
 };
 
 struct Site {
@@ -136,7 +143,8 @@ class BrowseSession {
                        bool can_create = true) const;
   // Nullopt = not a session operation. The caller handles navigation and
   // window/tab commands separately, after validating the sender and shape.
-  std::optional<std::string> Query(Dict request, bool& changed);
+  std::optional<std::string> Query(Dict request, bool& changed,
+                                   const std::string& omit_from_start = {});
 
  private:
   Dict Design() const;

@@ -67,7 +67,7 @@ function instantSearch(isPrivate) {
       focus(){this.dispatchEvent({type:"focus"});},blur(){this.dispatchEvent({type:"blur"});}
     };
   }
-  for (const id of ["omnibox","newtab","wincontrols","menubtn","url-wrap","reload","downloadsbtn","toolbar"])
+  for (const id of ["omnibox","newtab","wincontrols","menubtn","url-wrap","reload","back","downloadsbtn","toolbar"])
     nodes[id] = target();
   const view = vm.createContext({
     ...target(), URL, clearTimeout, performance:{timeOrigin:1},
@@ -85,9 +85,9 @@ function instantSearch(isPrivate) {
     },
     location:{search:isPrivate ? "?private=1" : ""},
     Event:class {constructor(type){this.type=type;}}, Option:class {}, ResizeObserver:class {observe(){}},
-    document:{...target(),body:target(),documentElement:{lang:"en-US",dataset:{rootedBrowse:"1"}},
+    document:{...target(),body:target(),documentElement:{lang:"en-US",dataset:{rootedBrowse:"1"},toggleAttribute(){}},
       createElement:target,getElementById:id=>nodes[id]},
-    RootedUI:{json(d) {
+    RootedUI:{buttonIcon(){},toast(s){pending.notice=s;},json(d) {
       if (["settingsData","setSetting","omniboxSources"].includes(d.cmd))
         return new Promise(resolve => {pending[d.cmd] = resolve;});
       if (d.cmd === "omniboxPresent") pending.present=d;
@@ -102,6 +102,15 @@ function instantSearch(isPrivate) {
   const input=nodes.omnibox, picker=nodes["browse-engine"];
   nodes["url-wrap"].getBoundingClientRect=()=>({x:0,top:0,bottom:25,width:600,height:25});
   return {picker, pending, requests, input,
+    backLabel(lang, tab) {
+      view.document.documentElement.lang = lang;
+      view.dispatchEvent({type:"rooted-native",detail:{type:"tabs",active:tab.id,tabs:[tab]}});
+      return nodes.back.title;
+    },
+    notice(type) {
+      view.dispatchEvent({type:"rooted-native",detail:{type}});
+      return pending.notice;
+    },
     session(lang, flags) {
       view.document.documentElement.lang = lang;
       view.dispatchEvent({type:"rooted-native",detail:{type:"settingsChanged",search:"ddg",...flags}});
@@ -308,6 +317,31 @@ assert.equal(app.includes("cmd:'moveTabOut'"), false);
     assert.ok(i >= 0 && j > i, from);
     return app.slice(i, j);
   }
+  const back = part('$("back").onclick', '$("forward").onclick');
+  for (const privateWindow of [false,true]) {
+    const home = {id:8,url:"rooted://app/newtab.html",canBack:true};
+    const web = {id:7,url:"https://site.test/private",canBack:true};
+    const state = {active:8,tabs:[web,home]}, commands=[], button={};
+    vm.runInNewContext(back, {state,$:id=>{assert.equal(id,"back");return button;},
+      cmd:d=>commands.push(JSON.parse(JSON.stringify(d)))});
+    button.onclick({isTrusted:false}); button.onclick();
+    home.canBack=false; button.onclick({isTrusted:true});
+    home.canBack=true; state.active=9; button.onclick({isTrusted:true});
+    assert.deepEqual(commands,[]);
+    state.active=8; button.onclick({isTrusted:true});
+    state.active=7; button.onclick({isTrusted:true});
+    assert.deepEqual(commands,[{cmd:"back",id:8},{cmd:"back",id:7}]);
+    const strip=instantSearch(privateWindow);
+    for(const [lang,once,refused,busy] of [
+      ["ru-RU",/формы и прокрутка/,/повторять запрос/,/окончания загрузки/],
+      ["en-US",/forms and scroll position/,/replaying a request/,/Wait for the download/]]) {
+      assert.match(strip.backLabel(lang,home),once);
+      assert.match(strip.notice("homeUnavailable"),refused);
+      assert.match(strip.notice("keepDownload"),busy);
+      assert.doesNotMatch(strip.backLabel(lang,web),once);
+    }
+  }
+  console.log("PASS EN/RU Home: one-step Back label, trusted clicks, no renderer URL, safe refusal messages");
   const close = part("function closeTab(t, chip)", "// Suggestion selection");
   const click = part("    x.onclick = (e) => {", "    if (fresh) d.append");
   const middle = part("    d.onauxclick = e =>", "    renderedChips.set");

@@ -52,8 +52,10 @@ marked_scenario() {
     local -a options=("$flag") markers=("$expected")
     if [[ $flag == --ui-prefs-profile ]]; then
         options+=(--local-profile)
-        markers+=('ROOTED_PROFILE_PASS en-US save/reopen/no-autoload/reject-unsupported'
-                  'ROOTED_BROWSE_PASS en-US typed/redirect/back/forward/reload/tabs/isolated/exit')
+        markers+=('ROOTED_PROFILE_PASS en-US save/reopen/no-autoload/reject-unsupported')
+    fi
+    if [[ $flag == --ui-prefs-profile || $flag == --home ]]; then
+        markers+=('ROOTED_BROWSE_PASS en-US typed/redirect/back/forward/reload/tabs/isolated/exit')
     fi
     result=$(timeout --kill-after=5s "$duration" "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
         "$pilot" --locale=en-US "${options[@]}") || {
@@ -77,6 +79,8 @@ echo "Native X11 UI scale: two windows, independent page zoom and private isolat
 marked_scenario 185s --ui-scale 'ROOTED_UI_SCALE_PASS en-US two-windows/zoom/private/return'
 echo "Native X11 error card: switch tabs, explicitly retry a failed loopback GET and recover"
 marked_scenario 170s --page-error 'ROOTED_PAGE_ERROR_PASS en-US fail/switch/retry/recover'
+echo "Native X11 Alt+Home: page, omnibox, explicit Back and isolated private window"
+marked_scenario 160s --home 'ROOTED_HOME_PASS en-US page/omnibox/same-slot/back/private'
 echo "Native X11 last tab: ask, close, keep and private-window separation"
 marked_scenario 200s --last-tab-close 'ROOTED_LAST_TAB_CLOSE_PASS en-US confirm/close/keep/private'
 echo "Native X11 close: keyboard, cancel, repeat, accept"

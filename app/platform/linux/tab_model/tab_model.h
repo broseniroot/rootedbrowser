@@ -55,6 +55,10 @@ class TabModel {
   // protocol does not expose either operation.
   bool CanChangeOrder() const { return !stopping_ && !replacing_ && !ticket_; }
   Effects OpenAfter(TabId anchor);
+  // Rebind the selected position to a fresh pair of views. Retain its
+  // opener and child links. Unlike Close, this never creates a closed tab.
+  Effects ReplaceActive(TabId expected);
+  bool Replacing(TabId id) const { return id > 0 && replacing_ == id; }
   bool Reorder(const std::vector<TabId>& order);
   bool Activate(TabId id);
   bool Cycle(int direction);
@@ -71,12 +75,15 @@ class TabModel {
   Iterator Find(TabId id);
   void Retire(const Tab& tab, Effects& out);
   void Remove(Iterator it, bool failed);
+  Effects ReserveReplacement(TabId id, bool preserve_links);
+  void CommitReplacement(Iterator old, Phase phase);
 
   TabIds& ids_;
   std::vector<Tab> tabs_;
   TabId active_ = 0;
   // A keep-last request reserves a replacement without losing the only
   // usable tab on failure. A fresh user selection must survive its arrival.
+  bool preserve_links_ = false;
   TabId replacing_ = 0;
   TabId replacement_ = 0;
   std::unordered_map<TabId, Phase> retired_;

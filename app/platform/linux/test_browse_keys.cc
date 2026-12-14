@@ -12,7 +12,7 @@ int main() {
       {c, 'F', K::Find}, {0, 0x7A, K::Fullscreen}, {0, 0x79, K::MainMenu},
       {c, 'L', K::Location}, {c, 'T', K::NewTab}, {c, 'W', K::CloseTab},
       {c, 0x73, K::CloseTab}, {c, 9, K::NextTab}, {c|s, 9, K::PreviousTab},
-      {a, 0x25, K::Back}, {a, 0x27, K::Forward}, {c, 'R', K::Reload},
+      {a, 0x24, K::Home}, {a, 0x25, K::Back}, {a, 0x27, K::Forward}, {c, 'R', K::Reload},
       {0, 0x74, K::Reload}, {0, 0x1B, K::Stop}, {c, 0xBB, K::ZoomIn},
       {c|s, 0xBB, K::ZoomIn}, {c, 0x6B, K::ZoomIn}, {c, 0xBD, K::ZoomOut},
       {c, 0x6D, K::ZoomOut}, {c, '0', K::ZoomReset}, {c, 'D', K::Bookmark},
@@ -67,6 +67,23 @@ int main() {
     key.windows_key_code = item.code;
     key.modifiers = item.mods;
     if (!expect(key, item.action)) return 1;
+  }
+  // The omnibox must be able to move/select to the start of its text.
+  // Only Alt+Home invokes the home action; AltGr and IME stay untouched.
+  for (unsigned mods : {0u, c, s, c|s, a, c|a, s|a, c|s|a}) {
+    CefKeyEvent key;
+    key.type = KEYEVENT_RAWKEYDOWN;
+    key.focus_on_editable_field = 1;
+    key.windows_key_code = 0x24;
+    key.modifiers = mods;
+    if (!expect(key, mods == a ? K::Home : K::Pass)) return 1;
+    key.modifiers |= EVENTFLAG_IS_REPEAT;
+    if (!expect(key, mods == a ? K::Consume : K::Pass)) return 1;
+    key.modifiers = mods | EVENTFLAG_ALTGR_DOWN;
+    if (!expect(key, K::Pass)) return 1;
+    key.modifiers = mods;
+    key.windows_key_code = 0xE5;
+    if (!expect(key, K::Pass)) return 1;
   }
   std::printf("%d keyboard routing checks passed\n", checked);
   return 0;

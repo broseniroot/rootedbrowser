@@ -110,6 +110,59 @@ void StripOrder() {
   std::cout << "PASS all strip permutations, adjacency, rollback, opener, retirement and stale orders\n";
 }
 
+void ReplaceSelected() {
+  for (int position = 0; position < 3; ++position) {
+    for (const bool early_close : {false, true}) {
+      for (const bool switched : {false, true}) {
+        TabIds ids;
+        TabModel m(ids);
+        const auto a = m.Open().create;
+        CHECK(!m.ReplaceActive(a).create);
+        const auto b = m.Open(true, a).create;
+        const auto c = m.Open(true, b).create;
+        for (auto id : {a, b, c}) m.Created(id);
+        Order order{a, c};
+        order.insert(order.begin() + position, b);
+        CHECK(m.Reorder(order) && m.Activate(b));
+        CHECK(!m.ReplaceActive(c).create && !m.ReplaceActive(0).create);
+        const auto failed = m.ReplaceActive(b).create;
+        CHECK(failed && m.Replacing(b) && !m.ReplaceActive(b).create);
+        CHECK(!m.Close(b).confirm && !m.Reorder(order));
+        m.Failed(failed);
+        CHECK(!m.Replacing(b));
+        Expect(m, b, order);
+        const auto next = m.ReplaceActive(b).create;
+        CHECK(next > failed && m.Replacing(b));
+        if (switched) CHECK(m.Activate(c));
+        if (early_close) m.Closed(b);
+        const auto done = m.Created(next);
+        order[position] = next;
+        Expect(m, switched ? c : next, order);
+        CHECK(done.defer_close == (early_close ? Order{} : Order{b}));
+        CHECK(!m.Replacing(b) && m.CanChangeOrder());
+        for (const auto& tab : m.tabs()) {
+          if (tab.id == next) CHECK(tab.opener == a && tab.previous == a);
+          if (tab.id == c) CHECK(tab.opener == next && tab.previous == next);
+        }
+        m.Closed(b);
+        m.Activate(c);
+        CHECK(m.Close(c).defer_close == Order{c} && m.active() == next);
+        CHECK(m.Close(next).defer_close == Order{next} && m.active() == a);
+        m.Closed(c);
+        m.Closed(next);
+        const auto last = m.ReplaceActive(a).create;
+        CHECK(last && !m.ReplaceActive(a).create);
+        m.Shutdown();
+        CHECK(m.Created(last).defer_close == Order{last});
+        m.Closed(a);
+        m.Closed(last);
+        CHECK(!m.ReplaceActive(a).create && m.drained());
+      }
+    }
+  }
+  std::cout << "PASS replacement in place: rollback, stale clicks, tab switching and opener links\n";
+}
+
 void Failures() {
   TabIds ids;
   TabModel m(ids), other(ids);
@@ -324,6 +377,7 @@ void LastReplacement() {
 int main() {
   CreationOrder();
   StripOrder();
+  ReplaceSelected();
   Failures();
   Neighbours();
   LastAndShutdown();

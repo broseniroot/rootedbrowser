@@ -8,7 +8,7 @@ enum class BrowseKey {
   Pass, Consume, Location, NewTab, CloseTab, NextTab, PreviousTab, Back, Forward,
   Reload, Stop, ZoomIn, ZoomOut, ZoomReset, Bookmark, History, Bookmarks,
   NewWindow, NewPrivateWindow, Downloads, CloseWindow, SelectTab, ReopenTab,
-  ToggleBar, Find, Fullscreen, MainMenu, Settings, Design
+  ToggleBar, Find, Fullscreen, MainMenu, Settings, Design, Home
 };
 
 // Mirror app/src/hotkeys.cc defaults that the Linux shell implements. CEF's
@@ -23,7 +23,7 @@ inline BrowseKey BrowseShortcut(const CefKeyEvent& key) {
   constexpr unsigned ctrl = EVENTFLAG_CONTROL_DOWN;
   constexpr unsigned shift = EVENTFLAG_SHIFT_DOWN;
   constexpr unsigned alt = EVENTFLAG_ALT_DOWN;
-  constexpr int tab = 0x09, esc = 0x1B, left = 0x25, right = 0x27;
+  constexpr int tab = 0x09, esc = 0x1B, home = 0x24, left = 0x25, right = 0x27;
   constexpr int f4 = 0x73, f5 = 0x74, f10 = 0x79, f11 = 0x7A, plus = 0xBB, minus = 0xBD;
   constexpr int add = 0x6B, subtract = 0x6D;
   const unsigned modifiers = key.modifiers & (ctrl | shift | alt);
@@ -55,6 +55,8 @@ inline BrowseKey BrowseShortcut(const CefKeyEvent& key) {
     if (code == 'T') action = K::ReopenTab;
     if (code == 'B') action = K::ToggleBar;
   } else if (modifiers == alt) {
+    // Keep plain and selection-modified Home in the editor or web page.
+    if (code == home) action = K::Home;
     if (code == left) action = K::Back;
     if (code == right) action = K::Forward;
   } else if (modifiers == 0) {

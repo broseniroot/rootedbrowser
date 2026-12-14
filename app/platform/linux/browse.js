@@ -440,7 +440,15 @@
   for (const [key, [name]] of Object.entries(core.engines)) engine.add(new Option(name, key));
   byId("url-wrap").before(engine);
   const downloads = byId("downloadsbtn");
-  const reload = byId("reload");
+  const reload = byId("reload"), back = byId("back");
+  let backFromHome = false;
+  function labelBack() {
+    back.title = backFromHome
+      ? tr("Back (Alt+←): reload the previous page once. Earlier steps, forms and scroll position aren’t restored.",
+           "Назад (Alt+←): загрузить предыдущую страницу заново. Более ранние переходы, формы и прокрутка не восстановятся.")
+      : window.RootedI18n.t("labels.index.backAlt");
+    back.setAttribute("aria-label", back.title);
+  }
   function labelDownloads() {
     const active = downloads.dataset.transfers;
     downloads.title = tr("Downloads (Ctrl+J)", "Загрузки (Ctrl+J)") +
@@ -455,6 +463,7 @@
   function labels() {
     labelSession();
     labelDownloads();
+    labelBack();
     labelReload();
     engine.title = tr("Search engine", "Поисковая система");
     engine.setAttribute("aria-label", engine.title);
@@ -531,6 +540,13 @@
       }
       return;
     }
+    if (detail?.type === "homeUnavailable") {
+      const message = tr("This page stayed open to avoid replaying a request. Use Ctrl+T for a new tab.",
+                         "Страница осталась открытой, чтобы не повторять запрос. Ctrl+T откроет новую вкладку.");
+      status.title = status.textContent = message;
+      R.toast(message);
+      return;
+    }
     if (detail?.type === "keepDownload") {
       const message = tr("Wait for the download or cancel it in Downloads (Ctrl+J).",
                          "Дождитесь окончания загрузки или отмените её в разделе «Загрузки» (Ctrl+J).");
@@ -552,6 +568,8 @@
     if (detail?.type === "settingsChanged") syncEngine(detail);
     if (detail?.type !== "tabs") return;
     const tab = detail.tabs.find(t => t.id === detail.active);
+    backFromHome = tab?.canBack === true && tab.url === "rooted://app/newtab.html";
+    labelBack();
     add.disabled = detail.tabs.length >= limit || !detail.canCreate;
     document.documentElement.toggleAttribute("data-hide-lock", !tab?.secure);
     document.documentElement.toggleAttribute("data-not-web", !/^https?:/.test(tab?.url || ""));

@@ -26,8 +26,12 @@ import time
 
 def document(token, name):
     frame = "" if name == "frame" else '<iframe src="frame" title="Subframe"></iframe>'
-    if name in ("scale", "private-scale"):
+    if name in ("scale", "private-scale", "home", "private-home", "posted"):
         frame = '<link rel="stylesheet" href="scale.css"><div id="sample"></div>'
+    if name == "home":
+        frame += '<form method="post" action="posted"><button id="submit" type="submit">Test POST</button></form>'
+    if name == "posted":
+        frame = frame.replace('id="sample"', 'id="posted"')
     return f'''<!doctype html><meta charset="utf-8"><title>Fixture {name}</title>
 <h1>Page {name}</h1>{frame}<script>
 // The context-menu test clicks empty page space, not a link. Report only
@@ -72,7 +76,9 @@ addEventListener("pageshow", () => {{
 # The sample is a fixed CSS area, the background covers the web viewport.
 # Neither is a ROOTED palette colour.
 SCALE_CSS = (b"html,body{margin:0;background:#d9edf4}h1{display:none}"
-             b"#sample{width:240px;height:30px;background:#ac3674}")
+             b"#sample,#posted{width:240px;height:30px;background:#ac3674}#posted{background:#7c3602}"
+             b"#submit{position:fixed;left:0;top:60px;width:100vw;height:calc(100vh - 60px);"
+             b"background:#d9edf4;border:0}")
 
 
 # No HTML auto-downloads and no product option to supply a saving path.
@@ -90,12 +96,22 @@ class Fixture(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_POST(self):
+        self.server.seen["post"] += 1
+        if (self.path != "/" + self.server.token + "/posted" or
+                self.headers.get("Content-Length") != "0" or self.headers.get("Transfer-Encoding")):
+            self.send_error(400)
+            return
+        self.page("posted")  # only an empty form on this disposable local origin
+
     def do_GET(self):
         prefix = "/" + self.server.token + "/"
         if not self.path.startswith(prefix):
             self.send_error(404)
             return
         name = self.path[len(prefix):]
+        if name in ("home", "private-home", "draft", "posted"):
+            self.server.seen["get/" + name] += 1
         if name == "recover":
             # No response at all until the harness enables the explicit
             # retry. Chromium may repeat a connection before reporting EOF.
@@ -147,9 +163,12 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if name not in ("one", "two", "three", "frame", "private-first", "private-next",
-                        "private-again", "scale", "private-scale", "recover"):
+                        "private-again", "scale", "private-scale", "recover", "home", "private-home"):
             self.send_error(404)
             return
+        self.page(name)
+
+    def page(self, name):
         body = document(self.server.token, name)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -317,6 +336,21 @@ def fixture_test(server):
             raise RuntimeError("Missing context menu fixture")
         if code == 302 and result.getheader("Location") != "/" + server.token + "/two":
             raise RuntimeError("Unexpected redirect destination")
+    for name in ("home", "private-home"):
+        conn.request("GET", "/" + server.token + "/" + name)
+        response = conn.getresponse()
+        if (response.status != 200 or response.read() != document(server.token, name) or
+                server.seen["get/" + name] != 1):
+            raise RuntimeError("Invalid Home request counter")
+    conn.request("POST", "/" + server.token + "/posted", body=b"")
+    response = conn.getresponse()
+    if response.status != 200 or response.read() != document(server.token, "posted") or server.seen["post"] != 1:
+        raise RuntimeError("Invalid local POST result")
+    conn.request("GET", "/" + server.token + "/posted")
+    response = conn.getresponse()
+    response.read()
+    if response.status != 404 or server.seen["get/posted"] != 1:
+        raise RuntimeError("A POST result cannot be fetched as a GET")
     conn.request("GET", "/" + server.token + "/downloads")
     result = conn.getresponse()
     if result.status != 200 or result.read() != DOWNLOADS:
@@ -330,13 +364,14 @@ def fixture_test(server):
                 result.getheader("Content-Length") != str(len(data))):
             raise RuntimeError("Invalid local text fixture")
     conn.close()
-    print("PASS loopback fixture routes, responses, interruption/recovery and plain-text attachments (no browser)")
+    print("PASS loopback fixture routes, GET/empty POST, interruption/recovery and plain-text attachments (no browser)")
 
 
 def run(pilot, locale, server, home, local_profile=False, private_window=False,
         web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
         live_data=False, ui_scale=False, page_error=False,
-        confirm_close=False, confirm_wm_close=False, last_tab_close=False, ui_prefs_profile=False):
+        confirm_close=False, confirm_wm_close=False, last_tab_close=False, ui_prefs_profile=False,
+        home_key=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -504,6 +539,94 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
                               capture_output=True, check=True, timeout=4).stdout
         return xwd_colors(data, content)
+
+    def check_home():
+        original = wid
+
+        def counts():
+            return tuple(server.seen[name] for name in
+                         ("get/home", "get/private-home", "get/draft", "get/posted", "post"))
+
+        def on_start():
+            colors = window_colors()
+            return not colors[0xac3674] and colors[0x131916] > 4000
+
+        def go_home(omnibox):
+            wait(lambda: window_colors()[0xac3674] > 6000, "visible GET before Home")
+            before = counts()
+            if omnibox:
+                key("ctrl+l")
+                time.sleep(.25)
+                key("ctrl+a")
+                send("type", "--clearmodifiers", "--delay", "8", base + "draft")
+            else:
+                # 90 px strip, then the first 30 px of non-interactive art.
+                # The only form control starts 60 px below the strip.
+                send("mousemove", "--window", wid, "125", "106")
+                send("click", "1")
+            key("alt+Home")
+            wait(on_start, "local Home without a web view")
+            key("alt+Home")  # idempotent, never append a tab
+            time.sleep(.45)
+            if not on_start() or counts() != before:
+                raise RuntimeError("Home navigated without an explicit Back")
+
+        def go_back(private):
+            page = "private-home" if private else "home"
+            before = list(counts())
+            before[1 if private else 0] += 1
+            expect(page, lambda: key("alt+Left"), "one explicit return to the source")
+            wait(lambda: window_colors()[0xac3674] > 6000, "restored web content")
+            key("alt+Left")
+            time.sleep(.4)
+            if list(counts()) != before:
+                raise RuntimeError("Back repeated, crossed windows or submitted an unconfirmed URL")
+
+        key("ctrl+t")
+        time.sleep(.4)
+        expect("home", lambda: navigate("home"), "direct GET for Home")
+        go_home(False)
+        key("ctrl+Tab")
+        time.sleep(.25)
+        expect("two", lambda: key("ctrl+r"), "previous tab remains beside Home")
+        key("ctrl+Tab")
+        wait(on_start, "same two tabs, no extra start tab")
+        go_back(False)
+        go_home(True)
+        before = counts()
+        key("ctrl+shift+n")
+        front(wait(lambda: window(True), "isolated Home window", 15))
+        expect("private-first", lambda: navigate("private-first"), "fresh private origin")
+        expect("private-home", lambda: navigate("private-home"), "direct private GET")
+        go_home(False)
+        go_back(True)
+        key("ctrl+shift+w")
+        wait(lambda: not window(True), "private Home window closed")
+        front(original)
+        wait(on_start, "ordinary Home was not consumed by private Back")
+        if counts()[0] != before[0]:
+            raise RuntimeError("Unrequested normal GET from private window")
+        go_back(False)
+        go_home(False)
+        before = counts()
+        expect("three", lambda: navigate("three"), "discard the pending return on new input")
+        key("alt+Left")
+        time.sleep(.5)
+        if counts() != before:
+            raise RuntimeError("A replaced Home return was replayed")
+        expect("home", lambda: navigate("home"), "local form")
+        wait(lambda: window_colors()[0xac3674] > 6000, "local form displayed")
+        send("mousemove", "--window", wid, "360", "280")
+        expect("posted", lambda: send("click", "1"), "one user-submitted empty local form")
+        wait(lambda: window_colors()[0x7c3602] > 6000, "POST result before Home")
+        before = counts()
+        key("alt+Home")
+        time.sleep(.65)
+        if (counts() != before or before[-1] != 1 or before[2:4] != (0, 0) or
+                window_colors()[0x7c3602] < 6000):
+            raise RuntimeError("Alt+Home replaced or resubmitted a POST")
+        close_extra_tab()
+        expect("two", lambda: key("ctrl+r"), "original tab after the Home checks")
 
     def check_ui_prefs(stage):
         # Keyboard input and visible pixels only. Never read the real profile
@@ -929,6 +1052,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")
+        if home_key:
+            check_home()
         if ui_prefs_profile:
             check_ui_prefs("first")
         if last_tab_close:
@@ -1051,6 +1176,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
         elif state.exists() or appearance.exists() or prefs.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
+        if home_key:
+            print(f"ROOTED_HOME_PASS {locale} page/omnibox/same-slot/back/private")
         if last_tab_close:
             print(f"ROOTED_LAST_TAB_CLOSE_PASS {locale} confirm/close/keep/private")
         if confirm_close:
@@ -1098,6 +1225,8 @@ def main():
                         help="test two ordinary windows in a dedicated --local-profile run")
     mode.add_argument("--design", action="store_true",
                       help="check two ordinary windows and a private palette on isolated Xvfb")
+    mode.add_argument("--home", action="store_true",
+                      help="check Alt+Home and an explicit Back in isolated normal and private windows")
     mode.add_argument("--last-tab-close", action="store_true",
                       help="check three last-tab modes in ordinary and private windows on isolated Xvfb")
     mode.add_argument("--confirm-close", action="store_true",
@@ -1115,6 +1244,8 @@ def main():
     parser.add_argument("--ui-prefs-profile", action="store_true",
                         help="verify saved scale and last-tab mode in a disposable --local-profile")
     args = parser.parse_args()
+    if args.home and (args.private_window or args.web_menu or args.main_menu or args.settings):
+        parser.error("--home requires a dedicated run")
     if args.ui_prefs_profile and (not args.local_profile or args.design_profile or args.private_window or
                                   args.web_menu or args.main_menu or args.settings):
         parser.error("--ui-prefs-profile requires a dedicated --local-profile run")
@@ -1152,7 +1283,7 @@ def main():
             print("Window-manager check requires xprop", file=sys.stderr)
             return 3
         if ((args.design or args.design_profile or args.ui_prefs_profile or args.live_data or
-             args.ui_scale or args.page_error or confirm)
+             args.ui_scale or args.home or args.page_error or confirm)
                 and not shutil.which("xwd")):
             print("Window palette test requires xwd", file=sys.stderr)
             return 3
@@ -1193,7 +1324,8 @@ def main():
                         run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
                             args.private_window, args.web_menu, args.main_menu, args.settings,
                             args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
-                            args.confirm_close, args.confirm_wm_close, args.last_tab_close, args.ui_prefs_profile)
+                            args.confirm_close, args.confirm_wm_close, args.last_tab_close, args.ui_prefs_profile,
+                            args.home)
         finally:
             server.shutdown()
             thread.join()

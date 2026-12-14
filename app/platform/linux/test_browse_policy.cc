@@ -368,6 +368,119 @@ void Confirmation() {
     REQUIRE(!BrowseCommand(page, cmd));
 }
 
+void HomeNavigation() {
+  const auto back = R"({"cmd":"back","id":8})";
+  for (const auto role : {S::Web, S::Chrome, S::NewTab, S::History, S::Bookmarks, S::Suggestions,
+                          S::Downloads, S::DownloadCard, S::MainMenu, S::Settings, S::Design,
+                          S::PageError, S::CloseConfirm}) {
+    REQUIRE(!!BrowseCommand(role, back) == (role == S::Chrome));
+    for (auto raw : {R"({"cmd":"home"})", R"({"cmd":"homeUnavailable"})",
+                     R"({"cmd":"back"})", R"({"cmd":"back","id":0})",
+                     R"({"cmd":"back","id":-1})", R"({"cmd":"back","id":"8"})",
+                     R"({"cmd":"back","id":8,"url":"https://example.test/"})"})
+      REQUIRE(!BrowseCommand(role, raw));
+  }
+  const std::string url = "https://example.test/previous?q=home-test";
+  const std::string alt = "http://example.test/next";
+  WebTab page;
+  page.url = url;
+  page.surface = S::Web;
+  page.secure = true;
+  for (const auto method : {"POST", "GET", "PUT", "HEAD"}) {
+    for (const bool redirect : {false, true}) {
+      for (const bool body : {false, true}) {
+        PageErrors requests;
+        requests.Begin(8, url, method, body, redirect);
+        REQUIRE(!requests.Finish(9, url));
+        page.direct_get = requests.Finish(8, url);
+        REQUIRE(page.CanGoHome(url, url, url, 200, false) ==
+                (std::string(method) == "GET" && !body && !redirect));
+        REQUIRE(!requests.Finish(8, url));
+      }
+    }
+  }
+  PageErrors overlap;
+  overlap.Begin(8, url, "POST", true, false);
+  overlap.Begin(8, url, "GET", false, false);
+  REQUIRE(!overlap.Finish(8, url) && !overlap.Finish(8, url));
+  overlap.Begin(8, alt, "GET", false, false);
+  overlap.Fail(8, ERR_CONNECTION_REFUSED, alt);
+  REQUIRE(!overlap.Finish(8, alt));
+  page.direct_get = true;
+  REQUIRE(page.CanGoHome(url, url, url, 200, false));
+  REQUIRE(!page.CanGoHome(url, url, url, 200, true));
+  for (auto code : {0, 100, 199, 201, 204, 205, 206, 299, 300, 302, 403, 500})
+    REQUIRE(!page.CanGoHome(url, url, url, code, false));
+  REQUIRE(!page.CanGoHome(alt, url, url, 200, false));
+  REQUIRE(!page.CanGoHome(url, alt, url, 200, false));
+  REQUIRE(!page.CanGoHome(url, url, alt, 200, false));
+  page.loading = true;
+  REQUIRE(!page.CanGoHome(url, url, url, 200, false));
+  page.loading = false;
+  page.failed = true;
+  REQUIRE(!page.CanGoHome(url, url, url, 200, false));
+  page.failed = false;
+  page.secure = false;
+  REQUIRE(!page.CanGoHome(url, url, url, 200, false));
+  page.url = alt;
+  REQUIRE(page.CanGoHome(alt, alt, alt, 200, false));
+  for (const auto* address : {"rooted://app/newtab.html", "file:///tmp/test",
+                              "https://user:pass@example.test/", "about:blank", "http://invalid:/"}) {
+    page.url = address;
+    REQUIRE(!page.CanGoHome(address, address, address, 200, false));
+    WebTab start;
+    start.back = true;
+    start.previous_get = address;
+    REQUIRE(!start.TakeReturn() && start.previous_get.empty() && !start.back);
+  }
+  BrowseSession normal("en-US");
+  REQUIRE(normal.LoadProfile("", true));
+  auto isolated = normal.NewPrivateSession();
+  TabIds ids;
+  for (auto* session : {&normal, isolated.get()}) {
+    TabModel model(ids);
+    const auto old = model.Open().create;
+    model.Created(old);
+    REQUIRE(session->Visit(url, "Do not send", 42));
+    REQUIRE(session->Visit(alt, "Other site", 47));
+    const auto original = normal.EncodeProfile();
+    const auto next = model.ReplaceActive(old).create;
+    REQUIRE(next && !model.ReplaceActive(old).create);
+    std::map<TabId, WebTab> pages;
+    auto& start = pages[next];
+    start.back = true;
+    start.previous_get = url;
+    REQUIRE(model.Created(next).defer_close == std::vector<TabId>{old});
+    REQUIRE(model.tabs().size() == 1 && model.active() == next);
+    const auto snapshot = session->Snapshot(model, pages);
+    REQUIRE(snapshot.find("home-test") == std::string::npos);
+    const auto state = Parse(snapshot);
+    const auto tab = state->GetList("tabs")->GetDictionary(0);
+    REQUIRE(tab->GetBool("canBack") && tab->GetString("url") == Document(S::NewTab));
+    const auto request = BrowseCommand(S::NewTab, R"({"cmd":"newtabData"})");
+    bool changed = false;
+    auto cards = session->Query(request, changed, start.previous_get);
+    REQUIRE(cards && !changed && cards->find("home-test") == std::string::npos);
+    REQUIRE(cards->find("Do not send") == std::string::npos);
+    REQUIRE(Parse(*cards)->GetList("top")->GetSize() == 1);
+    REQUIRE(Parse(*session->Query(request, changed))->GetList("top")->GetSize() == 2);
+    REQUIRE(normal.EncodeProfile() == original && !isolated->EncodeProfile());
+    REQUIRE(!start.ForgetReturn(alt) && start.previous_get == url);
+    // No automatic request: only the consuming action obtains an address.
+    REQUIRE(start.TakeReturn() == url && !start.TakeReturn() && !start.back);
+    for (const auto& removed : {url, std::string()}) {
+      start.previous_get = url;
+      start.back = true;
+      REQUIRE(start.ForgetReturn(removed) && !start.back && !start.TakeReturn());
+    }
+    start.previous_get = url;
+    start.back = true;
+    start.surface = S::Web;
+    REQUIRE(!start.TakeReturn());
+    REQUIRE(start.ForgetReturn() && start.back);  // native web history is unrelated
+  }
+}
+
 void NetworkErrors() {
   using Result = PageErrors::Result;
   constexpr auto page = S::PageError;
@@ -1806,6 +1919,8 @@ void Downloads() {
   REQUIRE(!list->Offer(17, "https://id:pw@example.test/", "GET"));
   const auto now = D::Clock::now();
   REQUIRE(list->Offer(17, item->url, "GET", now));
+  REQUIRE(list->Busy(17, now) && !list->Busy(18, now));
+  REQUIRE(!list->Busy(17, now + std::chrono::seconds(31)));
   REQUIRE(!list->Before(17, item, "file", answer, choose, now + std::chrono::seconds(31)));
   REQUIRE(list->Offer(17, item->url, "GET"));
   REQUIRE(!list->Before(18, item, "file", answer, choose));
@@ -1848,6 +1963,7 @@ void Downloads() {
     return LastDecision(17, snapshot);
   };
   const auto protected_source = [&] {
+    REQUIRE(list->Busy(17) && !list->Busy(18));
     REQUIRE(last_action(LastTab::Keep) == LastAction::WaitForTransfer);
     REQUIRE(last_action(LastTab::CloseWindow) == LastAction::Ask);
     REQUIRE(last_action(LastTab::Confirm) == LastAction::Ask);
@@ -1948,7 +2064,7 @@ void Downloads() {
   list->Detach(2);
   list->Detach(4);
   REQUIRE(list->ActiveFor({4, 2}).empty());
-  REQUIRE(list->Active() == 0);
+  REQUIRE(list->Active() == 0 && !list->Busy(17) && !list->Busy(4));
   for (int i = 0; i < 26; ++i) {
     next();
     picker->OnFileDialogDismissed({});
@@ -1986,6 +2102,7 @@ int main(int argc, char** argv) {
   Settings();
   InterfaceScale();
   LastTabSettings();
+  HomeNavigation();
   NetworkErrors();
   Confirmation();
   Appearance();

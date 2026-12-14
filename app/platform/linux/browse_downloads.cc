@@ -65,6 +65,11 @@ std::vector<int> BrowseDownloads::ActiveFor(const std::vector<TabId>& sources) c
   return result;
 }
 
+bool BrowseDownloads::Busy(TabId source, Clock::time_point now) const {
+  return (permit_ && permit_->source == source && now <= permit_->until) ||
+         !ActiveFor({source}).empty();
+}
+
 bool BrowseDownloads::Offer(TabId source, const std::string& url, const std::string& method,
                             Clock::time_point now) {
   Trim();

@@ -79,13 +79,44 @@ void TabModel::Retire(const Tab& tab, Effects& out) {
   if (tab.phase == Phase::Ready) out.defer_close.push_back(tab.id);
 }
 
+Effects TabModel::ReplaceActive(TabId expected) {
+  if (!expected || active_ != expected || !CanChangeOrder()) return {};
+  const auto old = Find(expected);
+  if (old == tabs_.end() || old->phase != Phase::Ready) return {};
+  return ReserveReplacement(expected, true);
+}
+
+Effects TabModel::ReserveReplacement(TabId id, bool preserve_links) {
+  Effects out;
+  out.create = ids_.Next();
+  if (out.create) {
+    replacing_ = id;
+    replacement_ = out.create;
+    preserve_links_ = preserve_links;
+  } else {
+    out.exhausted = true;
+  }
+  return out;
+}
+
+void TabModel::CommitReplacement(Iterator old, Phase phase) {
+  if (preserve_links_) {
+    for (auto& tab : tabs_) {
+      if (tab.opener == replacing_) tab.opener = replacement_;
+      if (tab.previous == replacing_) tab.previous = replacement_;
+    }
+  }
+  if (active_ == replacing_) active_ = replacement_;
+  *old = {replacement_, preserve_links_ ? old->opener : 0, preserve_links_ ? old->previous : 0, phase};
+  replacing_ = replacement_ = 0;
+  preserve_links_ = false;
+}
+
 void TabModel::Remove(Iterator it, bool failed) {
   ticket_ = 0;
   if (it->id == replacing_) {
     // The old view disappeared while its replacement was being created.
-    if (it->id == active_) active_ = replacement_;
-    *it = {replacement_, 0, 0, Phase::Creating};
-    replacing_ = replacement_ = 0;
+    CommitReplacement(it, Phase::Creating);
     return;
   }
   if (it->id == active_) {
@@ -107,14 +138,7 @@ Effects TabModel::Close(TabId id, LastTab last) {
       out.confirm = ticket_ = ++serial_;
       return out;
     }
-    out.create = ids_.Next();
-    if (out.create) {
-      replacing_ = id;
-      replacement_ = out.create;
-    } else {
-      out.exhausted = true;
-    }
-    return out;
+    return ReserveReplacement(id, false);
   }
   Retire(*it, out);
   Remove(it, false);
@@ -134,6 +158,7 @@ Effects TabModel::Shutdown() {
   ticket_ = 0;
   if (replacement_) retired_.emplace(replacement_, Phase::Creating);
   replacement_ = replacing_ = 0;
+  preserve_links_ = false;
   for (const auto& tab : tabs_) Retire(tab, out);
   tabs_.clear();
   active_ = 0;
@@ -146,9 +171,7 @@ Effects TabModel::Created(TabId id) {
   if (id == replacement_) {
     auto old = Find(replacing_);
     Retire(*old, out);
-    if (active_ == replacing_) active_ = id;
-    *old = {id, 0, 0, Phase::Ready};
-    replacing_ = replacement_ = 0;
+    CommitReplacement(old, Phase::Ready);
     return out;
   }
   auto it = Find(id);
@@ -168,6 +191,7 @@ void TabModel::Failed(TabId id) {
   if (!id) return;
   if (id == replacement_) {
     replacing_ = replacement_ = 0;
+    preserve_links_ = false;
     return;
   }
   auto it = Find(id);

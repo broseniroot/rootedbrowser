@@ -38,10 +38,17 @@ class PageErrors {
     attempts_.emplace(id, Attempt{url, direct, 0});
   }
 
-  void Finish(TabId id, const std::string& url) {
+  // Only a matching, unambiguous direct GET can become a Home return.
+  // Callers that finish a download or an error ignore this result.
+  bool Finish(TabId id, const std::string& url) {
     const auto it = attempts_.find(id);
-    if (it != attempts_.end() && !it->second.code && it->second.url == url) End(id);
-    else RetireOld(id, url);
+    if (it == attempts_.end() || it->second.code || it->second.url != url) {
+      RetireOld(id, url);
+      return false;
+    }
+    const bool direct = it->second.direct;
+    End(id);
+    return direct;
   }
 
   Result Fail(TabId id, int code, const std::string& failed_url) {
