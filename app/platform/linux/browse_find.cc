@@ -1,5 +1,8 @@
 #include "browse_find.h"
 
+#include "find_appearance.h"
+#include "include/cef_color_ids.h"
+
 #include "include/views/cef_box_layout.h"
 #include "include/views/cef_button_delegate.h"
 #include "include/views/cef_label_button.h"
@@ -10,13 +13,6 @@
 namespace rooted::linux_pilot {
 namespace {
 enum Command { kPrevious = 621, kNext, kClose };
-
-class StripSize final : public CefPanelDelegate {
- public:
-  CefSize GetPreferredSize(CefRefPtr<CefView>) override { return CefSize(360, 42); }
- private:
-  IMPLEMENT_REFCOUNTING(StripSize);
-};
 }  // namespace
 
 struct FindBar::State {
@@ -25,6 +21,30 @@ struct FindBar::State {
   CefRefPtr<CefLabelButton> status, previous, next, close;
   CefRefPtr<CefBrowser> browser;
   FindState model;
+  FindAppearance appearance;
+
+  void Paint() {
+    if (!panel || !panel->IsValid() || !panel->IsAttached() || !edit || !edit->IsValid() ||
+        !status || !status->IsValid() || !previous || !previous->IsValid() ||
+        !next || !next->IsValid() || !close || !close->IsValid())
+      return;
+    const auto colors = appearance.Resolve(panel->GetThemeColor(CEF_ColorPrimaryBackground));
+    PaintFindBar(colors, *panel, *edit, *status, *previous, *next, *close);
+  }
+
+  // CEF resets per-view colors when a theme changes. Children receive the
+  // event first, so repaint once on the panel without touching query or focus.
+  class Strip final : public CefPanelDelegate {
+   public:
+    explicit Strip(const std::shared_ptr<State>& state) : state_(state) {}
+    CefSize GetPreferredSize(CefRefPtr<CefView>) override { return CefSize(360, 42); }
+    void OnThemeChanged(CefRefPtr<CefView>) override {
+      if (auto state = state_.lock()) state->Paint();
+    }
+   private:
+    std::weak_ptr<State> state_;
+    IMPLEMENT_REFCOUNTING(Strip);
+  };
 
   void Show(bool visible) {
     if (!panel || !panel->IsValid()) return;
@@ -103,7 +123,7 @@ struct FindBar::State {
 bool FindBar::Attach(CefRefPtr<CefWindow> window, bool ru) {
   if (state_ || !window || !window->IsValid()) return false;
   auto state = std::make_shared<State>();
-  state->panel = CefPanel::CreatePanel(new StripSize());
+  state->panel = CefPanel::CreatePanel(new State::Strip(state));
   if (!state->panel) return false;
   CefBoxLayoutSettings settings;
   settings.horizontal = true;
@@ -137,6 +157,7 @@ bool FindBar::Attach(CefRefPtr<CefWindow> window, bool ru) {
   window->AddChildView(state->panel);
   state_ = state;
   SetLocale(ru);
+  state->Paint();
   return true;
 }
 
@@ -145,6 +166,10 @@ void FindBar::SetLocale(bool ru) {
       !state_->previous->IsValid() || !state_->next->IsValid() || !state_->close->IsValid())
     return;
   ApplyFindLocale(ru, *state_->edit, *state_->previous, *state_->next, *state_->close);
+}
+
+void FindBar::SetAppearance(const std::string& theme, const std::string& accent) {
+  if (state_ && state_->appearance.Set(theme, accent)) state_->Paint();
 }
 
 bool FindBar::visible() const {

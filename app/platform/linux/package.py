@@ -11,7 +11,7 @@ import subprocess
 
 HERE = Path(__file__).resolve().parent
 NAME = "rooted-linux-pilot"
-RELEASE = "8"  # Packaging revision. Product version stays in app/src/version.h.
+RELEASE = "9"  # Packaging revision. Product version stays in app/src/version.h.
 APP_ID = "org.rooted.LinuxPilot"
 VERSION = re.search(r'^#define ROOTED_VERSION_STRING "([0-9.]+)"',
                     (HERE.parent.parent / "src/version.h").read_text(), re.M).group(1)
@@ -25,7 +25,8 @@ BUNDLE = {
         NAME, "desktop_smoke.py", "ui/greeting.js", "ui/newtab.html", "ui/welcome.html", "ui/inter-rooted.woff2",
         "ui/index.html", "ui/app.css", "ui/app.js", "ui/local-tabs.css", "ui/local-tabs.js", "ui/local-page.js",
         "ui/omnibox-core.js", "ui/browse.js", "ui/browse.css", "ui/common.js", "ui/data.html",
-        "ui/downloads-popup.html", "ui/downloads.html", "ui/downloads.js", "ui/menu.html", "ui/settings.html",
+        "ui/downloads-popup.html", "ui/downloads.html", "ui/downloads.js", "ui/menu.html",
+        "ui/settings.html", "ui/design.html",
         "ui/omnibox.js", "ui/omnibox.css", "ui/omnibox-popup.js",
         "ui/omnibox-popup.html", "ui/omnibox-worker.js",
         "libcef.so", "libEGL.so",
@@ -49,47 +50,71 @@ def digest(path):
 
 
 def settings_receipt(text):
-    """Check the page actually being packaged, never the full Windows form."""
+    """Check the staged settings page, never the full Windows controller."""
     from stage_settings import Controls, MOUNT
     marker = '<body data-rooted-settings="1" class="" data-page="settings">'
+    locale = (HERE.parent.parent / "ui-source/settings-locale.js").read_text(encoding="utf-8")
+    required = {"settings.locale.label", "settings.locale.hint", "settings.locale.error"}
+    return form_receipt(text, marker, Controls, MOUNT, required, locale), locale
+
+
+def design_receipt(text):
+    """Check the staged theme and accent form, not the full design editor."""
+    from stage_design import Controls, MOUNT
+    marker = '<body data-rooted-design-page="1" class="design-page" data-page="design">'
+    return form_receipt(text, marker, Controls, MOUNT,
+                        {"labels.design.baseTheme", "labels.design.baseAccent"})
+
+
+def form_receipt(text, marker, parser, mount_marker, required, controller=""):
     head, tag, body = text.partition(marker)
-    controls, mount, tail = body.partition(MOUNT)
-    if not tag or not mount or text.lower().count("<script") != 4:
-        raise ValueError("missing reduced settings page")
-    Controls().verify(controls)
+    controls, mount, tail = body.partition(mount_marker)
+    script_count = 4 if controller else 3
+    if not tag or not mount or text.lower().count("<script") != script_count:
+        raise ValueError("missing selected form or unexpected script")
+    parser().verify(controls)
+    expected = ("<script>" + controller + "</script>" if controller else "") + "</body></html>"
+    if tail != expected:
+        raise ValueError("unexpected controller after localization")
     source = HERE.parent.parent / "ui-source"
-    locale = (source / "settings-locale.js").read_text(encoding="utf-8")
-    if tail != "<script>" + locale + "</script></body></html>":
-        raise ValueError("unexpected language controller")
     scripts = re.findall(r"<script([^>]*)>(.*?)</script>", head, re.S | re.I)
     if len(scripts) != 2 or scripts[0][0] or scripts[1] != (' src="common.js"', ""):
-        raise ValueError("unexpected settings scripts")
+        raise ValueError("unexpected form scripts")
     runtime = (source / "i18n.js").read_text(encoding="utf-8")
     prefix, suffix = runtime.split("/*ROOTED_MESSAGES*/{}")
     script = scripts[0][1]
     if not script.startswith(prefix) or not script.endswith(suffix):
         raise ValueError("unexpected language runtime")
-    labels = json.loads(script[len(prefix):-len(suffix)])
+    payload = script[len(prefix):-len(suffix)]
+    labels = json.loads(payload)
+    # The stage writes one canonical JSON payload. A second copy of a key
+    # must not be hidden by json.loads keeping only its last value.
+    encoded = json.dumps(labels, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    if encoded != payload:
+        raise ValueError("unexpected translation encoding or duplicate keys")
     if not isinstance(labels, dict) or set(labels) != {"en-US", "ru-RU"}:
-        raise ValueError("missing settings locale")
-    required = {"settings.locale.label", "settings.locale.hint", "settings.locale.error"}
+        raise ValueError("missing form locale")
     required.update(slot.partition(":")[2] for rule in re.findall(r'data-rl="([^"]+)"', text)
                     for slot in rule.split())
     if any(not isinstance(c, dict) or not required.issubset(c) for c in labels.values()):
         raise ValueError("missing language labels")
     if labels["en-US"].keys() != labels["ru-RU"].keys():
-        raise ValueError("unpaired settings labels")
+        raise ValueError("unpaired form labels")
     # Comparing to the two original catalogs also catches a swapped or stale
     # translation that would still pass a simple presence or count check.
     for lang, values in labels.items():
         originals = {}
         for file in sorted((source / "locales").rglob(lang + ".json")):
             originals.update(json.loads(file.read_text(encoding="utf-8")))
+        # Both catalogs could lose the same common entry and still have
+        # matching key sets. Check each against the complete source selection.
+        selected = required | {key for key in originals if key.startswith("common.")}
+        if selected != values.keys():
+            raise ValueError("unexpected form translation selection for " + lang)
         for key, value in values.items():
-            if ((key not in required and not key.startswith("common.")) or
-                    key not in originals or value != originals[key]):
-                raise ValueError("unexpected settings translation for " + lang)
-    return labels, locale
+            if key not in originals or value != originals[key]:
+                raise ValueError("unexpected form translation for " + lang)
+    return labels
 
 
 def check(prefix):
@@ -112,8 +137,9 @@ def check(prefix):
         raise SystemExit(f"Missing: {sorted(missing)}")
     try:
         settings_receipt((prefix / LIB / "ui/settings.html").read_text(encoding="utf-8"))
+        design_receipt((prefix / LIB / "ui/design.html").read_text(encoding="utf-8"))
     except (ValueError, KeyError) as error:
-        raise SystemExit(f"Invalid Linux settings document: {error}") from None
+        raise SystemExit(f"Invalid Linux settings or design document: {error}") from None
     for elf in [prefix / LIB / NAME, prefix / LIB / "libcef.so"]:
         with elf.open("rb") as stream:
             header = stream.read(20)

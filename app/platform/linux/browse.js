@@ -9,7 +9,7 @@
   function blocked(value) {
     const text = String(value || "").trim();
     return /^(?:javascript|data|vbscript|file|about|chrome|devtools):/i.test(text) ||
-      /^rooted:/i.test(text) && !/^rooted:\/\/(?:history|bookmarks|newtab|downloads|settings)\/?$/i.test(text) ||
+      /^rooted:/i.test(text) && !/^rooted:\/\/(?:history|bookmarks|newtab|downloads|settings|design)\/?$/i.test(text) ||
       /^https?:\/\/[^/?#]*@/i.test(text) || text.startsWith("? ") ||
       (!/^https?:\/\//i.test(text) && (/^[\\\/]/.test(text) || text.includes("@")));
   }
@@ -45,6 +45,7 @@
         const windowAction = id === "newwindow" || id === "newprivate";
         item.disabled = !(windowAction || detail.canCreate ||
                           (id === "downloads" && detail.downloadsOpen) ||
+                          (id === "design" && detail.designOpen) ||
                           (id === "settings" && detail.settingsOpen));
         if (id === "newwindow" && detail.privateWindow)
           item.querySelector("span:not([data-icon])").textContent =
@@ -67,6 +68,73 @@
       }
     }, true);
     return;
+  }
+  const designPage = document.body.dataset.rootedDesignPage === "1";
+  const picker = byId("appearanceDialog");
+  if (designPage || picker) {
+    const design = window.RootedDesign;
+    const theme = byId("baseTheme"), accent = byId("baseAccent");
+    const note = byId("designNote"), status = byId("designStatus");
+    const annotate = () => {
+      note.textContent = designPage
+        ? tr("This session only. Websites keep their own appearance.",
+             "Только для этого сеанса. Оформление сайтов не меняется.")
+        : tr("Appearance lasts for this session.", "Оформление действует до конца сеанса.");
+    };
+    annotate();
+    addEventListener("rooted-locale", annotate);
+    function reflect() {
+      if (!designPage) return;
+      const current = design.get().appearance;
+      // A local choice has already moved the radio and its focus. Only a
+      // different value (e.g. from another window) needs a group refresh.
+      for (const [field, value] of [[theme, current.theme], [accent, current.accent]]) {
+        if (field.value === value) continue;
+        const option = [...field.options].find(o => o.value === value);
+        if (!option) continue;
+        option.selected = true;
+        window.RootedSelect.refresh(field);
+      }
+    }
+    let attempt = 0;
+    async function choose(k, v) {
+      const id = ++attempt;
+      if (status) status.hidden = true;
+      try {
+        // One field per click. A concurrent change to the other field in
+        // another window is retained. The shared Design API ignores stale
+        // native revisions, including replies overtaken by a broadcast.
+        const reply = await R.json({cmd:"appearanceSet", k, v});
+        design.apply(reply, {source:"native"});
+        reflect();
+      } catch (_) {
+        if (id !== attempt) return;
+        reflect();
+        if (picker) R.applyAppearance(design.get().appearance);
+        const message = tr("Could not change the appearance.", "Не удалось изменить оформление.");
+        if (status) {
+          status.textContent = message;
+          status.hidden = false;
+        } else R.toast(message);
+      }
+    }
+    if (designPage) {
+      theme.addEventListener("change", () => choose("theme", theme.value));
+      accent.addEventListener("change", () => choose("accent", accent.value));
+      design.subscribe(reflect);
+      reflect();
+      // Windows RootedSelect upgrades these rows to keyboard-accessible
+      // radio groups at DOMContentLoaded. Keep that implementation intact.
+      addEventListener("DOMContentLoaded", () => {
+        if (document.activeElement === document.body) theme.focus({preventScroll:true});
+      }, {once:true});
+      return;
+    }
+    for (const b of picker.querySelectorAll("[data-theme-choice]"))
+      b.addEventListener("click", () => choose("theme", b.dataset.themeChoice));
+    for (const b of picker.querySelectorAll("[data-accent-choice]"))
+      b.addEventListener("click", () => choose("accent", b.dataset.accentChoice));
+    byId("resetAppearance").addEventListener("click", () => choose("reset", "default"));
   }
   if (document.body.dataset.rootedSettings === "1") {
     const locale = byId("uiLocale"), search = byId("search"), bar = byId("showBar");
@@ -132,9 +200,10 @@
     // Route only the supported internal links; never navigate this view to a site.
     for (const a of document.querySelectorAll(".native-link")) {
       const url = a.getAttribute("href");
-      if (!["rooted://history", "rooted://bookmarks", "rooted://downloads", "rooted://settings"].includes(url)) continue;
+      if (!["rooted://history", "rooted://bookmarks", "rooted://downloads", "rooted://settings", "rooted://design"].includes(url)) continue;
       a.addEventListener("click", event => {
         event.preventDefault();
+        if (picker?.open && url === "rooted://design") picker.close();
         R.send({cmd: "navigate", url});
       });
     }

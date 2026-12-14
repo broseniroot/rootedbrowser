@@ -690,6 +690,7 @@ void BrowseWindow::OnWindowCreated(Window window) {
     Fail("cannot attach page search");
     return;
   }
+  find_.SetAppearance(shared_->session->theme(), shared_->session->accent());
   window->AddChildView(content_);
   layout->SetFlexForView(content_, 1);
   if (!Open("") || !Attach(kPopup, S::Suggestions, Document(S::Suggestions))) {
@@ -985,6 +986,7 @@ void BrowseWindow::Changed(bool settings) {
     if (settings) {
       const bool ru = shared_->session->locale() == "ru-RU";
       window->find_.SetLocale(ru);
+      window->find_.SetAppearance(shared_->session->theme(), shared_->session->accent());
       if (window->ready_ && shared_->session->private_window())
         window->window_->SetTitle(ru ? "ROOTED Browser | Linux | Приватно" :
                                        "ROOTED Browser | Linux | Private");
@@ -1213,9 +1215,11 @@ bool BrowseWindow::Action(Key key, int code) {
       shared_->session->ToggleBar();
       Changed(true);
       return true;
+    case Key::Design:
     case Key::Settings:
     case Key::Downloads: {
-      const auto target = key == Key::Settings ? S::Settings : S::Downloads;
+      const auto target = key == Key::Design ? S::Design :
+                          key == Key::Settings ? S::Settings : S::Downloads;
       ShowDownloads(false);
       for (const auto& tab : model_.tabs()) {
         if (pages_.count(tab.id) && pages_.at(tab.id).surface == target && ledger_.Live(tab.id)) {
@@ -1302,10 +1306,11 @@ bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
     return false;
   }
   const bool room = ledger_.CanCreate() && model_.tabs().size() < kTabLimit;
-  bool downloads_open = false, settings_open = false;
+  bool downloads_open = false, settings_open = false, design_open = false;
   for (const auto& tab : model_.tabs()) {
     if (!pages_.count(tab.id) || !ledger_.Live(tab.id)) continue;
     if (pages_.at(tab.id).surface == S::Downloads) downloads_open = true;
+    if (pages_.at(tab.id).surface == S::Design) design_open = true;
     if (pages_.at(tab.id).surface == S::Settings) settings_open = true;
   }
   auto event = CefDictionaryValue::Create();
@@ -1314,6 +1319,7 @@ bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
   event->SetBool("canCreate", room);
   event->SetBool("downloadsOpen", downloads_open);
   event->SetBool("settingsOpen", settings_open);
+  event->SetBool("designOpen", design_open);
   event->SetBool("privateWindow", shared_->session->private_window());
   views_.at(kMenu)->RequestFocus();
   Send(kMenu, Json(event));
@@ -1328,7 +1334,7 @@ void BrowseWindow::PositionMenu() {
   constexpr int top = 34 + 4;
   if (area.width < 100 || area.height < top + 60) return;
   const int width = std::min(322, area.width - 16);
-  const int height = std::min(380, area.height - top - 8);
+  const int height = std::min(422, area.height - top - 8);
   menu_->SetBounds(CefRect(area.width - width - 8, top, width, height));
 }
 
@@ -1516,7 +1522,7 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
                             recent.end());
         }
       }
-      Changed(cmd == "setSetting");
+      Changed(cmd == "setSetting" || cmd == "appearanceSet");
     }
     return result;
   }
@@ -1530,6 +1536,7 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
     else if (const auto target = BrowseTarget(input, shared_->session->engine(),
               request->HasKey("engine") ? request->GetString("engine").ToString() : "")) {
       if (*target == Document(S::Downloads)) ok = Action(Key::Downloads);
+      else if (*target == Document(S::Design)) ok = Action(Key::Design);
       else if (*target == Document(S::Settings)) ok = Action(Key::Settings);
       else ok = cmd == "newTab" ? Open(*target) : Navigate(*target);
     }

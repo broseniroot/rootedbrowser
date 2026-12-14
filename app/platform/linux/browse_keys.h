@@ -8,7 +8,7 @@ enum class BrowseKey {
   Pass, Consume, Location, NewTab, CloseTab, NextTab, PreviousTab, Back, Forward,
   Reload, Stop, ZoomIn, ZoomOut, ZoomReset, Bookmark, History, Bookmarks,
   NewWindow, NewPrivateWindow, Downloads, CloseWindow, SelectTab, ReopenTab,
-  ToggleBar, Find, Fullscreen, MainMenu, Settings
+  ToggleBar, Find, Fullscreen, MainMenu, Settings, Design
 };
 
 // Mirror app/src/hotkeys.cc defaults that the Linux shell implements. CEF's

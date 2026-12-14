@@ -15,7 +15,7 @@ namespace rooted::linux_pilot {
 
 // No page value is inferred from the command payload.
 enum class Surface {
-  Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu, Settings
+  Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu, Settings, Design
 };
 using Dict = CefRefPtr<CefDictionaryValue>;
 using Files = std::map<std::string, std::string>;
@@ -96,6 +96,8 @@ class BrowseSession {
   bool private_window() const { return private_window_; }
   const std::string& locale() const { return locale_; }
   const std::string& engine() const { return engine_; }
+  const std::string& theme() const { return theme_; }
+  const std::string& accent() const { return accent_; }
   bool show_bar() const { return show_bar_; }
   void ToggleBar() { show_bar_ = !show_bar_; }
   bool local_profile() const { return local_profile_; }
@@ -113,6 +115,11 @@ class BrowseSession {
   std::optional<std::string> Query(Dict request, bool& changed);
 
  private:
+  Dict Design() const;
+  // Session-only, including when the optional v1 disk profile is present.
+  std::string theme_ = "dark";
+  std::string accent_ = "mint";
+  int design_revision_ = 1;
   std::string locale_;
   std::string engine_ = "ddg";
   bool show_bar_ = true;

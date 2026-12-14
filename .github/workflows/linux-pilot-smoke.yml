@@ -48,7 +48,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends "${libs[@]}" \
             build-essential cmake ninja-build python3 bzip2 zstd ca-certificates curl \
-            desktop-file-utils fonts-dejavu-core xvfb xauth xdotool libx11-dev \
+            desktop-file-utils fonts-dejavu-core xvfb xauth xdotool x11-apps libx11-dev \
             libcairo2 libdbus-1-3 libdrm2 libexpat1 libgbm1 libnspr4 libnss3 \
             libpango-1.0-0 libudev1 libwayland-client0 libxcb1 libxcomposite1 \
             libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2
@@ -56,10 +56,10 @@ jobs:
       - name: Verify pinned CEF SDK, compile, test, install and read back private package
         run: bash app/platform/linux/build_linux.sh "$RUNNER_TEMP/rooted"
 
-      - name: Read the published application-menu checkpoint for the upgrade test
+      - name: Read the published settings checkpoint (last packaged revision) for the upgrade test
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: 8ef93d311a7c0bcf84006d4ed2136c15e48c86be
+          ref: e755f94b1a850eb6377f1019242d68e615397d2c
           path: .linux-previous
           sparse-checkout: app
           persist-credentials: false
@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/rooted"
           previous="$GITHUB_WORKSPACE/.linux-previous"
-          test "$(git -C "$previous" rev-parse HEAD)" = 8ef93d311a7c0bcf84006d4ed2136c15e48c86be
+          test "$(git -C "$previous" rev-parse HEAD)" = e755f94b1a850eb6377f1019242d68e615397d2c
           (cd "$work/dist"; sha256sum --check --strict SHA256SUMS)
           mkdir "$work/unpacked"
           tar --zstd -xf "$work"/dist/*.tar.zst -C "$work/unpacked"
@@ -86,7 +86,7 @@ jobs:
           "$HOME/.local/bin/rooted-linux-pilot" --version
           desktop-file-validate "$XDG_DATA_HOME/applications/org.rooted.LinuxPilot.desktop"
 
-      - name: Require stock X11 sandbox, real navigation, profile and private-window isolation
+      - name: Require stock X11 sandbox, navigation, window isolation and live UI changes
         run: |
           set -euo pipefail
           prefix="$RUNNER_TEMP/rooted/test HOME/.local/share/rooted-linux-pilot/current/usr"

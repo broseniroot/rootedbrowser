@@ -1,7 +1,7 @@
 """Stage a small, positive selection from the generated Windows settings UI.
 
 The full document is never installed. Copy three reviewed controls, their
-labels, the shared shell's styles and four sidebar links. Do not run the
+labels, the shared shell's styles and five sidebar links. Do not run the
 full settings controller or just cover unsupported forms with CSS.
 """
 import argparse
@@ -13,7 +13,7 @@ import re
 SOURCE = Path(__file__).resolve().parents[2] / "ui-source"
 BODY = '<body class="" data-page="settings">'
 MOUNT = '<script>RootedI18n.mount()</script><i id="rooted-translated" hidden></i>'
-NAV = ("settings", "history", "bookmarks", "downloads")
+NAV = ("settings", "design", "history", "bookmarks", "downloads")
 IDS = {"settingsCrumb", "pageTitle", "pageSubtitle", "s-main", "uiLocaleRow",
        "uiLocaleLabel", "uiLocaleHint", "uiLocale", "uiLocaleError", "search",
        "barLabel", "showBar", "settingsStatus"}
@@ -30,9 +30,9 @@ def once(text, marker):
     return text.index(marker)
 
 
-def row(text, marker):
+def row(text, marker, opening='<div class="setting-row'):
     pos = once(text, marker)
-    start = text.rfind('<div class="setting-row', 0, pos)
+    start = text.rfind(opening, 0, pos)
     check(start >= 0, "missing row")
     depth = 0
     for tag in re.finditer(r'<div\b[^>]*>|</div>', text[start:start + 2048]):
@@ -44,16 +44,23 @@ def row(text, marker):
 
 
 class Controls(HTMLParser):
+    ids_expected = IDS
+    inputs_expected = [("select", "uiLocale"), ("select", "search"), ("button", "showBar")]
+    options_expected = {"uiLocale": ["en-US", "ru-RU"], "search": PROVIDERS}
+    select_mode = "off"
+
     def __init__(self):
         super().__init__()
         self.ids = set()
         self.links = []
-        self.options = []
+        self.options = {}
+        self.inside = []
         self.inputs = []
 
     def handle_starttag(self, tag, attrs):
         check(tag in {"aside", "nav", "a", "div", "main", "header", "h1", "p", "span",
                       "section", "label", "strong", "small", "select", "option", "button"}, tag)
+        self.inside.append(tag)
         props = dict(attrs)
         check(len(props) == len(attrs), "duplicate attribute")
         for name in props:
@@ -61,7 +68,7 @@ class Controls(HTMLParser):
                            "value", "for", "type", "href", "data-rl", "data-icon", "data-go",
                            "data-rooted-select"} or name.startswith("aria-"), name)
         if "id" in props:
-            check(props["id"] in IDS and props["id"] not in self.ids, "unexpected element")
+            check(props["id"] in self.ids_expected and props["id"] not in self.ids, "unexpected element")
             self.ids.add(props["id"])
         if tag == "a":
             key = props.get("data-go")
@@ -72,28 +79,30 @@ class Controls(HTMLParser):
         if tag in {"select", "button"}:
             check("hidden" not in props and props.get("aria-hidden") != "true", "hidden control")
             if tag == "select":
-                check(props.get("data-rooted-select") == "off", "native select")
+                check(props.get("data-rooted-select") == self.select_mode, "wrong select mode")
+                self.options[props.get("id")] = []
             else:
                 check(props.get("type") == "button" and props.get("role") == "switch" and
                       props.get("aria-labelledby") == "barLabel" and
                       props.get("aria-checked") in {"true", "false"}, "bookmark switch")
             self.inputs.append((tag, props.get("id")))
         if tag == "option":
-            self.options.append(props.get("value"))
+            check(len(self.inside) >= 2 and self.inside[-2] == "select", "stray option")
+            self.options[self.inputs[-1][1]].append(props.get("value"))
+
+    def handle_endtag(self, tag):
+        check(self.inside and self.inside.pop() == tag, "unbalanced " + tag)
 
     def verify(self, text):
         self.feed(text)
         self.close()
-        check(self.ids == IDS and self.links == list(NAV), "controls or routes")
-        check(self.inputs == [("select", "uiLocale"), ("select", "search"), ("button", "showBar")],
-              "unexpected input")
-        check(self.options == ["en-US", "ru-RU", *PROVIDERS], "locale or provider")
+        check(not self.inside, "unfinished tag")
+        check(self.ids == self.ids_expected and self.links == list(NAV), "controls or routes")
+        check(self.inputs == self.inputs_expected, "unexpected input")
+        check(self.options == self.options_expected, "unexpected options")
 
 
-def stage(source):
-    start = once(source, BODY)
-    head, body = source[:start], source[start + len(BODY):]
-    once(body, MOUNT)
+def stage_sidebar(body):
     sidebar = body[once(body, '<aside class="sidebar">'):once(body, '</aside>')]
     kept = sidebar[:once(sidebar, '<div class="nav-group">')]
     for key in NAV:
@@ -102,18 +111,10 @@ def stage(source):
         right = sidebar.find("</a>", at)
         check(0 <= left < at < right, "link bounds")
         kept += sidebar[left:right + 4].replace("nav-link has-toggle", "nav-link")
-    kept += "</nav></aside>"
-    kept += body[once(body, '<main class="page-main">'):once(body, '<div class="header-actions">')]
-    kept += "</header>"
-    kept += body[once(body, '<div class="settings-content">'):
-                 once(body, '<h2 data-rl="0:labels.settings.personal"')]
-    kept += '<section class="panel">'
-    for marker in ('id="uiLocaleRow"', 'for="search"', 'id="barLabel"'):
-        kept += row(body, marker).replace("<select ", '<select data-rooted-select="off" ')
-    kept += ('</section><div id="settingsStatus" role="status" hidden></div>'
-             '</section></div></div></main>')
-    Controls().verify(kept)
+    return kept + "</nav></aside>"
 
+
+def stage_head(head, kept, extra_labels=()):
     # The generated JS catalogs include labels for pages outside this slice.
     # Keep the shared i18n runtime and only the labels this shell needs.
     runtime = (SOURCE / "i18n.js").read_text(encoding="utf-8")
@@ -125,16 +126,37 @@ def stage(source):
     check(common.startswith("(() => {") and "window.RootedUI" in common, "shared shell")
     catalog = json.loads(translated[len(prefix):-len(suffix)])
     check(set(catalog) == {"en-US", "ru-RU"}, "language catalogs")
-    labels = {slot.split(":", 1)[1] for rule in re.findall(r'data-rl="([^"]+)"', kept + head[:500])
+    title = head[once(head, "<title "):once(head, "</title>")]
+    labels = {slot.split(":", 1)[1] for rule in re.findall(r'data-rl="([^"]+)"', kept + title)
               for slot in rule.split()}
-    labels.update({"labels.settings.settingsRooted", "settings.locale.label",
-                   "settings.locale.hint", "settings.locale.error"})
+    labels.update(extra_labels)
     for locale, messages in catalog.items():
         check(labels.issubset(messages), "missing " + locale + " labels")
         catalog[locale] = {k: v for k, v in messages.items() if k in labels or k.startswith("common.")}
     payload = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     head = head.replace(translated, prefix + payload + suffix)
     head = head.replace("<script>" + common + "</script>", '<script src="common.js"></script>')
+    return head
+
+
+def stage(source):
+    start = once(source, BODY)
+    head, body = source[:start], source[start + len(BODY):]
+    once(body, MOUNT)
+    kept = stage_sidebar(body)
+    kept += body[once(body, '<main class="page-main">'):once(body, '<div class="header-actions">')]
+    kept += "</header>"
+    kept += body[once(body, '<div class="settings-content">'):
+                 once(body, '<h2 data-rl="0:labels.settings.personal"')]
+    kept += '<section class="panel">'
+    for marker in ('id="uiLocaleRow"', 'for="search"', 'id="barLabel"'):
+        kept += row(body, marker).replace("<select ", '<select data-rooted-select="off" ')
+    kept += ('</section><div id="settingsStatus" role="status" hidden></div>'
+             '</section></div></div></main>')
+    Controls().verify(kept)
+
+    head = stage_head(head, kept, {"settings.locale.label", "settings.locale.hint",
+                                   "settings.locale.error"})
     locale_js = (SOURCE / "settings-locale.js").read_text(encoding="utf-8")
     locale_script = "<script>" + locale_js + "</script>"
     once(body, locale_script)
@@ -168,12 +190,12 @@ def test(source):
         except ValueError:
             continue
         raise ValueError("Accepted altered settings template: " + marker)
-    print("PASS three Windows settings, four fixed routes, EN/RU, deterministic output,",
+    print("PASS three Windows settings, five fixed routes, EN/RU, deterministic output,",
           len(tests), "drift checks")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def run(stage, test, description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--test", action="store_true")
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path, nargs="?")
@@ -190,4 +212,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    run(stage, test, __doc__)

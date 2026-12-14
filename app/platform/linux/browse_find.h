@@ -66,6 +66,7 @@ class FindBar {
  public:
   bool Attach(CefRefPtr<CefWindow> window, bool ru);
   void SetLocale(bool ru);
+  void SetAppearance(const std::string& theme, const std::string& accent);
   void Open(CefRefPtr<CefBrowser> target);
   void Close();
   bool visible() const;

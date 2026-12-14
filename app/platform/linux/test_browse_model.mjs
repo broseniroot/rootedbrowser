@@ -32,6 +32,7 @@ sandbox.onmessage({data:{type:"sources", sources:{
 assert.equal(query("localhost:8899/page")[0].url, "http://localhost:8899/page");
 assert.equal(query("https://site.test/address")[0].url, "https://site.test/address");
 assert.equal(query("rooted://settings")[0].url, "rooted://settings");
+assert.equal(query("rooted://design")[0].url, "rooted://design");
 assert.equal(query("other").find(r => r.kind === "tab")?.tabId, 1);
 assert.ok(query("star").some(r => r.kind === "bookmark"));
 assert.ok(query("history").some(r => r.kind === "history"));
@@ -39,7 +40,7 @@ for (const id of ["ddg","google","bing","brave"]) {
   assert.equal(query("два слова", id)[0].url, engine.engines[id][1] + encodeURIComponent("два слова"));
 }
 for (const text of ["file:///local", "rooted://app/index.html", "data:text/plain,local",
-                    "chrome://settings", "rooted://settings#s-main", "https://user:pass@example.test", "? private"]) {
+                    "chrome://settings", "rooted://settings#s-main", "rooted://design?file", "https://user:pass@example.test", "? private"]) {
   assert.equal(query(text).length, 0);
 }
 assert.equal(query("two words", "").length, 0);
@@ -265,15 +266,15 @@ for (const locale of ["en-US", "ru-RU"]) {
   assert.equal(events.length, 0);  // ready must follow the Linux bindings
   fire("DOMContentLoaded");
   assert.deepEqual(events, [{cmd:"popupReady",page:"menu"}]);
-  const show = (canCreate=true, downloadsOpen=false, settingsOpen=false) => fire("rooted-native", {
-    detail:{type:"panelMotion",show:true,canCreate,downloadsOpen,settingsOpen,privateWindow:true}
+  const show = (canCreate=true, downloadsOpen=false, settingsOpen=false, designOpen=false) => fire("rooted-native", {
+    detail:{type:"panelMotion",show:true,canCreate,downloadsOpen,settingsOpen,designOpen,privateWindow:true}
   });
   const press = key => fire("keydown", {key,preventDefault(){}});
   show();
   assert.equal(document.activeElement, rows[0]);
-  press("ArrowUp"); assert.equal(document.activeElement, rows[6]);
+  press("ArrowUp"); assert.equal(document.activeElement, rows[7]);
   press("ArrowDown"); assert.equal(document.activeElement, rows[0]);
-  press("End"); assert.equal(document.activeElement, rows[6]);
+  press("End"); assert.equal(document.activeElement, rows[7]);
   press("Home"); assert.equal(document.activeElement, rows[0]);
   press("Escape"); assert.deepEqual(events.at(-1), {cmd:"menuClose"});
   show(false, false);
@@ -283,12 +284,15 @@ for (const locale of ["en-US", "ru-RU"]) {
   press("ArrowDown"); assert.equal(document.activeElement, rows[1]);
   show(false, true);
   press("ArrowUp"); assert.equal(document.activeElement, rows[5]);
-  show(false, false, true);
+  show(false, false, false, true);
   press("End"); assert.equal(document.activeElement, rows[6]);
+  show(false, false, true);
+  press("End"); assert.equal(document.activeElement, rows[7]);
   const choices = [
     {cmd:"newTab",url:""}, {cmd:"newWindow"}, {cmd:"newPrivateWindow"},
     {cmd:"navigate",url:"rooted://history"}, {cmd:"navigate",url:"rooted://bookmarks"},
-    {cmd:"navigate",url:"rooted://downloads"}, {cmd:"navigate",url:"rooted://settings"}
+    {cmd:"navigate",url:"rooted://downloads"}, {cmd:"navigate",url:"rooted://design"},
+    {cmd:"navigate",url:"rooted://settings"}
   ];
   assert.equal(rows.length, choices.length);
   for (const [i, row] of rows.entries()) {
@@ -426,3 +430,106 @@ async function settingsView(session) {
   assert.equal(p.search.value, "google");
 }
 console.log("PASS staged settings: two live models, private isolation, rollback and late replies");
+
+// Run the actual shared colour resolver and Design API (including its native
+// revision checks) with the Linux controller. Only transport, media changes
+// and minimal document nodes are supplied by the test. No CSS or network I/O.
+const common = script("common.js");
+const colorsEnd = common.indexOf("  const paths = {");
+const designStart = common.indexOf("/* ROOTED Design API v1");
+const designEnd = common.indexOf("\n})();", common.indexOf("if (!booted) load();", designStart));
+assert.ok(colorsEnd > 0 && designStart > colorsEnd && designEnd > designStart);
+const resolver = common.slice(0, colorsEnd) +
+  "Object.assign(window.RootedUI,{applyAppearance,getAppearance:()=>({...appearance})});})();";
+const sharedDesign = common.slice(designStart, designEnd + 6);
+const designData = (revision, theme, accent) => ({
+  api:"rooted.design/v1", revision, appearance:{theme,accent}, layout:{tabsPosition:"top"}
+});
+async function designPage() {
+  const requests = [];
+  const handlers = () => {
+    const callbacks = new Map();
+    return {
+      addEventListener(type, callback) {
+        if (!callbacks.has(type)) callbacks.set(type, []);
+        callbacks.get(type).push(callback);
+      },
+      dispatchEvent(event) { for (const fn of callbacks.get(event.type) || []) fn(event); }
+    };
+  };
+  const field = values => {
+    const node = {...handlers(),value:values[0],focus(){}};
+    node.options = values.map(value => ({value, set selected(on) { if (on) node.value = value; }}));
+    return node;
+  };
+  const elements = {baseTheme:field(["dark","light","system"]),
+                    baseAccent:field(["mint","ice","sand","lilac"]), designNote:{}, designStatus:{}};
+  const video = {hidden:true, style:{}};
+  const node = () => ({...handlers(), dataset:{}, style:{removeProperty(){}},
+                       classList:{add(){},remove(){},contains(){return false;}},
+                       prepend(){}, append(){}, setAttribute(){}, querySelector:() => video});
+  const document = {...handlers(), documentElement:node(), body:node(), createElement:node,
+                    getElementById:id => elements[id]};
+  document.documentElement.lang = "en-US";
+  document.documentElement.dataset.rootedBrowse = "1";
+  document.body.dataset = {page:"design", rootedDesignPage:"1"};
+  const media = {...handlers(), matches:false};
+  const env = vm.createContext({...handlers(),document,URL,URLSearchParams,
+    location:new URL("rooted://app/design.html"), cefQuery(){}, requestAnimationFrame:fn=>fn(),
+    MutationObserver:class { observe(){} }, matchMedia:q=>{
+      assert.equal(q, "(prefers-color-scheme: dark)");
+      return media;
+    },
+    CustomEvent:class { constructor(type, {detail}) { Object.assign(this,{type,detail}); } },
+    RootedSelect:{refresh(){}},
+    RootedUI:{native:true, json(message) {
+      if (message.cmd === "designGet") return Promise.resolve(designData(1,"dark","mint"));
+      return new Promise((resolve,reject) => requests.push({message,resolve,reject}));
+    }}
+  });
+  env.window = env;
+  for (const source of [resolver, sharedDesign, files["browse.js"]]) vm.runInContext(source, env);
+  await tick();
+  assert.equal(env.RootedDesign.get().revision, 1);
+  return {
+    requests, elements,
+    change(id, value) { elements[id].value = value; elements[id].dispatchEvent({type:"change"}); },
+    broadcast(design) { env.dispatchEvent({type:"rooted-native",detail:{type:"settingsChanged",design}}); },
+    dark(value) { media.matches = value; media.dispatchEvent({type:"change"}); },
+    expect(theme, accent, resolved = theme) {
+      assert.equal(elements.baseTheme.value, theme);
+      assert.equal(elements.baseAccent.value, accent);
+      assert.equal(env.RootedUI.getAppearance().theme, theme);
+      assert.equal(document.documentElement.dataset.theme, resolved);
+      assert.equal(document.documentElement.dataset.accent, accent);
+    }
+  };
+}
+{
+  const a = await designPage(), b = await designPage(), privatePage = await designPage();
+  a.change("baseTheme","system");
+  a.change("baseAccent","lilac");
+  assert.deepEqual(a.requests.map(({message:m}) => [m.cmd,m.k,m.v]),
+                   [["appearanceSet","theme","system"],["appearanceSet","accent","lilac"]]);
+  const current = designData(3,"system","lilac");
+  a.broadcast(current); b.broadcast(current);
+  a.requests[1].resolve(current);
+  a.requests[0].resolve(designData(2,"system","mint"));  // arrives late
+  await tick();
+  for (const dark of [false,true,false]) {
+    for (const page of [a,b,privatePage]) page.dark(dark);
+    a.expect("system","lilac",dark?"dark":"light");
+    b.expect("system","lilac",dark?"dark":"light");
+    privatePage.expect("dark","mint");
+  }
+  b.broadcast(designData(4,"light","sand"));
+  b.dark(true);
+  b.expect("light","sand");
+  b.change("baseTheme","dark");
+  b.requests[0].reject(new Error("closed"));
+  await tick();
+  b.expect("light","sand");
+  assert.equal(b.elements.designStatus.hidden, false);
+  assert.equal(privatePage.requests.length, 0);
+}
+console.log("PASS shared Design API: live system colours, explicit override, late reply, rollback and isolation");

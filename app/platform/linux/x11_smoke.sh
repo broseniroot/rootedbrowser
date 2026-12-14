@@ -11,7 +11,7 @@ if [[ $EUID == 0 || -n ${WAYLAND_DISPLAY:-} ]]; then
 fi
 here="$(cd -- "$(dirname -- "$0")" && pwd -P)"
 pilot="$(cd -- "$1" && pwd -P)/bin/rooted-linux-pilot"
-for tool in timeout xvfb-run xauth xdotool; do
+for tool in timeout xvfb-run xauth xdotool xwd; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 3; }
 done
 x11=(xvfb-run --auto-servernum --error-file=/dev/stderr
@@ -35,3 +35,8 @@ timeout --kill-after=5s 150s "${x11[@]}" python3 -B "$here/test_browse_desktop.p
 echo "Native X11 settings: two-window language, search and bookmark bar"
 timeout --kill-after=5s 170s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
     "$pilot" --locale=en-US --local-profile --settings
+# The color check reads only the pilot window under the dedicated Xvfb,
+# not a desktop or a previously opened profile. No image is written to disk.
+echo "Native X11 appearance: theme and accent in the test window"
+timeout --kill-after=5s 170s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
+    "$pilot" --locale=en-US --design

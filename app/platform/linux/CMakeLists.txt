@@ -59,30 +59,41 @@ list(TRANSFORM staged_ui PREPEND "${CMAKE_CURRENT_BINARY_DIR}/ui/")
 list(TRANSFORM shared_ui PREPEND "${ui_build}/ui/")
 list(TRANSFORM linux_ui PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 set(pilot_assets ${shared_ui} ${linux_ui})
-# The complete Windows document is an input only. Never install it or put it
-# in the pilot's runtime directory: only the reviewed Linux subset is shipped.
+# Complete Windows forms are inputs only. Never install them or put them
+# in the runtime directory: only the reviewed Linux selections are shipped.
 set(settings_input "${ui_build}/ui/settings.html")
 set(settings_output "${CMAKE_CURRENT_BINARY_DIR}/ui/settings.html")
 set(settings_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_settings.py")
+set(design_input "${ui_build}/ui/design.html")
+set(design_output "${CMAKE_CURRENT_BINARY_DIR}/ui/design.html")
+set(design_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_design.py")
 add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" --check-api
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ui"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${pilot_assets} "${CMAKE_CURRENT_BINARY_DIR}/ui"
   COMMAND "${Python3_EXECUTABLE}" -I -B "${settings_tool}" "${settings_input}" "${settings_output}"
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${design_tool}" "${design_input}" "${design_output}"
   BYPRODUCTS ${shared_ui} ${staged_ui} "${settings_input}" "${settings_output}"
+    "${design_input}" "${design_output}"
   VERBATIM)
 add_dependencies(rooted-linux-pilot rooted_linux_assets)
 
 set(pilot_dir lib/rooted-linux-pilot)
 install(TARGETS rooted-linux-pilot RUNTIME DESTINATION "${pilot_dir}")
-install(FILES ${pilot_assets} "${settings_output}" DESTINATION "${pilot_dir}/ui")
+install(FILES ${pilot_assets} "${settings_output}" "${design_output}" DESTINATION "${pilot_dir}/ui")
 add_test(NAME linux_settings_stage
   COMMAND "${Python3_EXECUTABLE}" -I -B "${settings_tool}" --test "${settings_input}")
 add_test(NAME linux_settings_readback
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_settings_package.py"
     "${settings_input}" "${settings_output}")
-set_tests_properties(linux_settings_stage linux_settings_readback PROPERTIES TIMEOUT 30)
+add_test(NAME linux_design_stage
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${design_tool}" --test "${design_input}")
+add_test(NAME linux_design_readback
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_design_package.py"
+    "${design_input}" "${design_output}")
+set_tests_properties(linux_settings_stage linux_settings_readback
+  linux_design_stage linux_design_readback PROPERTIES TIMEOUT 30)
 foreach(binary IN LISTS CEF_BINARY_FILES)
   if(binary STREQUAL "chrome-sandbox")
     # No privileged helper installation or setuid bit. This build depends on
@@ -211,6 +222,15 @@ set_tests_properties(linux_browse_policy linux_browse_cli PROPERTIES TIMEOUT 45)
 add_executable(test_browse_find test_browse_find.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_find)
 add_test(NAME linux_browse_find COMMAND test_browse_find)
+
+add_executable(test_find_appearance test_find_appearance.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_find_appearance)
+add_dependencies(test_find_appearance rooted_linux_assets)
+add_test(NAME linux_find_palette
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_SOURCE_DIR}/test_find_palette.py"
+    "$<TARGET_FILE:test_find_appearance>" "${PROJECT_SOURCE_DIR}/ui-source/common.css"
+    "${CMAKE_CURRENT_BINARY_DIR}/ui")
+set_tests_properties(linux_find_palette PROPERTIES TIMEOUT 20)
 
 add_executable(test_browse_keys test_browse_keys.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_keys)

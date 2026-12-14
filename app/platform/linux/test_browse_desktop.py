@@ -14,6 +14,7 @@ from pathlib import Path
 import secrets
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -135,7 +136,42 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def xwd_colors(data):
+    """Read xwd v7 TrueColor pixels from a single Xvfb test window, in memory."""
+    if len(data) < 100:
+        raise ValueError("Missing XWD header")
+    hdr = struct.unpack_from(">25I", data)
+    width, height = hdr[4:6]
+    start = hdr[0] + hdr[19] * 12  # includes the name and XWDColor entries
+    if (hdr[0] < 100 or hdr[1:4] != (7, 2, 24) or not 0 < width <= 4096 or
+            not 0 < height <= 4096 or hdr[6] or hdr[7] not in (0, 1) or
+            hdr[11:17] != (32, width * 4, 4, 0xff0000, 0xff00, 0xff) or
+            len(data) != start + width * height * 4):
+        raise ValueError("Expected Xvfb XWD v7 24-bit TrueColor ZPixmap")
+    pixels = memoryview(data)[start:]
+    order = ">I" if hdr[7] else "<I"
+    return Counter(rgb & 0xffffff for (rgb,) in struct.iter_unpack(order, pixels))
+
+
+def xwd_test():
+    for msb in (0, 1):
+        # XWD metadata is always network-order, pixels use server byte order.
+        hdr = [104, 7, 2, 24, 3, 1, 0, msb, 32, 0, 32, 32, 12, 4,
+               0xff0000, 0xff00, 0xff, 8, 256, 1, 3, 1, 0, 0, 0]
+        blob = (struct.pack(">25I", *hdr) + b"win\0" + bytes(12) +
+                struct.pack(">3I" if msb else "<3I", 0xff131916, 0x131916, 0x72539a))
+        if xwd_colors(blob) != {0x131916: 2, 0x72539a: 1}:
+            raise RuntimeError("Wrong XWD test palette")
+        for bad in (blob[:99], blob[:-1], blob + b"x", bytes(len(blob))):
+            try:
+                xwd_colors(bad)
+            except ValueError:
+                continue
+            raise RuntimeError("Invalid XWD image accepted")
+
+
 def fixture_test(server):
+    xwd_test()
     conn = HTTPConnection(*server.server_address, timeout=4)
     for path, code in (("one", 200), ("frame", 200), ("redirect", 302),
                        ("two", 200), ("three", 200), ("private-first", 200),
@@ -167,7 +203,7 @@ def fixture_test(server):
 
 
 def run(pilot, locale, server, home, local_profile=False, private_window=False,
-        web_menu=False, main_menu=False, settings=False):
+        web_menu=False, main_menu=False, settings=False, design=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -314,6 +350,70 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         time.sleep(.35)
         expect("two", lambda: key("ctrl+r"), "ordinary page after settings")
 
+    def check_design():
+        # Only this process, its ephemeral HOME and dedicated Xvfb. Do not
+        # capture the root window, save a screenshot or inject any IPC.
+        def palette(light, lilac):
+            background = 0xf3f5ef if light else 0x131916
+            if lilac:
+                accent = 0x72539a if light else 0xd2c3f5
+            else:
+                accent = 0x2c6841 if light else 0xb6e9c7
+
+            def visible():
+                if (tool("getwindowpid", wid) != str(proc.pid) or
+                        tool("getwindowfocus", "-f") != wid):
+                    raise RuntimeError("Lost the fixture window; refusing to read pixels")
+                data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
+                                      capture_output=True, check=True, timeout=4).stdout
+                colors = xwd_colors(data)
+                return colors[background] > 15000 and colors[accent] > 40
+
+            wait(visible, f"visible ROOTED design {background:06x}/{accent:06x}")
+
+        def front(target):
+            focus(target)
+            tool("windowraise", wid)
+
+        def open_design():
+            key("F10")
+            time.sleep(.8)
+            key("End")
+            key("Up")  # Design, immediately above Settings
+            key("Return")
+            time.sleep(.9)
+            palette(False, False)
+
+        original = wid
+        key("ctrl+n")
+        other = wait(lambda: window(exclude=original), "second ordinary design window", 15)
+        front(other)
+        open_design()
+        front(original)
+        open_design()
+        key("Right")  # Dark -> Light
+        palette(True, False)
+        key("Tab")
+        key("End")  # Mint -> Lilac
+        palette(True, True)
+        front(other)
+        palette(True, True)  # the already open page, not a fresh load
+        key("ctrl+shift+n")
+        child = wait(lambda: window(True), "private design window", 15)
+        front(child)
+        open_design()  # no ordinary light/lilac in this new session
+        key("ctrl+shift+w")
+        wait(lambda: not window(True), "private design window closed")
+        front(other)
+        palette(True, True)
+        key("ctrl+shift+w")
+        wait(lambda: window() == original, "second design window closed")
+        front(original)
+        palette(True, True)
+        key("ctrl+w")
+        time.sleep(.35)
+        expect("two", lambda: key("ctrl+r"), "ordinary page after design")
+
     def check_private_windows():
         original = wid
         key("ctrl+shift+n")
@@ -366,6 +466,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")
+        if design:
+            check_design()
         if settings:
             check_settings()
         if local_profile:
@@ -414,6 +516,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
         elif state.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
+        if design:
+            print(f"ROOTED_DESIGN_PASS {locale} two-windows/light/lilac/private/return")
         if private_window:
             print(f"ROOTED_PRIVATE_PASS {locale} new/switch/cookies/storage/reopen/both-close-orders")
         if main_menu:
@@ -445,7 +549,11 @@ def main():
     parser.add_argument("--main-menu", action="store_true")
     parser.add_argument("--settings", action="store_true",
                         help="test two ordinary windows in a dedicated --local-profile run")
+    mode.add_argument("--design", action="store_true",
+                      help="check two ordinary windows and a private palette on isolated Xvfb")
     args = parser.parse_args()
+    if args.design and (args.private_window or args.web_menu or args.main_menu or args.settings):
+        parser.error("--design requires a dedicated run")
     if args.settings and (not args.local_profile or args.private_window or args.web_menu or args.main_menu):
         parser.error("--settings requires a dedicated --local-profile run")
     if (args.private_window or args.web_menu or args.main_menu) and (args.fixture_only or args.serve_downloads):
@@ -458,6 +566,9 @@ def main():
                 pass
         except OSError as error:
             print("No desktop IPC:", error, file=sys.stderr)
+            return 3
+        if args.design and not shutil.which("xwd"):
+            print("Design test requires xwd", file=sys.stderr)
             return 3
         if not os.getenv("DISPLAY") or not shutil.which("xdotool"):
             print("Requires dedicated Xvfb DISPLAY and xdotool", file=sys.stderr)
@@ -483,7 +594,7 @@ def main():
             else:
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
                     run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
-                        args.private_window, args.web_menu, args.main_menu, args.settings)
+                        args.private_window, args.web_menu, args.main_menu, args.settings, args.design)
         finally:
             server.shutdown()
             thread.join()

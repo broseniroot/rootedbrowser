@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     ui = Path(temp) / "ui"
     shutil.copytree(pilot.parent / "ui", ui)
     for name in ("app.js", "common.js", "app.css", "data.html", "greeting.js", "browse.js",
-                 "browse.css", "menu.html", "settings.html", "downloads.js", "downloads.html", "downloads-popup.html",
+                 "browse.css", "menu.html", "settings.html", "design.html", "downloads.js", "downloads.html", "downloads-popup.html",
                  "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
                  "omnibox-popup.js", "omnibox.css", "omnibox.js", "inter-rooted.woff2"):
         path = ui / name
@@ -83,6 +83,19 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("settings.html", b'id="search"'),
                          ("settings.html", b'id="showBar"'),
                          ("settings.html", b'<script src="common.js"></script>'),
+                         ("design.html", b'data-rooted-design-page="1"'),
+                         ("design.html", b'id="baseTheme"'),
+                         ("design.html", b'id="baseAccent"'),
+                         ("design.html", b'<script src="common.js"></script>'),
+                         ("newtab.html", b'id="appearanceDialog"'),
+                         ("newtab.html", b'id="resetAppearance"'),
+                         ("newtab.html", b'data-theme-choice="system"'),
+                         ("newtab.html", b'data-accent-choice="lilac"'),
+                         ("newtab.html", b'href="rooted://design"'),
+                         ("newtab.html", b'window.RootedUI.setAppearance({theme:prefs.theme,accent:prefs.accent});'),
+                         ("newtab.html", b'localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs))'),
+                         ("newtab.html", b'<p data-rl="0:labels.newtab.settingsAreSavedOnThisDevice">'),
+                         ("menu.html", b'<button class="menu-item" type="button" data-act="design">'),
                          ("menu.html", b'id="menuClose"'),
                          ("menu.html", b'cmd:"popupReady",page:"menu"'),
                          ("menu.html", b'<button class="menu-item" type="button" data-act="newtab">'),
@@ -101,6 +114,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     (ui / "browse.js").unlink()
     (ui / "menu.html").unlink()
     (ui / "settings.html").unlink()
+    (ui / "design.html").unlink()
     invoke(copy, "--tabs", code=3)
     for flag in ("--print-newtab", "--print-setup"):
         for locale in ("en-US", "ru-RU"):
@@ -115,25 +129,34 @@ if policy.exists():
     # The test binary, not the browser, exposes the prepared templates.
     for lang in ("en-US", "ru-RU"):
         for name in ("index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html"):
+                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html"):
             page = invoke(policy, pilot.parent / "ui", lang, name, code=0).stdout.decode()
             if (f'data-locale="{lang}" data-rooted-browse="1"' not in page or
                     "local-tabs.js" in page or "local-page.js" in page):
                 raise SystemExit(f"Unexpected browsing template {lang}/{name}")
             if name == "menu.html":
                 actions = re.findall(r'<button class="menu-item" type="button" data-act="([^"]+)"', page)
-                if actions != ["newtab", "newwindow", "newprivate", "history", "bookmarks", "downloads", "settings"]:
+                if actions != ["newtab", "newwindow", "newprivate", "history", "bookmarks", "downloads",
+                               "design", "settings"]:
                     raise SystemExit("Unexpected main menu actions")
                 if 'id="menuClose"' not in page or 'class="menu-footer"' in page:
                     raise SystemExit("Unexpected menu close or destructive shortcut")
-            if name == "settings.html":
-                body = page.split('<body data-rooted-settings="1"', 1)[1]
+            if name in ("settings.html", "design.html"):
+                settings = name == "settings.html"
+                marker = 'data-rooted-settings="1"' if settings else 'data-rooted-design-page="1"'
+                body = page.split("<body " + marker, 1)[1]
                 controls = re.findall(r'<(input|select|button|textarea) [^>]*?id="([^"]+)"', body)
-                if controls != [("select", "uiLocale"), ("select", "search"), ("button", "showBar")]:
-                    raise SystemExit("Unbound Windows controls in settings")
-                if (re.findall(r'data-go="([^"]+)"', body) != ["settings", "history", "bookmarks", "downloads"]
+                wanted = ([("select", "uiLocale"), ("select", "search"), ("button", "showBar")]
+                          if settings else [("select", "baseTheme"), ("select", "baseAccent")])
+                if controls != wanted:
+                    raise SystemExit("Unbound Windows controls in " + name)
+                routes = ["settings", "design", "history", "bookmarks", "downloads"]
+                if (re.findall(r'data-go="([^"]+)"', body) != routes
                         or re.findall(r'<script src="([^"]+)"', page) != ["common.js", "browse.js"]):
-                    raise SystemExit("Unexpected route or script in settings")
+                    raise SystemExit("Unexpected route or script in " + name)
+            if name == "newtab.html":
+                if 'id="designNote"' not in page or 'window.RootedUI.setAppearance({theme:prefs' in page:
+                    raise SystemExit("New Tab is not bound to session-only appearance")
             if name == "index.html":
                 scripts = [page.index(f'<script src="{s}">') for s in
                            ("app.js", "omnibox-core.js", "browse.js", "omnibox.js")]

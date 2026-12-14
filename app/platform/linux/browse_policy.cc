@@ -19,6 +19,7 @@ constexpr char kHistory[] = "rooted://app/data.html?tab=history";
 constexpr char kBookmarks[] = "rooted://app/data.html?tab=bookmarks";
 constexpr char kDownloads[] = "rooted://app/downloads.html";
 constexpr char kDownloadCard[] = "rooted://app/downloads-popup.html";
+constexpr char kDesign[] = "rooted://app/design.html";
 constexpr char kSettings[] = "rooted://app/settings.html";
 constexpr char kMainMenu[] = "rooted://app/menu.html";
 constexpr char kPopup[] = "rooted://app/omnibox-popup.html";
@@ -41,6 +42,19 @@ bool ValidSetting(Dict d, bool search_only) {
   if (search_only) return false;
   if (key == "locale") return value == "en-US" || value == "ru-RU";
   return key == "showBar" && (value == "0" || value == "1");
+}
+
+// A change sets one field, never a stale renderer copy of both fields.
+// Reset is a single operation. No arbitrary Design API object crosses IPC.
+bool ValidAppearance(Dict d) {
+  if (!d || d->GetSize() != 3 || d->GetType("k") != VTYPE_STRING ||
+      d->GetType("v") != VTYPE_STRING) return false;
+  const auto key = d->GetString("k");
+  const auto value = d->GetString("v");
+  if (key == "theme") return value == "dark" || value == "light" || value == "system";
+  if (key == "accent")
+    return value == "mint" || value == "ice" || value == "sand" || value == "lilac";
+  return key == "reset" && value == "default";
 }
 
 bool Data(Surface page) { return page == Surface::History || page == Surface::Bookmarks; }
@@ -104,6 +118,29 @@ bool BindSearch(std::string& js) {
   return true;
 }
 
+// New Tab keeps its existing picker and local site settings. Only explicit
+// colour clicks in browse.js may update the shared session, not every unrelated
+// New Tab preference save, and never the Windows all-fields designSet command.
+bool BindNewTabAppearance(std::string& html) {
+  const std::string save = "window.RootedUI.setAppearance({theme:prefs.theme,accent:prefs.accent});";
+  const std::string store = "localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs))";
+  const std::string note = R"(<p data-rl="0:labels.newtab.settingsAreSavedOnThisDevice">)";
+  if (!Once(html, note) || !Once(html, R"(href="rooted://design")") ||
+      !Once(html, save) || !Once(html, store) || !Once(html, R"(id="resetAppearance")") ||
+      !Once(html, R"(id="appearanceDialog")")) return false;
+  for (const auto* theme : {"dark", "light", "system"})
+    if (!Once(html, std::string("data-theme-choice=\"") + theme + "\"")) return false;
+  for (const auto* accent : {"mint", "ice", "sand", "lilac"})
+    if (!Once(html, std::string("data-accent-choice=\"") + accent + "\"")) return false;
+  const auto end = html.find("</p>", html.find(note));
+  if (end == std::string::npos || end - html.find(note) > 512) return false;
+  html.replace(html.find(note), end - html.find(note), R"(<p id="designNote">)");
+  html.erase(html.find(save), save.size());
+  html.replace(html.find(store), store.size(),
+               "localStorage.setItem(STORAGE_KEY, JSON.stringify({...prefs,theme:undefined,accent:undefined}))");
+  return true;
+}
+
 // Filter the generated menu itself, not just its paint. The Windows
 // ArrowUp/Down handler must not focus an unavailable or invisible action.
 bool BindMainMenu(std::string& html) {
@@ -124,7 +161,7 @@ bool BindMainMenu(std::string& html) {
   html.replace(html.find(keys), keys.size(),
                R"ROOTED(const b = [...document.querySelectorAll("[data-act]:not(:disabled)")],)ROOTED");
   const std::set<std::string> supported{
-      "newtab", "newwindow", "newprivate", "history", "bookmarks", "downloads", "settings"};
+      "newtab", "newwindow", "newprivate", "history", "bookmarks", "downloads", "design", "settings"};
   size_t cursor = html.find(R"(class="menu-items")");
   for (const char* name : {"newtab", "newwindow", "newprivate", "history", "bookmarks",
                             "passwords", "downloads", "automation", "modules", "design",
@@ -280,6 +317,7 @@ CefRefPtr<CefListValue> EncodeSites(const std::vector<Site>& sites, bool history
 }
 
 std::string PageTitle(Surface page, bool ru) {
+  if (page == Surface::Design) return ru ? "Дизайн" : "Design";
   if (page == Surface::Settings) return ru ? "Настройки" : "Settings";
   if (page == Surface::Downloads) return ru ? "Загрузки" : "Downloads";
   if (page == Surface::History) return ru ? "История" : "History";
@@ -295,6 +333,7 @@ const char* Document(Surface page, bool private_window) {
     case Surface::Downloads: return kDownloads;
     case Surface::DownloadCard: return kDownloadCard;
     case Surface::MainMenu: return kMainMenu;
+    case Surface::Design: return kDesign;
     case Surface::Settings: return kSettings;
     case Surface::NewTab: return SetupSession::kHome;
     case Surface::History: return kHistory;
@@ -308,7 +347,7 @@ Surface LocalDocument(const std::string& url) {
   if (url == kPrivateStrip) return Surface::Chrome;
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
                     Surface::Bookmarks, Surface::Suggestions, Surface::Downloads,
-                    Surface::DownloadCard, Surface::MainMenu, Surface::Settings})
+                    Surface::DownloadCard, Surface::MainMenu, Surface::Settings, Surface::Design})
     if (url == Document(page)) return page;
   return Surface::Web;
 }
@@ -319,7 +358,7 @@ const std::vector<std::string>& BrowseFiles() {
       "inter-rooted.woff2", "omnibox-core.js", "omnibox-worker.js", "omnibox.js",
       "omnibox.css", "omnibox-popup.html", "omnibox-popup.js", "common.js",
       "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js",
-      "menu.html", "settings.html"};
+      "menu.html", "settings.html", "design.html"};
   return files;
 }
 
@@ -328,7 +367,7 @@ const char* AssetMime(Surface page, const std::string& file) {
   if (file == "inter-rooted.woff2") return "font/woff2";
   if (file == "browse.css" && page != Surface::Suggestions) return "text/css";
   if (file == "browse.js" && page != Surface::Suggestions) return "text/javascript";
-  if (page == Surface::Settings && file == "common.js") return "text/javascript";
+  if ((page == Surface::Settings || page == Surface::Design) && file == "common.js") return "text/javascript";
   if (page == Surface::NewTab && file == "greeting.js") return "text/javascript";
   if (page == Surface::Downloads || page == Surface::DownloadCard) {
     if (file == "downloads.js") return "text/javascript";
@@ -366,7 +405,12 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !BindStrip(files.at("app.js")) ||
       !Once(files.at("browse.js"), R"JS(engine.dispatchEvent(new Event("rooted-provider"));)JS") ||
       !BindSearch(files.at("omnibox.js")) ||
+      !BindNewTabAppearance(files.at("newtab.html")) ||
       !BindMainMenu(files.at("menu.html")) ||
+      !Once(files.at("design.html"), R"(<body data-rooted-design-page="1" class="design-page" data-page="design">)") ||
+      !Once(files.at("design.html"), R"(<script src="common.js"></script>)") ||
+      !Once(files.at("design.html"), R"(id="baseTheme")") ||
+      !Once(files.at("design.html"), R"(id="baseAccent")") ||
       !Once(files.at("settings.html"), R"(<body data-rooted-settings="1" class="" data-page="settings">)") ||
       !Once(files.at("settings.html"), R"(<script src="common.js"></script>)") ||
       !Once(files.at("settings.html"), R"(id="uiLocale")") ||
@@ -376,7 +420,7 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("omnibox-worker.js"), "importScripts('omnibox-core.js');"))
     return false;
   for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                           "downloads.html", "downloads-popup.html", "menu.html", "settings.html"}) {
+                           "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html"}) {
     auto& html = files.at(name);
     const std::string tag = R"(<html lang="ru")";
     const auto pos = html.find(tag);
@@ -440,8 +484,9 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
   if (start == std::string::npos) return std::nullopt;
   input = input.substr(start, input.find_last_not_of(' ') - start + 1);
   for (const auto page : {Surface::NewTab, Surface::History, Surface::Bookmarks,
-                          Surface::Downloads, Surface::Settings})
+                          Surface::Downloads, Surface::Settings, Surface::Design})
     if (input == Document(page)) return input;
+  if (input == "rooted://design" || input == "rooted://design/") return kDesign;
   if (input == "rooted://settings" || input == "rooted://settings/") return kSettings;
   if (input == "rooted://downloads" || input == "rooted://downloads/") return kDownloads;
   if (input == "rooted://history" || input == "rooted://history/") return kHistory;
@@ -477,6 +522,7 @@ std::optional<BrowseKey> MenuShortcut(Dict d) {
   if (url == "rooted://history") return BrowseKey::History;
   if (url == "rooted://bookmarks") return BrowseKey::Bookmarks;
   if (url == "rooted://downloads") return BrowseKey::Downloads;
+  if (url == "rooted://design") return BrowseKey::Design;
   if (url == "rooted://settings") return BrowseKey::Settings;
   return std::nullopt;
 }
@@ -504,12 +550,15 @@ Dict BrowseCommand(Surface page, const CefString& request) {
       return d;
     return MenuShortcut(d) ? d : nullptr;
   }
-  if (page == Surface::Settings) {
-    if (cmd == "setSetting" && ValidSetting(d, false)) return d;
+  if (cmd == "appearanceSet" && (page == Surface::Design || page == Surface::NewTab))
+    return ValidAppearance(d) ? d : nullptr;
+  if (page == Surface::Settings || page == Surface::Design) {
+    if (page == Surface::Settings && cmd == "setSetting" && ValidSetting(d, false)) return d;
     if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;
     if (cmd == "navigate" && n == 2 && str("url", 64)) {
       const auto target = d->GetString("url");
       if (target == "rooted://downloads" || target == "rooted://settings" ||
+          target == "rooted://design" ||
           target == "rooted://bookmarks" || target == "rooted://history") return d;
     }
     return nullptr;
@@ -523,7 +572,7 @@ Dict BrowseCommand(Surface page, const CefString& request) {
       const auto target = d->GetString("url");
       if (target == "rooted://downloads" || (page == Surface::Downloads &&
           (target == "rooted://bookmarks" || target == "rooted://history" ||
-           target == "rooted://settings"))) return d;
+           target == "rooted://settings" || target == "rooted://design"))) return d;
     }
     if (page == Surface::Downloads) {
       if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;
@@ -752,9 +801,26 @@ std::string BrowseSession::Snapshot(const TabModel& model, const std::map<TabId,
   return Json(out);
 }
 
+Dict BrowseSession::Design() const {
+  auto out = CefDictionaryValue::Create();
+  out->SetString("api", "rooted.design/v1");
+  out->SetInt("revision", design_revision_);
+  auto layout = CefDictionaryValue::Create();
+  layout->SetString("tabsPosition", "top");
+  out->SetDictionary("layout", layout);
+  auto appearance = CefDictionaryValue::Create();
+  appearance->SetString("theme", theme_);
+  appearance->SetString("accent", accent_);
+  out->SetDictionary("appearance", appearance);
+  return out;
+}
+
 std::string BrowseSession::Settings(bool event) const {
   auto out = CefDictionaryValue::Create();
-  if (event) out->SetString("type", "settingsChanged");
+  if (event) {
+    out->SetString("type", "settingsChanged");
+    out->SetDictionary("design", Design());
+  }
   out->SetString("locale", locale_);
   out->SetString("search", engine_);
   out->SetString("showBar", show_bar_ ? "1" : "0");
@@ -769,8 +835,21 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
   auto out = CefDictionaryValue::Create();
   const auto cmd = d->GetString("cmd").ToString();
   if (cmd == "settingsData") return Settings();
-  if (cmd == "designGet") {
-    return R"({"api":"rooted.design/v1","revision":1,"layout":{"tabsPosition":"top"}})";
+  if (cmd == "designGet") return Json(Design());
+  if (cmd == "appearanceSet") {
+    if (!ValidAppearance(d)) return std::nullopt;
+    const auto key = d->GetString("k");
+    const auto value = d->GetString("v").ToString();
+    const std::string theme = key == "reset" ? "dark" : key == "theme" ? value : theme_;
+    const std::string accent = key == "reset" ? "mint" : key == "accent" ? value : accent_;
+    if (theme != theme_ || accent != accent_) {
+      if (design_revision_ == std::numeric_limits<int>::max()) return std::nullopt;
+      theme_ = theme;
+      accent_ = accent;
+      ++design_revision_;
+      changed = true;
+    }
+    return Json(Design());
   } else if (cmd == "setSetting") {
     if (!ValidSetting(d, false)) return std::nullopt;
     const auto key = d->GetString("k");
