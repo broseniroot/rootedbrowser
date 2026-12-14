@@ -67,5 +67,7 @@
   "welcome.sample.add": "Добавить",
   "welcome.sample.history": "История",
   "welcome.sample.bookmarks": "Закладки",
-  "welcome.sample.appearance": "Оформление"
+  "welcome.sample.appearance": "Оформление",
+  "welcome.session.languageHint": "Выбор действует только в этом сеансе.",
+  "welcome.session.themeHint": "Системная тема следует настройкам устройства."
 }

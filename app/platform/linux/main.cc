@@ -1,4 +1,4 @@
-// ROOTED Linux pilot. Only serve the bundled New Tab and its own resources.
+// Serve only the current bundled page and the resource specific to that page.
 // No Windows dispatch table, profile migration or general-purpose navigation.
 #include <cstdio>
 #include <cstdlib>
@@ -6,15 +6,16 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <utility>
 #include <string>
 #include <unistd.h>
 
 #include "../../src/version.h"
+#include "pilot_route.h"
 #include "include/cef_version_info.h"
 #include "include/cef_app.h"
 #include "include/cef_client.h"
-#include "include/cef_parser.h"
 #include "include/cef_path_util.h"
 #include "include/cef_scheme.h"
 #include "include/views/cef_browser_view.h"
@@ -26,37 +27,26 @@
 #include "include/wrapper/cef_stream_resource_handler.h"
 
 namespace {
-constexpr char kHome[] = "rooted://app/newtab.html";
-constexpr char kGreeting[] = "rooted://app/greeting.js";
+using rooted::linux_pilot::PilotPage;
+using rooted::linux_pilot::PilotRoute;
+constexpr auto kHome = rooted::linux_pilot::SetupSession::kHome;
 constexpr char kCsp[] =
     "default-src 'none'; script-src 'self' 'unsafe-inline'; "
     "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-
-// The common bootstrap reads data-locale before the first paint. Keep the
-// generated file byte-for-byte unchanged on disk and never read a user profile.
-std::string NewTab(const std::string& locale) {
-  if (locale != "en-US" && locale != "ru-RU") return {};
+std::string ReadUi(const char* resource) {
+  // Callers use fixed packaged filenames, never a value from a URL.
   std::error_code error;
   const auto exe = std::filesystem::read_symlink("/proc/self/exe", error);
   if (error) return {};
-  std::ifstream input(exe.parent_path() / "ui/newtab.html",
+  std::ifstream input(exe.parent_path() / "ui" / resource,
                       std::ios::binary | std::ios::ate);
   const auto length = input.tellg();
   if (length <= 0 || length > 4 * 1024 * 1024) return {};
-  std::string html(static_cast<size_t>(length), '\0');
-  if (!input.seekg(0).read(html.data(), length)) return {};
-  const auto start = html.find("<html ");
-  if (start == std::string::npos) return {};
-  const auto end = html.find('>', start);
-  const auto attr = html.find(" lang=\"", start);
-  if (end == std::string::npos || attr >= end ||
-      html.find(" data-locale=", start) < end) return {};
-  const auto close = html.find('"', attr + 7);
-  if (close >= end) return {};
-  html.replace(attr + 7, close - attr - 7, locale + "\" data-locale=\"" + locale);
-  return html;
+  std::string bytes(static_cast<size_t>(length), '\0');
+  if (!input.seekg(0).read(bytes.data(), length)) return {};
+  return bytes;
 }
 
 using Browser = CefRefPtr<CefBrowser>;
@@ -115,8 +105,8 @@ class Client final : public CefClient,
                      public CefDisplayHandler,
                      public Router::Handler {
  public:
-  Client(const std::string& directory, std::string html)
-      : directory_(directory), html_(std::move(html)) {
+  Client(const std::string& directory, std::unique_ptr<PilotRoute> route)
+      : directory_(directory), route_(std::move(route)) {
     router_ = Router::Create(CefMessageRouterConfig());
     router_->AddHandler(this, false);
   }
@@ -141,7 +131,7 @@ class Client final : public CefClient,
 
   bool OnBeforeBrowse(Browser browser, Frame frame, CefRefPtr<CefRequest> req,
                       bool, bool redirect) override {
-    if (!frame->IsMain() || redirect || req->GetURL() != kHome ||
+    if (!frame->IsMain() || redirect || req->GetURL() != route_->Current()->url() ||
         req->GetMethod() != "GET") {
       return true;
     }
@@ -161,17 +151,31 @@ class Client final : public CefClient,
   CefRefPtr<CefResourceHandler> GetResourceHandler(
       Browser, Frame, CefRefPtr<CefRequest> req) override {
     if (req->GetMethod() != "GET") return nullptr;
-    const bool page = req->GetURL() == kHome;
-    if (!page && req->GetURL() != kGreeting) return nullptr;
-    // The byte reader retains the client until its immutable HTML is consumed.
-    auto stream = page
-        ? CefStreamReader::CreateForHandler(new CefByteReadHandler(
-              reinterpret_cast<const unsigned char*>(html_.data()), html_.size(), this))
-        : CefStreamReader::CreateForFile(directory_ + "/greeting.js");
+    const auto page = route_->Current();
+    CefRefPtr<CefStreamReader> stream;
+    const char* mime = nullptr;
+    switch (page->Resolve(req->GetURL())) {
+      case PilotPage::Resource::kDocument:
+        mime = "text/html";
+        stream = CefStreamReader::CreateForHandler(new CefByteReadHandler(
+            reinterpret_cast<const unsigned char*>(page->html.data()), page->html.size(), page));
+        break;
+      case PilotPage::Resource::kGreeting:
+        mime = "text/javascript";
+        stream = CefStreamReader::CreateForFile(directory_ + "/greeting.js");
+        break;
+      case PilotPage::Resource::kFont:
+        mime = "font/woff2";
+        stream = CefStreamReader::CreateForFile(directory_ + "/inter-rooted.woff2");
+        break;
+      case PilotPage::Resource::kDenied:
+        return nullptr;
+    }
     if (!stream) return nullptr;
+    const auto policy = std::string(kCsp) + (page->wizard ? "; font-src 'self'" : "");
     return new CefStreamResourceHandler(
-        200, "OK", page ? "text/html" : "text/javascript",
-        {{"Content-Security-Policy", kCsp}, {"X-Content-Type-Options", "nosniff"}},
+        200, "OK", mime,
+        {{"Content-Security-Policy", policy}, {"X-Content-Type-Options", "nosniff"}},
         stream);
   }
 
@@ -182,13 +186,10 @@ class Client final : public CefClient,
 
   bool OnQuery(Browser, Frame frame, int64_t, const CefString& request,
                bool persistent, CefRefPtr<Router::Callback> callback) override {
-    if (frame && frame->IsMain() && frame->GetURL() == kHome &&
-        !persistent && request.length() <= 1024) {
-      auto value = CefParseJSON(request, JSON_PARSER_RFC);
-      if (value && value->GetType() == VTYPE_DICTIONARY &&
-          value->GetDictionary()->GetString("cmd") == "newtabData") {
-        // This session has no browsing history or statistics providers.
-        callback->Success(R"({"top":[],"stats":{}})");
+    if (frame) {
+      const auto response = route_->Query(frame->GetURL(), frame->IsMain(), persistent, request);
+      if (response) {
+        callback->Success(*response);
         return true;
       }
     }
@@ -225,7 +226,7 @@ class Client final : public CefClient,
 
  private:
   const std::string directory_;
-  const std::string html_;
+  const std::unique_ptr<PilotRoute> route_;
   CefRefPtr<Router> router_;
   IMPLEMENT_REFCOUNTING(Client);
 };
@@ -241,7 +242,7 @@ class ViewDelegate final : public CefBrowserViewDelegate {
 
 class WindowDelegate final : public CefWindowDelegate {
  public:
-  explicit WindowDelegate(CefRefPtr<CefBrowserView> view) : view_(view) {}
+  WindowDelegate(CefRefPtr<CefBrowserView> view, bool setup) : view_(view), setup_(setup) {}
   cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
   bool GetLinuxWindowProperties(CefRefPtr<CefWindow>,
                                 CefLinuxWindowProperties& props) override {
@@ -253,7 +254,7 @@ class WindowDelegate final : public CefWindowDelegate {
   }
   void OnWindowCreated(CefRefPtr<CefWindow> window) override {
     opened = true;
-    window->SetTitle("ROOTED Linux pilot | Offline New Tab");
+    window->SetTitle(setup_ ? "ROOTED Linux pilot | Offline" : "ROOTED Linux pilot | Offline New Tab");
     window->AddChildView(view_);
     window->CenterWindow(CefSize(1080, 740));
     window->Show();
@@ -267,6 +268,7 @@ class WindowDelegate final : public CefWindowDelegate {
 
  private:
   CefRefPtr<CefBrowserView> view_;
+  const bool setup_;
   IMPLEMENT_REFCOUNTING(WindowDelegate);
 };
 
@@ -274,7 +276,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
                   public CefRenderProcessHandler {
  public:
   std::string backend;
-  std::string html;
+  std::unique_ptr<PilotRoute> route;
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
   CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return this; }
   void OnRegisterCustomSchemes(CefRawPtr<CefSchemeRegistrar> r) override {
@@ -293,10 +295,11 @@ class App final : public CefApp, public CefBrowserProcessHandler,
       CefQuitMessageLoop();
       return;
     }
+    const auto first = route->Current();
     auto view = CefBrowserView::CreateBrowserView(
-        new Client(path.ToString() + "/ui", std::move(html)), kHome, CefBrowserSettings(),
+        new Client(path.ToString() + "/ui", std::move(route)), first->url(), CefBrowserSettings(),
         nullptr, nullptr, new ViewDelegate());
-    CefWindow::CreateTopLevelWindow(new WindowDelegate(view));
+    CefWindow::CreateTopLevelWindow(new WindowDelegate(view, first->wizard));
   }
   void OnWebKitInitialized() override {
     renderer_ = Renderer::Create(CefMessageRouterConfig());
@@ -339,6 +342,8 @@ int main(int argc, char** argv) {
   }
   std::string locale = "en-US";
   bool print_page = false;
+  bool print_setup = false;
+  bool setup = false;
   bool smoke = false;
   std::string expected_dpr = "0";
   const char* wayland = std::getenv("WAYLAND_DISPLAY");
@@ -349,27 +354,44 @@ int main(int argc, char** argv) {
     else if (arg == "--expect-dpr=1" || arg == "--expect-dpr=1.5" || arg == "--expect-dpr=2")
       expected_dpr = arg.substr(13);
     else if (arg == "--print-newtab") print_page = true;
+    else if (arg == "--print-setup") print_setup = true;
+    else if (arg == "--setup") setup = true;
     else if (arg == "--locale=en-US" || arg == "--locale=ru-RU") locale = arg.substr(9);
     else if (arg == "--ozone-platform=x11") app->backend = "x11";
     else if (arg == "--ozone-platform=wayland") app->backend = "wayland";
     else {
       std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
-                   "[--ozone-platform=x11|wayland] [--print-newtab | --smoke-test [--expect-dpr=1|1.5|2]]\n";
+                   "[--ozone-platform=x11|wayland] [--print-newtab | --setup | --print-setup | "
+                   "--smoke-test [--expect-dpr=1|1.5|2]]\n";
       return 2;
     }
   }
-  if ((print_page && smoke) || (expected_dpr != "0" && !smoke)) return 2;
+  if (print_page + print_setup + setup + smoke > 1 ||
+      (expected_dpr != "0" && !smoke)) return 2;
   if (smoke) {
     // Both strings come from exact allow-lists above. Measure, never force, desktop scale.
     smoke_script = std::string(kTest) + "('" + locale + "'," + expected_dpr + ");";
   }
-  app->html = NewTab(locale);
-  if (app->html.empty()) {
-    std::cerr << "Missing or invalid packaged New Tab\n";
+  const bool wizard = setup || print_setup;
+  std::string welcome;
+  if (wizard) {
+    welcome = ReadUi("welcome.html");
+    if (!PilotRoute::SupportsSetup(welcome)) {
+      std::cerr << "Linux setup unavailable: the bundled wizard does not declare session-only-v1\n";
+      return 4;
+    }
+    if (ReadUi("inter-rooted.woff2").compare(0, 4, "wOF2") != 0) {
+      std::cerr << "Missing or invalid bundled setup font\n";
+      return 1;
+    }
+  }
+  app->route = PilotRoute::Open(wizard, locale, ReadUi("newtab.html"), std::move(welcome));
+  if (!app->route) {
+    std::cerr << "Missing or invalid bundled page\n";
     return 1;
   }
-  if (print_page) {
-    std::cout << app->html;
+  if (print_page || print_setup) {
+    std::cout << app->route->Current()->html;
     return std::cout ? 0 : 1;
   }
   // Fail early with an actionable diagnostic in a restricted/headless session

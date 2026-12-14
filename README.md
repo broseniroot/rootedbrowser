@@ -244,9 +244,11 @@ Close any running copy before rebuilding. Optional components include the codec 
 
 ### Linux pilot
 
-The [Linux x86_64 pilot](docs/linux-pilot.md) is a build experiment, **not a browser release**. It requires `-DROOTED_LINUX_PILOT=ON`. It uses real CEF for the internal New Tab page only, with no external navigation or access to your existing profile. Use `--locale=en-US` (default) or `--locale=ru-RU` for one run. The pilot does not save this choice.
+The [Linux x86_64 pilot](docs/linux-pilot.md) is a build experiment, **not a browser release**. Build with `-DROOTED_LINUX_PILOT=ON`. The default view is an offline New Tab page in CEF. Use `--locale=en-US` (default) or `--locale=ru-RU` to set the starting language.
 
-Local packaging tests based on `8e513a6` produced DEB, RPM, Arch and AppImage packages. The Arch package was built on Debian without checking dependencies on Arch. The unpacked AppImage was checked with `AppRun --version`, not launched through FUSE. Flatpak reached `build-finish` only; there is no bundle. Installation and window display under X11 or Wayland remain unverified.
+After following the linked guide, run `"$prefix/bin/rooted-linux-pilot" --setup` in the same shell. In the two-step wizard, choose a language and a theme, then select **Open a new tab**. Both choices last only until the process exits. There’s no import or external navigation. The pilot never reads or changes your browser profile.
+
+Earlier local packaging tests based on `8e513a6` produced DEB, RPM, Arch and AppImage packages. The Arch package was built on Debian without checking dependencies on Arch. The unpacked AppImage was checked with `AppRun --version`, not launched through FUSE. Flatpak reached `build-finish` only; there is no bundle. Installation and window display under X11 or Wayland remain unverified.
 
 ## Development and testing
 

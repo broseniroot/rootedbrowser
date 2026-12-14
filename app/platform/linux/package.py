@@ -19,9 +19,10 @@ DESKTOP = f"share/applications/{APP_ID}.desktop"
 LIB = f"lib/{NAME}"
 BUNDLE = {
     f"bin/{NAME}", ICON, DESKTOP,
-    *(f"share/licenses/{NAME}/{f}" for f in ("LICENSE", "LICENSE.txt", "CREDITS.html")),
+    *(f"share/licenses/{NAME}/{f}" for f in ("LICENSE", "LICENSE.txt", "CREDITS.html", "Inter-LICENSE.txt")),
     *(f"{LIB}/{f}" for f in (
-        NAME, "ui/greeting.js", "ui/newtab.html", "libcef.so", "libEGL.so",
+        NAME, "ui/greeting.js", "ui/newtab.html", "ui/welcome.html", "ui/inter-rooted.woff2",
+        "libcef.so", "libEGL.so",
         "libGLESv2.so", "libvk_swiftshader.so", "libvulkan.so.1", "icudtl.dat",
         "resources.pak", "chrome_100_percent.pak", "chrome_200_percent.pak",
         "v8_context_snapshot.bin", "vk_swiftshader_icd.json",

@@ -4,7 +4,8 @@
   const root = $("welcomeWizard"), form = $("welcomeForm"), error = $("welcomeError");
   const R = window.RootedUI, design = window.RootedDesign, i18n = window.RootedI18n;
   const t = (key) => i18n.t("welcome." + key);
-  let step = "loading", busy = false, original;
+  const importControls = [$("welcomeLater"), $("welcomeSkip"), $("welcomeImport")];
+  let step = "loading", busy = false, original, sessionOnly = false;
   function sample() {
     // Preview the choice without changing this document, sibling pages or
     // the profile. The actual preference is saved only on Continue.
@@ -34,7 +35,8 @@
     for (const item of root.querySelectorAll("[data-w]")) item.textContent = t(item.dataset.w);
     const loading = step === "loading";
     $("welcomeTitle").textContent = t(loading ? "title" : step);
-    $("welcomeHint").textContent = loading ? "" : t(step + "Hint");
+    $("welcomeHint").textContent = loading ? "" : t((sessionOnly ? "session." : "") + step + "Hint");
+    if (sessionOnly && step === "theme") $("welcomeNext").querySelector("[data-w]").textContent = t("start");
     if (!error.hidden) error.textContent = t(loading ? "loadError" : "error");
   }
   function show(next) {
@@ -46,7 +48,7 @@
     $("welcomeThemes").hidden = next !== "theme";
     $("welcomeNext").hidden = next !== "language" && next !== "theme";
     $("welcomeBack").hidden = next !== "theme" && next !== "import";
-    $("welcomeLater").hidden = $("welcomeSkip").hidden = $("welcomeImport").hidden = next !== "import";
+    for (const control of importControls) control.hidden = next !== "import";
     $("welcomeStart").hidden = next !== "done";
     if (next === "language") form.elements.locale.value = i18n.locale;
     if (next === "theme") {
@@ -84,6 +86,14 @@
         throw new Error("invalid welcome status");
       if (status.locale !== i18n.locale) i18n.setLocale(status.locale);
       if (status.pending && !design.loaded()) await design.load();
+      // The capability declaration alone never selects this mode. Only a
+      // pending first-party session can omit the optional import step.
+      sessionOnly = status.pending && status.sessionOnly === true;
+      if (sessionOnly) {
+        root.toggleAttribute("data-session-only", true);
+        root.querySelector('[data-stage="import"]').remove();
+        for (const control of importControls) control.remove();
+      }
       show(status.pending ? "language" : "done");
     });
   }
@@ -140,7 +150,12 @@
         const saved = await R.json({ cmd: "welcomeTheme", theme, expectedRevision: original.revision });
         if (saved.appearance?.theme !== theme) throw new Error("theme not saved");
         design.apply(saved, { source: "save" });
-        show("import");
+        if (sessionOnly) {
+          // A failed final acknowledgement must leave the committed revision
+          // available to retry, even after going back to the language step.
+          original = design.get();
+          await complete("skip");
+        } else show("import");
       });
     }
   };
@@ -151,13 +166,14 @@
     if (R.preview) return R.json({ cmd: "navigate", url });
     location.replace(url);
   }
+  async function complete(action) {
+    const result = await R.json({ cmd: "welcomeDone", action });
+    if (result.done !== true) throw new Error("setup not saved");
+    await go(action === "import");
+  }
   function finish(action) {
-    if (step !== "import") return;
-    run(async () => {
-      const result = await R.json({ cmd: "welcomeDone", action });
-      if (result.done !== true) throw new Error("setup not saved");
-      await go(action === "import");
-    });
+    if (step !== "import" || sessionOnly) return;
+    run(() => complete(action));
   }
   $("welcomeImport").onclick = () => finish("import");
   $("welcomeSkip").onclick = () => finish("skip");

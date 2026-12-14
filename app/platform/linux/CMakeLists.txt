@@ -27,7 +27,7 @@ list(REMOVE_ITEM CEF_LINKER_FLAGS "-Wl,-rpath,.")
 add_subdirectory("${CEF_LIBCEF_DLL_WRAPPER_PATH}" libcef_dll_wrapper)
 ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
 
-add_executable(rooted-linux-pilot main.cc)
+add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(rooted-linux-pilot)
 set_target_properties(rooted-linux-pilot PROPERTIES
   BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN")
@@ -40,8 +40,12 @@ add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ui"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-    "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js" "${CMAKE_CURRENT_BINARY_DIR}/ui"
+    "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
+    "${ui_build}/ui/welcome.html" "${ui_build}/ui/inter-rooted.woff2"
+    "${CMAKE_CURRENT_BINARY_DIR}/ui"
   BYPRODUCTS "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
+    "${ui_build}/ui/welcome.html" "${ui_build}/ui/inter-rooted.woff2"
+    "${CMAKE_CURRENT_BINARY_DIR}/ui/welcome.html" "${CMAKE_CURRENT_BINARY_DIR}/ui/inter-rooted.woff2"
     "${CMAKE_CURRENT_BINARY_DIR}/ui/newtab.html" "${CMAKE_CURRENT_BINARY_DIR}/ui/greeting.js"
   VERBATIM)
 add_dependencies(rooted-linux-pilot rooted_linux_assets)
@@ -49,6 +53,7 @@ add_dependencies(rooted-linux-pilot rooted_linux_assets)
 set(pilot_dir lib/rooted-linux-pilot)
 install(TARGETS rooted-linux-pilot RUNTIME DESTINATION "${pilot_dir}")
 install(FILES "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
+  "${ui_build}/ui/welcome.html" "${ui_build}/ui/inter-rooted.woff2"
   DESTINATION "${pilot_dir}/ui")
 foreach(binary IN LISTS CEF_BINARY_FILES)
   if(binary STREQUAL "chrome-sandbox")
@@ -66,6 +71,7 @@ foreach(resource IN LISTS CEF_RESOURCE_FILES)
   endif()
 endforeach()
 install(FILES "${PROJECT_SOURCE_DIR}/../LICENSE" "${CEF_ROOT}/LICENSE.txt" "${CEF_ROOT}/CREDITS.html"
+  "${PROJECT_SOURCE_DIR}/ui-source/assets/Inter-LICENSE.txt"
   DESTINATION share/licenses/rooted-linux-pilot)
 
 add_test(NAME linux_cef_runtime
@@ -107,3 +113,17 @@ add_test(NAME linux_native_locale
 
 add_test(NAME linux_desktop_preconditions
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_desktop.py")
+
+# The contract and routing tests never initialize a window, renderer or profile.
+add_executable(rooted-linux-setup-test setup_session.cc pilot_route.cc test_setup.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(rooted-linux-setup-test)
+target_link_libraries(rooted-linux-setup-test PRIVATE libcef_dll_wrapper libcef_lib)
+add_test(NAME linux_setup_contract
+  COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
+    "$<TARGET_FILE:rooted-linux-setup-test>")
+set_tests_properties(linux_setup_contract PROPERTIES TIMEOUT 15)
+
+add_test(NAME linux_setup_assets
+  COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
+    "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_setup_assets.py"
+    "$<TARGET_FILE:rooted-linux-pilot>" "${ui_build}/ui")

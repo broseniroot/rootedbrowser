@@ -67,5 +67,7 @@
   "welcome.sample.add": "Add",
   "welcome.sample.history": "History",
   "welcome.sample.bookmarks": "Bookmarks",
-  "welcome.sample.appearance": "Appearance"
+  "welcome.sample.appearance": "Appearance",
+  "welcome.session.languageHint": "Your choices apply only to this session.",
+  "welcome.session.themeHint": "System follows your device settings."
 }

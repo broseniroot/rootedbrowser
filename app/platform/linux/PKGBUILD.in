@@ -3,7 +3,7 @@ pkgver=@VERSION@
 pkgrel=1
 pkgdesc='ROOTED Linux pilot (offline New Tab only)'
 arch=('x86_64')
-license=('MIT' 'BSD-3-Clause')
+license=('MIT' 'BSD-3-Clause' 'OFL-1.1')
 depends=('alsa-lib' 'at-spi2-core' 'cairo' 'dbus' 'expat' 'gcc-libs' 'glib2'
          'glibc' 'libcups' 'libx11' 'libxcb' 'libxcomposite' 'libxdamage'
          'libxext' 'libxfixes' 'libxkbcommon' 'libxrandr' 'mesa' 'nspr'

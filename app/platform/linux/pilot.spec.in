@@ -2,7 +2,7 @@ Name: rooted-linux-pilot
 Version: @VERSION@
 Release: 1
 Summary: ROOTED Linux pilot (offline New Tab only)
-License: MIT AND BSD-3-Clause
+License: MIT AND BSD-3-Clause AND OFL-1.1
 ExclusiveArch: x86_64
 Requires: wayland-libs
 
