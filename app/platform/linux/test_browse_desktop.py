@@ -110,7 +110,7 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         name = self.path[len(prefix):]
-        if name in ("home", "private-home", "draft", "posted", "one", "three", "private-first"):
+        if name in ("home", "private-home", "draft", "posted", "one", "three", "private-first", "scale"):
             # Count even a request whose renderer never ran pageshow.
             self.server.seen["get/" + name] += 1
         if name == "recover":
@@ -181,7 +181,7 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def xwd_colors(data, content=False):
+def xwd_colors(data, content=False, *, chat=False):
     """Read xwd v7 TrueColor pixels from a single Xvfb test window, in memory."""
     if len(data) < 100:
         raise ValueError("Missing XWD header")
@@ -195,6 +195,21 @@ def xwd_colors(data, content=False):
         raise ValueError("Expected Xvfb XWD v7 24-bit TrueColor ZPixmap")
     pixels = memoryview(data)[start:]
     order = ">I" if hdr[7] else "<I"
+    if chat:
+        # Default Xvfb DPR, 410-DIP dock, 100% UI. Exclude the header,
+        # activity/stop row, blinking caret, composer and window borders.
+        if width < 900 or height < 710:
+            raise ValueError("Chat fixture needs the full initial window at DPR 1")
+        for y in range(175, 485, 16):
+            if any((color & 0xffffff) != 0xd9edf4 for (color,) in struct.iter_unpack(
+                    order, pixels[(y * width + 32) * 4:(y * width + width - 440) * 4])):
+                raise ValueError("Underlying loopback page changed")
+        if chat == "controls":  # bottom toolbar, excluding the text area
+            return Counter(rgb & 0xffffff for y in range(height - 54, height - 13)
+                           for (rgb,) in struct.iter_unpack(order, pixels[
+                               (y * width + width - 394) * 4:(y * width + width - 16) * 4]))
+        return Counter(rgb & 0xffffff for y in range(175, 485) for (rgb,) in struct.iter_unpack(
+            order, pixels[(y * width + width - 394) * 4:(y * width + width - 24) * 4]))
     if content:
         # Drop the entire strip/bookmarks bar, page title and left sidebar.
         # A changing star, favicon, hover, or focus ring must not pass alone.
@@ -205,6 +220,14 @@ def xwd_colors(data, content=False):
                        for (rgb,) in struct.iter_unpack(order, pixels[(y * width + 240) * 4:
                                                                      (y + 1) * width * 4]))
     return Counter(rgb & 0xffffff for (rgb,) in struct.iter_unpack(order, pixels))
+
+
+def chat_ink(panel):
+    # Bright text on the dark dock. Compare identical prompts with and
+    # without Stop, not changes to a spinner, focus ring or page content.
+    if panel[0xd9edf4] or panel[0x131916] < 20000:
+        return None
+    return sum(n for color, n in panel.items() if ((color >> 8) & 255) >= 140)
 
 
 def library_delta(before, after):
@@ -275,6 +298,15 @@ def xwd_test():
         if (library_changed(sample, cursor) or not library_restored(sample, cursor) or
                 not library_changed(sample, card) or library_restored(sample, card)):
             raise RuntimeError("Incorrect content change thresholds")
+        hdr[4:6] = hdr[20:22] = [1080, 740]
+        hdr[12] = 1080 * 4
+        header = struct.pack(">25I", *hdr) + b"win\0" + bytes(12)
+        pixel = struct.Struct(">I" if msb else "<I").pack
+        row = pixel(0xd9edf4) * 670 + pixel(0x131916) * 390 + pixel(0xedf1ec) * 20
+        image = header + row * 175 + row[:-200] + pixel(0xedf1ec) * 50 + row * 564
+        if (chat_ink(xwd_colors(image, chat=True)) != 26 or
+                xwd_colors(image, chat="controls")[0xedf1ec] != 4 * 41):
+            raise RuntimeError("Incorrect chat sampling area")
 
 
 def fixture_test(server):
@@ -374,7 +406,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
         live_data=False, ui_scale=False, page_error=False,
         confirm_close=False, confirm_wm_close=False, last_tab_close=False, ui_prefs_profile=False,
-        home_key=False, first_run=False, restore_tabs=False):
+        home_key=False, first_run=False, restore_tabs=False, chat_fixture=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -385,6 +417,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
     command = [str(pilot), "--browse", "--ozone-platform=x11"]
     if local_profile:
         command.append("--local-profile")
+    if chat_fixture:
+        command.append("--chat-fixture")
     initial_env = dict(env, XDG_STATE_HOME=home + "/first-state")
     # Omit the application locale only for an automatic first-run offer.
     remembered = [*command, "--locale=" + locale, "--remember-tabs"]
@@ -542,14 +576,75 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         focus(target)
         tool("windowraise", wid)
 
-    def window_colors(content=False):
+    def window_colors(content=False, *, chat=False):
         # Only this process, its ephemeral HOME and dedicated Xvfb. Do not
         # capture the root window, save a screenshot or inject any IPC.
         if tool("getwindowpid", wid) != str(proc.pid) or tool("getwindowfocus", "-f") != wid:
             raise RuntimeError("Lost the fixture window; refusing to read pixels")
         data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
                               capture_output=True, check=True, timeout=4).stdout
-        return xwd_colors(data, content)
+        return xwd_colors(data, content, chat=chat)
+
+    def check_chat():
+        expect("scale", lambda: navigate("scale"), "isolated chat control page")
+        wait(lambda: window_colors()[0xac3674] == 7200, "default page scale")
+        before = server.seen.copy()
+        send("mousemove", "--window", wid, "5", "5")  # avoid any button hover
+
+        def closed():
+            return window_colors(chat=True)[0xd9edf4] == 370 * 310
+
+        def panel():
+            colors = window_colors(chat=True)
+            return colors if chat_ink(colors) is not None else None
+
+        def open_dock():
+            wait(closed, "full-width loopback page")
+            key("ctrl+shift+a")
+            wait(lambda: (chat_ink(window_colors(chat=True)) or 0) > 200, "local chat content")
+            time.sleep(1.1)  # wait out the shared staggered welcome animation
+            return wait(panel, "stable demo dock")
+
+        def pristine(colors):
+            # The small shared hero glyph rotates even while idle.
+            return colors and library_delta(empty, colors) < 700
+
+        def submit():
+            def send_area():
+                return window_colors(chat="controls")[0xedf1ec]
+
+            wait(lambda: send_area() < 200, "disabled Send")
+            for line in range(4):
+                if line:
+                    key("shift+Return")
+                send("type", "--clearmodifiers", "--delay", "5", "w" * 19)
+                # Do not press Enter unless typing actually enabled the
+                # 28px white Send button inside the dock, not the address bar.
+                if not line:
+                    wait(lambda: send_area() > 350, "typed text inside chat")
+            key("Return")
+
+        empty = open_dock()
+        submit()
+        key("Escape")  # Stop during the native 1200 ms delay, not Close
+        time.sleep(1.65)
+        stopped = panel()
+        if not stopped or chat_ink(stopped) < 900 or not library_changed(empty, stopped):
+            raise RuntimeError("No visible user message after Stop")
+        key("Escape")
+        if not pristine(open_dock()):
+            raise RuntimeError("Conversation survived Close")
+        submit()
+        wait(lambda: (chat_ink(window_colors(chat=True)) or 0) > chat_ink(stopped) + 900,
+             "extra echo text beyond the stopped control")
+        submit()
+        key("ctrl+shift+a")  # discard another pending reply, then reopen
+        open_dock()
+        time.sleep(1.65)
+        if not pristine(panel()) or server.seen != before:
+            raise RuntimeError("Late echo, stale transcript or unexpected page request")
+        key("Escape")
+        wait(closed, "page width restored")
 
     def check_first_run():
         nonlocal proc, wid
@@ -1300,6 +1395,13 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         focus(wid)
         expect("one", lambda: navigate("one"), "typed navigation")
         wait(lambda: server.seen["seen/frame/isolated"] > frame_count, "subframe isolation")
+        if chat_fixture:
+            check_chat()
+            key("ctrl+shift+w")
+            if proc.wait(timeout=10) or state.exists() or appearance.exists() or prefs.exists():
+                raise RuntimeError("Chat fixture did not close cleanly without a profile")
+            print(f"ROOTED_CHAT_FIXTURE_PASS {locale} dock/submit/stop/echo/close/late")
+            return
         expect("two", lambda: navigate("redirect"), "HTTP redirect")
         if web_menu:
             check_web_menu()
@@ -1487,6 +1589,8 @@ def main():
     parser.add_argument("--locale", choices=["en-US", "ru-RU"], default="en-US")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fixture-only", action="store_true")
+    mode.add_argument("--chat-fixture", action="store_true",
+                      help="manual local echo test on dedicated Xvfb, no provider")
     mode.add_argument("--local-profile", action="store_true")
     mode.add_argument("--serve-downloads", action="store_true",
                       help="serve manual local download checks for three minutes")
@@ -1520,6 +1624,8 @@ def main():
     parser.add_argument("--restore-tabs", action="store_true",
                         help="verify a consented, deferred restore in an isolated disposable profile")
     args = parser.parse_args()
+    if args.chat_fixture and (args.private_window or args.web_menu or args.main_menu or args.settings):
+        parser.error("--chat-fixture requires a dedicated run")
     if args.restore_tabs and (args.locale != "en-US" or not args.local_profile or args.first_run or
                               args.private_window or args.web_menu or args.main_menu or args.settings or
                               args.ui_prefs_profile or args.design_profile):
@@ -1566,7 +1672,7 @@ def main():
         if args.confirm_wm_close and not shutil.which("xprop"):
             print("Window-manager check requires xprop", file=sys.stderr)
             return 3
-        if ((args.design or args.design_profile or args.ui_prefs_profile or args.live_data or
+        if ((args.chat_fixture or args.design or args.design_profile or args.ui_prefs_profile or args.live_data or
              args.ui_scale or args.home or args.first_run or args.restore_tabs or args.page_error or confirm)
                 and not shutil.which("xwd")):
             print("Window palette test requires xwd", file=sys.stderr)
@@ -1596,20 +1702,28 @@ def main():
             else:
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
                     manager = nullcontext()
-                    if args.confirm_wm_close:
+                    if args.confirm_wm_close or args.chat_fixture:
                         # Load only the matching test helper, never a module
                         # from the caller's current directory or PYTHONPATH.
                         from importlib.util import module_from_spec, spec_from_file_location
                         spec = spec_from_file_location("confirm_wm", Path(__file__).resolve().with_name("confirm_wm.py"))
                         helper = module_from_spec(spec)
                         spec.loader.exec_module(helper)
-                        manager = helper.window_manager(home)
+                        if args.chat_fixture:
+                            display = re.fullmatch(r":([1-9][0-9]{1,4})", os.getenv("DISPLAY", ""))
+                            auth = Path(os.getenv("XAUTHORITY", ""))
+                            if (not display or int(display[1]) < 99 or os.getenv("WAYLAND_DISPLAY") or
+                                    not os.geteuid() or not helper.private_inputs(Path(home), auth, os.geteuid())):
+                                print("Chat test requires a private xvfb-run", file=sys.stderr)
+                                return 3
+                        else:
+                            manager = helper.window_manager(home)
                     with manager:
                         run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
                             args.private_window, args.web_menu, args.main_menu, args.settings,
                             args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
                             args.confirm_close, args.confirm_wm_close, args.last_tab_close, args.ui_prefs_profile,
-                            args.home, args.first_run, args.restore_tabs)
+                            args.home, args.first_run, args.restore_tabs, args.chat_fixture)
         finally:
             server.shutdown()
             thread.join()
