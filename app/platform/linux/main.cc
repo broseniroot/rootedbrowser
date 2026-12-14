@@ -66,32 +66,44 @@ using Renderer = CefMessageRouterRendererSide;
 
 // This is a single-window process. The smoke test only passes after a real
 // renderer's DOM interaction and an IPC round trip; opening a window is not enough.
-bool smoke = false;
+std::string smoke_script;
 bool passed = false;
 bool opened = false;
 constexpr char kTest[] = R"js(
-(async () => {
+(async (locale, dpr) => {
   try {
     const b = document.querySelector('#focusToggle');
     const q = document.querySelector('#q');
     if (!window.RootedUI.native || !q || !b || typeof rootedGreeting !== 'function')
       throw Error('assets');
+    const en = locale === 'en-US';
+    const root = document.documentElement;
+    const initial = en ? 'Show only search' : 'Оставить только поиск';
+    if (root.lang !== locale || root.dataset.locale !== locale ||
+        RootedI18n.locale !== locale || b.title !== initial ||
+        q.placeholder !== (en ? 'Search or enter a web address' : 'Поиск или адрес сайта') ||
+        rootedGreeting(new Date(2026,0,1,9), '') !== (en ? 'Good morning' : 'Доброе утро'))
+      throw Error('language');
     const data = JSON.parse(await RootedUI.query({cmd: 'newtabData'}));
-    if (data.top.length || !document.querySelector('#previewBadge').hidden)
+    if (!Array.isArray(data.top) || data.top.length || !document.querySelector('#previewBadge').hidden)
       throw Error('session');
     let denied = false;
     try { await RootedUI.query({cmd: 'navigate', url: 'about:blank'}); }
-    catch (_) { denied = true; }
+    catch (e) { denied = e.message === 'Not available in the offline Linux pilot'; }
     if (!denied) throw Error('navigation gate');
-    const before = b.getAttribute('aria-pressed');
+    if (b.getAttribute('aria-pressed') !== 'false') throw Error('initial state');
     b.click();
-    if (b.getAttribute('aria-pressed') === before) throw Error('focus');
+    if (b.getAttribute('aria-pressed') !== 'true' ||
+        b.title !== (en ? 'Show sites and statistics' : 'Показать сайты и статистику'))
+      throw Error('focus');
     b.click();
-    if (b.getAttribute('aria-pressed') !== before) throw Error('reset');
+    if (b.getAttribute('aria-pressed') !== 'false' || b.title !== initial) throw Error('reset');
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (dpr && Math.abs(devicePixelRatio - dpr) > 0.02) throw Error('scale');
+    if (root.scrollWidth > innerWidth + 1 || !q.getClientRects().length) throw Error('layout');
     document.title = 'ROOTED_SMOKE_PASS';
   } catch (_) { document.title = 'ROOTED_SMOKE_FAIL'; }
-})();
+})
 )js";
 
 class Client final : public CefClient,
@@ -185,13 +197,13 @@ class Client final : public CefClient,
   }
 
   void OnLoadEnd(Browser, Frame frame, int http_status) override {
-    if (smoke && frame->IsMain() && frame->GetURL() == kHome && http_status == 200) {
-      frame->ExecuteJavaScript(kTest, kHome, 0);
+    if (!smoke_script.empty() && frame->IsMain() && frame->GetURL() == kHome && http_status == 200) {
+      frame->ExecuteJavaScript(smoke_script, kHome, 0);
     }
   }
 
   void OnTitleChange(Browser browser, const CefString& title) override {
-    if (smoke && (title == "ROOTED_SMOKE_PASS" || title == "ROOTED_SMOKE_FAIL")) {
+    if (!smoke_script.empty() && (title == "ROOTED_SMOKE_PASS" || title == "ROOTED_SMOKE_FAIL")) {
       passed = title == "ROOTED_SMOKE_PASS";
       std::cout << title.ToString() << std::endl;
       browser->GetHost()->CloseBrowser(true);
@@ -327,22 +339,30 @@ int main(int argc, char** argv) {
   }
   std::string locale = "en-US";
   bool print_page = false;
+  bool smoke = false;
+  std::string expected_dpr = "0";
   const char* wayland = std::getenv("WAYLAND_DISPLAY");
   app->backend = wayland && *wayland ? "wayland" : "x11";
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--smoke-test") smoke = true;
+    else if (arg == "--expect-dpr=1" || arg == "--expect-dpr=1.5" || arg == "--expect-dpr=2")
+      expected_dpr = arg.substr(13);
     else if (arg == "--print-newtab") print_page = true;
     else if (arg == "--locale=en-US" || arg == "--locale=ru-RU") locale = arg.substr(9);
     else if (arg == "--ozone-platform=x11") app->backend = "x11";
     else if (arg == "--ozone-platform=wayland") app->backend = "wayland";
     else {
       std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
-                   "[--ozone-platform=x11|wayland] [--print-newtab | --smoke-test]\n";
+                   "[--ozone-platform=x11|wayland] [--print-newtab | --smoke-test [--expect-dpr=1|1.5|2]]\n";
       return 2;
     }
   }
-  if (print_page && smoke) return 2;
+  if ((print_page && smoke) || (expected_dpr != "0" && !smoke)) return 2;
+  if (smoke) {
+    // Both strings come from exact allow-lists above. Measure, never force, desktop scale.
+    smoke_script = std::string(kTest) + "('" + locale + "'," + expected_dpr + ");";
+  }
   app->html = NewTab(locale);
   if (app->html.empty()) {
     std::cerr << "Missing or invalid packaged New Tab\n";

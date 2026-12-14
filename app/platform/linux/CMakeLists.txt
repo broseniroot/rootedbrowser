@@ -104,3 +104,6 @@ add_test(NAME linux_native_locale
   COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
     "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_locale.py"
     "$<TARGET_FILE:rooted-linux-pilot>" "${ui_build}/ui/newtab.html")
+
+add_test(NAME linux_desktop_preconditions
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_desktop.py")

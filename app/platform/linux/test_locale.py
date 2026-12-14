@@ -24,7 +24,8 @@ for locale in ("en-US", "ru-RU"):
 
 if output() != output("--locale=en-US"):
     raise SystemExit("Fresh Linux sessions must default to English")
-for option in ("--locale=fr-FR", "--locale=", '--locale="', "--smoke-test"):
+for option in ("--locale=fr-FR", "--locale=", '--locale="', "--smoke-test",
+               "--expect-dpr=1", "--expect-dpr=1.5", "--expect-dpr=2", "--expect-dpr=3"):
     result = subprocess.run([binary, "--print-newtab", option], capture_output=True, timeout=15)
     if result.returncode != 2 or result.stdout:
         raise SystemExit("Unexpected CLI response to " + option)
