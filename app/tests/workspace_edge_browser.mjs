@@ -1,4 +1,4 @@
-// Real Chromium DOM/animations using an installed Edge/Chrome, no npm downloads.
+// Use installed Edge on Windows, an explicit ROOTED_TEST_BROWSER, or Playwright Chromium in Linux CI.
 // Native IPC is a fixture: this does NOT certify Win32 resize or live provider calls.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -8,9 +8,11 @@ import http from 'node:http';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 const app=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const exe=process.env.ROOTED_TEST_BROWSER||path.join(process.env['ProgramFiles(x86)']||'C:/Program Files (x86)','Microsoft/Edge/Application/msedge.exe');
-await fs.access(exe);
-const profile=await fs.mkdtemp(path.join(os.tmpdir(),'rooted-workspace-test-'));
+const exe=process.env.ROOTED_TEST_BROWSER||(process.platform==='win32'
+ ? path.join(process.env['ProgramFiles(x86)']||'C:/Program Files (x86)','Microsoft/Edge/Application/msedge.exe')
+ : null);
+if(exe)await fs.access(exe);
+const profile=exe?await fs.mkdtemp(path.join(os.tmpdir(),'rooted-workspace-test-')):null;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const design={api:'rooted.design/v1',revision:42,appearance:{theme:'dark',accent:'lilac'},tokens:{bg:'#241a33',surface:'#30253f',text:'#f4eefc',accent:'#c9a7ff'},background:{type:'color',color:'#241a33'},scopes:{internal:{background:{type:'color',color:'#332244'}},ai:{background:{type:'color',color:'#252035'}}}};
 const bootstrap=`window.calls=[];window.pageErrors=[];addEventListener('error',e=>pageErrors.push(e.message));addEventListener('unhandledrejection',e=>pageErrors.push(String(e.reason)));window.cefQuery=q=>{const d=JSON.parse(q.request);calls.push(d);let r={};if(d.cmd==='settingsData')r={theme:'dark',accent:'lilac',motion:'macos',logoMode:'theme',errorPages:'custom'};if(d.cmd==='designGet')r=${JSON.stringify(design)};if(d.cmd==='modulesList')r={modules:[]};if(d.cmd==='notificationsGet')r={};if(d.cmd==='sidebarState')r={scroll:175};if(d.cmd==='sessionInfo')r={sites:[{host:'example.test',fav:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII='},{host:'missing.test',fav:''},{host:'bad.test',fav:'data:image/png;base64,broken'}]};if(d.cmd==='shieldsState')r={host:window.testHost??'',site:{shields:true},counters:{blocked:2,ads:2},session:{blocked:3},lifetime:{blocked:4}};queueMicrotask(()=>q.onSuccess?.(JSON.stringify(r)));return calls.length;};`;
@@ -35,22 +37,31 @@ const server=http.createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin=`http://127.0.0.1:${server.address().port}`;
-let browser,ws,id=0;const pending=new Map();
-function command(method,params={}){return new Promise((resolve,reject)=>{const n=++id,t=setTimeout(()=>{pending.delete(n);reject(Error('CDP timeout: '+method));},15000);pending.set(n,{resolve:v=>{clearTimeout(t);resolve(v);},reject:e=>{clearTimeout(t);reject(e);}});ws.send(JSON.stringify({id:n,method,params}));});}
+let browser,ws,pwBrowser,cdp,id=0;const pending=new Map();
+function command(method,params={}){
+ if(cdp)return cdp.send(method,params);
+ return new Promise((resolve,reject)=>{const n=++id,t=setTimeout(()=>{pending.delete(n);reject(Error('CDP timeout: '+method));},15000);pending.set(n,{resolve:v=>{clearTimeout(t);resolve(v);},reject:e=>{clearTimeout(t);reject(e);}});ws.send(JSON.stringify({id:n,method,params}));});}
 async function evaluate(expression){const r=await command('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
 async function until(expression){for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(50);}throw Error('Not ready: '+expression+' '+JSON.stringify(await evaluate('({url:location.href,state:document.readyState,errors:window.pageErrors,text:document.body?.innerText.slice(0,180)})')));}
 async function page(name,width=1100,height=850){await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});await command('Page.navigate',{url:origin+'/'+name});await until('document.readyState==="complete" && !!window.RootedUI');await sleep(250);}
 let passed=0;
 async function test(name,fn){await fn();passed++;console.log('PASS',name);}
 try{
- browser=spawn(exe,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
- let port;
- for(let n=0;n<150;n++){try{port=Number((await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{}await sleep(100);}
- if(!port)throw Error('Edge DevTools did not start');
- const targets=await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
- ws=new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);
- await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
- ws.onmessage=e=>{const m=JSON.parse(e.data);const p=pending.get(m.id);if(p){pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}};
+ if(!exe){
+  const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
+  pwBrowser=await chromium.launch({headless:true});
+  const tab=await pwBrowser.newPage();
+  cdp=await tab.context().newCDPSession(tab);
+ }else{
+  browser=spawn(exe,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+  let port;
+  for(let n=0;n<150;n++){try{port=Number((await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{}await sleep(100);}
+  if(!port)throw Error('Edge DevTools did not start');
+  const targets=await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  ws=new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
+  ws.onmessage=e=>{const m=JSON.parse(e.data);const p=pending.get(m.id);if(p){pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}};
+ }
  await command('Page.enable');
  await test('settings: themed canvas before body, one category, search preserves conditional fields',async()=>{
   await page('settings.html');
@@ -184,10 +195,11 @@ try{
    assert.deepEqual(await evaluate('pageErrors'),[]);
   }
  });
- console.log(`${passed}/${passed} Edge workspace checks passed (native IPC mocked; Win32/CEF runtime unverified).`);
+ console.log(`${passed}/${passed} Chromium workspace checks passed (native IPC mocked; Win32/CEF runtime unverified).`);
 }finally{
- if(ws?.readyState===WebSocket.OPEN){try{await command('Browser.close');}catch{}ws.close();}
+ if(pwBrowser)await pwBrowser.close();
+ if(ws&&ws.readyState===WebSocket.OPEN){try{await command('Browser.close');}catch{}ws.close();}
  if(browser&&browser.exitCode===null){await Promise.race([new Promise(r=>browser.once('exit',r)),sleep(3000)]);if(browser.exitCode===null)browser.kill();}
  server.closeAllConnections();await new Promise(r=>server.close(r));
- await fs.rm(profile,{recursive:true,force:true,maxRetries:10,retryDelay:150}).catch(e=>console.warn('Temporary profile cleanup:',e.message));
+ if(profile)await fs.rm(profile,{recursive:true,force:true,maxRetries:10,retryDelay:150}).catch(e=>console.warn('Temporary profile cleanup:',e.message));
 }
