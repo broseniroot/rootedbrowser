@@ -34,6 +34,7 @@ async function harness({restored, configGate, toolsEnabled = true} = {}) {
     replaceChildren(...children) { this.children = children; if (this.tag === 'select') this._value = ''; }
     setAttribute(key, value) { this.attrs[key] = value; }
     getAttribute(key) { return this.attrs[key]; }
+    removeAttribute(key) { delete this.attrs[key]; }
     addEventListener() {}
     querySelector() { return new Element(); }
     focus() {}

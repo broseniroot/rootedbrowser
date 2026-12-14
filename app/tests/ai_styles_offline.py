@@ -72,7 +72,9 @@ class AiStyles(unittest.TestCase):
         self.assertIn("AIPanelLayoutFor(RootedStorage::Setting(\"aiChatStyle\"))", shell)
         # 8.9.10.2: own row-by-row region (even stairs), overlays rise as a sheet
         self.assertIn("RootedRoundRegion(ai_w,ai_h,radius,ai_visible_h)", shell)
-        self.assertIn("rooted::AIOverlayRect(content_left,top,content_right,content_bottom,ai_progress)", shell)
+        # 8.9.10.13: capture the first-open snapshot at rest, then use live motion.
+        self.assertIn("ai_geo_progress=ai_priming_&&show_ai?1.0:ai_progress", shell)
+        self.assertIn("rooted::AIOverlayRect(content_left,top,content_right,content_bottom,ai_geo_progress)", shell)
         self.assertNotIn("CreateRoundRectRgn(0,0,ai_w+1,ai_h+1", shell)
         # the CSS card radius equals the native region radius
         for s in ["paper", "graphite", "neon", "editorial"]:

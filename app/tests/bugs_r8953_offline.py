@@ -169,17 +169,18 @@ check(
     "session_region_applied_=false" not in shell_cc,
     "stale region flag reset still present",
 )
-# §3 corners: superseded by r8955 — the restore prompt became a docked bar
-# with straight edges only (no radius to clip, no profile layer to pin).
+# §3 corners: the windowed restore prompt became a straight-edged bar in r8955.
+# 8.9.10.1 restored its wallpaper, clipped to the bounds of that bar.
 check(
     "§3 [superseded by r8955] docked bar has no rounded corners",
     'body[data-page="session"]{margin:0;padding:0;min-height:100vh;box-sizing:border-box;border-radius:0' in common_css.replace(" ", ""),
     "session root is rounded again (corner problem returns)",
 )
 check(
-    "§3 [superseded by r8955] profile layer is not painted in the bar",
-    'body[data-page="session"] #rooted-design-background{display:none!important}' in common_css,
-    "profile background visible inside the bar",
+    "§3 windowed session wallpaper follows the bar edges",
+    'body[data-page="session"] #rooted-design-background{border-radius:inherit;overflow:hidden}' in common_css
+    and 'body[data-page="session"] #rooted-design-background{display:none' not in common_css,
+    "session wallpaper hidden or no longer clipped to the bar",
 )
 
 # ------------------------------------------------------- §4 clear buttons

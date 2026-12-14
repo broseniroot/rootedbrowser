@@ -77,10 +77,22 @@ check("§11 transcript exposed to the card", "job.transcript=messages" in ai_js 
 check("§11 open state stored in data", "subagentOpen" in ai_js)
 # §12 no duplicate live status in the message header.
 check("§12 no '· отвечает' header", "· отвечает" not in view)
-# §14 closeTab tool, agent tabs only.
+# §14: automatic cleanup is task-scoped. Since 8.9.10.1 a direct request
+# can target other tabs using explicit IDs and force, subject to the mode.
 check("§14 closeTab in contract", any(t["name"] == "closeTab" for t in contract["aiTools"]))
-check("§14 native closeTab limited to agent tabs", 'op=="closeTab"' in ai_cc and "agentTabs.insert" in ai_cc and "not opened by the agent" in ai_cc)
-check("§14 prompt tab hygiene", "closeTab" in ai_core and "Гигиена вкладок" in ai_core)
+close_tab = ai_cc.partition('if(op=="closeTab"){')[2].partition('if(op=="keepTab"){')[0]
+check("§14 native cleanup respects task ownership",
+      'agentTabs[static_cast<int>(id)]=AgentTab{state.chatId,taskKey,' in ai_cc
+      and 'if(TaskOwnsTab(t,state.chatId,taskKey))ids.push_back(id)' in close_tab
+      and 'it==agentTabs.end()?"not opened by the agent' in close_tab
+      and 'it->second.chat!=state.chatId?"opened by another chat' in close_tab)
+check("§14 explicit close requests respect read and confirm modes",
+      'const bool asked=force&&explicitIds.count(id)' in close_tab
+      and 'if(state.mode=="read"){cb->Failure' in close_tab
+      and 'if(!closing.empty()&&state.mode=="confirm")' in close_tab
+      and 'if(!Confirm(s,preconfirmed,text,' in close_tab)
+check("§14 prompt tab hygiene", "гигиена вкладок" in ai_core.casefold()
+      and 'closeTab scope:"task"' in ai_core and 'tabId и force:true' in ai_core)
 # §15 design never falls back to cached/default once native is known.
 check("§15 no default flash mid-session", "nativeRevision >= 0 && ['startup-cache','fallback','cache','storage']" in design_api)
 check("§15 apply log", "__rootedDesignLog" in design_api)
