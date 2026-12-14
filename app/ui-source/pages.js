@@ -1002,8 +1002,18 @@ if(page==="hotkeys"){
     if(e.altKey)p.push("Alt");
     let k=e.key;
     if(["Control","Shift","Alt","Meta"].includes(k))return "";
-    const map={" ":"Space",ArrowLeft:"Left",ArrowRight:"Right","+":"Plus","=":"Plus","-":"Minus",Add:"NumpadPlus",Subtract:"NumpadMinus"};
-    k=map[k]||k;
+    // CEF hotkeys use Windows virtual keys. In RU the same physical keys
+    // still produce Latin VK_A…Z, while Num+ and Num- have separate VKs.
+    if(e.code==="NumpadAdd"||(e.location===3&&k==="+"))k="NumpadPlus";
+    else if(e.code==="NumpadSubtract"||(e.location===3&&k==="-"))k="NumpadMinus";
+    else if(e.code==="Equal")k="Plus"; // Shift distinguishes + from =
+    else if(e.code==="Minus")k="Minus";
+    else if(/^Key[A-Z]$/.test(e.code))k=e.code.slice(3);
+    else if(/^Digit[0-9]$/.test(e.code))k=e.code.slice(5);
+    else{
+      const map={" ":"Space",ArrowLeft:"Left",ArrowRight:"Right","+":"Plus","=":"Plus","-":"Minus",Add:"NumpadPlus",Subtract:"NumpadMinus"};
+      k=map[k]||k;
+    }
     if(k.length===1)k=k.toUpperCase();
     p.push(k);return p.join("+");
   }
