@@ -203,12 +203,13 @@ def fixture_test(server):
 
 
 def run(pilot, locale, server, home, local_profile=False, private_window=False,
-        web_menu=False, main_menu=False, settings=False, design=False):
+        web_menu=False, main_menu=False, settings=False, design=False, design_profile=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
     os.mkdir(env["XDG_RUNTIME_DIR"], mode=0o700)
     state = Path(env["XDG_STATE_HOME"]) / "rooted-linux-pilot" / "profile-v1" / "state.json"
+    appearance = state.with_name("appearance-v1.json")
     command = [str(pilot), "--browse", "--ozone-platform=x11"]
     if local_profile:
         command.append("--local-profile")
@@ -350,7 +351,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         time.sleep(.35)
         expect("two", lambda: key("ctrl+r"), "ordinary page after settings")
 
-    def check_design():
+    def check_design(reopen=None):
         # Only this process, its ephemeral HOME and dedicated Xvfb. Do not
         # capture the root window, save a screenshot or inject any IPC.
         def palette(light, lilac):
@@ -375,14 +376,22 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             focus(target)
             tool("windowraise", wid)
 
-        def open_design():
+        def open_design(saved=False):
             key("F10")
             time.sleep(.8)
             key("End")
             key("Up")  # Design, immediately above Settings
             key("Return")
             time.sleep(.9)
-            palette(False, False)
+            palette(saved, saved)
+
+        if reopen:
+            front(wid)
+            open_design(saved=reopen == "saved")
+            if reopen == "unsupported":
+                key("Right")  # usable, but must not overwrite a newer version
+                palette(True, False)
+            return
 
         original = wid
         key("ctrl+n")
@@ -402,6 +411,9 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         child = wait(lambda: window(True), "private design window", 15)
         front(child)
         open_design()  # no ordinary light/lilac in this new session
+        if design_profile:
+            key("Right")  # a different private selection must not be saved
+            palette(True, False)
         key("ctrl+shift+w")
         wait(lambda: not window(True), "private design window closed")
         front(other)
@@ -466,14 +478,14 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")
-        if design:
+        if design or design_profile:
             check_design()
         if settings:
             check_settings()
         if local_profile:
             key("ctrl+d")
             key("ctrl+shift+b")
-            if state.exists():
+            if state.exists() or appearance.exists():
                 raise RuntimeError("Profile committed before orderly exit")
         if private_window:
             check_private_windows()
@@ -484,6 +496,16 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             raise RuntimeError("A web document observed the native bridge")
         if local_profile:
             saved = json.loads(state.read_text(encoding="utf-8"))
+            if set(saved) != {"schema", "locale", "showBar", "search", "history", "bookmarks"}:
+                raise RuntimeError("Changed the v1 profile schema")
+            if design_profile:
+                initial = appearance.stat()
+                sidecar = appearance.read_bytes()
+                if (initial.st_mode & 0o777 != 0o600 or
+                        json.loads(sidecar) != {"schema": 1, "theme": "light", "accent": "lilac"}):
+                    raise RuntimeError("Wrong normal appearance, permissions or private data")
+            elif appearance.exists():
+                raise RuntimeError("Unrequested creation of appearance file")
             sites = {item["u"] for item in saved["history"]}
             expected = {base + path for path in ("one", "two", "three")}
             language = ("ru-RU" if locale == "en-US" else "en-US") if settings else locale
@@ -498,6 +520,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             proc = subprocess.Popen(command, env=env)
             wid = wait(window, "reopened profile", 15)
             focus(wid)
+            if design_profile:
+                check_design("saved")
             key("ctrl+shift+b")
             key("ctrl+shift+w")
             if proc.wait(timeout=10) != 0:
@@ -505,16 +529,32 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             saved["showBar"] = True
             if json.loads(state.read_text(encoding="utf-8")) != saved or server.seen != seen:
                 raise RuntimeError("Profile failed to round-trip or loaded a site automatically")
-            # Test a newer version inside this test's disposable store only.
+            # Test newer versions inside this test's disposable store only.
             unsupported = b'{"schema":2}'
+            if design_profile:
+                current = appearance.stat()
+                if (current.st_ino != initial.st_ino or current.st_mtime_ns != initial.st_mtime_ns or
+                        appearance.read_bytes() != sidecar):
+                    raise RuntimeError("Rewrote unchanged appearance on reopen")
+                appearance.write_bytes(unsupported)
+                proc = subprocess.Popen(command, env=env)
+                wid = wait(window, "unsupported appearance with a valid main profile", 15)
+                focus(wid)
+                check_design("unsupported")
+                key("ctrl+shift+w")
+                if (proc.wait(timeout=10) != 0 or appearance.read_bytes() != unsupported or
+                        json.loads(state.read_text(encoding="utf-8")) != saved or server.seen != seen):
+                    raise RuntimeError("Invalid appearance was overwritten or disrupted the main profile")
             state.write_bytes(unsupported)
             invalid = subprocess.run(command, env=env, timeout=8, capture_output=True)
             if invalid.returncode != 5 or state.read_bytes() != unsupported:
                 raise RuntimeError("Unsupported profile not preserved")
             print(f"ROOTED_PROFILE_PASS {locale} save/reopen/no-autoload/reject-unsupported")
+            if design_profile:
+                print(f"ROOTED_DESIGN_PROFILE_PASS {locale} save/reopen/no-rewrite/preserve-invalid")
             if settings:
                 print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
-        elif state.exists():
+        elif state.exists() or appearance.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
         if design:
             print(f"ROOTED_DESIGN_PASS {locale} two-windows/light/lilac/private/return")
@@ -551,7 +591,12 @@ def main():
                         help="test two ordinary windows in a dedicated --local-profile run")
     mode.add_argument("--design", action="store_true",
                       help="check two ordinary windows and a private palette on isolated Xvfb")
+    parser.add_argument("--design-profile", action="store_true",
+                        help="verify appearance in a disposable --local-profile, including a restart")
     args = parser.parse_args()
+    if args.design_profile and (not args.local_profile or args.private_window or args.web_menu or
+                                args.main_menu or args.settings):
+        parser.error("--design-profile requires a dedicated --local-profile run")
     if args.design and (args.private_window or args.web_menu or args.main_menu or args.settings):
         parser.error("--design requires a dedicated run")
     if args.settings and (not args.local_profile or args.private_window or args.web_menu or args.main_menu):
@@ -567,7 +612,7 @@ def main():
         except OSError as error:
             print("No desktop IPC:", error, file=sys.stderr)
             return 3
-        if args.design and not shutil.which("xwd"):
+        if (args.design or args.design_profile) and not shutil.which("xwd"):
             print("Design test requires xwd", file=sys.stderr)
             return 3
         if not os.getenv("DISPLAY") or not shutil.which("xdotool"):
@@ -594,7 +639,8 @@ def main():
             else:
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
                     run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
-                        args.private_window, args.web_menu, args.main_menu, args.settings, args.design)
+                        args.private_window, args.web_menu, args.main_menu, args.settings,
+                        args.design, args.design_profile)
         finally:
             server.shutdown()
             thread.join()

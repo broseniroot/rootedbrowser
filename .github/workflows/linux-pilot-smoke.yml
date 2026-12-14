@@ -56,10 +56,10 @@ jobs:
       - name: Verify pinned CEF SDK, compile, test, install and read back private package
         run: bash app/platform/linux/build_linux.sh "$RUNNER_TEMP/rooted"
 
-      - name: Read the published settings checkpoint (last packaged revision) for the upgrade test
+      - name: Read the published session-appearance checkpoint for the upgrade test
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: e755f94b1a850eb6377f1019242d68e615397d2c
+          ref: 27fa2dabac52499355f5b27e043026d5e1f4d3e6
           path: .linux-previous
           sparse-checkout: app
           persist-credentials: false
@@ -69,7 +69,8 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/rooted"
           previous="$GITHUB_WORKSPACE/.linux-previous"
-          test "$(git -C "$previous" rev-parse HEAD)" = e755f94b1a850eb6377f1019242d68e615397d2c
+          test "$(git -C "$previous" rev-parse HEAD)" = 27fa2dabac52499355f5b27e043026d5e1f4d3e6
+          python3 -I -B app/platform/linux/test_profile_compat.py "$previous"
           (cd "$work/dist"; sha256sum --check --strict SHA256SUMS)
           mkdir "$work/unpacked"
           tar --zstd -xf "$work"/dist/*.tar.zst -C "$work/unpacked"

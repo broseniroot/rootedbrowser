@@ -512,13 +512,21 @@ int main(int argc, char** argv) {
       std::cerr << "Invalid or unsupported browser profile; existing file left unchanged\n";
       return 5;
     }
+    // A missing sidecar is an ordinary upgrade. An unreadable or newer one
+    // must not disable the user's bookmarks or allow an implicit overwrite.
+    std::string appearance;
+    if (!store->ReadAppearance(appearance, error) ||
+        !app->browse_session->LoadAppearance(appearance)) {
+      std::cerr << "Saved appearance unavailable; using session-only colours, file left unchanged\n";
+    }
     if (locale != app->browse_session->locale()) {
       locale = app->browse_session->locale();
       if (!rooted::linux_pilot::PrepareBrowseFiles(raw_files, locale)) return 4;
       app->browse_files = std::move(raw_files);
     }
     raw_files.clear();
-    std::cerr << "Local profile enabled: settings, history and bookmarks only\n";
+    std::cerr << "Local profile enabled: settings, history and bookmarks"
+              << (app->browse_session->local_appearance() ? ", theme and accent" : "") << '\n';
   }
   // Never give CEF the store path, even in explicit local profile mode.
   char profile[] = "/tmp/rooted-linux-pilot-XXXXXX";
@@ -545,14 +553,22 @@ int main(int argc, char** argv) {
     code = !opened || (smoke && !passed) ? 1 : 0;
     // The CEF JSON APIs are only used while CEF is still available. Commit
     // after orderly shutdown, and never overwrite state on an init/UI error.
-    std::optional<std::string> snapshot;
+    std::optional<std::string> snapshot, colours;
+    const bool save_colours = store && !code && app->browse_session->appearance_changed();
     if (store && !code) snapshot = app->browse_session->EncodeProfile();
+    if (save_colours) colours = app->browse_session->EncodeAppearance();
     CefShutdown();
     if (store && !code) {
       std::string reason = "could not encode bounded profile";
       if (!snapshot || !store->Write(*snapshot, reason)) {
         std::cerr << "Cannot save local browser profile: " << reason << '\n';
         code = 5;
+      } else if (save_colours) {
+        reason = "could not encode the theme and accent";
+        if (!colours || !store->WriteAppearance(*colours, reason)) {
+          std::cerr << "Local profile saved, but cannot save appearance: " << reason << '\n';
+          code = 5;
+        }
       }
     }
   } else {

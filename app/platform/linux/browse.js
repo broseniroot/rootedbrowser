@@ -75,14 +75,28 @@
     const design = window.RootedDesign;
     const theme = byId("baseTheme"), accent = byId("baseAccent");
     const note = byId("designNote"), status = byId("designStatus");
+    let saveLocally = false, unavailable = false;
     const annotate = () => {
-      note.textContent = designPage
-        ? tr("This session only. Websites keep their own appearance.",
-             "Только для этого сеанса. Оформление сайтов не меняется.")
-        : tr("Appearance lasts for this session.", "Оформление действует до конца сеанса.");
+      const duration = saveLocally
+        ? tr("Saved locally on normal exit.", "Сохраняется на диске при штатном выходе.")
+        : unavailable
+          ? tr("Saved appearance unavailable. This session only.",
+               "Сохранённое оформление недоступно. Только для этого сеанса.")
+          : tr("This session only.", "Только для этого сеанса.");
+      note.textContent = duration + (designPage
+        ? tr(" Websites keep their own appearance.", " Оформление сайтов не меняется.") : "");
     };
     annotate();
     addEventListener("rooted-locale", annotate);
+    // OnLoadEnd synchronizes both newly opened and already active pages.
+    // Never infer appearance storage from the main profile alone.
+    addEventListener("rooted-native", ({detail}) => {
+      if (detail?.type !== "settingsChanged") return;
+      const normal = detail.localProfile === true && detail.privateWindow === false;
+      saveLocally = normal && detail.localAppearance === true;
+      unavailable = normal && detail.localAppearance === false;
+      annotate();
+    });
     function reflect() {
       if (!designPage) return;
       const current = design.get().appearance;

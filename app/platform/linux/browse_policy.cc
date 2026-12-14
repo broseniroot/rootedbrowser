@@ -44,16 +44,23 @@ bool ValidSetting(Dict d, bool search_only) {
   return key == "showBar" && (value == "0" || value == "1");
 }
 
+bool ValidTheme(const std::string& value) {
+  return value == "dark" || value == "light" || value == "system";
+}
+
+bool ValidAccent(const std::string& value) {
+  return value == "mint" || value == "ice" || value == "sand" || value == "lilac";
+}
+
 // A change sets one field, never a stale renderer copy of both fields.
 // Reset is a single operation. No arbitrary Design API object crosses IPC.
 bool ValidAppearance(Dict d) {
   if (!d || d->GetSize() != 3 || d->GetType("k") != VTYPE_STRING ||
       d->GetType("v") != VTYPE_STRING) return false;
   const auto key = d->GetString("k");
-  const auto value = d->GetString("v");
-  if (key == "theme") return value == "dark" || value == "light" || value == "system";
-  if (key == "accent")
-    return value == "mint" || value == "ice" || value == "sand" || value == "lilac";
+  const auto value = d->GetString("v").ToString();
+  if (key == "theme") return ValidTheme(value);
+  if (key == "accent") return ValidAccent(value);
   return key == "reset" && value == "default";
 }
 
@@ -748,6 +755,42 @@ std::optional<std::string> BrowseSession::EncodeProfile() const {
   return json;
 }
 
+bool BrowseSession::LoadAppearance(const std::string& json) {
+  if (!local_profile_ || private_window_ || local_appearance() || design_revision_ != 1 ||
+      json.size() > ProfileStore::kMaxAppearanceBytes) return false;
+  // ProfileStore uses an empty string only for an absent sidecar.
+  if (!json.empty()) {
+    CefString input(json);
+    if (input.ToString() != json || json.find('\0') != std::string::npos) return false;
+    const auto parsed = CefParseJSON(input, JSON_PARSER_RFC);
+    if (!parsed || parsed->GetType() != VTYPE_DICTIONARY) return false;
+    const auto d = parsed->GetDictionary();
+    if (d->GetSize() != 3 || Members(json, true) != 3 ||
+        d->GetType("schema") != VTYPE_INT || d->GetInt("schema") != 1 ||
+        d->GetType("theme") != VTYPE_STRING || d->GetType("accent") != VTYPE_STRING)
+      return false;
+    const auto theme = d->GetString("theme").ToString();
+    const auto accent = d->GetString("accent").ToString();
+    if (!ValidTheme(theme) || !ValidAccent(accent)) return false;
+    theme_ = theme;
+    accent_ = accent;
+  }
+  initial_theme_ = theme_;
+  initial_accent_ = accent_;
+  return true;
+}
+
+std::optional<std::string> BrowseSession::EncodeAppearance() const {
+  if (!appearance_changed() || !ValidTheme(theme_) || !ValidAccent(accent_)) return std::nullopt;
+  auto data = CefDictionaryValue::Create();
+  data->SetInt("schema", 1);
+  data->SetString("theme", theme_);
+  data->SetString("accent", accent_);
+  auto json = Json(data);
+  if (json.empty() || json.size() > ProfileStore::kMaxAppearanceBytes) return std::nullopt;
+  return json;
+}
+
 void BrowseSession::Visit(const std::string& url, const std::string& title, std::int64_t now) {
   const auto target = HttpURL(url);
   if (!target || now <= 0 || now > kLastTimestamp) return;
@@ -825,6 +868,7 @@ std::string BrowseSession::Settings(bool event) const {
   out->SetString("search", engine_);
   out->SetString("showBar", show_bar_ ? "1" : "0");
   out->SetBool("localProfile", local_profile_);
+  out->SetBool("localAppearance", local_appearance());
   out->SetBool("privateWindow", private_window_);
   return Json(out);
 }

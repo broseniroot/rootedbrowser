@@ -150,12 +150,95 @@ bool Run(const fs::path& temp) {
   CHECK(Contents(other) == next && Contents(fallback) == first);
   return true;
 }
+
+bool Appearance(const fs::path& temp) {
+  const auto root = temp / "appearance state";
+  const auto dir = root / "rooted-linux-pilot/profile-v1";
+  const auto main = dir / "state.json";
+  const auto style = dir / "appearance-v1.json";
+  const auto other = temp / "outside-sidecar";
+  const std::string profile = R"({"schema":1,"locale":"ru-RU","search":"bing","showBar":true,)"
+                              R"("bookmarks":[{"u":"https://test.invalid/","t":"Тест"}],"history":[]})";
+  const std::string first = R"({"schema":1,"theme":"light","accent":"lilac"})";
+  const std::string second = R"({"schema":1,"theme":"system","accent":"sand"})";
+  std::string json = "stale", error;
+  CHECK(setenv("XDG_STATE_HOME", root.c_str(), 1) == 0);
+  auto store = ProfileStore::Open(error);
+  CHECK(store && !ProfileStore::Open(error));
+  CHECK(!store->ReadAppearance(json, error) && json.empty() && !error.empty());
+  CHECK(!store->WriteAppearance(first, error));
+  CHECK(store->Read(json, error) && json.empty());
+  CHECK(store->ReadAppearance(json, error) && json.empty() && error.empty());
+  CHECK(!store->WriteAppearance(first, error) && !fs::exists(style));
+  CHECK(store->Write(profile, error) && !fs::exists(style));
+
+  struct stat before {};
+  CHECK(lstat(main.c_str(), &before) == 0);
+  const auto primary_intact = [&] {
+    struct stat after {};
+    return lstat(main.c_str(), &after) == 0 && after.st_ino == before.st_ino &&
+           after.st_mode == before.st_mode && after.st_ctim.tv_sec == before.st_ctim.tv_sec &&
+           after.st_ctim.tv_nsec == before.st_ctim.tv_nsec && Contents(main) == profile;
+  };
+  CHECK(store->WriteAppearance(first, error) && Mode(style, 0600) && Contents(style) == first);
+  CHECK(store->ReadAppearance(json, error) && json == first);
+  const int old = open(style.c_str(), O_RDONLY | O_CLOEXEC);
+  CHECK(old >= 0 && store->WriteAppearance(second, error));
+  char held[256] = {};
+  CHECK(read(old, held, sizeof(held)) == static_cast<ssize_t>(first.size()));
+  CHECK(close(old) == 0 && held == first && Contents(style) == second);
+  CHECK(!store->WriteAppearance("", error));
+  CHECK(!store->WriteAppearance(std::string("X\0Y", 3), error));
+  const std::string limit(ProfileStore::kMaxAppearanceBytes, 'A');
+  CHECK(limit.size() == 1024 && !store->WriteAppearance(limit + "Z", error));
+  CHECK(Contents(style) == second && primary_intact());
+  CHECK(store->WriteAppearance(limit, error) && Contents(style) == limit);
+  store.reset();
+  store = ProfileStore::Open(error);
+  CHECK(store && store->Read(json, error) && json == profile);
+  CHECK(!store->WriteAppearance(second, error));  // Reading one file cannot authorize the other.
+  CHECK(store->ReadAppearance(json, error) && json == limit);
+  CHECK(store->Read(json, error) && !store->WriteAppearance(second, error));
+  CHECK(store->ReadAppearance(json, error) && store->WriteAppearance(second, error));
+  CHECK(Place(style, first) && !store->WriteAppearance(second, error));
+  CHECK(Contents(style) == first);
+  CHECK(store->ReadAppearance(json, error) && unlink(style.c_str()) == 0);
+  CHECK(!store->WriteAppearance(second, error));
+  CHECK(store->ReadAppearance(json, error) && json.empty());
+  CHECK(Place(style, second) && !store->WriteAppearance(first, error));
+
+  const auto rejects = [&] {
+    json = "stale";
+    return !store->ReadAppearance(json, error) && json.empty() && !error.empty() &&
+           !store->WriteAppearance(first, error);
+  };
+  CHECK(chmod(style.c_str(), 0644) == 0 && rejects() && Contents(style) == second);
+  CHECK(chmod(style.c_str(), 0600) == 0);
+  CHECK(link(style.c_str(), other.c_str()) == 0 && rejects());
+  CHECK(unlink(style.c_str()) == 0 && symlink(other.c_str(), style.c_str()) == 0);
+  CHECK(rejects() && Contents(other) == second);
+  CHECK(unlink(style.c_str()) == 0 && mkfifo(style.c_str(), 0600) == 0 && rejects());
+  CHECK(unlink(style.c_str()) == 0 && mkdir(style.c_str(), 0700) == 0 && rejects());
+  CHECK(rmdir(style.c_str()) == 0);
+  CHECK(Place(style, "") && rejects());
+  CHECK(Place(style, std::string("a\0b", 3)) && rejects());
+  CHECK(Place(style, limit + "Z") && rejects() && primary_intact());
+  // Failure on the optional sidecar must not revoke or rewrite valid v1 data.
+  CHECK(store->Write(profile, error) && Contents(style) == limit + "Z");
+  CHECK(Place(style, first) && store->ReadAppearance(json, error) && json == first);
+  CHECK(unlink(main.c_str()) == 0 && !store->WriteAppearance(second, error));
+  CHECK(store->Read(json, error) && json.empty() && rejects());  // Orphan.
+  CHECK(store->Write(profile, error) && !store->WriteAppearance(second, error));
+  CHECK(Contents(style) == first && Contents(main) == profile && Contents(other) == second);
+  CHECK(std::distance(fs::directory_iterator(dir), fs::directory_iterator()) == 2);
+  return true;
+}
 }  // namespace
 
 int main() {
   char temp[] = "/tmp/rooted-profile-test-XXXXXX";
   if (!mkdtemp(temp)) return 1;
-  const bool ok = Run(temp);
+  const bool ok = Run(temp) && Appearance(temp);
   std::error_code error;
   fs::remove_all(temp, error);
   if (!ok || error) return 1;

@@ -105,6 +105,14 @@ class BrowseSession {
   // Invalid input never modifies live state. A command-line locale takes priority.
   bool LoadProfile(const std::string& json, bool keep_locale);
   std::optional<std::string> EncodeProfile() const;
+  // Independently validated sidecar. The main v1 profile stays readable by
+  // older builds. Only a changed, previously validated session can encode it.
+  bool LoadAppearance(const std::string& json);
+  bool local_appearance() const { return local_profile_ && !private_window_ && !initial_theme_.empty(); }
+  bool appearance_changed() const {
+    return local_appearance() && (theme_ != initial_theme_ || accent_ != initial_accent_);
+  }
+  std::optional<std::string> EncodeAppearance() const;
   void Visit(const std::string& url, const std::string& title, std::int64_t now);
   bool Starred(const std::string& url) const;
   std::string Settings(bool event = false) const;
@@ -116,7 +124,7 @@ class BrowseSession {
 
  private:
   Dict Design() const;
-  // Session-only, including when the optional v1 disk profile is present.
+  std::string initial_theme_, initial_accent_;
   std::string theme_ = "dark";
   std::string accent_ = "mint";
   int design_revision_ = 1;

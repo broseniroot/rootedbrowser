@@ -4,7 +4,11 @@
 #include "browse_downloads.h"
 #include "browse_tab_menu.h"
 
+#include <sys/inotify.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <cerrno>
 #include <array>
 #include <cstdlib>
 #include <filesystem>
@@ -482,7 +486,7 @@ void Settings() {
   Ask(normal, S::Settings, search, true);
   Ask(normal, S::Settings, bar, true);
   const auto update = Parse(normal.Settings(true));
-  REQUIRE(update->GetSize() == 7 && update->GetString("type") == "settingsChanged");
+  REQUIRE(update->GetSize() == 8 && update->GetString("type") == "settingsChanged");
   REQUIRE(update->GetString("locale") == "ru-RU" && update->GetString("search") == "brave");
   REQUIRE(update->GetString("showBar") == "0" && update->GetBool("localProfile"));
   REQUIRE(!update->GetBool("privateWindow") && !update->HasKey("history") && !update->HasKey("bookmarks"));
@@ -586,6 +590,172 @@ void Session(const std::string& lang) {
 std::string ProfileJson(const std::string& history, const std::string& bookmarks = "") {
   return R"({"schema":1,"locale":"ru-RU","search":"brave","showBar":false,"history":[)" +
       history + R"(],"bookmarks":[)" + bookmarks + "]}";
+}
+
+void AppearanceFormat() {
+  const std::string normal = ProfileJson(R"({"u":"https://site.test/s","t":"Saved","at":42,"n":3})",
+                                         R"({"u":"https://site.test/b","t":"Starred"})");
+  const std::string good = R"({"schema":1,"theme":"system","accent":"ice"})";
+  const auto reset = R"({"cmd":"appearanceSet","k":"reset","v":"default"})";
+  const auto light = R"({"cmd":"appearanceSet","k":"theme","v":"light"})";
+  BrowseSession temporary("en-US");
+  REQUIRE(!temporary.LoadAppearance(good) && !temporary.LoadAppearance(""));
+  Ask(temporary, S::Design, light, true);
+  REQUIRE(!temporary.local_appearance() && !temporary.EncodeAppearance());
+  for (auto page : {S::Web, S::Chrome, S::NewTab, S::History, S::Bookmarks, S::Suggestions,
+                    S::Downloads, S::DownloadCard, S::MainMenu, S::Settings, S::Design}) {
+    REQUIRE(!BrowseCommand(page, R"({"cmd":"loadAppearance"})"));
+    REQUIRE(!BrowseCommand(page, R"({"cmd":"writeAppearance"})"));
+    REQUIRE(!BrowseCommand(page, R"({"cmd":"setSetting","k":"localAppearance","v":"1"})"));
+    REQUIRE(!BrowseCommand(page, R"({"cmd":"appearanceSet","k":"file","v":"appearance-v1.json"})"));
+  }
+  BrowseSession baseline("en-US");
+  REQUIRE(baseline.LoadProfile(normal, false));
+  const auto original = baseline.EncodeProfile();
+  REQUIRE(original && !baseline.local_appearance());
+  REQUIRE(baseline.LoadAppearance("") && baseline.local_appearance());
+  REQUIRE(!baseline.LoadAppearance(good) && !baseline.EncodeAppearance());
+  REQUIRE(Ask(baseline, S::NewTab, R"({"cmd":"settingsData"})")->GetBool("localAppearance"));
+  REQUIRE(Parse(baseline.Settings(true))->GetBool("localAppearance"));
+  Ask(baseline, S::NewTab, reset);
+  REQUIRE(!baseline.appearance_changed());
+  Ask(baseline, S::Design, light, true);
+  REQUIRE(baseline.appearance_changed() && baseline.EncodeAppearance());
+  Ask(baseline, S::NewTab, reset, true);
+  REQUIRE(!baseline.appearance_changed() && !baseline.EncodeAppearance());  // reverted
+  for (const std::string theme : {"dark", "light", "system"}) {
+    for (const std::string accent : {"mint", "ice", "sand", "lilac"}) {
+      BrowseSession loaded("en-US");
+      REQUIRE(loaded.LoadProfile(normal, false));
+      const auto raw = R"({"theme":")" + theme + R"(","accent":")" + accent + R"(","schema":1})";
+      REQUIRE(loaded.LoadAppearance(raw));
+      REQUIRE(loaded.local_appearance() && !loaded.appearance_changed() && !loaded.EncodeAppearance());
+      REQUIRE(loaded.theme() == theme && loaded.accent() == accent && loaded.EncodeProfile() == original);
+      const auto boot = Ask(loaded, S::Chrome, R"({"cmd":"designGet"})");
+      REQUIRE(boot->GetInt("revision") == 1 && boot->GetDictionary("appearance")->GetString("theme") == theme);
+      const auto isolated = loaded.NewPrivateSession();
+      REQUIRE(isolated->theme() == "dark" && isolated->accent() == "mint");
+      REQUIRE(!isolated->LoadAppearance(raw) && !isolated->local_appearance());
+      REQUIRE(!Parse(isolated->Settings(true))->GetBool("localAppearance"));
+      Ask(*isolated, S::Design, light, true);
+      REQUIRE(!isolated->EncodeAppearance() && !loaded.appearance_changed());
+      Ask(loaded, S::Design, theme == "light" ? R"({"cmd":"appearanceSet","k":"theme","v":"dark"})" :
+                                               light, true);
+      const auto encoded = loaded.EncodeAppearance();
+      REQUIRE(encoded && encoded->size() < ProfileStore::kMaxAppearanceBytes);
+      const auto data = Parse(*encoded);
+      REQUIRE(data->GetSize() == 3 && data->GetInt("schema") == 1);
+      REQUIRE(data->GetString("theme") == loaded.theme() && data->GetString("accent") == accent);
+      REQUIRE(!loaded.LoadAppearance(raw) && loaded.EncodeProfile() == original);
+      BrowseSession second("en-US");
+      REQUIRE(second.LoadProfile(*original, false) && second.LoadAppearance(*encoded));
+      REQUIRE(second.theme() == loaded.theme() && second.accent() == accent && !second.EncodeAppearance());
+    }
+  }
+  auto refuse = [&](const std::string& input) {
+    BrowseSession bad("en-US");
+    REQUIRE(bad.LoadProfile(normal, false) && !bad.LoadAppearance(input));
+    REQUIRE(!bad.local_appearance() && !bad.appearance_changed());
+    REQUIRE(bad.theme() == "dark" && bad.accent() == "mint");
+    Ask(bad, S::NewTab, light, true);
+    REQUIRE(!bad.LoadAppearance(good));  // cannot change policy after a selection
+    REQUIRE(!bad.EncodeAppearance() && bad.EncodeProfile() == original);
+  };
+  for (auto input : {" ", "{}", "false", "null", "[]", "{\"schema\":1}",
+        R"({"schema":1,"theme":"dark"})",
+        R"({"schema":1.0,"theme":"light","accent":"mint"})",
+        R"({"schema":2,"theme":"light","accent":"mint"})",
+        R"({"schema":"1","theme":"light","accent":"mint"})",
+        R"({"schema":1,"theme":"light","accent":"mint","css":""})",
+        R"({"schema":1,"theme":"light","accent":"mint","theme":"dark"})",
+        R"({"schema":1,"schema":1,"theme":"dark","accent":"mint"})",
+        R"({"schema":1,"theme":"dark","accent":"ice","\u0061ccent":"ice"})",
+        R"({"schema":1,"theme":"dark","accent":["ice"]})",
+        R"({"schema":1,"theme":"custom","accent":"mint"})",
+        R"({"schema":1,"theme":"light","accent":"#00ff00"})",
+        R"({"schema":1,"theme":"light","accent":"mint\u0000"})"})
+    refuse(input);
+  refuse(normal);
+  refuse(good + '\0');
+  refuse(good + std::string(ProfileStore::kMaxAppearanceBytes, ' '));
+  refuse(good + std::string(1, static_cast<char>(0xff)));
+}
+
+void AppearanceRoundTrip() {
+  namespace fs = std::filesystem;
+  char base[] = "/tmp/rooted-test-colours-XXXXXX";
+  REQUIRE(mkdtemp(base));
+  const fs::path path = fs::path(base) / "state";
+  REQUIRE(setenv("HOME", base, 1) == 0 && setenv("XDG_STATE_HOME", path.c_str(), 1) == 0);
+  const auto file = path / "rooted-linux-pilot/profile-v1/appearance-v1.json";
+  std::string error, raw, colours, original, canonical;
+  {
+    auto store = ProfileStore::Open(error);
+    REQUIRE(store && store->Read(raw, error) && raw.empty());
+    BrowseSession first("en-US");
+    REQUIRE(first.LoadProfile(raw, false));
+    REQUIRE(store->ReadAppearance(colours, error) && colours.empty() && first.LoadAppearance(colours));
+    first.Visit("https://site.test/history", "Test history", 101);
+    Ask(first, S::Chrome, R"({"cmd":"bookmarkToggle","url":"https://site.test/star","title":"Test"})", true);
+    original = *first.EncodeProfile();
+    REQUIRE(!first.EncodeAppearance() && store->Write(original, error) && !fs::exists(file));
+  }
+  {
+    auto store = ProfileStore::Open(error);
+    REQUIRE(store && store->Read(raw, error) && raw == original);
+    BrowseSession upgraded("ru-RU");
+    REQUIRE(upgraded.LoadProfile(raw, false));
+    REQUIRE(store->ReadAppearance(colours, error) && colours.empty() && upgraded.LoadAppearance(colours));
+    Ask(upgraded, S::Design, R"({"cmd":"appearanceSet","k":"theme","v":"system"})", true);
+    Ask(upgraded, S::NewTab, R"({"cmd":"appearanceSet","k":"accent","v":"lilac"})", true);
+    REQUIRE(upgraded.EncodeProfile() == original && upgraded.EncodeAppearance());
+    canonical = *upgraded.EncodeAppearance();
+    REQUIRE(!fs::exists(file));
+    REQUIRE(store->Write(original, error) && store->WriteAppearance(canonical, error));
+  }
+  {
+    auto store = ProfileStore::Open(error);
+    REQUIRE(store && store->Read(raw, error) && raw == original);
+    BrowseSession reopened("ru-RU");
+    REQUIRE(reopened.LoadProfile(raw, false) && store->ReadAppearance(colours, error));
+    REQUIRE(colours == canonical && reopened.LoadAppearance(colours));
+    REQUIRE(reopened.theme() == "system" && reopened.accent() == "lilac");
+    // Watch only our disposable file, after the ordinary session has loaded it.
+    const int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    const int watch = fd < 0 ? -1 : inotify_add_watch(fd, file.c_str(), IN_OPEN | IN_ACCESS | IN_MODIFY);
+    {
+      auto separate = reopened.NewPrivateSession();
+      REQUIRE(separate->theme() == "dark" && separate->accent() == "mint");
+      Ask(*separate, S::Design, R"({"cmd":"appearanceSet","k":"theme","v":"light"})", true);
+      REQUIRE(!separate->EncodeAppearance() && !separate->EncodeProfile());
+    }
+    REQUIRE(!reopened.appearance_changed() && !reopened.EncodeAppearance());
+    REQUIRE(reopened.EncodeProfile() == original && store->Write(original, error));
+    if (watch >= 0) {
+      char events[1024];
+      REQUIRE(read(fd, events, sizeof(events)) == -1 && errno == EAGAIN);
+      std::cout << "PASS private window did not open or modify the test colour file\n";
+    } else {
+      std::cout << "SKIP inotify observation unavailable\n";
+    }
+    if (fd >= 0) close(fd);
+    REQUIRE(store->WriteAppearance(R"({"schema":2})", error));  // a newer application
+  }
+  {
+    auto store = ProfileStore::Open(error);
+    REQUIRE(store && store->Read(raw, error) && raw == original);
+    BrowseSession fallback("en-US");
+    REQUIRE(fallback.LoadProfile(raw, false) && store->ReadAppearance(colours, error));
+    REQUIRE(!fallback.LoadAppearance(colours));
+    Ask(fallback, S::Design, R"({"cmd":"appearanceSet","k":"theme","v":"light"})", true);
+    REQUIRE(!fallback.EncodeAppearance() && fallback.EncodeProfile() == original);
+    fallback.ToggleBar();
+    REQUIRE(store->Write(*fallback.EncodeProfile(), error));
+    REQUIRE(store->ReadAppearance(colours, error) && colours == R"({"schema":2})");
+  }
+  std::error_code ec;
+  fs::remove_all(base, ec);
+  REQUIRE(!ec);
 }
 
 void ProfileFormat() {
@@ -1193,6 +1363,8 @@ int main(int argc, char** argv) {
   Session("ru-RU");
   ProfileFormat();
   ProfileRoundTrip();
+  AppearanceFormat();
+  AppearanceRoundTrip();
   PrivateWindows("en-US");
   PrivateWindows("ru-RU");
   WindowOrder();

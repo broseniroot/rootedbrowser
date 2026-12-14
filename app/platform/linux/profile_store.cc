@@ -13,7 +13,6 @@
 
 namespace rooted::linux_pilot {
 namespace {
-constexpr char kState[] = "state.json";
 constexpr int kDirectory = O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW;
 
 class Fd {
@@ -76,14 +75,14 @@ bool StatePath(std::vector<std::string>& parts) {
   return true;
 }
 
-bool SafeFile(const struct stat& st) {
+bool SafeFile(const struct stat& st, size_t limit) {
   return S_ISREG(st.st_mode) && st.st_uid == geteuid() &&
          (st.st_mode & 07777) == 0600 && st.st_nlink == 1 && st.st_size > 0 &&
-         st.st_size <= static_cast<off_t>(ProfileStore::kMaxBytes);
+         st.st_size <= static_cast<off_t>(limit);
 }
 
-bool SameFile(const struct stat& a, const struct stat& b) {
-  return SafeFile(b) && a.st_dev == b.st_dev && a.st_ino == b.st_ino &&
+bool SameFile(const struct stat& a, const struct stat& b, size_t limit) {
+  return SafeFile(b, limit) && a.st_dev == b.st_dev && a.st_ino == b.st_ino &&
          a.st_size == b.st_size && a.st_mtim.tv_sec == b.st_mtim.tv_sec &&
          a.st_mtim.tv_nsec == b.st_mtim.tv_nsec &&
          a.st_ctim.tv_sec == b.st_ctim.tv_sec && a.st_ctim.tv_nsec == b.st_ctim.tv_nsec;
@@ -105,7 +104,7 @@ std::string TemporaryName() {
   return name;
 }
 
-bool SaveFile(int fd, const std::string& data) {
+bool SaveFile(int fd, const std::string& data, size_t limit) {
   for (size_t done = 0; done < data.size();) {
     const auto n = write(fd, data.data() + done, data.size() - done);
     if (n < 0 && errno == EINTR) continue;
@@ -113,7 +112,7 @@ bool SaveFile(int fd, const std::string& data) {
     done += static_cast<size_t>(n);
   }
   struct stat st {};
-  return fstat(fd, &st) == 0 && SafeFile(st) &&
+  return fstat(fd, &st) == 0 && SafeFile(st, limit) &&
          st.st_size == static_cast<off_t>(data.size()) && fsync(fd) == 0;
 }
 }  // namespace
@@ -154,31 +153,57 @@ std::unique_ptr<ProfileStore> ProfileStore::Open(std::string& error) {
 
 ProfileStore::~ProfileStore() { close(directory_); }
 
-bool ProfileStore::Unchanged() const {
-  if (!SafeDirectory(directory_, true)) return false;
-  struct stat now {};
-  if (fstatat(directory_, kState, &now, AT_SYMLINK_NOFOLLOW) != 0)
-    return !existed_ && errno == ENOENT;
-  return existed_ && SameFile(observed_, now);
+bool ProfileStore::Read(std::string& json, std::string& error) {
+  appearance_.ready = false;
+  return ReadSlot(state_, json, error);
 }
 
-bool ProfileStore::Read(std::string& json, std::string& error) {
+bool ProfileStore::Write(const std::string& json, std::string& error) {
+  return WriteSlot(state_, json, error);
+}
+
+bool ProfileStore::ReadAppearance(std::string& json, std::string& error) {
+  json.clear();
+  appearance_.ready = false;
+  if (!state_.ready || !Unchanged(state_))
+    return Fail(error, "Read a stable local profile before loading appearance.");
+  return ReadSlot(appearance_, json, error);
+}
+
+bool ProfileStore::WriteAppearance(const std::string& json, std::string& error) {
+  if (!state_.ready || !state_.existed || !Unchanged(state_))
+    return Fail(error, "Save a stable local profile before saving appearance.");
+  return WriteSlot(appearance_, json, error);
+}
+
+bool ProfileStore::Unchanged(const Slot& slot) const {
+  if (!SafeDirectory(directory_, true)) return false;
+  struct stat now {};
+  if (fstatat(directory_, slot.name, &now, AT_SYMLINK_NOFOLLOW) != 0)
+    return !slot.existed && errno == ENOENT;
+  return slot.existed && SameFile(slot.observed, now, slot.limit);
+}
+
+bool ProfileStore::ReadSlot(Slot& slot, std::string& json, std::string& error) {
   json.clear();
   error.clear();
-  ready_ = false;
+  slot.ready = false;
   if (!SafeDirectory(directory_, true))
     return Fail(error, "Local profile directory is no longer private.");
-  existed_ = fstatat(directory_, kState, &observed_, AT_SYMLINK_NOFOLLOW) == 0;
-  if (!existed_) {
+  slot.existed = fstatat(directory_, slot.name, &slot.observed, AT_SYMLINK_NOFOLLOW) == 0;
+  if (!slot.existed) {
     if (errno != ENOENT) return Fail(error, "Cannot inspect local profile.");
-    ready_ = true;
+    slot.ready = true;
     return true;
   }
-  if (!SafeFile(observed_))
+  // Do not reuse a leftover color file after an explicit profile reset.
+  if (&slot == &appearance_ && !state_.existed)
+    return Fail(error, "Appearance has no matching local profile. Existing data kept.");
+  if (!SafeFile(slot.observed, slot.limit))
     return Fail(error, "Invalid local profile file, access mode or size.");
-  Fd file(openat(directory_, kState, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
+  Fd file(openat(directory_, slot.name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
   struct stat st {};
-  if (fstat(file.Get(), &st) != 0 || !SameFile(observed_, st))
+  if (fstat(file.Get(), &st) != 0 || !SameFile(slot.observed, st, slot.limit))
     return Fail(error, "Cannot open a stable local profile.");
   std::string data(static_cast<size_t>(st.st_size), '\0');
   for (size_t done = 0; done < data.size();) {
@@ -187,40 +212,41 @@ bool ProfileStore::Read(std::string& json, std::string& error) {
     if (n <= 0) return Fail(error, "Cannot read complete local profile.");
     done += static_cast<size_t>(n);
   }
-  if (data.find('\0') != std::string::npos || !Unchanged())
+  if (data.find('\0') != std::string::npos || !Unchanged(slot))
     return Fail(error, "Local profile is malformed or changed while reading.");
   json.swap(data);
-  ready_ = true;
+  slot.ready = true;
   return true;
 }
 
-bool ProfileStore::Write(const std::string& json, std::string& error) {
+bool ProfileStore::WriteSlot(Slot& slot, const std::string& json, std::string& error) {
   error.clear();
-  if (!ready_ || json.empty() || json.size() > kMaxBytes ||
+  if (!slot.ready || json.empty() || json.size() > slot.limit ||
       json.find('\0') != std::string::npos)
     return Fail(error, "Refusing to save invalid or unread local profile.");
-  if (!Unchanged()) return Fail(error, "Local profile changed. Existing data kept.");
+  if (!Unchanged(slot)) return Fail(error, "Local profile changed. Existing data kept.");
   const auto name = TemporaryName();
   if (name.empty()) return Fail(error, "Cannot allocate a local profile file name.");
   Fd file(openat(directory_, name.c_str(), O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC |
                  O_WRONLY, 0600));
   if (file.Get() < 0) return Fail(error, "Could not create a private local profile file.");
-  const bool saved = SaveFile(file.Get(), json);
+  const bool saved = SaveFile(file.Get(), json, slot.limit);
   const bool closed = close(file.Release()) == 0;
   // Commit only complete, private bytes. Never overwrite an intervening first save.
-  if (!saved || !closed || !Unchanged() ||
-      renameat2(directory_, name.c_str(), directory_, kState,
-                existed_ ? 0 : RENAME_NOREPLACE) != 0) {
+  if (!saved || !closed || !Unchanged(slot) ||
+      (&slot == &appearance_ && !Unchanged(state_)) ||
+      renameat2(directory_, name.c_str(), directory_, slot.name,
+                slot.existed ? 0 : RENAME_NOREPLACE) != 0) {
     unlinkat(directory_, name.c_str(), 0);
     return Fail(error, "Cannot save local profile. Existing data kept.");
   }
-  existed_ = true;
-  ready_ = false;
+  slot.existed = true;
+  slot.ready = false;
   if (fsync(directory_) != 0 ||
-      fstatat(directory_, kState, &observed_, AT_SYMLINK_NOFOLLOW) != 0 ||
-      !SafeFile(observed_))
+      fstatat(directory_, slot.name, &slot.observed, AT_SYMLINK_NOFOLLOW) != 0 ||
+      !SafeFile(slot.observed, slot.limit))
     return Fail(error, "Local profile replaced, but durable storage is not confirmed.");
-  ready_ = true;
+  slot.ready = true;
   return true;
 }
 }  // namespace rooted::linux_pilot

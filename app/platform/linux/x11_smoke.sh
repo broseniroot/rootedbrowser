@@ -40,3 +40,8 @@ timeout --kill-after=5s 170s "${x11[@]}" python3 -B "$here/test_browse_desktop.p
 echo "Native X11 appearance: theme and accent in the test window"
 timeout --kill-after=5s 170s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
     "$pilot" --locale=en-US --design
+# Fresh dedicated XDG state: save, reopen, isolate private color changes,
+# then preserve a malformed color file without blocking the primary profile.
+echo "Native X11 appearance: explicit local profile and backward-safe colors"
+timeout --kill-after=5s 210s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
+    "$pilot" --locale=en-US --local-profile --design-profile

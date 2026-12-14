@@ -27,6 +27,7 @@ def exercise(current, previous, home):
     data = home / ".local/share"
     state = home / ".local/state"
     saved = state / NAME / "profile-v1/state.json"
+    colors = saved.with_name("appearance-v1.json")
     cli = home / ".local/bin" / NAME
     menu = data / "applications" / DESKTOP
     managed = data / NAME / "current"
@@ -72,23 +73,33 @@ def exercise(current, previous, home):
     manage("install", previous)
     active(previous)
     older = managed.resolve()
-    require(not saved.exists(), "Installer touched profile on first use")
+    require(not saved.exists() and not colors.exists(), "Installer touched profile on first use")
     for directory in [state, state / NAME, saved.parent]:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     fake = {"schema": 1, "locale": "ru-RU", "search": "bing", "showBar": False,
-            "bookmarks": [{"u": "https://example.test/one", "t": "Тест"}], "history": []}
+            "bookmarks": [{"u": "https://example.test/one", "t": "Тест"}],
+            "history": [{"u": "https://example.test/two", "t": "Два", "at": 1000, "n": 2}]}
     saved.write_text(json.dumps(fake, ensure_ascii=False), encoding="utf-8")
     saved.chmod(0o600)
 
-    def snapshot():
-        info = saved.lstat()
+    def record(file):
+        info = file.lstat()
         return (info.st_dev, info.st_ino, info.st_mode, info.st_mtime_ns,
-                info.st_ctime_ns, saved.read_bytes())
+                info.st_ctime_ns, file.read_bytes())
 
-    baseline = snapshot()
+    original = record(saved)
     manage("install")
     active(current)
-    require(snapshot() == baseline, "Profile changed on install")
+    require(record(saved) == original and not colors.exists(), "Installer changed v1 state")
+    # Model a deliberate normal-session color choice. Never ask the installer
+    # to create, read, migrate or remove these two private application files.
+    colors.write_text('{"schema":1,"theme":"light","accent":"lilac"}', encoding="utf-8")
+    colors.chmod(0o600)
+
+    def snapshot():
+        return record(saved), record(colors)
+
+    baseline = snapshot()
     require(b"--local-profile" in invoke(cli, "--help"), "Missing profile help")
     require(sum("--local-profile" in line for line in menu.read_text().splitlines()) == 1,
             "Missing or repeated profile action")
@@ -134,7 +145,7 @@ def exercise(current, previous, home):
     require((current / native).is_file() and (previous / native).is_file(),
             "Uninstall affected an unpacked source archive")
     print("PASS real install/upgrade/reinstall, reject damaged rollback, rollback/reactivate,"
-          " unlink, EN/RU CLI, preview, confirmed uninstall and unchanged synthetic XDG profile")
+          " unlink, EN/RU CLI, preview, confirmed uninstall and unchanged synthetic XDG profile + colors")
 
 
 def build_reference(source, cef, work):

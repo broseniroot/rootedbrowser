@@ -12,6 +12,10 @@ The file is not encrypted. URLs may include sensitive information. Its path is
 $XDG_STATE_HOME/rooted-linux-pilot/profile-v1/state.json (default under
 ~/.local/state). Updating, rolling back or removing shortcuts leaves it alone.
 If the file is busy or invalid, opening it fails rather than resetting it.
+Changing the theme or accent with --local-profile can also save a separate
+plain-text appearance-v1.json alongside state.json. Older builds ignore it.
+An unreadable color file is preserved; the primary profile still works and
+color changes last for that session only. Private windows use temporary colors.
 
 From this directory:
   python3 -I -B install.py verify       Check files and versions (Python 3.9+)
@@ -54,6 +58,11 @@ RU
 (по умолчанию в ~/.local/state). Файл не зашифрован. Адреса могут содержать
 личные данные. Обновление, откат и удаление ярлыков не затрагивают файл.
 Если он занят или повреждён, запуск прерывается без сброса данных.
+При смене темы или акцента с --local-profile рядом может появиться
+незашифрованный appearance-v1.json. Старые сборки его игнорируют.
+При ошибке чтения цветов этот файл не меняется. Основной профиль остаётся
+доступен, а выбор оформления действует только до выхода. В приватных окнах
+цвета всегда временные.
 
 Проверка: python3 -I -B install.py verify
 Диагностика (не проверяет отрисовку): ./usr/bin/rooted-linux-pilot --check-host

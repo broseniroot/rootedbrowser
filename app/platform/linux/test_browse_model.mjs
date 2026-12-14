@@ -494,7 +494,9 @@ async function designPage() {
   return {
     requests, elements,
     change(id, value) { elements[id].value = value; elements[id].dispatchEvent({type:"change"}); },
-    broadcast(design) { env.dispatchEvent({type:"rooted-native",detail:{type:"settingsChanged",design}}); },
+    broadcast(design, preferences = {}) {
+      env.dispatchEvent({type:"rooted-native",detail:{type:"settingsChanged",design,...preferences}});
+    },
     dark(value) { media.matches = value; media.dispatchEvent({type:"change"}); },
     expect(theme, accent, resolved = theme) {
       assert.equal(elements.baseTheme.value, theme);
@@ -512,7 +514,13 @@ async function designPage() {
   assert.deepEqual(a.requests.map(({message:m}) => [m.cmd,m.k,m.v]),
                    [["appearanceSet","theme","system"],["appearanceSet","accent","lilac"]]);
   const current = designData(3,"system","lilac");
-  a.broadcast(current); b.broadcast(current);
+  a.broadcast(current, {localProfile:true, localAppearance:true, privateWindow:false});
+  b.broadcast(current, {localProfile:true, localAppearance:false, privateWindow:false});
+  privatePage.broadcast(designData(1,"dark","mint"),
+                        {localProfile:false, localAppearance:false, privateWindow:true});
+  assert.match(a.elements.designNote.textContent, /Saved locally on normal exit/);
+  assert.match(b.elements.designNote.textContent, /unavailable.*session only/);
+  assert.match(privatePage.elements.designNote.textContent, /^This session only/);
   a.requests[1].resolve(current);
   a.requests[0].resolve(designData(2,"system","mint"));  // arrives late
   await tick();
