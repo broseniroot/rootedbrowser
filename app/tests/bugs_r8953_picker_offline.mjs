@@ -64,7 +64,11 @@ function makeEl(tag = 'div') {
 const docListeners = {};
 let matchReduced = false;
 
-globalThis.getComputedStyle = () => ({opacity: '1', transform: 'none'});
+globalThis.getComputedStyle = element => ({
+  opacity: '1', transform: 'none',
+  // CSSStyleDeclaration returns the empty string for absent custom properties.
+  getPropertyValue(name) { return element.style[name] ?? ''; },
+});
 globalThis.innerWidth = 1280;
 globalThis.innerHeight = 800;
 globalThis.matchMedia = () => ({matches: matchReduced});
@@ -156,6 +160,8 @@ test('Escape closes and returns focus to the chip', async () => {
 test('outside pointerdown closes, inside clicks do not', async () => {
   const {picker, modelButton} = makePicker();
   modelButton.onclick();
+  for (const fn of docListeners.pointerdown ?? []) fn({target: picker.popup});
+  assert.ok(picker.isOpen(picker.popup));
   const outside = makeEl('button');
   for (const fn of docListeners.pointerdown ?? []) fn({target: outside});
   assert.ok(!picker.isOpen(picker.popup));
@@ -184,4 +190,16 @@ test('reduced motion hides instantly without the open class lingering', async ()
   } finally {
     matchReduced = false;
   }
+});
+
+test('custom width, alignment and layout come from computed CSS', () => {
+  const {picker, modelButton} = makePicker();
+  Object.assign(picker.popup.style, {
+    '--picker-width': '120px', '--picker-align': ' center ', '--picker-layout': ' tree ',
+  });
+  modelButton.onclick();
+  assert.equal(picker.popup.style.width, '120px');
+  assert.equal(picker.popup.style.left, '40px');
+  assert.ok(picker.popup.classList.contains('picker-tree'));
+  picker.close();
 });
