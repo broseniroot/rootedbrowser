@@ -27,7 +27,8 @@ list(REMOVE_ITEM CEF_LINKER_FLAGS "-Wl,-rpath,.")
 add_subdirectory("${CEF_LIBCEF_DLL_WRAPPER_PATH}" libcef_dll_wrapper)
 ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
 
-add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc)
+add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc
+  tab_page.cc tab_window.cc tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(rooted-linux-pilot)
 set_target_properties(rooted-linux-pilot PROPERTIES
   BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN")
@@ -35,6 +36,9 @@ target_link_libraries(rooted-linux-pilot PRIVATE libcef_dll_wrapper libcef_lib "
 
 # Rebuild from common sources without using the committed Windows UI snapshot.
 set(ui_build "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(strip_assets
+  "${ui_build}/ui/index.html" "${ui_build}/ui/app.css" "${ui_build}/ui/app.js"
+  "${CMAKE_CURRENT_SOURCE_DIR}/local-tabs.css" "${CMAKE_CURRENT_SOURCE_DIR}/local-tabs.js")
 add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" --check-api
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
@@ -42,8 +46,12 @@ add_custom_target(rooted_linux_assets
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different
     "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
     "${ui_build}/ui/welcome.html" "${ui_build}/ui/inter-rooted.woff2"
-    "${CMAKE_CURRENT_BINARY_DIR}/ui"
-  BYPRODUCTS "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
+    ${strip_assets} "${CMAKE_CURRENT_BINARY_DIR}/ui"
+  BYPRODUCTS "${ui_build}/ui/index.html" "${ui_build}/ui/app.css" "${ui_build}/ui/app.js"
+    "${CMAKE_CURRENT_BINARY_DIR}/ui/index.html" "${CMAKE_CURRENT_BINARY_DIR}/ui/app.css"
+    "${CMAKE_CURRENT_BINARY_DIR}/ui/app.js" "${CMAKE_CURRENT_BINARY_DIR}/ui/local-tabs.css"
+    "${CMAKE_CURRENT_BINARY_DIR}/ui/local-tabs.js"
+    "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
     "${ui_build}/ui/welcome.html" "${ui_build}/ui/inter-rooted.woff2"
     "${CMAKE_CURRENT_BINARY_DIR}/ui/welcome.html" "${CMAKE_CURRENT_BINARY_DIR}/ui/inter-rooted.woff2"
     "${CMAKE_CURRENT_BINARY_DIR}/ui/newtab.html" "${CMAKE_CURRENT_BINARY_DIR}/ui/greeting.js"
@@ -54,7 +62,7 @@ set(pilot_dir lib/rooted-linux-pilot)
 install(TARGETS rooted-linux-pilot RUNTIME DESTINATION "${pilot_dir}")
 install(FILES "${ui_build}/ui/newtab.html" "${ui_build}/ui/greeting.js"
   "${ui_build}/ui/welcome.html" "${ui_build}/ui/inter-rooted.woff2"
-  DESTINATION "${pilot_dir}/ui")
+  ${strip_assets} DESTINATION "${pilot_dir}/ui")
 foreach(binary IN LISTS CEF_BINARY_FILES)
   if(binary STREQUAL "chrome-sandbox")
     # No privileged helper installation or setuid bit. This build depends on
@@ -127,3 +135,23 @@ add_test(NAME linux_setup_assets
   COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
     "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_setup_assets.py"
     "$<TARGET_FILE:rooted-linux-pilot>" "${ui_build}/ui")
+
+# Shared local strip contract and lifecycle: no desktop, shell RPC or profile.
+add_executable(test_tabs tab_page.cc test_tabs.cc)
+add_executable(test_tab_model tab_model/tab_model.cc tab_model/test_tab_model.cc)
+add_executable(test_tab_protocol tab_model/tab_model.cc tab_model/tab_protocol.cc
+  tab_model/test_tab_protocol.cc)
+add_executable(test_tab_ledger tab_model/tab_model.cc tab_model/tab_protocol.cc test_tab_ledger.cc)
+foreach(target test_tabs test_tab_model test_tab_protocol test_tab_ledger)
+  SET_EXECUTABLE_TARGET_PROPERTIES(${target})
+endforeach()
+foreach(target test_tab_protocol test_tab_ledger)
+  target_link_libraries(${target} PRIVATE libcef_dll_wrapper libcef_lib)
+  add_test(NAME linux_${target}
+    COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}" "$<TARGET_FILE:${target}>")
+endforeach()
+add_test(NAME linux_tab_model COMMAND test_tab_model)
+add_dependencies(test_tabs rooted_linux_assets)
+foreach(language en-US ru-RU)
+  add_test(NAME linux_tab_strip_${language} COMMAND test_tabs "${ui_build}/ui/index.html" ${language})
+endforeach()

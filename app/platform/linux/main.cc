@@ -13,6 +13,8 @@
 
 #include "../../src/version.h"
 #include "pilot_route.h"
+#include "tab_page.h"
+#include "tab_window.h"
 #include "include/cef_version_info.h"
 #include "include/cef_app.h"
 #include "include/cef_client.h"
@@ -277,6 +279,8 @@ class App final : public CefApp, public CefBrowserProcessHandler,
  public:
   std::string backend;
   std::unique_ptr<PilotRoute> route;
+  std::string strip;
+  std::string strip_locale;
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
   CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return this; }
   void OnRegisterCustomSchemes(CefRawPtr<CefSchemeRegistrar> r) override {
@@ -293,6 +297,11 @@ class App final : public CefApp, public CefBrowserProcessHandler,
     CefString path;
     if (!CefGetPath(PK_DIR_EXE, path)) {
       CefQuitMessageLoop();
+      return;
+    }
+    if (!strip.empty()) {
+      rooted::linux_pilot::OpenTabWindow(path.ToString() + "/ui", std::move(strip_locale),
+          std::move(strip), std::move(route), opened);
       return;
     }
     const auto first = route->Current();
@@ -344,6 +353,7 @@ int main(int argc, char** argv) {
   bool print_page = false;
   bool print_setup = false;
   bool setup = false;
+  bool tabs = false;
   bool smoke = false;
   std::string expected_dpr = "0";
   const char* wayland = std::getenv("WAYLAND_DISPLAY");
@@ -356,21 +366,40 @@ int main(int argc, char** argv) {
     else if (arg == "--print-newtab") print_page = true;
     else if (arg == "--print-setup") print_setup = true;
     else if (arg == "--setup") setup = true;
+    else if (arg == "--tabs") tabs = true;
     else if (arg == "--locale=en-US" || arg == "--locale=ru-RU") locale = arg.substr(9);
     else if (arg == "--ozone-platform=x11") app->backend = "x11";
     else if (arg == "--ozone-platform=wayland") app->backend = "wayland";
     else {
       std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
-                   "[--ozone-platform=x11|wayland] [--print-newtab | --setup | --print-setup | "
+                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --setup | --print-setup | "
                    "--smoke-test [--expect-dpr=1|1.5|2]]\n";
       return 2;
     }
   }
-  if (print_page + print_setup + setup + smoke > 1 ||
+  if (print_page + print_setup + setup + smoke + tabs > 1 ||
       (expected_dpr != "0" && !smoke)) return 2;
   if (smoke) {
     // Both strings come from exact allow-lists above. Measure, never force, desktop scale.
     smoke_script = std::string(kTest) + "('" + locale + "'," + expected_dpr + ");";
+  }
+  if (tabs) {
+    app->strip = rooted::linux_pilot::MakeStrip(ReadUi("index.html"), locale);
+    if (app->strip.empty()) {
+      std::cerr << "Linux tabs unavailable: missing or incompatible index.html strip template\n";
+      return 4;
+    }
+    for (const char* file : {"app.css", "local-tabs.css", "app.js", "local-tabs.js", "greeting.js"}) {
+      if (ReadUi(file).empty()) {
+        std::cerr << "Missing or invalid local tabs resource: " << file << '\n';
+        return 4;
+      }
+    }
+    if (ReadUi("inter-rooted.woff2").compare(0, 4, "wOF2") != 0) {
+      std::cerr << "Missing or invalid local tabs font\n";
+      return 4;
+    }
+    app->strip_locale = locale;
   }
   const bool wizard = setup || print_setup;
   std::string welcome;

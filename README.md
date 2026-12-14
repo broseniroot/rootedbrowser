@@ -248,6 +248,8 @@ The [Linux x86_64 pilot](docs/linux-pilot.md) is a build experiment, **not a bro
 
 After following the linked guide, run `"$prefix/bin/rooted-linux-pilot" --setup` in the same shell. In the two-step wizard, choose a language and a theme, then select **Open a new tab**. Both choices last only until the process exits. There’s no import or external navigation. The pilot never reads or changes your browser profile.
 
+To try local tabs, run `"$prefix/bin/rooted-linux-pilot" --tabs` instead of `--setup`. This mode starts with two offline tabs and supports up to 12 at a time. Use **+** to add a tab or **×** to close one. Closing the last tab creates a blank replacement. [Tab strip tests ran without a CEF window](docs/linux-pilot.md#локальные-вкладки-экспериментальный-режим).
+
 Earlier local packaging tests based on `8e513a6` produced DEB, RPM, Arch and AppImage packages. The Arch package was built on Debian without checking dependencies on Arch. The unpacked AppImage was checked with `AppRun --version`, not launched through FUSE. Flatpak reached `build-finish` only; there is no bundle. Installation and window display under X11 or Wayland remain unverified.
 
 ## Development and testing

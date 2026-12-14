@@ -1,0 +1,29 @@
+/* Extra sheet loaded only by the Linux --tabs host. Keep the standard
+   horizontal strip, controls, focus rings, motion and overflow behaviour. */
+html[data-rooted-local-tabs="1"] body.chrome :is(#wincontrols, #toolbar, #bookmarksbar) {
+  display: none !important;
+}
+html[data-rooted-local-tabs="1"] body.chrome #tabstrip {
+  height: 100%;
+  padding-inline: 16px 12px;
+  gap: 16px;
+}
+html[data-rooted-local-tabs="1"] body.chrome #tabstrip::before {
+  content: "Offline";
+  display: block;
+  flex: none;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+html[data-rooted-local-tabs="1"]:lang(ru) body.chrome #tabstrip::before {
+  content: "Без сети";
+}
+/* Local pages have the same icon. Keep enough text to identify the tab. */
+html[data-rooted-local-tabs="1"] body.chrome #tabs {
+  --rooted-tab-min-width: 164px;
+}
+html[data-rooted-local-tabs="1"] body.chrome #newtab:disabled {
+  visibility: hidden;
+}
