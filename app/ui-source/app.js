@@ -3,6 +3,8 @@ const state = { active: 0, tabs: [], bookmarks: [] };
 let dragCtx = null;
 let renderFrame = 0;
 const closingTabIds = new Set();
+// Keep only the last chip content, not entire native snapshots or closed tabs.
+const renderedChips = new WeakMap();
 function scheduleRender() { if (!renderFrame) renderFrame = requestAnimationFrame(() => { renderFrame = 0; render(); }); }
 const cmd = (o) => window.RootedUI.send(o);
 // 8.9.10.13 (OSR-PLAN stage 1): the native genie/fold flows into the button
@@ -167,17 +169,28 @@ function render() {
   const structureChanged = el.dataset.order !== nextOrder;
   const motion = structureChanged && nodes.size > 0 && tabMotion();
   const before = new Map(motion ? [...nodes].map(([id, node]) => [id, node.getBoundingClientRect()]) : []);
-  el.dataset.order = nextOrder;
+  if (structureChanged) el.dataset.order = nextOrder;
   const active = visible.find(t => t.id === state.active);
 
   visible.forEach((t, index) => {
     const d = nodes.get(String(t.id)) || document.createElement("div");
     const fresh = !d.dataset.id;
-    d.className = "tab" + (t.id === state.active ? " active" : "") + (t.loading ? " loading" : "");
+    const selected = t.id === state.active;
+    if (fresh) d.className = "tab";
+    // The drag path can change selection directly. Always reconcile it against
+    // the DOM without resetting the compact class managed by syncTabStrip.
+    d.classList.toggle("active", selected);
+    if (d.getAttribute("aria-selected") !== String(selected)) d.setAttribute("aria-selected", String(selected));
+    const prev = renderedChips.get(d);
+    if (prev && prev.id === t.id && prev.url === t.url && prev.title === t.title &&
+        prev.fav === t.fav && prev.loading === t.loading && prev.audible === t.audible && prev.muted === t.muted) {
+      if (el.children[index] !== d) el.insertBefore(d, el.children[index] || null);
+      return;
+    }
+    d.classList.toggle("loading", !!t.loading);
     d.dataset.id = t.id;
     d.tabIndex = 0;
     d.setAttribute("role", "tab");
-    d.setAttribute("aria-selected", String(t.id === state.active));
     d.title = t.title || t.url || "Новая вкладка";
 
     /* favicon: while loading -> animated spinner (always, replaces it);
@@ -265,6 +278,7 @@ function render() {
 
     d.onpointerdown = e => beginTabPress(e,t,d);
     d.onauxclick = e => { if(e.button===1){e.preventDefault();closeTab(t,d);} };
+    renderedChips.set(d, {id:t.id, url:t.url, title:t.title, fav:t.fav, loading:t.loading, audible:t.audible, muted:t.muted});
     if (el.children[index] !== d) el.insertBefore(d, el.children[index] || null);
   });
   const liveIds = new Set(visible.map(t => String(t.id)));
@@ -659,7 +673,7 @@ function syncTabStrip(arrowsOnly){
  if(arrowsOnly!==true)tabsReveal=true;
  cancelAnimationFrame(tabsFrame);tabsFrame=requestAnimationFrame(()=>{
   const vertical=verticalTabs();
-  if(vertical){tabBefore.hidden=tabAfter.hidden=true;for(const tab of tabViewport.children)tab.classList.remove('compact');}
+  if(vertical){tabBefore.hidden=tabAfter.hidden=true;for(const tab of tabViewport.children)tab.classList.toggle('compact',false);}
   else{
    // Real overflow, not a tab-count estimate: the count also included tabs
    // still closing, so one remaining tab could keep the arrows. With arrows
