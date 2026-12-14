@@ -1,7 +1,7 @@
 // Executes extracted production desktop_services.cc feedback/poll/reply code.
 // Platform, transport, scheduling and CEF values are fakes; no Telegram traffic.
 #include <algorithm>
-#include <codecvt>
+#include <cwchar>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
@@ -21,13 +21,35 @@
 using HWND=int;
 using ULONGLONG=std::uint64_t;
 template<class T>using CefRefPtr=std::shared_ptr<T>;
+// Keep one Windows UTF-16 code unit per wchar_t even on 32-bit-wchar hosts.
+// The standard char16_t facet converts UTF-8 without deprecated wstring_convert.
+using UTF16 = std::codecvt<char16_t,char,std::mbstate_t>;
+static std::string ToUtf8(const std::wstring& value) {
+ const std::u16string units(value.begin(),value.end());
+ std::string out(units.size()*3, '\0');
+ std::mbstate_t state{};
+ const char16_t* next=nullptr;char* end=nullptr;
+ const auto& facet=std::use_facet<UTF16>(std::locale::classic());
+ if(facet.out(state,units.data(),units.data()+units.size(),next,out.data(),out.data()+out.size(),end)!=UTF16::ok
+    ||next!=units.data()+units.size())throw std::range_error("invalid UTF-16 fixture");
+ out.resize(end-out.data());return out;
+}
+static std::wstring FromUtf8(const std::string& value) {
+ std::u16string out(value.size(),u'\0');
+ std::mbstate_t state{};
+ const char* next=nullptr;char16_t* end=nullptr;
+ const auto& facet=std::use_facet<UTF16>(std::locale::classic());
+ if(facet.in(state,value.data(),value.data()+value.size(),next,out.data(),out.data()+out.size(),end)!=UTF16::ok
+    ||next!=value.data()+value.size())throw std::range_error("invalid UTF-8 fixture");
+ return {out.data(),end};
+}
 struct CefString:std::string {
  using std::string::string;
  CefString()=default;
  CefString(const std::string& s):std::string(s){}
- CefString(const std::wstring& s):std::string(std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>>{}.to_bytes(s)){}
+ CefString(const std::wstring& s):std::string(ToUtf8(s)){}
  std::string ToString()const{return *this;}
- std::wstring ToWString()const{return std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>>{}.from_bytes(*this);}
+ std::wstring ToWString()const{return FromUtf8(*this);}
 };
 enum {VTYPE_INVALID,VTYPE_INT,VTYPE_DOUBLE,VTYPE_STRING,VTYPE_BOOL,VTYPE_DICTIONARY,VTYPE_LIST};
 struct CefDictionaryValue;
@@ -131,6 +153,10 @@ void setup(){
  config=CefDictionaryValue::Create();auto t=CefDictionaryValue::Create();t->SetString("target","123");t->SetString("token","123:fixture_not_a_real_token");t->SetBool("enabled",true);t->SetBool("feedback",true);t->SetBool("control",true);config->SetDictionary("telegram",t);
 }
 int main(){int passed=0,failed=0;auto test=[&](const char* name,const std::function<void()>& run){try{setup();run();++passed;std::cout<<"PASS "<<name<<'\n';}catch(const std::exception& e){++failed;std::cout<<"FAIL "<<name<<": "<<e.what()<<'\n';}};
+ test("UTF-8 fixture uses Windows UTF-16 code units",[]{
+  const CefString sample("Я🔑");const auto units=sample.ToWString();
+  check(units.size()==3&&CefString(units)==sample&&CefString("").ToWString().empty());
+ });
  test("early Reply retains offset but stop/status run once",[]{wait();auto a=message(10,"Two",500);poll({a,message(11,"/stop"),message(12,"/status")});check(feedbackOffset==10);check(commands==std::vector<std::string>({"/stop","/status"}));poll({a,message(11,"/stop"),message(12,"/status")});check(commands.size()==2);AskSent(1,"q",0,1,500);poll({a,message(11,"/stop"),message(12,"/status")});check(feedbackOffset==13);check(count("aiTelegramAnswer")==1);});
  test("early plain answer cannot become command after cancel",[]{wait();auto a=message(10,"do something");poll({a});check(feedbackOffset==10);RootedCancelFeedback(1);poll({a});check(feedbackOffset==11);check(commands.empty());check(count("aiTelegramAnswer")==0);});
  test("early answer cannot target re-registered identical ID",[]{wait();auto a=message(10,"Two");poll({a});wait(600,2);poll({a});check(feedbackWaits.size()==1);check(commands.empty());check(count("aiTelegramAnswer")==0);});
