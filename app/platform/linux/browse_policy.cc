@@ -74,6 +74,36 @@ bool BindStrip(std::string& js) {
          js.find("cmd:'moveTabOut'") == std::string::npos;
 }
 
+// Keep the Windows ranking and selection paths. Its asynchronous history
+// reply must not pick the provider for an immediate Enter or a click in flight.
+bool BindSearch(std::string& js) {
+  const std::pair<std::string, std::string> edits[] = {
+      {"let engine='ddg',online=false,",
+       R"JS(const provider=document.getElementById('browse-engine');
+  const confirmed=()=>provider.disabled?'':provider.value;
+  let engine=confirmed(),online=false,)JS"},
+      {"engine=C.engines[data.engine]?data.engine:'ddg';online=data.online!==false;",
+       "online=false;"},
+      {"  async function choose(row,newTab=false){",
+       R"JS(  provider.addEventListener('rooted-provider',()=>{
+    const next=confirmed();
+    if(next===engine)return;
+    engine=next;++job;pending=null;locked=false;
+    if(editing&&!composing&&!escapeClosed){
+      applyRows(C.suggest({query:input.value,engine,index:[]}));
+      rank();
+    }
+  });
+  async function choose(row,newTab=false){)JS"},
+      {"    try {await rpc(action);",
+       "    if(row.kind==='search')action.engine=engine;\n    try {await rpc(action);"}};
+  for (const auto& [marker, replacement] : edits) {
+    if (!Once(js, marker)) return false;
+    js.replace(js.find(marker), marker.size(), replacement);
+  }
+  return true;
+}
+
 // Filter the generated menu itself, not just its paint. The Windows
 // ArrowUp/Down handler must not focus an unavailable or invisible action.
 bool BindMainMenu(std::string& html) {
@@ -334,6 +364,8 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("index.html"), R"(id="menubtn")") ||
       !Once(files.at("app.js"), R"(cmd: "menuToggle", anchor: anchorOf("menubtn"))") ||
       !BindStrip(files.at("app.js")) ||
+      !Once(files.at("browse.js"), R"JS(engine.dispatchEvent(new Event("rooted-provider"));)JS") ||
+      !BindSearch(files.at("omnibox.js")) ||
       !BindMainMenu(files.at("menu.html")) ||
       !Once(files.at("settings.html"), R"(<body data-rooted-settings="1" class="" data-page="settings">)") ||
       !Once(files.at("settings.html"), R"(<script src="common.js"></script>)") ||
@@ -394,8 +426,16 @@ std::optional<std::string> HttpURL(const std::string& input) {
   return canonical;
 }
 
-std::optional<std::string> BrowseTarget(std::string input, const std::string& engine) {
+std::optional<std::string> BrowseTarget(std::string input, const std::string& engine,
+                                        const std::string& search_engine) {
   if (input.empty() || input.size() > kMaxURL || HasControl(input)) return std::nullopt;
+  if (!search_engine.empty()) {
+    const auto provider = engines.find(engine);
+    if (engine != search_engine || provider == engines.end() ||
+        input.rfind(provider->second, 0) != 0 || input.size() == provider->second.size())
+      return std::nullopt;
+    return HttpURL(input);
+  }
   const auto start = input.find_first_not_of(' ');
   if (start == std::string::npos) return std::nullopt;
   input = input.substr(start, input.find_last_not_of(' ') - start + 1);
@@ -509,6 +549,9 @@ Dict BrowseCommand(Surface page, const CefString& request) {
     if (cmd == "omniboxHover" && n == 3) return d;
     return nullptr;
   }
+  if (page == Surface::Chrome && (cmd == "navigate" || cmd == "newTab") && n == 3 &&
+      str("url", kMaxURL) && !d->GetString("url").empty() && str("engine", 6) &&
+      engines.count(d->GetString("engine"))) return d;
   if (cmd == "navigate" && n == 2 && str("url", kMaxURL)) return d;
   if (page == Surface::NewTab) return cmd == "newtabData" && n == 1 ? d : nullptr;
   if (cmd == "bookmarkToggle" && str("url", kMaxURL) && str("title", 1024) &&

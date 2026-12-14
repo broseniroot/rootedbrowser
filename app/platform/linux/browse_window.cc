@@ -1527,7 +1527,8 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   if (cmd == "navigate" || cmd == "newTab") {
     const auto input = request->GetString("url").ToString();
     if (input.empty() && cmd == "newTab") ok = Open("");
-    else if (const auto target = BrowseTarget(input, shared_->session->engine())) {
+    else if (const auto target = BrowseTarget(input, shared_->session->engine(),
+              request->HasKey("engine") ? request->GetString("engine").ToString() : "")) {
       if (*target == Document(S::Downloads)) ok = Action(Key::Downloads);
       else if (*target == Document(S::Settings)) ok = Action(Key::Settings);
       else ok = cmd == "newTab" ? Open(*target) : Navigate(*target);

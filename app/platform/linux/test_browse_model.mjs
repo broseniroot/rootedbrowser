@@ -42,9 +42,101 @@ for (const text of ["file:///local", "rooted://app/index.html", "data:text/plain
                     "chrome://settings", "rooted://settings#s-main", "https://user:pass@example.test", "? private"]) {
   assert.equal(query(text).length, 0);
 }
+assert.equal(query("two words", "").length, 0);
+assert.equal(query("two words", "unknown").length, 0);
+assert.equal(query("https://fixture.test/", "")[0].url, "https://fixture.test/");
 sandbox.onmessage({data:{type:"clear"}});
 assert.equal(query("").length, 0);
 console.log("PASS shared omnibox source ranking, providers and worker capability filter");
+
+// Regress early Enter with actual generated controller + Linux bindings.
+// Keep sources and provider acknowledgements outstanding until explicitly
+// released. No HTTP request or real browser is involved.
+const controller = script("omnibox.js");
+const tick = () => new Promise(resolve => setImmediate(resolve));
+function instantSearch(isPrivate) {
+  const nodes = {}, requests = [], pending = {ranks:[]};
+  function target() {
+    const listeners = {};
+    return {
+      value:"",dataset:{},setAttribute(){},removeAttribute(){},add(){},append(){},replaceChildren(){},
+      addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
+      dispatchEvent(e) { for (const fn of listeners[e.type] || []) { fn(e); if (e.stopped) break; } },
+      before(node) { nodes[node.id] = node; }, insertBefore(){}, select(){},
+      focus(){this.dispatchEvent({type:"focus"});},blur(){this.dispatchEvent({type:"blur"});}
+    };
+  }
+  for (const id of ["omnibox","newtab","wincontrols","menubtn","url-wrap","reload","downloadsbtn","toolbar"])
+    nodes[id] = target();
+  const view = vm.createContext({
+    ...target(), URL, clearTimeout, requestAnimationFrame:()=>1,
+    RootedI18n:{locale:"en-US",t:key=>key},
+    Worker:class {
+      postMessage(data) {
+        if (data.type === "query") pending.ranks.push(() =>
+          this.onmessage({data:{id:data.id,rows:engine.suggest(data)}}));
+      }
+    },
+    location:{search:isPrivate ? "?private=1" : ""},
+    Event:class {constructor(type){this.type=type;}}, Option:class {}, ResizeObserver:class {observe(){}},
+    document:{...target(),body:target(),documentElement:{lang:"en-US",dataset:{rootedBrowse:"1"}},
+      createElement:target,getElementById:id=>nodes[id]},
+    RootedUI:{json(d) {
+      if (["settingsData","setSetting","omniboxSources"].includes(d.cmd))
+        return new Promise(resolve => {pending[d.cmd] = resolve;});
+      if (["navigate","newTab"].includes(d.cmd)) requests.push(JSON.parse(JSON.stringify(d)));
+      return Promise.resolve({});
+    }}
+  });
+  view.window=view;
+  vm.runInContext(files["omnibox-core.js"],view);
+  vm.runInContext(files["browse.js"],view);
+  vm.runInContext(controller,view);
+  const input=nodes.omnibox, picker=nodes["browse-engine"];
+  return {picker, pending, requests,
+    confirm(search){view.dispatchEvent({type:"rooted-native",detail:{type:"settingsChanged",search}});},
+    type(text){input.focus();input.value=text;input.dispatchEvent({type:"input"});},
+    enter(altKey=false){input.dispatchEvent({type:"keydown",key:"Enter",altKey,preventDefault(){},
+      stopImmediatePropagation(){this.stopped=true;}});}
+  };
+}
+{
+  const normal=instantSearch(false), isolated=instantSearch(true);
+  const phrase="two words", literal="http://127.0.0.1:8111/test?q=literal";
+  const action=(id,cmd)=>({cmd,engine:id,url:engine.searchUrl(phrase,id)});
+  normal.type(phrase); normal.enter(); normal.enter(true);
+  assert.equal(normal.requests.length,0);  // never guess DDG while awaiting settings
+  normal.type(literal); normal.enter();
+  assert.deepEqual(normal.requests.pop(),{cmd:"navigate",url:literal});
+  await tick();
+  isolated.confirm("ddg");
+  normal.confirm("bing");
+  normal.type(phrase); normal.enter();
+  assert.deepEqual(normal.requests.pop(),action("bing","navigate"));
+  await tick();
+  normal.type(phrase);
+  const oldRank = normal.pending.ranks.at(-1);
+  normal.confirm("google"); normal.confirm("brave");
+  oldRank();
+  normal.pending.omniboxSources({engine:"ddg",online:false});
+  normal.pending.settingsData({search:"google"});
+  await tick();
+  normal.enter(true);
+  assert.deepEqual(normal.requests.pop(),action("brave","newTab"));
+  await tick();
+  normal.picker.value="bing";
+  normal.picker.dispatchEvent({type:"change"});
+  normal.type(phrase); normal.enter(true);
+  assert.equal(normal.requests.length,0);
+  normal.confirm("google"); // a newer authoritative window update wins
+  normal.pending.setSetting({search:"bing"});
+  await tick();
+  normal.enter();
+  assert.deepEqual(normal.requests.pop(),action("google","navigate"));
+  isolated.type(phrase); isolated.enter(true);
+  assert.deepEqual(isolated.requests.pop(),action("ddg","newTab"));
+}
+console.log("PASS confirmed Enter/Alt+Enter, literal URL, rapid change, late replies and isolated engine");
 
 // Execute the actual prepared strip handlers with deterministic 100 px tabs.
 // No Win32 transport, DOM dependency or synthetic CEF event source is needed.
@@ -224,7 +316,6 @@ const makeSession = privateWindow => ({
     for (const peer of this.peers) peer({type:"settingsChanged",...this.data});
   }
 });
-const tick = () => new Promise(resolve => setImmediate(resolve));
 async function settingsView(session) {
   const html = script("settings.html");
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);

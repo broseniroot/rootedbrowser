@@ -208,6 +208,39 @@ void TabMenus() {
   }
 }
 
+void SearchConfirmation() {
+  BrowseSession regular("en-US");
+  REQUIRE(regular.LoadProfile("", false));
+  const auto isolated = regular.NewPrivateSession();
+  Ask(regular, S::Settings, R"({"cmd":"setSetting","k":"search","v":"bing"})", true);
+  constexpr auto literal = "https://fixture.test/?q=already-a-url";
+  for (const auto* cmd : {"navigate", "newTab"}) {
+    const auto command = std::string("{\"cmd\":\"") + cmd + "\",\"url\":\"";
+    for (const auto* name : {"ddg", "google", "bing", "brave"}) {
+      const auto url = BrowseTarget("two words", name);
+      REQUIRE(url);
+      const auto message = command + *url + "\",\"engine\":\"" + name + "\"}";
+      for (const auto page : {S::Chrome, S::Web, S::Settings, S::Suggestions, S::NewTab,
+                              S::MainMenu, S::Bookmarks, S::Downloads, S::DownloadCard, S::History})
+        REQUIRE(!!BrowseCommand(page, message) == (page == S::Chrome));
+      for (const auto* current : {"ddg", "google", "bing", "brave"}) {
+        const bool valid = std::string(name) == current;
+        REQUIRE(!!BrowseTarget(*url, current, name) == valid);
+        REQUIRE(!!BrowseTarget(*url, current, current) == valid);
+        REQUIRE(BrowseTarget(literal, current) == literal && !BrowseTarget(literal, current, name));
+      }
+      REQUIRE(!!BrowseTarget(*url, regular.engine(), name) == (std::string(name) == "bing"));
+      REQUIRE(!!BrowseTarget(*url, isolated->engine(), name) == (std::string(name) == "ddg"));
+    }
+    for (auto invalid : {"\"\"", "\"other\"", "true", "null", "\"bing\",\"extra\":1"})
+      REQUIRE(!BrowseCommand(S::Chrome, command + literal + "\",\"engine\":" + invalid + "}"));
+    REQUIRE(!BrowseCommand(S::Chrome, command + "\",\"engine\":\"ddg\"}"));
+    REQUIRE(BrowseCommand(S::Chrome, command + literal + "\"}"));
+  }
+  REQUIRE(!BrowseTarget("https://www.bing.com/search?q=", "bing", "bing"));
+  REQUIRE(!BrowseTarget("https://fixture.test/?q=text", "other", "other"));
+}
+
 void Routes() {
   REQUIRE(HttpURL("HTTPS://Example.test:443/a?q=42#frag") == "https://example.test/a?q=42#frag");
   REQUIRE(HttpURL("http://[::1]:8000") == "http://[::1]:8000/");
@@ -1049,6 +1082,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   Routes();
+  SearchConfirmation();
   TabMenus();
   ApplicationMenu();
   Settings();

@@ -17,7 +17,8 @@
     globalThis.RootedOmniboxCore = Object.freeze({
       ...core,
       suggest(options) {
-        if (blocked(options.query)) return [];
+        if (blocked(options.query) || (!Object.hasOwn(core.engines, options.engine) &&
+            core.destination(options.query).kind === "search")) return [];
         return core.suggest(options).filter(row => row.kind !== "ai" &&
           (row.kind !== "url" || core.destination(row.text).kind !== "external"));
       }
@@ -223,10 +224,17 @@
   status.id = "browse-status";
   status.setAttribute("role", "status");
   byId("toolbar").append(status);
-  let selected = "ddg", revision = 0;
+  let selected = "", revision = 0, savingEngine = false;
+  function publishEngine() {
+    engine.disabled = savingEngine || !selected;
+    if (!savingEngine) engine.value = selected;
+    engine.dispatchEvent(new Event("rooted-provider"));
+  }
+  publishEngine();
   function syncEngine(settings) {
     ++revision;
-    if (Object.hasOwn(core.engines, settings.search)) selected = engine.value = settings.search;
+    selected = Object.hasOwn(core.engines, settings.search) ? settings.search : "";
+    publishEngine();
     savedProfile = settings.localProfile === true;
     labelSession();
   }
@@ -238,24 +246,35 @@
     } catch (_) { engine.value = selected; }
   }
   engine.addEventListener("change", async () => {
-    engine.disabled = true;
+    if (engine.disabled) return;
+    savingEngine = true;
+    publishEngine();
     const before = revision;
     try {
       const settings = await R.json({cmd:"setSetting", k:"search", v:engine.value});
       if (before === revision) syncEngine(settings);
-    } catch (_) { engine.value = selected; }
-    finally { engine.disabled = false; }
+    } catch (_) {
+      if (before === revision) selected = "";
+    } finally {
+      savingEngine = false;
+      publishEngine();
+      if (!selected) loadEngine();
+    }
   });
   loadEngine();
   add.disabled = true;
   input.maxLength = 8192;
   input.addEventListener("keydown", event => {
-    if (event.key === "Enter" && !event.isComposing &&
-        (blocked(input.value) || core.destination(input.value).kind === "external")) {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    const kind = core.destination(input.value).kind;
+    const waiting = engine.disabled && kind === "search" && !blocked(input.value);
+    if (waiting || blocked(input.value) || kind === "external") {
       event.preventDefault();
       event.stopImmediatePropagation();
-      status.textContent = warn();
-      status.title = warn();
+      if (waiting && !savingEngine) loadEngine();
+      status.textContent = waiting ?
+        tr("Confirming search engine. Try again.", "Поисковик ещё не подтверждён. Повторите ввод.") : warn();
+      status.title = status.textContent;
       input.select();
     }
   }, true);

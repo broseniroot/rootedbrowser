@@ -30,7 +30,10 @@ const std::vector<std::string>& BrowseFiles();
 bool PrepareBrowseFiles(Files& files, const std::string& locale);
 std::string SafeTitle(const CefString& title);
 std::optional<std::string> HttpURL(const std::string& input);
-std::optional<std::string> BrowseTarget(std::string input, const std::string& engine);
+// A prebuilt search URL must still match the confirmed session provider
+// when the action reaches the UI thread. Literal addresses have no tag.
+std::optional<std::string> BrowseTarget(std::string input, const std::string& engine,
+                                        const std::string& search_engine = {});
 bool CanQuery(Surface surface, bool owned, bool current_main, bool persistent,
               const std::string& url, size_t size, bool private_window = false);
 Dict BrowseCommand(Surface surface, const CefString& request);
