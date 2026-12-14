@@ -51,9 +51,16 @@ try {
   }
   for (const [suffix,viewport] of [["desktop",{width:1440,height:1000}],["mobile",{width:390,height:844}]]) {
     const {page,frame}=await openPreview("settings",viewport,suffix);
+    check(await frame.locator("#s-main").isVisible() && await frame.locator("#s-ai").isHidden(),
+      `settings/${suffix}: starts on the main category`);
+    await frame.locator('[data-snav="s-ai"]:visible').first().click();
+    await frame.locator("#moduleSettingsRoot").waitFor({state:"visible"});
     check(!(await frame.locator("#moduleSettingsRoot").isHidden()),`settings/${suffix}: module settings section visible`);
     check((await frame.locator(".settings-module-card").count())===1,`settings/${suffix}: namespaced module card rendered`);
     check((await frame.locator(".settings-module-card .module-setting").count())===5,`settings/${suffix}: all controls rendered`);
+    check((await frame.locator(".settings-module-card .module-setting:visible").count())===5,
+      `settings/${suffix}: all module controls visible after navigation`);
+    await page.screenshot({path:path.join(output,`settings-ai-${suffix}.png`)});
     await page.close();
   }
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
