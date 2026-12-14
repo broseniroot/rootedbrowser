@@ -8,9 +8,32 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const app=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const output=process.env.ROOTED_TEST_OUTPUT||'/tmp/rooted-omnibox';await fs.mkdir(output,{recursive:true});
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});const results=[];
-async function test(name,run){try{await run();results.push({name,ok:true});console.log('PASS',name)}catch(e){results.push({name,ok:false,error:e.stack});console.log('FAIL',name,e.message)}}
+// Trace only selection/navigation checks while looking for the first failure.
+// Each test uses a fresh, offline fixture. Keep successful traces off disk.
+const navigation=/^(Immediate Enter|Keyboard selection|Native pointer pick|Popup (height|click|press)|Navigation |Choose after)/;
+let traceSaved=false,traceThisTest=false,tracedContext=null;
+async function test(name,run){
+ traceThisTest=!traceSaved && navigation.test(name);
+ let failure;
+ try{await run();}catch(error){failure=error;}
+ if(tracedContext){
+  try{
+   const options=failure?{path:path.join(output,'first-failure.zip')}:{};
+   await tracedContext.tracing.stop(options);
+   if(failure)traceSaved=true;
+  }finally{await tracedContext.close();tracedContext=null;}
+ }
+ if(failure){
+  results.push({name,ok:false,error:failure.stack});
+  console.log('FAIL',name,failure.message);
+ }else{results.push({name,ok:true});console.log('PASS',name);}
+}
 async function fixture(name='index.html',options={}){
  const context=await browser.newContext({viewport:{width:name==='omnibox-popup.html'?620:1000,height:600},reducedMotion:options.reduced?'reduce':'no-preference'});
+ if(traceThisTest){
+  await context.tracing.start({snapshots:true,screenshots:false,sources:false});
+  tracedContext=context;
+ }
  await context.route('**/*',async route=>{const u=new URL(route.request().url());try{if(u.hostname!=='ui.test')throw Error('No network');const f=u.pathname.slice(1);if(f.includes('..'))throw Error('Bad path');await route.fulfill({body:await fs.readFile(path.join(app,'ui',f)),contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':'text/html'})}catch{await route.fulfill({status:404,body:''})}});
  await context.addInitScript(options=>{
   window.emitNative=e=>{dispatchEvent(new CustomEvent('rooted-native',{detail:e}));window.__rootedEvent?.(e);};
@@ -48,7 +71,7 @@ async function fixture(name='index.html',options={}){
   if(!options.deferTabs)await page.evaluate(()=>emitNative({type:'tabs',active:1,tabs:[{id:1,url:'https://current.test/',title:'Current'},{id:2,url:'https://example.test/docs',title:'Example documentation'}],bookmarks:[],showBar:true}));
   await page.locator('#omnibox').focus();
  }else if(name==='ai.html')await page.waitForFunction(()=>calls.some(c=>c.cmd==='aiReady'));
- return {page,errors,async close(){await context.close();assert.deepEqual(errors,[],'No uncaught renderer errors')}};
+ return {page,errors,async close(){if(context!==tracedContext)await context.close();assert.deepEqual(errors,[],'No uncaught renderer errors')}};
 }
 const latest=p=>p.evaluate(()=>calls.filter(c=>c.cmd==='omniboxPresent').at(-1));
 async function fill(p,text){await p.fill('#omnibox',text);await p.waitForFunction(text=>calls.filter(c=>c.cmd==='omniboxPresent').at(-1)?.query===text,text);}
