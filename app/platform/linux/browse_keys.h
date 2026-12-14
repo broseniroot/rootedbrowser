@@ -8,14 +8,14 @@ enum class BrowseKey {
   Pass, Consume, Location, NewTab, CloseTab, NextTab, PreviousTab, Back, Forward,
   Reload, Stop, ZoomIn, ZoomOut, ZoomReset, Bookmark, History, Bookmarks,
   NewWindow, NewPrivateWindow, Downloads, CloseWindow, SelectTab, ReopenTab,
-  ToggleBar, Find, Fullscreen, MainMenu, Settings, Design, Home
+  ToggleBar, Find, Fullscreen, MainMenu, Settings, Design, Home, Chat
 };
 
 // Mirror app/src/hotkeys.cc defaults that the Linux shell implements. CEF's
 // windows_key_code is the platform-independent DOM key, not a hardware code.
 // Never infer actions from produced characters, IME text or layout-specific
 // scan codes. Leave AltGr, Super, composition and unrelated combinations alone.
-inline BrowseKey BrowseShortcut(const CefKeyEvent& key) {
+inline BrowseKey BrowseShortcut(const CefKeyEvent& key, bool chat_fixture = false) {
   using K = BrowseKey;
   if (key.type != KEYEVENT_RAWKEYDOWN ||
       (key.modifiers & (EVENTFLAG_ALTGR_DOWN | EVENTFLAG_COMMAND_DOWN)))
@@ -54,6 +54,9 @@ inline BrowseKey BrowseShortcut(const CefKeyEvent& key) {
     if (code == 'N') action = K::NewPrivateWindow;
     if (code == 'T') action = K::ReopenTab;
     if (code == 'B') action = K::ToggleBar;
+    // Windows toggle_ai. Never reserve the accelerator (even on repeat)
+    // for normal or private windows without the explicit local test mode.
+    if (code == 'A' && chat_fixture) action = K::Chat;
   } else if (modifiers == alt) {
     // Keep plain and selection-modified Home in the editor or web page.
     if (code == home) action = K::Home;

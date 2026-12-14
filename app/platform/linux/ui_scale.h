@@ -37,6 +37,16 @@ class UiScale final {
     return ((show_bar ? 90 : 64) * percent_ + 99) / 100;
   }
 
+  int ChatWidth(int width) const {
+    // Windows shell.h / Resize: base dock 410, reserve 320 for the page.
+    // Use UI scale once. If the composer would have less than 280 CSS px,
+    // do not put an unusable sliver of UI over the page.
+    const int page = std::max(320, Dip(320));
+    if (width <= page) return 0;
+    const int room = width - page;
+    return room >= Dip(280) ? std::min(room, Dip(410)) : 0;
+  }
+
   CefRect Menu(int width, int height) const {
     return Card(width, height, Dip(34 + 4), 322, 422);
   }

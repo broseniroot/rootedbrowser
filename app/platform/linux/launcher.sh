@@ -20,6 +20,9 @@ ROOTED Linux pilot (experimental, temporary by default)
       Sites load only when you select their tab or choose Open site.
   rooted-linux-pilot --browse --welcome [--local-profile]
       Open the two-step wizard explicitly; no data import
+  rooted-linux-pilot --browse --chat-fixture
+      Test UI only (Ctrl+Shift+A). Local simulated replies, no AI service.
+      Temporary window only. Browsing the web can still use the network.
   rooted-linux-pilot                  Offline New Tab
   rooted-linux-pilot --tabs           Offline local tabs
   rooted-linux-pilot --setup          Language and theme for this session

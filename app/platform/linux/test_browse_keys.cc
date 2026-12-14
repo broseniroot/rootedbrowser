@@ -23,9 +23,9 @@ int main() {
       {c, '4', K::SelectTab}, {c, '5', K::SelectTab}, {c, '6', K::SelectTab},
       {c, '7', K::SelectTab}, {c, '8', K::SelectTab}, {c, '9', K::SelectTab}};
   int checked = 0;
-  const auto expect = [&](CefKeyEvent key, K expected) {
+  const auto expect = [&](CefKeyEvent key, K expected, bool fixture = false) {
     ++checked;
-    const K got = rooted::linux_pilot::BrowseShortcut(key);
+    const K got = rooted::linux_pilot::BrowseShortcut(key, fixture);
     if (got == expected) return true;
     std::fprintf(stderr, "key=%x mods=%x type=%d: %d instead of %d\n",
                  key.windows_key_code, key.modifiers, int(key.type), int(got), int(expected));
@@ -38,7 +38,7 @@ int main() {
     key.native_key_code = 0xFE;
     key.unmodified_character = u'ж';
     key.modifiers = binding.mods;
-    if (!expect(key, binding.action)) return 1;
+    if (!expect(key, binding.action) || !expect(key, binding.action, true)) return 1;
     key.modifiers |= EVENTFLAG_NUM_LOCK_ON | EVENTFLAG_CAPS_LOCK_ON;
     if (!expect(key, binding.action)) return 1;
     key.modifiers |= EVENTFLAG_IS_REPEAT;
@@ -67,6 +67,38 @@ int main() {
     key.windows_key_code = item.code;
     key.modifiers = item.mods;
     if (!expect(key, item.action)) return 1;
+  }
+  // The user may be using a non-Latin input layout. Only recognize
+  // the virtual A key, not produced text, IME, AltGr or the character event.
+  for (bool enabled : {false, true}) {
+    for (unsigned mods : {0u, c, s, c|s, a, c|a, s|a, c|s|a}) {
+      CefKeyEvent key;
+      key.type = KEYEVENT_RAWKEYDOWN;
+      key.windows_key_code = 'A';
+      key.native_key_code = 0xFE;
+      key.unmodified_character = u'ф';
+      key.focus_on_editable_field = 1;
+      key.modifiers = mods;
+      const bool toggle = enabled && mods == (c|s);
+      if (!expect(key, toggle ? K::Chat : K::Pass, enabled)) return 1;
+      key.modifiers |= EVENTFLAG_CAPS_LOCK_ON | EVENTFLAG_NUM_LOCK_ON;
+      if (!expect(key, toggle ? K::Chat : K::Pass, enabled)) return 1;
+      key.modifiers |= EVENTFLAG_IS_REPEAT;
+      if (!expect(key, toggle ? K::Consume : K::Pass, enabled)) return 1;
+      key.modifiers = mods | EVENTFLAG_ALTGR_DOWN;
+      if (!expect(key, K::Pass, enabled)) return 1;
+      key.modifiers = mods | EVENTFLAG_COMMAND_DOWN;
+      if (!expect(key, K::Pass, enabled)) return 1;
+      key.modifiers = mods;
+      for (auto type : {KEYEVENT_KEYUP, KEYEVENT_KEYDOWN, KEYEVENT_CHAR}) {
+        key.type = type;
+        if (!expect(key, K::Pass, enabled)) return 1;
+      }
+      key.type = KEYEVENT_RAWKEYDOWN;
+      key.windows_key_code = 0xE5;
+      key.unmodified_character = u'A';
+      if (!expect(key, K::Pass, enabled)) return 1;
+    }
   }
   // The omnibox must be able to move/select to the start of its text.
   // Only Alt+Home invokes the home action; AltGr and IME stay untouched.

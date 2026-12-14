@@ -1,0 +1,94 @@
+/* Keep the shared air, brand, message bubbles and composer. Constrain the
+   local test to a single dock, including small work areas and 200% UI. */
+body[data-rooted-chat-fixture] {
+  margin:0;
+  min-width:0;
+  min-height:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overflow-wrap:anywhere;
+}
+body[data-rooted-chat-fixture] [hidden] { display:none !important; }
+body[data-rooted-chat-fixture] .ai-head {
+  padding:10px 14px;
+  gap:8px;
+  flex-wrap:wrap;
+}
+body[data-rooted-chat-fixture] .ai-head-actions {
+  display:flex;
+  align-items:center;
+  margin-inline-start:auto;
+}
+#fixtureLabel {
+  border:1px solid var(--line);
+  background:var(--surface);
+  border-radius:12px;
+  padding:2px 8px;
+  color:var(--accent);
+  font-size:12px;
+  font-weight:600;
+}
+body[data-rooted-chat-fixture] #conversation {
+  flex:1 1 auto;
+  min-height:85px;
+  width:100%;
+  padding:18px 16px;
+  overflow:auto;
+}
+#fixtureDescription { line-height:1.6; }
+body[data-rooted-chat-fixture] .message .reply {
+  overflow-wrap:anywhere;
+  white-space:pre-wrap;
+  unicode-bidi:plaintext;
+}
+body[data-rooted-chat-fixture] #composer {
+  flex:none;
+  margin:6px 12px 12px;
+  min-width:0;
+}
+body[data-rooted-chat-fixture] #prompt {
+  resize:none;
+  max-height:100px;
+  overflow:auto;
+}
+body[data-rooted-chat-fixture] #composer:focus-within {
+  border-color:var(--accent);
+}
+body[data-rooted-chat-fixture] #send {
+  flex:none;
+  color:var(--accent-ink);
+}
+body[data-rooted-chat-fixture] #send:disabled { opacity:.55; }
+body[data-rooted-chat-fixture] button:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#fixtureHint { color:var(--muted); font-size:12px; }
+#fixtureStatus:not(:empty) {
+  padding:6px 16px 0;
+  font-size:13px;
+  color:var(--text);
+}
+body[data-rooted-chat-fixture] #activity {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  margin:0 12px;
+  padding:6px;
+  gap:6px;
+}
+body[data-rooted-chat-fixture] #stop {
+  min-width:32px;
+  min-height:32px;
+  margin-inline-start:auto;
+}
+@media (max-height:330px), (max-width:305px) {
+  body[data-rooted-chat-fixture] #conversation { padding:10px; }
+  body[data-rooted-chat-fixture] .ai-head { padding:6px 10px; }
+  body[data-rooted-chat-fixture] #activity strong { display:none; }
+  body[data-rooted-chat-fixture] #composer { margin:4px 8px 8px; padding:8px; }
+  body[data-rooted-chat-fixture] #aiGreeting { font-size:21px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  body[data-rooted-chat-fixture] * { animation:none !important; transition:none !important; }
+}

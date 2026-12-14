@@ -1044,6 +1044,26 @@
       R.toast(message);
       return;
     }
+    if (detail?.type === "chatFixture" && !isPrivate && !savedProfile) {
+      const button = byId("aibtn");
+      button.removeAttribute("data-rl"); // no "AI assistant" label in the demo
+      document.documentElement.dataset.chatFixture = "1";
+      button.setAttribute("aria-expanded", String(!!detail.open));
+      button.setAttribute("aria-keyshortcuts", "Control+Shift+A");
+      button.disabled = !detail.room && !detail.open;
+      button.title = button.disabled
+        ? tr("Widen the window to try the local chat demo", "Расширьте окно для проверки чата")
+        : tr("Local chat demo, no AI (Ctrl+Shift+A)", "Проверка чата без ИИ (Ctrl+Shift+A)");
+      button.setAttribute("aria-label", button.title);
+      return;
+    }
+    if (detail?.type === "chatNarrow" && !isPrivate && !savedProfile) {
+      const message = tr("The local chat demo needs a wider window outside full screen.",
+                         "Для проверки чата выйдите из полноэкранного режима и расширьте окно.");
+      status.title = status.textContent = message;
+      R.toast(message);
+      return;
+    }
     if (detail?.type === "keepDownload") {
       const message = tr("Wait for the download or cancel it in Downloads (Ctrl+J).",
                          "Дождитесь окончания загрузки или отмените её в разделе «Загрузки» (Ctrl+J).");

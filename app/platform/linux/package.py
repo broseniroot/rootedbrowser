@@ -28,7 +28,7 @@ BUNDLE = {
         "ui/omnibox-core.js", "ui/browse.js", "ui/browse.css", "ui/common.js", "ui/data.html",
         "ui/downloads-popup.html", "ui/downloads.html", "ui/downloads.js", "ui/menu.html",
         "ui/settings.html", "ui/design.html", "ui/error.html", "ui/confirm.html", "ui/first-run.html", "ui/session.html",
-        "ui/import.html",
+        "ui/import.html", "ui/ai.html", "ui/ai.css", "ui/chat_fixture.css", "ui/chat_fixture.js",
         "ui/omnibox.js", "ui/omnibox.css", "ui/omnibox-popup.js",
         "ui/omnibox-popup.html", "ui/omnibox-worker.js",
         "libcef.so", "libEGL.so",
@@ -49,6 +49,24 @@ def digest(path):
         for data in iter(lambda: stream.read(1024 * 1024), b""):
             sha.update(data)
     return sha.hexdigest()
+
+
+# Independent readback: the full Windows ai.html enables a different controller.
+# Review these two generated resources together when the shared UI changes.
+CHAT_GENERATED = {
+    "ai.html": "acc38812768996466c1e0b790ed06c97aafba9e5f4337354751a834012e3e5c4",
+    "ai.css": "0d662c927ebba1a86b2e6e9e8652eadccbbf9c67fc13a377881bd4e3cedafb83",
+}
+CHAT_LOCAL = ("chat_fixture.js", "chat_fixture.css")
+
+
+def chat_receipt(ui):
+    for name, expected in CHAT_GENERATED.items():
+        if digest(ui / name) != expected:
+            raise ValueError(f"Unexpected diagnostic chat resource: {name}")
+    for name in CHAT_LOCAL:
+        if digest(ui / name) != digest(HERE / name):
+            raise ValueError(f"Wrong Linux diagnostic chat resource: {name}")
 
 
 def data_dialog_receipt(common, library):
@@ -279,6 +297,7 @@ def check(prefix):
         first_run_receipt((prefix / LIB / "ui/first-run.html").read_text(encoding="utf-8"))
         session_receipt((prefix / LIB / "ui/session.html").read_text(encoding="utf-8"))
         import_receipt((prefix / LIB / "ui/import.html").read_text(encoding="utf-8"))
+        chat_receipt(prefix / LIB / "ui")
     except (ValueError, KeyError) as error:
         raise SystemExit(f"Invalid staged Linux document: {error}") from None
     for elf in [prefix / LIB / NAME, prefix / LIB / "libcef.so"]:

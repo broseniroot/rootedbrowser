@@ -50,10 +50,11 @@ target_link_libraries(rooted-linux-pilot PRIVATE libcef_dll_wrapper libcef_lib "
 # Rebuild from common sources without using the committed Windows UI snapshot.
 set(ui_build "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(shared_ui newtab.html greeting.js welcome.html inter-rooted.woff2 index.html
-  app.css app.js common.js data.html omnibox-core.js omnibox.js omnibox.css
+  app.css app.js common.js ai.css data.html omnibox-core.js omnibox.js omnibox.css
   omnibox-popup.js omnibox-popup.html omnibox-worker.js
   downloads-popup.html downloads.html downloads.js menu.html)
-set(linux_ui local-tabs.css local-tabs.js local-page.js browse.js browse.css)
+set(linux_ui local-tabs.css local-tabs.js local-page.js browse.js browse.css
+  chat_fixture.js chat_fixture.css)
 set(staged_ui ${shared_ui} ${linux_ui})
 list(TRANSFORM staged_ui PREPEND "${CMAKE_CURRENT_BINARY_DIR}/ui/")
 list(TRANSFORM shared_ui PREPEND "${ui_build}/ui/")
@@ -83,6 +84,10 @@ set(session_output "${CMAKE_CURRENT_BINARY_DIR}/ui/session.html")
 set(import_output "${CMAKE_CURRENT_BINARY_DIR}/ui/import.html")
 set(session_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_session.py")
 set(import_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_import.py")
+# Never copy the general AI controller or the full Windows document.
+set(chat_input "${ui_build}/ui/ai.html")
+set(chat_output "${CMAKE_CURRENT_BINARY_DIR}/ui/ai.html")
+set(chat_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_ai.py")
 add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" --check-api
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
@@ -95,17 +100,19 @@ add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -I -B "${first_tool}" "${first_input}" "${first_output}"
   COMMAND "${Python3_EXECUTABLE}" -I -B "${session_tool}" "${session_input}" "${session_output}"
   COMMAND "${Python3_EXECUTABLE}" -I -B "${import_tool}" "${import_input}" "${import_output}"
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${chat_tool}" "${chat_input}" "${chat_output}"
   BYPRODUCTS ${shared_ui} ${staged_ui} "${settings_input}" "${settings_output}"
     "${design_input}" "${design_output}" "${error_input}" "${error_output}"
     "${confirm_input}" "${confirm_output}" "${first_output}" "${session_input}" "${session_output}"
-    "${import_input}" "${import_output}"
+    "${import_input}" "${import_output}" "${chat_input}" "${chat_output}"
   VERBATIM)
 add_dependencies(rooted-linux-pilot rooted_linux_assets)
 
 set(pilot_dir lib/rooted-linux-pilot)
 install(TARGETS rooted-linux-pilot RUNTIME DESTINATION "${pilot_dir}")
 install(FILES ${pilot_assets} "${settings_output}" "${design_output}" "${error_output}"
-  "${confirm_output}" "${first_output}" "${session_output}" "${import_output}" DESTINATION "${pilot_dir}/ui")
+  "${confirm_output}" "${first_output}" "${session_output}" "${import_output}"
+  "${chat_output}" DESTINATION "${pilot_dir}/ui")
 add_test(NAME linux_settings_stage
   COMMAND "${Python3_EXECUTABLE}" -I -B "${settings_tool}" --test "${settings_input}")
 add_test(NAME linux_settings_readback
@@ -141,11 +148,16 @@ add_test(NAME linux_import_stage
 add_test(NAME linux_import_readback
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_import_package.py"
     "${import_input}" "${import_output}")
+add_test(NAME linux_chat_stage
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${chat_tool}" --test "${chat_input}")
+add_test(NAME linux_chat_readback
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_chat_package.py"
+    "${chat_input}" "${chat_output}")
 set_tests_properties(linux_settings_stage linux_settings_readback
   linux_design_stage linux_design_readback linux_error_stage linux_error_readback
   linux_confirm_stage linux_confirm_readback linux_first_run_stage linux_first_run_readback
   linux_session_stage linux_session_readback linux_import_stage linux_import_readback
-  PROPERTIES TIMEOUT 30)
+  linux_chat_stage linux_chat_readback PROPERTIES TIMEOUT 30)
 foreach(binary IN LISTS CEF_BINARY_FILES)
   if(binary STREQUAL "chrome-sandbox")
     # No privileged helper installation or setuid bit. This build depends on
@@ -282,6 +294,22 @@ set_tests_properties(linux_confirm_wm_policy PROPERTIES TIMEOUT 10)
 add_executable(test_browse_close test_browse_close.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_close)
 add_test(NAME linux_browse_close COMMAND test_browse_close)
+
+add_executable(test_browse_chat test_browse_chat.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_chat)
+add_test(NAME linux_browse_chat COMMAND test_browse_chat)
+# Node is for isolated model testing only, never a runtime dependency.
+find_program(ROOTED_CHAT_NODE NAMES node nodejs)
+if(ROOTED_CHAT_NODE)
+  add_test(NAME linux_chat_fixture
+    COMMAND "${ROOTED_CHAT_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_chat_fixture.mjs"
+      "${CMAKE_CURRENT_BINARY_DIR}/ui")
+else()
+  add_test(NAME linux_chat_fixture
+    COMMAND "${Python3_EXECUTABLE}" -I -c "import sys; print('Node.js absent: chat fixture model not tested'); sys.exit(77)")
+  set_tests_properties(linux_chat_fixture PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+set_tests_properties(linux_browse_chat linux_chat_fixture PROPERTIES TIMEOUT 30)
 
 add_executable(test_browse_find test_browse_find.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_find)

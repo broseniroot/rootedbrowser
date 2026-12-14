@@ -34,11 +34,17 @@ for mode in ([], ["--tabs"], ["--smoke-test"], ["--setup"], ["--print-setup"],
              ["--print-newtab"], ["--version"], ["--browse", "--tabs"],
              ["--browse", "--print-newtab"]):
     invoke(pilot, "--local-profile", *mode, code=2)
+    invoke(pilot, "--chat-fixture", *mode, code=2)
     invoke(pilot, "--welcome", *mode, code=2)
     invoke(pilot, "--remember-tabs", "--local-profile", *mode, code=2)
 for flags in (["--local-profile", "--welcome"], ["--local-profile", "--restore-tabs"], []):
     for order in (["--remember-tabs", *flags], [*flags, "--remember-tabs"]):
         invoke(pilot, "--browse", *order, code=2)
+
+for other in ("--welcome", "--local-profile", "--remember-tabs", "--chat-fixture",
+              "--chat-fixture=true", "--chat", "--ai", "--provider=test", "--version"):
+    invoke(pilot, "--browse", "--chat-fixture", other, code=2)
+    invoke(pilot, other, "--chat-fixture", "--browse", code=2)
 
 with tempfile.TemporaryDirectory(prefix="rooted-no-display-") as unavailable:
     state = Path(unavailable) / "state"
@@ -46,6 +52,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-no-display-") as unavailable:
     env = dict(env, HOME=unavailable, XDG_STATE_HOME=str(state))
     for extra in ([], ["--locale=ru-RU"], ["--locale=en-US", "--ozone-platform=wayland"]):
         invoke(pilot, "--browse", "--local-profile", *extra, code=3)
+        invoke(pilot, "--browse", "--chat-fixture", *extra, code=3)
         invoke(pilot, "--browse", "--welcome", *extra, code=3)
         invoke(pilot, "--browse", "--local-profile", "--remember-tabs", *extra, code=3)
         invoke(pilot, "--browse", "--welcome", "--local-profile", *extra, code=3)
@@ -66,6 +73,28 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     shutil.copy2(pilot, copy)
     ui = Path(temp) / "ui"
     shutil.copytree(pilot.parent / "ui", ui)
+    for name in ("ai.html", "ai.css", "chat_fixture.css", "chat_fixture.js"):
+        path = ui / name
+        saved = path.read_bytes()
+        path.unlink()
+        invoke(copy, "--browse", code=3)
+        invoke(copy, "--browse", "--chat-fixture", code=4, contains=b"Local chat fixture unavailable")
+        path.write_bytes(saved)
+    path = ui / "ai.html"
+    saved = path.read_bytes()
+    for marker, replacement in ((b' data-rooted-chat-fixture="1"', b''),
+                                (b'id="prompt"', b'id="prompt" onclick="0"'),
+                                (b' disabled title=', b' title='),
+                                (b' disabled aria-label=', b' aria-label='),
+                                (b'id="messages"', b'id="messages" id="messages"'),
+                                (b'chat_fixture.js', b'common.js'),
+                                (b'</head>', b'<script src="ai.js"></script></head>'),
+                                (b'</body>', b'<input type="password"></body>')):
+        if marker not in saved:
+            raise SystemExit("Missing chat fixture marker")
+        path.write_bytes(saved.replace(marker, replacement))
+        invoke(copy, "--browse", "--chat-fixture", code=4, contains=b"Local chat fixture unavailable")
+    path.write_bytes(saved)
     # The shared app.css force-hides overflow on popup bodies. At 200%
     # zoom on a short display this used to hide the transfer actions.
     css = re.sub(r"/\*.*?\*/", "", (ui / "browse.css").read_text(encoding="utf-8"), flags=re.S)
@@ -111,6 +140,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("app.js", b'$("back").onclick = () => cmd({ cmd: "back" });'),
                          ("index.html", b'id="back"'),
                          ("app.js", b'cmd: "menuToggle", anchor: anchorOf("menubtn")'),
+                         ("app.js", b'cmd:"aiToggle",anchor:anchorOf("aibtn")'),
                          ("index.html", b'id="menubtn"'),
                          ("settings.html", b'data-rooted-settings="1"'),
                          ("settings.html", b'<div class="p6-settings-links" id="bookmarkImport" hidden>'),

@@ -8,6 +8,7 @@
 
 #include "../../src/omnibox_policy.h"
 #include "bookmark_html.h"
+#include "browse_chat.h"
 #include "include/cef_parser.h"
 #include "profile_store.h"
 #include "setup_session.h"
@@ -23,6 +24,7 @@ constexpr char kDownloads[] = "rooted://app/downloads.html";
 constexpr char kDownloadCard[] = "rooted://app/downloads-popup.html";
 constexpr char kDesign[] = "rooted://app/design.html";
 constexpr char kSettings[] = "rooted://app/settings.html";
+constexpr char kChat[] = "rooted://app/ai.html";
 constexpr char kImport[] = "rooted://app/import.html";
 constexpr char kMainMenu[] = "rooted://app/menu.html";
 constexpr char kPageError[] = "rooted://app/error.html";
@@ -159,6 +161,14 @@ bool ImportTemplate(const std::string& html) {
 // animation and accessible keyboard path. Only the native Win32 drag/drop
 // transport is removed from the in-memory copy. Leaving the strip cancels.
 bool BindStrip(std::string& js) {
+  // No window coordinates or URL reach the diagnostic panel. The native
+  // process alone can opt in the initial ordinary strip, never a new window.
+  const std::string toggle = R"JS($("aibtn").onclick = () => cmd({cmd:"aiToggle",anchor:anchorOf("aibtn")});)JS";
+  if (!Once(js, toggle)) return false;
+  js.replace(js.find(toggle), toggle.size(), R"JS($("aibtn").onclick = event => {
+  if (!event?.isTrusted || document.documentElement.dataset.chatFixture !== "1") return;
+  return cmd({cmd:"aiToggle"});
+};)JS");
   // Back on Home is bound to a fresh tab ID, never to a renderer-supplied
   // URL. A queued click from the former tab cannot trigger a later return.
   const std::string back = R"JS($("back").onclick = () => cmd({ cmd: "back" });)JS";
@@ -539,6 +549,7 @@ const char* Document(Surface page, bool private_window) {
     case Surface::Welcome: return private_window ? "" : kWelcome;
     case Surface::Session: return private_window ? "" : kSession;
     case Surface::Design: return kDesign;
+    case Surface::Chat: return private_window ? "" : kChat;
     case Surface::Import: return private_window ? "" : kImport;
     case Surface::Settings: return kSettings;
     case Surface::NewTab: return SetupSession::kHome;
@@ -554,7 +565,7 @@ Surface LocalDocument(const std::string& url) {
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
                     Surface::Bookmarks, Surface::Suggestions, Surface::Downloads,
                     Surface::DownloadCard, Surface::MainMenu, Surface::PageError, Surface::CloseConfirm,
-                    Surface::Settings, Surface::Design, Surface::Welcome, Surface::Session, Surface::Import})
+                    Surface::Settings, Surface::Design, Surface::Welcome, Surface::Session, Surface::Import, Surface::Chat})
     if (url == Document(page)) return page;
   return Surface::Web;
 }
@@ -569,9 +580,52 @@ const std::vector<std::string>& BrowseFiles() {
   return files;
 }
 
+const std::vector<std::string>& ChatFiles() {
+  static const std::vector<std::string> files = {
+      "ai.html", "ai.css", "chat_fixture.css", "chat_fixture.js"};
+  return files;
+}
+
+bool PrepareChatFiles(Files& chat, const Files& base) {
+  if (chat.size() != ChatFiles().size() || !base.count("app.css") ||
+      !base.count("inter-rooted.woff2")) return false;
+  for (const auto& name : ChatFiles())
+    if (!chat.count(name) || chat.at(name).empty()) return false;
+  const auto& page = chat.at("ai.html");
+  const auto& script = chat.at("chat_fixture.js");
+  if (!Once(page, R"(<body class="ai-shell" data-rooted-chat-fixture="1">)") ||
+      !Once(page, R"(<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="ai.css"><link rel="stylesheet" href="chat_fixture.css"><script src="chat_fixture.js" defer></script>)") ||
+      !Once(page, "<script") || !Once(page, "</script>") || !Once(page, "<form") ||
+      !Once(page, R"(<form id="composer">)") || !Once(page, "<textarea") ||
+      !Once(page, R"(id="prompt" rows="1" disabled spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" maxlength="16000">)") ||
+      !Once(page, R"(id="closeAI" type="button" disabled )") ||
+      !Once(page, R"(id="send" type="submit" disabled )") ||
+      !Once(page, R"(id="stop" type="button" disabled )") ||
+      script.rfind("// rooted-chat-fixture-v1\n", 0) != 0 ||
+      !Once(script, R"(request({cmd:"chatSubmit", id:ticket, text},)") ||
+      !Once(script, R"(request({cmd:"chatStop", id:ticket},)") ||
+      !Once(script, R"(request({cmd:"chatClose"},)") ||
+      chat.at("ai.css").find(".ai-shell{") == std::string::npos ||
+      chat.at("chat_fixture.css").find("body[data-rooted-chat-fixture]") == std::string::npos)
+    return false;
+  for (auto id : {"aiOrb", "conversation", "closeAI", "stop", "send", "prompt", "activity",
+                  "messages", "fixtureLabel", "fixtureHint", "fixtureStatus", "fixtureDescription"})
+    if (!Once(page, std::string("id=\"") + id + "\"")) return false;
+  for (auto key : {"<input", "<iframe", "<img", "<a ", " style=", " data-rl=", " onclick=",
+                   "://", "common.js", "ai.js", "contextAttachments", "configOpen"})
+    if (page.find(key) != std::string::npos) return false;
+  chat.emplace("app.css", base.at("app.css"));
+  chat.emplace("inter-rooted.woff2", base.at("inter-rooted.woff2"));
+  return true;
+}
+
 const char* AssetMime(Surface page, const std::string& file) {
   if (page == Surface::Web) return nullptr;
   if (file == "inter-rooted.woff2") return "font/woff2";
+  if (page == Surface::Chat) {
+    if (file == "app.css" || file == "ai.css" || file == "chat_fixture.css") return "text/css";
+    return file == "chat_fixture.js" ? "text/javascript" : nullptr;
+  }
   if (file == "browse.css" && page != Surface::Suggestions) return "text/css";
   if (file == "browse.js" && page != Surface::Suggestions) return "text/javascript";
   if ((page == Surface::Settings || page == Surface::Design || page == Surface::PageError ||
@@ -839,7 +893,9 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
 }
 
 bool CanQuery(Surface page, bool owned, bool current_main, bool persistent,
-              const std::string& url, size_t size, bool private_window, bool local_profile) {
+              const std::string& url, size_t size, bool private_window, bool local_profile, bool chat_fixture) {
+  if (page == Surface::Chat && !ChatFixture::Allowed(chat_fixture, private_window, local_profile))
+    return false;
   if (page == Surface::Import && !local_profile) return false;
   if ((page == Surface::Welcome || page == Surface::Session || page == Surface::Import) &&
       (private_window || size > 1024)) return false;
@@ -864,7 +920,8 @@ std::optional<BrowseKey> MenuShortcut(Dict d) {
   return std::nullopt;
 }
 
-Dict BrowseCommand(Surface page, const CefString& request, bool local_profile) {
+Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, bool chat_fixture) {
+  if (page == Surface::Chat && (!chat_fixture || local_profile)) return nullptr;
   if (page == Surface::Import && !local_profile) return nullptr;
   if (page == Surface::Web || request.empty() || request.length() > kMaxQuery) return nullptr;
   const auto raw = request.ToString();
@@ -882,8 +939,19 @@ Dict BrowseCommand(Surface page, const CefString& request, bool local_profile) {
   const auto num = [&](const char* key) {
     return d->GetType(key) == VTYPE_INT || d->GetType(key) == VTYPE_DOUBLE;
   };
+  if (page == Surface::Chat) {
+    if (n == 1 && cmd == "chatClose") return d;
+    if (d->GetType("id") != VTYPE_INT || d->GetInt("id") <= 0) return nullptr;
+    if (n == 2 && cmd == "chatStop") return d;
+    if (n == 3 && cmd == "chatSubmit" && str("text", 16000) &&
+        ChatFixture::ValidText(d->GetString("text").ToString())) return d;
+    return nullptr;
+  }
+  if (cmd == "aiToggle")
+    return page == Surface::Chrome && n == 1 && chat_fixture && !local_profile ? d : nullptr;
   if ((cmd == "navigate" || cmd == "newTab") && d->GetType("url") == VTYPE_STRING &&
-      (d->GetString("url") == kImport || (d->GetString("url") == "rooted://import" &&
+      (d->GetString("url") == kChat || d->GetString("url") == "rooted://ai" ||
+       d->GetString("url") == kImport || (d->GetString("url") == "rooted://import" &&
        (page != Surface::Settings || cmd != "navigate" || !local_profile)))) return nullptr;
   if (page == Surface::Import) {
     if (n == 1 && (cmd == "importBookmarksHtml" || cmd == "importStatus" ||

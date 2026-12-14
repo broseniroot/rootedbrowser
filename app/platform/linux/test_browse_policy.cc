@@ -55,6 +55,83 @@ Dict Ask(BrowseSession& session, S surface, const std::string& message, bool mut
   return Parse(*answer);
 }
 
+void ChatContract() {
+  const auto role = S::Chat;
+  const std::string url = Document(role);
+  const auto submit = R"({"cmd":"chatSubmit","id":1,"text":"Привет\n🙂 <b>example</b>"})";
+  const auto stop = R"({"cmd":"chatStop","id":1})";
+  const auto close = R"({"cmd":"chatClose"})";
+  const auto toggle = R"({"cmd":"aiToggle"})";
+  REQUIRE(url == "rooted://app/ai.html" && LocalDocument(url) == role);
+  REQUIRE(std::string(Document(role, true)).empty() && !BrowseTarget(url, "ddg"));
+  REQUIRE(!BrowseTarget("rooted://ai", "ddg") && !BrowseTarget(url + "#test", "ddg"));
+  REQUIRE(!MenuShortcut(Parse(toggle)));
+  for (unsigned mask = 0; mask != 512; ++mask) {
+    // Owner + current + explicit mode, no persistent query, URL suffix,
+    // private/profile session, missing or oversized input.
+    const size_t size = (mask & 128) ? 0 : ((mask & 256) ? kMaxQuery + 1 : 32);
+    REQUIRE(CanQuery(role, mask & 1, mask & 2, mask & 8, (mask & 16) ? url + "?" : url,
+                     size, mask & 32, mask & 64, mask & 4) == (mask == 7));
+  }
+  const auto& base = BrowseFiles();
+  for (const auto& name : ChatFiles()) {
+    REQUIRE(std::find(base.begin(), base.end(), name) == base.end());
+    REQUIRE(!!AssetMime(role, name) == (name != "ai.html"));
+  }
+  for (const auto& name : base)
+    REQUIRE(!!AssetMime(role, name) == (name == "app.css" || name == "inter-rooted.woff2"));
+  for (const auto page : {S::Web, S::Chrome, S::NewTab, S::History, S::Bookmarks, S::Suggestions,
+                          S::Downloads, S::DownloadCard, S::MainMenu, S::Settings, S::Design,
+                          S::Welcome, S::PageError, S::CloseConfirm, S::Session, S::Import, role}) {
+    for (const auto& name : ChatFiles())
+      if (page != role) REQUIRE(!AssetMime(page, name));
+    for (unsigned mask = 0; mask != 4; ++mask) {
+      for (const auto cmd : {submit, stop, close})
+        REQUIRE(!!BrowseCommand(page, cmd, mask & 1, mask & 2) == (page == role && mask == 2));
+      REQUIRE(!!BrowseCommand(page, toggle, mask & 1, mask & 2) == (page == S::Chrome && mask == 2));
+      REQUIRE(!BrowseCommand(page, R"({"cmd":"aiToggle","anchor":{}})", mask & 1, mask & 2));
+      REQUIRE(!BrowseCommand(page, R"({"cmd":"navigate","url":"rooted://app/ai.html"})", mask & 1, mask & 2));
+    }
+    REQUIRE(!BrowseCommand(role, R"({"cmd":"navigate","url":"https://example.test/"})", false, true));
+    REQUIRE(!CanQuery(role, true, true, false, Document(page, true), 1024, true, false, true));
+    if (page != role) REQUIRE(!CanQuery(page, true, true, false, url, 1024, false, true, true));
+  }
+  for (const auto denied : {
+         R"({"cmd":"chatSubmit","id":1,"text":""})", R"({"cmd":"chatSubmit","id":1,"text":"\n \t"})",
+         R"({"cmd":"chatSubmit","id":0,"text":"x"})", R"({"cmd":"chatSubmit","id":-1,"text":"x"})",
+         R"({"cmd":"chatSubmit","id":1.0,"text":"x"})", R"({"cmd":"chatSubmit","id":true,"text":"x"})",
+         R"({"cmd":"chatSubmit","id":1,"text":"a\u0000b"})", R"({"cmd":"chatSubmit","id":1,"text":[]})",
+         R"({"cmd":"chatSubmit","id":1,"text":"x","text":"y"})",
+         R"({"cmd":"chatSubmit","id":1,"text":"x","t\u0065xt":"y"})",
+         R"({"cmd":"chatSubmit","id":1,"text":"x","messages":[]})",
+         R"({"cmd":"chatSubmit","id":1,"text":"x","page":1})",
+         R"({"cmd":"chatSubmit","id":1,"text":"x","history":[]})",
+         R"({"cmd":"chatSubmit","id":1,"text":"x","files":[]})",
+         R"({"cmd":"chatSubmit","id":1,"text":"x","provider":"x"})",
+         R"({"cmd":"chatSubmit","id":1,"text":"x","tools":[]})",
+         R"({"cmd":"chatClose","id":1})", R"({"cmd":"chatStop"})", R"({"cmd":"chatStop","id":0})",
+         R"({"cmd":"chatStop","id":1,"text":"x"})", R"({"cmd":"chatStop","cmd":"chatClose"})"})
+    REQUIRE(!BrowseCommand(role, denied, false, true));
+  for (const auto cmd : {"ready", "designGet", "settingsData", "aiToggle", "newTab", "newWindow",
+                         "newPrivateWindow", "historyList", "bookmarksList", "downloadsList", "download",
+                         "importBookmarksHtml", "bookmarksClearPreview", "omniboxSources", "chatHistory",
+                         "welcomeStatus", "sessionInfo", "chatSend", "chatReady", "reload", "back",
+                         "chatClose ", "stop", "historyClear", "aiUnread"})
+    REQUIRE(!BrowseCommand(role, "{\"cmd\":\"" + std::string(cmd) + "\"}", false, true));
+  for (size_t length : {15999u, 16000u, 16001u, 64000u}) {
+    const auto json = std::string(R"({"cmd":"chatSubmit","id":1,"text":")") +
+                      std::string(length, 'x') + "\"}";
+    REQUIRE(!!BrowseCommand(role, json, false, true) == (length <= 16000));
+  }
+  BrowseSession normal("en-US");
+  REQUIRE(!normal.MayNotify(normal, role, LibraryChange::History));
+  REQUIRE(!normal.MayNotify(normal, role, LibraryChange::Bookmarks));
+  bool changed = false;
+  for (const auto cmd : {submit, stop, close, toggle})
+    REQUIRE(!normal.Query(Parse(cmd), changed) && !changed);
+  std::cout << "PASS chat fixture: initial ordinary grant only, closed IPC and resource allowlists\n";
+}
+
 void LiveLibrary() {
   BrowseSession ordinary("en-US"), separate("en-US");
   auto privacy = ordinary.NewPrivateSession(), other_private = privacy->NewPrivateSession();
@@ -2954,6 +3031,7 @@ int main(int argc, char** argv) {
   Routes();
   SearchConfirmation();
   LiveLibrary();
+  ChatContract();
   TabMenus();
   ApplicationMenu();
   Settings();

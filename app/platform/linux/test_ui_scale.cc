@@ -90,6 +90,24 @@ bool Inputs() {
   return true;
 }
 
+bool ChatDock(const Mode& mode) {
+  const UiScale scale(mode.key);
+  const int page = std::max(320, (320 * mode.factor + 50) / 100);
+  const int minimum = (280 * mode.factor + 50) / 100;
+  const int target = (410 * mode.factor + 50) / 100;
+  CHECK_UI(scale.ChatWidth(std::numeric_limits<int>::min()) == 0);
+  CHECK_UI(scale.ChatWidth(std::numeric_limits<int>::max()) == target);
+  CHECK_UI(scale.ChatWidth(page + minimum - 1) == 0);
+  CHECK_UI(scale.ChatWidth(page + minimum) == minimum);
+  CHECK_UI(scale.ChatWidth(page + target) == target);
+  for (int width = 0; width <= 2560; ++width) {
+    const int panel = scale.ChatWidth(width);
+    CHECK_UI(panel == (width < page + minimum ? 0 : std::min(target, width - page)));
+    CHECK_UI(!panel || (panel >= minimum && width - panel >= page));
+  }
+  return true;
+}
+
 bool Window(const Mode& mode, const CefSize& view, double dpr) {
   const UiScale scale(mode.key);
   CHECK_UI(UiScale::Valid(mode.key) && scale.percent() == mode.factor);
@@ -97,6 +115,14 @@ bool Window(const Mode& mode, const CefSize& view, double dpr) {
   const double ratio = mode.factor / 100.0;
   CHECK_UI(std::abs(std::pow(1.2, scale.ZoomLevel()) - ratio) < 1e-9);
   const int margin = std::lround(8 * ratio);
+  const auto chat = scale.ChatWidth(w);
+  CHECK_UI(chat <= std::lround(410 * ratio));
+  if (chat) {
+    CHECK_UI(w - chat >= 320 && w - chat >= std::lround(320 * ratio));
+    CHECK_UI(chat >= std::lround(280 * ratio));
+    if (w >= 1600)
+      CHECK_UI(std::abs(chat * dpr - 410 * ratio * dpr) <= dpr * .5 + 1e-7);
+  }
   const auto menu = scale.Menu(w, h);
   CHECK_UI(Inside(menu, w, h));
   CHECK_UI(menu.x + menu.width == w - margin && menu.y == std::lround(38 * ratio));
@@ -180,7 +206,7 @@ int main() {
   if (!Inputs()) return 1;
   int screens = 0;
   for (const auto& mode : modes) {
-    if (!FindStrip(mode)) return 1;
+    if (!FindStrip(mode) || !ChatDock(mode)) return 1;
     for (double dpr : {1., 1.25, 1.5, 1.75, 2.}) {
       for (auto pixels : {CefSize(1280, 720), CefSize(1366, 768), CefSize(1600, 900),
                           CefSize(1920, 1080), CefSize(2560, 1440), CefSize(3840, 2160)}) {

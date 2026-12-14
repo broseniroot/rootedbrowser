@@ -17,6 +17,7 @@
 
 #include "bookmark_html.h"
 #include "browse_close.h"
+#include "browse_chat.h"
 #include "browse_context_menu.h"
 #include "browse_downloads.h"
 #include "browse_error.h"
@@ -68,6 +69,7 @@ constexpr TabId kError = kPopup + 3;
 constexpr TabId kConfirm = kPopup + 4;
 constexpr TabId kWelcome = kPopup + 5;  // startup only, not a tab or overlay
 constexpr TabId kSession = kPopup + 6;  // once, over the initial blank tab
+constexpr TabId kChat = kPopup + 7;  // diagnostic dock, not a tab or overlay
 bool Overlay(TabId slot) {
   return slot == kPopup || slot == kCard || slot == kMenu || slot == kConfirm || slot == kSession;
 }
@@ -137,9 +139,11 @@ class BrowseView final : public CefBrowserViewDelegate {
   explicit BrowseView(S page) : page_(page) {}
   cef_runtime_style_t GetBrowserRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
   CefSize GetPreferredSize(CefRefPtr<CefView>) override {
+    if (page_ == S::Chat) return CefSize(width, 360);
     return page_ == S::Chrome ? CefSize(640, height) : CefSize(640, 360);
   }
   int height = kChromeHeight;
+  int width = 0;
  private:
   S page_;
   IMPLEMENT_REFCOUNTING(BrowseView);
@@ -147,8 +151,9 @@ class BrowseView final : public CefBrowserViewDelegate {
 
 class BrowseWindow final : public CefWindowDelegate {
  public:
-  explicit BrowseWindow(std::shared_ptr<Workspace> shared)
-      : shared_(std::move(shared)), scale_(shared_->session->ui_scale()), model_(shared_->ids) {}
+  explicit BrowseWindow(std::shared_ptr<Workspace> shared, Files chat_files = {})
+      : shared_(std::move(shared)), scale_(shared_->session->ui_scale()), model_(shared_->ids),
+        chat_files_(chat_files.empty() ? nullptr : std::make_shared<const Files>(std::move(chat_files))) {}
   cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
   CefSize GetMinimumSize(CefRefPtr<CefView> view) override { return PilotWindowMinimum(view); }
   bool GetLinuxWindowProperties(Window, CefLinuxWindowProperties& props) override {
@@ -160,13 +165,14 @@ class BrowseWindow final : public CefWindowDelegate {
   }
   void OnWindowCreated(Window window) override;
   void OnWindowFullscreenTransition(Window window, bool completed) override {
+    LayoutChat();
     auto active = Get(ActiveSlot());
     if (completed && !window->IsFullscreen() && active && active->GetHost()->IsFullscreen())
       active->GetHost()->ExitFullscreen(false);
   }
   bool OnKeyEvent(Window, const CefKeyEvent& event) override {
     // A native Find textfield is outside CefKeyboardHandler.
-    const auto key = BrowseShortcut(event);
+    const auto key = BrowseShortcut(event, ChatEnabled());
     if (!find_.visible() || key == Key::Pass || key == Key::Stop) return false;
     return Action(key, event.windows_key_code);
   }
@@ -203,6 +209,18 @@ class BrowseWindow final : public CefWindowDelegate {
     return false;
   }
   void StartBrowser(Window window);
+  bool ChatEnabled() const;
+  int ChatWidth() const;
+  bool ToggleChat();
+  void ChatState();
+  void LayoutChat();
+  void ResetChat();
+  void CloseChat();
+  void SyncChat();
+  bool ChatFrame(Browser browser, Frame frame) const;
+  void ChatQuery(Browser browser, Frame frame, int64_t query_id, const CefString& raw,
+                 bool persistent, CefRefPtr<Router::Callback> cb);
+  void CancelChatQuery(int64_t query_id);
   void FinishWelcome();
   bool VisibleDocument(const LocalSource& source, S expected) const;
   void DiscardBookmarkClear(bool notify);
@@ -318,6 +336,19 @@ class BrowseWindow final : public CefWindowDelegate {
   std::vector<std::string> closed_;
   Window window_;
   CefRefPtr<CefPanel> content_;
+  // The grant and the optional bundle belong to the initial ordinary window,
+  // not the workspace shared with Ctrl+N or its isolated private counterpart.
+  const std::shared_ptr<const Files> chat_files_;
+  CefRefPtr<CefPanel> dock_;
+  CefRefPtr<BrowseView> chat_view_;
+  Workspace::Context chat_context_;
+  ChatFixture chat_;
+  CefRefPtr<Router::Callback> chat_reply_;
+  int64_t chat_query_ = 0;
+  int chat_message_ = 0;
+  int chat_width_ = 0;
+  bool chat_ready_ = false;
+  bool chat_layout_posted_ = false;
   CefRefPtr<BrowseView> strip_;
   CefRefPtr<CefOverlayController> popup_;
   CefRefPtr<CefOverlayController> card_;
@@ -474,7 +505,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
   LocalClient(CefRefPtr<BrowseWindow> owner, TabId slot, S page)
       : CommonClient(owner, slot), page_(page),
         document_(Document(page, owner->shared_->session->private_window())),
-        files_(owner->shared_->files),
+        files_(page == S::Chat ? owner->chat_files_ : owner->shared_->files),
         router_(Router::Create(CefMessageRouterConfig())) {
     router_->AddHandler(this, false);
   }
@@ -574,6 +605,10 @@ class LocalClient final : public CommonClient, public Router::Handler {
       ResetMenu();
       owner_->ready_ = false;
     }
+    if (page_ == S::Chat) {
+      if (chat_started_ || slot_ != kChat || !owner_->chat_.open()) return true;
+      chat_started_ = true;  // no reload, links, redirects or subframes
+    }
     if (slot_ == kPopup) owner_->popup_ready_ = false;
     if (slot_ == kCard) owner_->card_ready_ = false;
     if (slot_ == kMenu) owner_->menu_ready_ = false;
@@ -622,6 +657,10 @@ class LocalClient final : public CommonClient, public Router::Handler {
                       "font-src 'self'; base-uri 'none'; form-action 'none'; "
                       "frame-ancestors 'none'; worker-src ";
     csp += page_ == S::Chrome ? "'self'" : "'none'";
+    if (page_ == S::Chat)
+      csp = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "
+            "connect-src 'none'; base-uri 'none'; form-action 'none'; "
+            "frame-ancestors 'none'; worker-src 'none'";
     return new CefStreamResourceHandler(
         200, "OK", mime, {{"Content-Security-Policy", csp}, {"X-Content-Type-Options", "nosniff"},
                           {"Cache-Control", "no-store"}}, stream);
@@ -631,8 +670,15 @@ class LocalClient final : public CommonClient, public Router::Handler {
     return source == PID_RENDERER && frame && frame->IsMain() &&
            router_->OnProcessMessageReceived(browser, frame, source, message);
   }
-  bool OnQuery(Browser browser, Frame frame, int64_t, const CefString& request,
+  void OnQueryCanceled(Browser, Frame, int64_t query_id) override {
+    if (page_ == S::Chat && slot_ == kChat) owner_->CancelChatQuery(query_id);
+  }
+  bool OnQuery(Browser browser, Frame frame, int64_t query_id, const CefString& request,
                bool persistent, CefRefPtr<Router::Callback> cb) override {
+    if (page_ == S::Chat && slot_ == kChat) {
+      owner_->ChatQuery(browser, frame, query_id, request, persistent, cb);
+      return true;
+    }
     auto response = owner_->Query(slot_, page_, browser, frame, persistent, request);
     if (response) cb->Success(*response);
     else cb->Failure(403, owner_->shared_->session->locale() == "ru-RU"
@@ -643,6 +689,15 @@ class LocalClient final : public CommonClient, public Router::Handler {
     // Assets were prepared for the startup locale. A newly opened document
     // must also see any newer settings from its own workspace.
     if (frame && frame->IsMain() && frame->GetURL() == document_ && owner_->Owns(slot_, browser)) {
+      if (slot_ == kChat) {
+        if (!owner_->chat_.open() || page_ != S::Chat) return;
+        owner_->chat_ready_ = true;
+        owner_->SyncChat();
+        if (owner_->window_->IsActive() && !owner_->close_gate_.pending() &&
+            !owner_->WithMenu() && !owner_->WithDownloads() && !owner_->suggestions_)
+          owner_->views_.at(kChat)->RequestFocus();
+        return;
+      }
       if (slot_ == kWelcome) {
         owner_->ApplyUiZoom(slot_, browser);
         owner_->views_.at(kWelcome)->RequestFocus();
@@ -668,6 +723,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
   }
   void OnLoadError(Browser browser, Frame frame, ErrorCode error, const CefString&, const CefString&) override {
     if (!frame || !frame->IsMain() || error == ERR_ABORTED) return;
+    if (page_ == S::Chat) { owner_->CloseChat(); return; }
     if (page_ == S::Session && !owner_->Owns(slot_, browser)) return;
     if (slot_ == kSession) { owner_->DecideRestore(false); return; }
     if (slot_ == kWelcome && !owner_->shared_->session->pending_welcome()) return;
@@ -677,6 +733,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
   }
   void OnRenderProcessTerminated(Browser browser, TerminationStatus, int, const CefString&) override {
     router_->OnRenderProcessTerminated(browser);
+    if (page_ == S::Chat) { owner_->CloseChat(); return; }
     if (page_ == S::Session && !owner_->Owns(slot_, browser)) return;
     if (slot_ == kSession) { owner_->DecideRestore(false); return; }
     if (slot_ == kWelcome && !owner_->shared_->session->pending_welcome()) return;
@@ -703,6 +760,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
   }
   std::map<int, TabAction> enabled_;
   WebContextMenu omnibox_{true};
+  bool chat_started_ = false;
   const S page_;
   const std::string document_;
   const std::shared_ptr<const Files> files_;
@@ -922,8 +980,21 @@ void BrowseWindow::StartBrowser(Window window) {
   }
   find_.SetScale(scale_);
   find_.SetAppearance(shared_->session->theme(), shared_->session->accent());
-  window->AddChildView(content_);
-  layout->SetFlexForView(content_, 1);
+  if (ChatEnabled()) {
+    dock_ = CefPanel::CreatePanel(nullptr);
+    CefBoxLayoutSettings row;
+    row.horizontal = true;
+    row.cross_axis_alignment = CEF_AXIS_ALIGNMENT_STRETCH;
+    const auto split = dock_ ? dock_->SetToBoxLayout(row) : nullptr;
+    if (!split) { Fail("cannot create diagnostic dock"); return; }
+    dock_->AddChildView(content_);
+    split->SetFlexForView(content_, 1);
+    window->AddChildView(dock_);
+    layout->SetFlexForView(dock_, 1);
+  } else {
+    window->AddChildView(content_);
+    layout->SetFlexForView(content_, 1);
+  }
   if (!Open("") || !Attach(kPopup, S::Suggestions, Document(S::Suggestions))) {
     Fail("cannot attach initial browser views");
     return;
@@ -940,6 +1011,202 @@ void BrowseWindow::StartBrowser(Window window) {
     window->Layout();
   }
   Refresh(true);
+}
+
+bool BrowseWindow::ChatEnabled() const {
+  return ChatFixture::Allowed(!!chat_files_, shared_->session->private_window(),
+                              shared_->session->local_profile());
+}
+
+int BrowseWindow::ChatWidth() const {
+  if (!window_ || model_.stopping() || !ChatEnabled() || window_->IsFullscreen()) return 0;
+  return scale_.ChatWidth(window_->GetClientAreaBoundsInScreen().width);
+}
+
+void BrowseWindow::ChatState() {
+  if (!ready_ || !window_ || !ChatEnabled() || model_.stopping()) return;
+  auto data = CefDictionaryValue::Create();
+  data->SetString("type", "chatFixture");
+  data->SetBool("room", ChatWidth() > 0);
+  data->SetBool("open", chat_.open());
+  Send(kStrip, Json(data));
+}
+
+bool BrowseWindow::ToggleChat() {
+  if (!ChatEnabled() || !dock_ || !window_ || !window_->IsActive() ||
+      model_.stopping() || !ready_ || restore_seed_ || close_gate_.pending()) return false;
+  if (chat_.open()) {
+    CloseChat();
+    return true;
+  }
+  if (!ChatWidth()) {
+    Send(kStrip, R"({"type":"chatNarrow"})");
+    return true;
+  }
+  if (local_slots_.count(kChat) || views_.count(kChat)) return false;
+  HideSuggestions(false);
+  ShowMenu(false);
+  ShowDownloads(false);
+  find_.Close();
+  const auto context = CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr);
+  if (!context || context->IsGlobal() || !context->GetCachePath().empty() ||
+      context->IsSharingWith(shared_->local) || context->IsSharingWith(shared_->network) ||
+      !chat_.Open()) return false;
+  chat_context_ = context;
+  if (!Attach(kChat, S::Chat, Document(S::Chat))) {
+    ResetChat();
+    return false;
+  }
+  window_->Layout();
+  ChatState();
+  return true;
+}
+
+// Do not mutate a Views hierarchy from the layout callback. Work against
+// the current dock width, not an old client rectangle captured on resize.
+void BrowseWindow::LayoutChat() {
+  if (!ChatEnabled() || !window_ || model_.stopping() || chat_layout_posted_) return;
+  const int width = ChatWidth();
+  if (width == chat_width_ && (!chat_.open() || width > 0)) return;
+  chat_layout_posted_ = Post([self = CefRefPtr<BrowseWindow>(this)] {
+    self->chat_layout_posted_ = false;
+    if (!self->window_ || self->model_.stopping()) return;
+    self->chat_width_ = self->ChatWidth();
+    if (!self->chat_width_ && self->chat_.open()) {
+      self->CloseChat();
+      self->Send(kStrip, R"({"type":"chatNarrow"})");
+      return;
+    }
+    if (self->chat_.open() && self->chat_view_ && self->views_.count(kChat) &&
+        self->chat_view_->width != self->chat_width_) {
+      self->chat_view_->width = self->chat_width_;
+      self->views_.at(kChat)->InvalidateLayout();
+      self->window_->Layout();
+    }
+    self->ChatState();
+  });
+}
+
+void BrowseWindow::ResetChat() {
+  chat_.Close();
+  // A router cancellation clears this reference in CancelChatQuery. If
+  // we're closing first, complete the outstanding query exactly once.
+  const auto reply = chat_reply_;
+  chat_reply_ = nullptr;
+  chat_ready_ = false;
+  chat_query_ = 0;
+  chat_message_ = 0;
+  chat_view_ = nullptr;
+  chat_context_ = nullptr;
+  if (reply) reply->Failure(410, "Closed");
+}
+
+void BrowseWindow::CloseChat() {
+  if (!chat_.open()) return;
+  ResetChat();
+  // Let the router finish dispatching the acknowledgement. Removing this
+  // specific browser destroys its document, transcript and request context.
+  Post([self = CefRefPtr<BrowseWindow>(this)] {
+    if (!self->window_ || self->model_.stopping() || self->chat_.open() || !self->dock_ ||
+        !self->views_.count(kChat)) return;
+    const auto view = self->views_.at(kChat);
+    const bool focus = view->HasFocus();
+    self->views_.erase(kChat);
+    if (view->IsAttached()) self->dock_->RemoveChildView(view);
+    self->Refresh(focus);
+    self->ChatState();
+  });
+}
+
+void BrowseWindow::SyncChat() {
+  const auto browser = Get(kChat);
+  if (!chat_ready_ || !chat_.open() || !ChatEnabled() || !browser) return;
+  const auto frame = browser->GetMainFrame();
+  if (!frame || !frame->IsValid() || !frame->IsMain() || frame->GetURL() != Document(S::Chat))
+    return;
+  ApplyUiZoom(kChat, browser);
+  // This is NOT the Settings DTO. The panel sees no preferences other
+  // than the presentation values shared by the other UI surfaces.
+  auto detail = CefDictionaryValue::Create();
+  detail->SetString("type", "chatAppearance");
+  detail->SetString("locale", shared_->session->locale());
+  detail->SetString("theme", shared_->session->theme());
+  detail->SetString("accent", shared_->session->accent());
+  frame->ExecuteJavaScript(EventScript(Json(detail)), Document(S::Chat), 0);
+}
+
+bool BrowseWindow::ChatFrame(Browser browser, Frame frame) const {
+  if (!chat_.open() || !chat_ready_ || !ChatEnabled() || !Owns(kChat, browser) ||
+      !frame || !frame->IsValid() || !frame->IsMain() || !frame->GetBrowser() ||
+      !frame->GetBrowser()->IsSame(browser) || frame->GetURL() != Document(S::Chat)) return false;
+  const auto main = browser->GetMainFrame();
+  return main && main->IsValid() && main->GetIdentifier() == frame->GetIdentifier() &&
+         main->GetURL() == Document(S::Chat);
+}
+
+void BrowseWindow::ChatQuery(Browser browser, Frame frame, int64_t query_id,
+                             const CefString& raw, bool persistent, CefRefPtr<Router::Callback> cb) {
+  const auto reject = [&] { cb->Failure(403, "Unavailable"); };
+  if (!CefCurrentlyOn(TID_UI) || !ChatFrame(browser, frame) || !ready_ ||
+      !CanQuery(S::Chat, true, true, persistent, frame->GetURL(), raw.length(),
+                shared_->session->private_window(), shared_->session->local_profile(), ChatEnabled()))
+    return reject();
+  const auto request = BrowseCommand(S::Chat, raw, false, ChatEnabled());
+  if (!request) return reject();
+  const auto cmd = request->GetString("cmd");
+  if (cmd == "chatClose") {
+    CloseChat();
+    cb->Success("{}");
+    return;
+  }
+  const int id = request->GetInt("id");
+  if (cmd == "chatStop") {
+    if (!chat_.Cancel(id)) return reject();
+    const auto reply = chat_reply_;
+    chat_reply_ = nullptr;
+    chat_query_ = 0;
+    chat_message_ = 0;
+    if (reply) reply->Failure(410, "Stopped");
+    cb->Success("{}");
+    return;
+  }
+  const auto view = views_.at(kChat);
+  if (cmd != "chatSubmit" || !ChatWidth() || !window_->IsActive() || !view->HasFocus() ||
+      !view->IsVisible() || !view->IsEnabled() || restore_seed_ || close_gate_.pending() ||
+      WithMenu() || WithDownloads() || suggestions_ ||
+      chat_reply_) return reject();
+  const auto ticket = chat_.Submit(id, request->GetString("text").ToString());
+  if (ticket.expired()) return reject();
+  chat_query_ = query_id;
+  chat_message_ = id;
+  chat_reply_ = cb;
+  const auto frame_id = frame->GetIdentifier().ToString();
+  // Synthetic delay only. No fetch, provider client, worker or filesystem.
+  if (!CefPostDelayedTask(TID_UI, new Later([self = CefRefPtr<BrowseWindow>(this), ticket, frame_id] {
+        if (!self->chat_.Current(ticket)) return;
+        const auto browser = self->Get(kChat);
+        const auto frame = browser ? browser->GetMainFrame() : nullptr;
+        const auto reply = self->chat_reply_;
+        self->chat_reply_ = nullptr;
+        self->chat_query_ = 0;
+        self->chat_message_ = 0;
+        auto echo = self->chat_.Echo(ticket);
+        if (!reply) return;
+        if (!echo || !self->ChatFrame(browser, frame) || frame->GetIdentifier() != frame_id)
+          return reply->Failure(410, "Closed");
+        reply->Success(*echo);  // never interpolate message text into JavaScript
+      }), 1200)) {
+    CancelChatQuery(query_id);
+    reject();
+  }
+}
+
+void BrowseWindow::CancelChatQuery(int64_t query_id) {
+  if (!chat_reply_ || query_id != chat_query_) return;
+  chat_.Cancel(chat_message_);
+  chat_reply_ = nullptr;
+  chat_query_ = 0;
+  chat_message_ = 0;
 }
 
 bool BrowseWindow::VisibleDocument(const LocalSource& source, S expected) const {
@@ -1418,6 +1685,7 @@ std::optional<std::string> BrowseWindow::ConfirmCommand(Dict request) {
 
 void BrowseWindow::Stop() {
   if (model_.stopping()) return;
+  ResetChat();
   find_.Close();
   DiscardBookmarkClear(false);
   if (importing_) AbandonImport(importing_->source.tab);
@@ -1446,6 +1714,7 @@ void BrowseWindow::OnWindowDestroyed(Window) {
   window_ = nullptr;
   restore_bar_ = nullptr;
   content_ = nullptr;
+  dock_ = nullptr;
   popup_ = nullptr;
   card_ = nullptr;
   menu_ = nullptr;
@@ -1465,6 +1734,9 @@ void BrowseWindow::MaybeQuit() {
 
 bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
   if (!window_ || model_.stopping() || views_.count(slot)) return false;
+  if ((slot == kChat) != (page == S::Chat) ||
+      (slot == kChat && (!ChatEnabled() || !dock_ || !chat_context_ || !chat_.open() ||
+                        !ChatWidth()))) return false;
   if (page == S::Import && (slot >= 0 || Overlay(slot) || slot == kWelcome || slot == kError ||
       !shared_->session->local_profile() || shared_->session->private_window() ||
       !pages_.count(-slot) || pages_.at(-slot).surface != S::Import)) return false;
@@ -1487,9 +1759,18 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
     strip_ = delegate;
     strip_->height = scale_.StripHeight(shared_->session->show_bar());
   }
+  CefBrowserSettings settings;
+  if (page == S::Chat) {
+    chat_view_ = delegate;
+    chat_width_ = delegate->width = ChatWidth();
+    settings.javascript_access_clipboard = STATE_DISABLED;
+    settings.javascript_dom_paste = STATE_DISABLED;
+    settings.local_storage = STATE_DISABLED;
+    settings.webgl = STATE_DISABLED;
+  }
   auto view = CefBrowserView::CreateBrowserView(
-      client, url, CefBrowserSettings(), local ? OfflineViewInfo() : nullptr,
-      local ? shared_->local : shared_->network, delegate);
+      client, url, settings, local ? OfflineViewInfo() : nullptr,
+      page == S::Chat ? chat_context_ : local ? shared_->local : shared_->network, delegate);
   if (view) {
     // AddedToWidget may call OnAfterCreated synchronously.
     views_.emplace(slot, view);
@@ -1504,6 +1785,8 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
                                    scale_.Dip(360), scale_.Dip(160)));
         return true;
       }
+    } else if (slot == kChat) {
+      dock_->AddChildView(view);
     } else if (slot == kStrip || slot == kWelcome) {
       window_->AddChildView(view);
     } else {
@@ -1526,7 +1809,7 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
 }
 
 void BrowseWindow::Created(TabId slot) {
-  if (slot == kWelcome) return;
+  if (slot == kWelcome || slot == kChat) return;
   if (slot >= 0 && !ledger_.Created(slot)) return;
   if (slot > 0) Apply(model_.Created(slot));
   if (!model_.stopping() && !Overlay(slot)) {
@@ -1583,6 +1866,9 @@ void BrowseWindow::Closed(TabId slot) {
       });
       if (!posted && out.create) model_.Failed(out.create);
     }
+  } else if (slot == kChat) {
+    ResetChat();
+    ChatState();
   } else if (slot == kSession) {
     restore_bar_ = nullptr;
     if (!model_.stopping()) DecideRestore(false);
@@ -1787,6 +2073,7 @@ void BrowseWindow::ApplyUiZoom(TabId slot, Browser browser) {
 
 void BrowseWindow::SyncSettings(TabId slot) {
   if (slot > 0 || !window_ || model_.stopping()) return;
+  if (slot == kChat) { SyncChat(); return; }
   // Only this bounded preferences event reaches inactive local documents.
   // No web browser, even an empty one paired to a local tab, is a recipient.
   S page;
@@ -1805,6 +2092,7 @@ void BrowseWindow::SyncSettings(TabId slot) {
   if (frame && frame->IsValid() && frame->IsMain() && frame->GetURL() == url) {
     ApplyUiZoom(slot, browser);
     frame->ExecuteJavaScript(EventScript(shared_->session->Settings(true)), url, 0);
+    if (slot == kStrip) ChatState();
   }
 }
 
@@ -1956,7 +2244,7 @@ void BrowseWindow::Refresh(bool focus) {
       Send(active, R"({"type":"download"})");
   }
   for (const auto& [slot, view] : views_) {
-    if (Overlay(slot) || slot == kStrip) continue;
+    if (Overlay(slot) || slot == kStrip || slot == kChat) continue;
     const bool visible = slot == active && ledger_.Live(model_.active());
     if (view->IsVisible() != visible) view->SetVisible(visible);
   }
@@ -2023,6 +2311,7 @@ bool BrowseWindow::TabCommand(const CefString& raw, Dict d, TabDispatch source) 
   if (reply->ready) {
     ready_ = true;
     shared_->lifetime->Ready(window_id_);
+    ChatState();
     Send(kStrip, "{\"type\":\"downloadSummary\",\"active\":" +
                  std::to_string(shared_->downloads->Active()) + "}");
     if (shared_->session->private_window())
@@ -2151,6 +2440,18 @@ bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& even
     return slot != kConfirm || BrowseShortcut(event) != Key::Pass;
   }
   if (slot == kConfirm) return true;
+  if (slot == kChat) {
+    if (!chat_.open() || !chat_ready_ || !Owns(slot, browser)) return true;
+    // Leave text editing, IME, Enter, Escape and arrows in this document.
+    // Never redirect a chat keystroke to an action on the underlying page.
+    const auto action = BrowseShortcut(event, ChatEnabled());
+    if (action == Key::Chat || action == Key::CloseWindow || action == Key::Location ||
+        action == Key::NewWindow || action == Key::NewPrivateWindow) {
+      Action(action, event.windows_key_code);
+      return true;
+    }
+    return action == Key::Consume;
+  }
   if (!ready_ || !Owns(slot, browser) ||
       (slot != kStrip && slot != ShownSlot() && !(slot == kCard && WithDownloads()) &&
        !(slot == kMenu && WithMenu()))) return false;
@@ -2184,7 +2485,7 @@ bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& even
     // trusted controller discard a preview rather than stop an idle view.
     if (importing_ && slot == -importing_->source.tab) return false;
   }
-  auto key = BrowseShortcut(event);
+  auto key = BrowseShortcut(event, ChatEnabled());
   if (key == Key::Pass || (key == Key::Stop && slot == kStrip)) return false;
   if (menu_wanted_ && key != Key::MainMenu && key != Key::Consume) ShowMenu(false);
   if (key == Key::NextTab || key == Key::PreviousTab) {
@@ -2207,6 +2508,7 @@ bool BrowseWindow::Action(Key key, int code) {
   auto browser = Get(slot);
   switch (key) {
     case Key::MainMenu: return ShowMenu(!menu_wanted_, true);
+    case Key::Chat: return ToggleChat();
     case Key::Find:
       if (!slot || !browser) return false;
       HideSuggestions(false);
@@ -2393,6 +2695,7 @@ bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
 }
 
 void BrowseWindow::LayoutOverlays() {
+  LayoutChat();
   if (restore_seed_ && restore_bar_ && restore_bar_->IsValid() && restore_bar_->IsVisible() &&
       !PositionRestore()) DecideRestore(false);
   if (close_gate_.visible() && !PositionConfirm()) {
@@ -2560,7 +2863,8 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
     return response;
   }
   const auto request = BrowseCommand(page, raw, shared_->session->local_profile() &&
-                                                !shared_->session->private_window());
+                                                !shared_->session->private_window(),
+                                      slot == kStrip && ChatEnabled());
   if (!request) return std::nullopt;
   const auto cmd = request->GetString("cmd").ToString();
   if (page == S::Session) return SessionCommand(slot, request);
@@ -2705,6 +3009,7 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   else if (cmd == "stop") ok = Action(Key::Stop);
   else if (cmd == "menuToggle" && slot == kStrip) ok = ShowMenu(!menu_wanted_, true);
   else if (cmd == "menuClose" && slot == kStrip) ok = ShowMenu(false);
+  else if (cmd == "aiToggle" && slot == kStrip && page == S::Chrome) ok = ToggleChat();
   else if (cmd == "downloadsToggle") ok = ShowDownloads(!card_wanted_);
   else if (cmd == "newWindow") ok = Action(Key::NewWindow);
   else if (cmd == "newPrivateWindow") ok = Action(Key::NewPrivateWindow);
@@ -2715,11 +3020,12 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
 
 }  // namespace
 
-void OpenBrowseWindow(std::shared_ptr<BrowseSession> session, Files files, bool& opened) {
+void OpenBrowseWindow(std::shared_ptr<BrowseSession> session, Files files, bool& opened,
+                      Files chat_files) {
   auto shared = std::make_shared<Workspace>(std::move(session),
       std::make_shared<const Files>(std::move(files)), std::make_shared<WindowLifetime>(opened));
   if (!shared->network || !shared->local ||
-      !CefWindow::CreateTopLevelWindow(new BrowseWindow(shared))) {
+      !CefWindow::CreateTopLevelWindow(new BrowseWindow(shared, std::move(chat_files)))) {
     std::cerr << "Cannot create isolated browsing window\n";
     CefQuitMessageLoop();
   }

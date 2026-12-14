@@ -286,7 +286,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
                   public CefRenderProcessHandler {
  public:
   std::string backend;
-  rooted::linux_pilot::Files browse_files;
+  rooted::linux_pilot::Files browse_files, chat_files;
   std::shared_ptr<rooted::linux_pilot::BrowseSession> browse_session;
   std::unique_ptr<PilotRoute> route;
   std::string strip;
@@ -307,7 +307,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
   void OnContextInitialized() override {
     if (!browse_files.empty()) {
       rooted::linux_pilot::OpenBrowseWindow(
-          browse_session, std::move(browse_files), opened);
+          browse_session, std::move(browse_files), opened, std::move(chat_files));
       return;
     }
     CefString path;
@@ -386,6 +386,7 @@ int main(int argc, char** argv) {
   bool setup = false;
   bool tabs = false;
   bool browse = false;
+  bool chat_fixture = false;
   bool local_profile = false;
   bool explicit_welcome = false;
   bool remember_tabs = false;
@@ -404,6 +405,7 @@ int main(int argc, char** argv) {
     else if (arg == "--setup") setup = true;
     else if (arg == "--tabs") tabs = true;
     else if (arg == "--browse") browse = true;
+    else if (arg == "--chat-fixture" && !chat_fixture) chat_fixture = true;
     else if (arg == "--local-profile") local_profile = true;
     else if (arg == "--welcome") explicit_welcome = true;
     else if (arg == "--remember-tabs") remember_tabs = true;
@@ -415,12 +417,13 @@ int main(int argc, char** argv) {
     else if (arg == "--ozone-platform=wayland") app->backend = "wayland";
     else {
       std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
-                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile] [--welcome | --remember-tabs] | --setup | --print-setup | "
+                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile] [--welcome | --remember-tabs] | --browse --chat-fixture | --setup | --print-setup | "
                    "--smoke-test [--expect-dpr=1|1.5|2]]\n";
       return 2;
     }
   }
   if (print_page + print_setup + setup + smoke + tabs + browse > 1 ||
+      (chat_fixture && (!browse || local_profile || explicit_welcome || remember_tabs)) ||
       (remember_tabs && (!local_profile || explicit_welcome)) ||
       ((local_profile || explicit_welcome) && !browse) || (expected_dpr != "0" && !smoke)) return 2;
   if (smoke) {
@@ -437,6 +440,14 @@ int main(int argc, char** argv) {
     if (!rooted::linux_pilot::PrepareBrowseFiles(app->browse_files, locale)) {
       std::cerr << "Linux browsing unavailable: missing or incompatible UI assets\n";
       return 4;
+    }
+    if (chat_fixture) {
+      for (const auto& file : rooted::linux_pilot::ChatFiles())
+        app->chat_files.emplace(file, ReadUi(file.c_str()));
+      if (!rooted::linux_pilot::PrepareChatFiles(app->chat_files, app->browse_files)) {
+        std::cerr << "Local chat fixture unavailable: missing or incompatible UI assets\n";
+        return 4;
+      }
     }
     app->browse_session = std::make_shared<rooted::linux_pilot::BrowseSession>(locale);
   }
