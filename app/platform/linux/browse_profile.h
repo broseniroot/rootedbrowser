@@ -10,15 +10,16 @@
 namespace rooted::linux_pilot {
 
 // Capture with CEF available, then commit plain bytes after orderly shutdown.
-// The primary v1 profile is mandatory. The two optional files are independent:
+// The primary v1 profile is mandatory. The optional files are independent:
 // a failed write for one must not suppress a valid change to the other.
 class PendingProfile {
  public:
   explicit PendingProfile(const BrowseSession& session)
       : state_(session.EncodeProfile()), save_appearance_(session.appearance_changed()),
-        save_ui_(session.ui_prefs_changed()) {
+        save_ui_(session.ui_prefs_changed()), save_tabs_(session.WillSaveSession()) {
     if (save_appearance_) appearance_ = session.EncodeAppearance();
     if (save_ui_) ui_ = session.EncodeUiPrefs();
+    if (save_tabs_) tabs_ = session.EncodeSession();
   }
 
   bool Commit(ProfileStore& store, std::ostream& errors) const {
@@ -42,12 +43,19 @@ class PendingProfile {
         ok = false;
       }
     }
+    if (save_tabs_) {
+      reason = "could not encode saved tabs";
+      if (!tabs_ || !store.WriteSession(*tabs_, reason)) {
+        errors << "Local profile saved, but cannot save open tabs: " << reason << '\n';
+        ok = false;
+      }
+    }
     return ok;
   }
 
  private:
-  std::optional<std::string> state_, appearance_, ui_;
-  bool save_appearance_, save_ui_;
+  std::optional<std::string> state_, appearance_, ui_, tabs_;
+  bool save_appearance_, save_ui_, save_tabs_;
 };
 
 }  // namespace rooted::linux_pilot

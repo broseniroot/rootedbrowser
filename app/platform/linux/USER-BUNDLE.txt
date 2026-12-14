@@ -31,11 +31,20 @@ From this directory:
   ./Rooted --local-profile              Language and theme on first use
   ./Rooted --welcome                    Open the wizard for this run
   ./Rooted --local-profile --welcome    Revisit language and theme
+  ./Rooted --local-profile --remember-tabs   Save and offer eligible tabs
   ./usr/bin/rooted-linux-pilot --help   Other modes
 
 Passing --locale skips automatic setup. Cancelling the wizard closes the
 window without saving profile files. It never imports data or changes your
 default browser.
+
+To save tabs, use --local-profile --remember-tabs on both runs, without
+--welcome. Up to 12 eligible tabs from the last ordinary window can be stored
+at clean exit. The separate session-v1.json contains plain-text addresses.
+A path can be sensitive even without a query. Skipping --remember-tabs leaves
+this file alone. Not now or Esc also keeps the old list. Restore opens local
+pages and placeholders. A site loads only when you select its tab or choose
+Open site. No private tabs, POST replay, form state or crash recovery.
 
 Downloads require an explicit Save As choice of a new name in an existing
 user-owned folder inside HOME. No symlink paths, system destinations, desktop
@@ -90,9 +99,19 @@ RU
 Новый локальный профиль с выбором языка и темы: ./Rooted --local-profile
 Показать мастер на один сеанс: ./Rooted --welcome
 Снова выбрать язык и тему профиля: ./Rooted --local-profile --welcome
+Сохранять вкладки: ./Rooted --local-profile --remember-tabs
 С --locale автоматического показа нет. Отмена закрывает окно без записи
 файлов профиля. Импорта и смены браузера по умолчанию нет.
 Остальные режимы: ./usr/bin/rooted-linux-pilot --help
+
+Для восстановления укажите --local-profile --remember-tabs при обоих
+запусках, без --welcome. При штатном выходе в session-v1.json сохраняется
+до 12 подходящих вкладок последнего обычного окна. Это открытый текст:
+даже путь адреса может быть личным. Без --remember-tabs файл не меняется.
+«Не сейчас» и Esc сохраняют старый список. «Восстановить» открывает
+локальные страницы и карточки сайтов. Чтобы загрузить сайт, выберите
+его вкладку или нажмите «Открыть сайт». Не восстанавливаются приватные
+вкладки, POST, данные форм и состояние после сбоя.
 
 Загрузка возможна только с явным выбором нового имени в существующей
 собственной папке внутри HOME. Ссылки, служебные пути, файлы запуска

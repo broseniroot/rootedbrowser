@@ -158,6 +158,7 @@ ProfileStore::~ProfileStore() { close(directory_); }
 bool ProfileStore::Read(std::string& json, std::string& error) {
   appearance_.ready = false;
   ui_prefs_.ready = false;
+  session_.ready = false;
   return ReadSlot(state_, json, error);
 }
 
@@ -206,6 +207,14 @@ bool ProfileStore::ReadUiPrefs(std::string& json, std::string& error) {
 
 bool ProfileStore::WriteUiPrefs(const std::string& json, std::string& error) {
   return WriteOptional(ui_prefs_, json, error);
+}
+
+bool ProfileStore::ReadSession(std::string& json, std::string& error) {
+  return ReadOptional(session_, json, error);
+}
+
+bool ProfileStore::WriteSession(const std::string& json, std::string& error) {
+  return WriteOptional(session_, json, error);
 }
 
 bool ProfileStore::ReadOptional(Slot& slot, std::string& json, std::string& error) {

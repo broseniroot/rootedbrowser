@@ -151,26 +151,32 @@ bool Run(const fs::path& temp) {
   return true;
 }
 
-bool Sidecar(const fs::path& temp, bool ui) {
-  const auto root = temp / (ui ? "UI state" : "appearance state");
+struct SidecarCase {
+  const char* filename;
+  size_t limit;
+  decltype(&ProfileStore::ReadAppearance) read;
+  decltype(&ProfileStore::WriteAppearance) write;
+  std::string first, second;
+};
+
+bool Sidecar(const fs::path& temp, const SidecarCase& option) {
+  const auto root = temp / ("profile-" + std::string(option.filename));
   const auto dir = root / "rooted-linux-pilot/profile-v1";
   const auto main = dir / "state.json";
-  const auto file = dir / (ui ? "ui-prefs-v1.json" : "appearance-v1.json");
-  const auto other = temp / (ui ? "outside-prefs" : "outside-colors");
+  const auto file = dir / option.filename;
+  const auto other = temp / ("outside-" + std::string(option.filename));
   const std::string profile = R"({"schema":1,"locale":"ru-RU","search":"bing","showBar":true,)"
                               R"("bookmarks":[{"u":"https://test.invalid/","t":"Тест"}],"history":[]})";
-  const std::string first = ui ? R"({"schema":1,"uiScale":"175","lastTabClose":"confirm"})"
-                               : R"({"schema":1,"theme":"light","accent":"lilac"})";
-  const std::string second = ui ? R"({"schema":1,"uiScale":"80","lastTabClose":"close"})"
-                                : R"({"schema":1,"theme":"system","accent":"sand"})";
+  const auto& first = option.first;
+  const auto& second = option.second;
   std::string json = "stale", error;
   CHECK(setenv("XDG_STATE_HOME", root.c_str(), 1) == 0);
   auto store = ProfileStore::Open(error);
   const auto load = [&] {
-    return ui ? store->ReadUiPrefs(json, error) : store->ReadAppearance(json, error);
+    return ((*store).*option.read)(json, error);
   };
   const auto save = [&](const std::string& value) {
-    return ui ? store->WriteUiPrefs(value, error) : store->WriteAppearance(value, error);
+    return ((*store).*option.write)(value, error);
   };
   CHECK(store && !ProfileStore::Open(error));
   CHECK(!load() && json.empty() && !error.empty());
@@ -197,9 +203,8 @@ bool Sidecar(const fs::path& temp, bool ui) {
   CHECK(close(old) == 0 && held == first && Contents(file) == second);
   CHECK(!save(""));
   CHECK(!save(std::string("X\0Y", 3)));
-  const auto max_size = ui ? ProfileStore::kMaxUiPrefsBytes : ProfileStore::kMaxAppearanceBytes;
-  const std::string limit(max_size, 'A');
-  CHECK(limit.size() == 1024 && !save(limit + "Z"));
+  const std::string limit(option.limit, 'A');
+  CHECK(!save(limit + "Z"));
   CHECK(Contents(file) == second && primary_intact());
   CHECK(save(limit) && Contents(file) == limit);
   store.reset();
@@ -243,12 +248,28 @@ bool Sidecar(const fs::path& temp, bool ui) {
   return true;
 }
 
+bool Sidecars(const fs::path& temp) {
+  const SidecarCase cases[] = {
+      {"appearance-v1.json", 1024, &ProfileStore::ReadAppearance, &ProfileStore::WriteAppearance,
+       R"({"schema":1,"theme":"light","accent":"lilac"})",
+       R"({"schema":1,"theme":"system","accent":"sand"})"},
+      {"ui-prefs-v1.json", 1024, &ProfileStore::ReadUiPrefs, &ProfileStore::WriteUiPrefs,
+       R"({"schema":1,"uiScale":"175","lastTabClose":"confirm"})",
+       R"({"schema":1,"uiScale":"80","lastTabClose":"close"})"},
+      {"session-v1.json", 128 * 1024, &ProfileStore::ReadSession, &ProfileStore::WriteSession,
+       R"({"schema":1,"tabs":[{"local":"history"}]})", R"({"schema":1,"tabs":[]})"}};
+  for (const auto& option : cases) CHECK(Sidecar(temp, option));
+  return true;
+}
+
 bool IndependentSidecars(const fs::path& temp) {
   const auto root = temp / "independent state";
   const auto dir = root / "rooted-linux-pilot/profile-v1";
   const auto main = dir / "state.json";
   const auto colors = dir / "appearance-v1.json";
   const auto prefs = dir / "ui-prefs-v1.json";
+  const auto session = dir / "session-v1.json";
+  const std::string tabs = R"({"schema":1,"tabs":[{"local":"settings"}]})";
   const std::string profile = R"({"schema":1,"locale":"en-US","search":"bing","showBar":true,)"
                               R"("bookmarks":[],"history":[]})";
   const std::string light = R"({"schema":1,"theme":"light","accent":"lilac"})";
@@ -290,10 +311,30 @@ bool IndependentSidecars(const fs::path& temp) {
   CHECK(Contents(main) == profile && Contents(colors) == light && Contents(prefs) == ask);
   CHECK(std::distance(fs::directory_iterator(dir), fs::directory_iterator()) == 3);
 
-  // Neither sidecar may write against a primary file changed by someone else.
+  // No implicit session access. An explicit read is required even when
+  // the other two sidecars and the primary state have been read and saved.
+  CHECK(!store->WriteSession(tabs, error) && !fs::exists(session));
+  CHECK(store->ReadSession(json, error) && json.empty());
+  CHECK(store->WriteSession(tabs, error) && Mode(session, 0600));
+  CHECK(store->Read(json, error) && store->ReadUiPrefs(json, error));
+  CHECK(!store->WriteSession(tabs, error));
+  CHECK(store->ReadAppearance(json, error) && !store->WriteSession(tabs, error));
+  CHECK(store->ReadSession(json, error) && json == tabs);
+  CHECK(chmod(session.c_str(), 0644) == 0 && !store->ReadSession(json, error));
+  CHECK(!store->WriteSession(tabs, error) && Contents(session) == tabs);
+  CHECK(store->WriteUiPrefs(ask, error) && store->WriteAppearance(dark, error));
+  CHECK(chmod(session.c_str(), 0600) == 0 && store->ReadSession(json, error) && json == tabs);
+  CHECK(Place(prefs, keep) && !store->WriteUiPrefs(ask, error));
+  CHECK(Place(colors, light) && !store->WriteAppearance(dark, error));
+  CHECK(store->WriteSession(tabs, error) && Contents(colors) == light && Contents(prefs) == keep);
+  CHECK(store->ReadUiPrefs(json, error) && store->ReadAppearance(json, error));
+  CHECK(std::distance(fs::directory_iterator(dir), fs::directory_iterator()) == 4);
+
+  // No sidecar may write against a primary file changed by someone else.
   CHECK(Place(main, profile + " ") && !store->WriteUiPrefs(keep, error));
   CHECK(!store->WriteAppearance(dark, error));
-  CHECK(Contents(colors) == light && Contents(prefs) == ask);
+  CHECK(!store->WriteSession(tabs, error) && Contents(session) == tabs);
+  CHECK(Contents(colors) == light && Contents(prefs) == keep);
   return true;
 }
 
@@ -339,6 +380,12 @@ bool FreshProfile(const fs::path& temp) {
     CHECK(fs::remove(file) && !store->Fresh());
     CHECK(absent() && store->Fresh());
   }
+  const auto session = dir / "session-v1.json";
+  CHECK(Place(session, "orphan") && absent() && !store->Fresh());
+  CHECK(!store->ReadSession(json, error) && !store->WriteSession("{}", error));
+  CHECK(Contents(session) == "orphan" && fs::remove(session));
+  CHECK(absent() && store->Fresh() && store->ReadSession(json, error) && json.empty());
+  CHECK(store->Fresh() && fs::is_empty(dir));
   // A zero-byte file is not a successful empty read. Any nonempty record
   // is existing data even before the caller checks its JSON schema.
   CHECK(Place(main, "") && !store->Fresh());
@@ -359,7 +406,7 @@ bool FreshProfile(const fs::path& temp) {
 int main() {
   char temp[] = "/tmp/rooted-profile-test-XXXXXX";
   if (!mkdtemp(temp)) return 1;
-  const bool ok = Run(temp) && Sidecar(temp, false) && Sidecar(temp, true) &&
+  const bool ok = Run(temp) && Sidecars(temp) &&
                   IndependentSidecars(temp) && FreshProfile(temp);
   std::error_code error;
   fs::remove_all(temp, error);

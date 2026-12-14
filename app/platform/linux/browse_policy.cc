@@ -24,6 +24,7 @@ constexpr char kDesign[] = "rooted://app/design.html";
 constexpr char kSettings[] = "rooted://app/settings.html";
 constexpr char kMainMenu[] = "rooted://app/menu.html";
 constexpr char kPageError[] = "rooted://app/error.html";
+constexpr char kSession[] = "rooted://app/session.html";
 constexpr char kWelcome[] = "rooted://app/first-run.html";
 constexpr char kCloseConfirm[] = "rooted://app/confirm.html";
 constexpr char kPopup[] = "rooted://app/omnibox-popup.html";
@@ -112,6 +113,8 @@ bool BindStrip(std::string& js) {
   const std::string after = "\n }\n}\nfunction paintTabDrag(ctx)";
   const std::string detach = "cmd({cmd:'moveTabOut',id:ctx.id,x:Math.round(ctx.screenX),y:Math.round(ctx.screenY)});";
   const std::string click = "cmd({cmd:'activateTab',id:ctx.id});clearTabGesture(ctx);";
+  const std::string keyboard = R"JS(cmd({ cmd: "activateTab", id: t.id });)JS";
+  const std::string accessible = R"JS(if(e.detail===0)cmd({cmd:"activateTab",id:t.id});)JS";
   if (!Once(js, native) || !Once(js, after) || !Once(js, detach) || !Once(js, click) ||
       !Once(js, "cmd({cmd:'tabContextTarget',id:tab?+tab.dataset.id:0})") ||
       !Once(js, "cmd({cmd:'reorderTabs',order})") ||
@@ -122,8 +125,15 @@ bool BindStrip(std::string& js) {
   js.erase(begin, end - begin + 3);  // through the Win32 if's closing brace
   if (!Once(js, detach) || !Once(js, click)) return false;
   js.erase(js.find(detach), detach.size());
+  // Only an actual click or explicit keyboard activation can redeem a
+  // restored tab. Arrow navigation and dragging only highlight the card.
+  if (!Once(js, keyboard) || !Once(js, accessible)) return false;
+  js.replace(js.find(keyboard), keyboard.size(),
+             "if(e.isTrusted&&!e.repeat)cmd({cmd:'activateTab',id:t.id,focus:true});");
+  js.replace(js.find(accessible), accessible.size(),
+             "if(e.isTrusted&&e.detail===0)cmd({cmd:'activateTab',id:t.id,focus:true});");
   js.replace(js.find(click), click.size(),
-             "cmd({cmd:'activateTab',id:ctx.id,focus:true});clearTabGesture(ctx);");
+             "if(e?.isTrusted)cmd({cmd:'activateTab',id:ctx.id,focus:true});clearTabGesture(ctx);");
   return js.find("cmd:'beginTabDrag'") == std::string::npos &&
          js.find("cmd:'moveTabOut'") == std::string::npos;
 }
@@ -299,7 +309,7 @@ bool BindDownloads(std::string& js, std::string& common) {
   const std::string pages = R"(["menu", "confirm", "downloadsPopup", "shieldsPopup", "session"])";
   if (!Once(common, pages)) return false;
   common.replace(common.find(pages), pages.size(),
-                 R"(["menu", "shieldsPopup", "session"])");
+                 R"(["menu", "shieldsPopup"])");
   for (const auto* marker : {"if(done&&!gone)controls.push(", "if(retry)controls.push(",
                              "if(!popup&&!gone&&(done||active))controls.push("}) {
     if (!Once(js, marker)) return false;
@@ -418,7 +428,29 @@ CefRefPtr<CefListValue> EncodeSites(const std::vector<Site>& sites, bool history
   return rows;
 }
 
+// The stored spelling is deliberately not a rooted:// URL. A new internal
+// route or browser command must never become restorable by accident.
+const std::map<std::string, Surface> kSavedLocal = {
+    {"history", Surface::History}, {"bookmarks", Surface::Bookmarks},
+    {"downloads", Surface::Downloads}, {"settings", Surface::Settings}, {"design", Surface::Design}};
+
+std::string SavedHost(const std::string& url) {
+  if (url.find_first_of("?#") != std::string::npos || HttpURL(url) != url) return {};
+  CefURLParts parts;
+  if (!CefParseURL(url, parts)) return {};
+  auto host = CefString(&parts.host).ToString();
+  return host.size() <= 253 ? host : std::string();
+}
+
+const Site* CurrentVisit(const std::vector<Site>& history, const std::string& url) {
+  if (SavedHost(url).empty()) return nullptr;
+  const auto it = std::find_if(history.begin(), history.end(),
+                               [&](const Site& site) { return site.url == url; });
+  return it == history.end() ? nullptr : &*it;
+}
+
 std::string PageTitle(Surface page, bool ru) {
+  if (page == Surface::Session) return ru ? "Сохранённая вкладка" : "Saved tab";
   if (page == Surface::Design) return ru ? "Дизайн" : "Design";
   if (page == Surface::Settings) return ru ? "Настройки" : "Settings";
   if (page == Surface::Downloads) return ru ? "Загрузки" : "Downloads";
@@ -438,6 +470,7 @@ const char* Document(Surface page, bool private_window) {
     case Surface::PageError: return kPageError;
     case Surface::CloseConfirm: return kCloseConfirm;
     case Surface::Welcome: return private_window ? "" : kWelcome;
+    case Surface::Session: return private_window ? "" : kSession;
     case Surface::Design: return kDesign;
     case Surface::Settings: return kSettings;
     case Surface::NewTab: return SetupSession::kHome;
@@ -453,7 +486,7 @@ Surface LocalDocument(const std::string& url) {
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
                     Surface::Bookmarks, Surface::Suggestions, Surface::Downloads,
                     Surface::DownloadCard, Surface::MainMenu, Surface::PageError, Surface::CloseConfirm,
-                    Surface::Settings, Surface::Design, Surface::Welcome})
+                    Surface::Settings, Surface::Design, Surface::Welcome, Surface::Session})
     if (url == Document(page)) return page;
   return Surface::Web;
 }
@@ -464,7 +497,7 @@ const std::vector<std::string>& BrowseFiles() {
       "inter-rooted.woff2", "omnibox-core.js", "omnibox-worker.js", "omnibox.js",
       "omnibox.css", "omnibox-popup.html", "omnibox-popup.js", "common.js",
       "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js",
-      "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html"};
+      "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html", "session.html"};
   return files;
 }
 
@@ -474,7 +507,7 @@ const char* AssetMime(Surface page, const std::string& file) {
   if (file == "browse.css" && page != Surface::Suggestions) return "text/css";
   if (file == "browse.js" && page != Surface::Suggestions) return "text/javascript";
   if ((page == Surface::Settings || page == Surface::Design || page == Surface::PageError ||
-       page == Surface::CloseConfirm || page == Surface::Welcome) &&
+       page == Surface::CloseConfirm || page == Surface::Welcome || page == Surface::Session) &&
       file == "common.js") return "text/javascript";
   if (page == Surface::NewTab && file == "greeting.js") return "text/javascript";
   if (page == Surface::Downloads || page == Surface::DownloadCard) {
@@ -538,6 +571,16 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("first-run.html"), R"(<script src="common.js"></script>)") ||
       files.at("first-run.html").find(R"(id="welcomeImport")") != std::string::npos ||
       files.at("first-run.html").find(R"(src="welcome.js")") != std::string::npos ||
+      !Once(files.at("session.html"), R"(<body data-rooted-session="1" class="popup session-sheet session-banner" data-page="session">)") ||
+      !Once(files.at("session.html"), R"(id="sessionTitle")") ||
+      !Once(files.at("session.html"), R"(id="sessionHint")") ||
+      !Once(files.at("session.html"), R"(id="sessionHosts")") ||
+      !Once(files.at("session.html"), R"(id="sessionSites")") ||
+      !Once(files.at("session.html"), R"(id="count")") ||
+      !Once(files.at("session.html"), R"(id="countWord")") ||
+      !Once(files.at("session.html"), R"(id="no" type="button" disabled>)") ||
+      !Once(files.at("session.html"), R"(id="yes" type="button" disabled>)") ||
+      !Once(files.at("session.html"), R"(<script src="common.js"></script>)") ||
       !BindMainMenu(files.at("menu.html")) ||
       !Once(files.at("design.html"), R"(<body data-rooted-design-page="1" class="design-page" data-page="design">)") ||
       !Once(files.at("design.html"), R"(<script src="common.js"></script>)") ||
@@ -563,7 +606,7 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
     return false;
   for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html",
                            "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html",
-                           "error.html", "confirm.html", "first-run.html"}) {
+                           "error.html", "confirm.html", "first-run.html", "session.html"}) {
     auto& html = files.at(name);
     const std::string tag = R"(<html lang="ru")";
     const auto pos = html.find(tag);
@@ -639,6 +682,27 @@ bool WebTab::CanGoHome(const std::string& frame, const std::string& visible,
          (url.compare(0, 8, "https://") != 0 || secure) && HttpURL(url) == url;
 }
 
+bool WebTab::ForgetDeferred(const std::string& removed) {
+  if (deferred_get.empty() || (!removed.empty() && removed != deferred_get)) return false;
+  deferred_get.clear();
+  return true;
+}
+
+std::optional<std::string> WebTab::SnapshotTarget(const std::string& frame, bool busy,
+    const std::string& visible, const std::string& original, int status, bool has_post_data) const {
+  if (busy || loading || failed) return std::nullopt;
+  if (surface == Surface::Web) {
+    if (CanGoHome(frame, visible, original, status, has_post_data) && !SavedHost(url).empty())
+      return url;
+    return std::nullopt;
+  }
+  if (frame != Document(surface)) return std::nullopt;
+  if (surface == Surface::Session && !SavedHost(deferred_get).empty()) return deferred_get;
+  for (const auto& entry : kSavedLocal)
+    if (entry.second == surface) return frame;
+  return std::nullopt;
+}
+
 bool WebTab::ForgetReturn(const std::string& removed) {
   if (previous_get.empty() || (!removed.empty() && previous_get != removed)) return false;
   previous_get.clear();
@@ -689,7 +753,8 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
 
 bool CanQuery(Surface page, bool owned, bool current_main, bool persistent,
               const std::string& url, size_t size, bool private_window) {
-  if (page == Surface::Welcome && (private_window || size > 1024)) return false;
+  if ((page == Surface::Welcome || page == Surface::Session) &&
+      (private_window || size > 1024)) return false;
   return page != Surface::Web && owned && current_main && !persistent && size &&
          size <= kMaxQuery && url == Document(page, private_window);
 }
@@ -714,7 +779,7 @@ std::optional<BrowseKey> MenuShortcut(Dict d) {
 Dict BrowseCommand(Surface page, const CefString& request) {
   if (page == Surface::Web || request.empty() || request.length() > kMaxQuery) return nullptr;
   const auto raw = request.ToString();
-  if (raw.size() > kMaxQuery || (page == Surface::Welcome && raw.size() > 1024)) return nullptr;
+  if (raw.size() > kMaxQuery || ((page == Surface::Welcome || page == Surface::Session) && raw.size() > 1024)) return nullptr;
   auto obj = CefParseJSON(request, JSON_PARSER_RFC);
   if (!obj || obj->GetType() != VTYPE_DICTIONARY) return nullptr;
   auto d = obj->GetDictionary();
@@ -727,6 +792,13 @@ Dict BrowseCommand(Surface page, const CefString& request) {
   const auto num = [&](const char* key) {
     return d->GetType(key) == VTYPE_INT || d->GetType(key) == VTYPE_DOUBLE;
   };
+  if (page == Surface::Session) {
+    if (n == 1 && (cmd == "sessionInfo" || cmd == "designGet" || cmd == "settingsData")) return d;
+    if (n == 2 && d->GetType("ticket") == VTYPE_INT && d->GetInt("ticket") > 0 &&
+        (cmd == "restoreSession" || cmd == "discardSession" ||
+         cmd == "openSavedTab" || cmd == "closeSavedTab")) return d;
+    return nullptr;
+  }
   if (page == Surface::Welcome) {
     if (n == 1 && (cmd == "welcomeStatus" || cmd == "designGet" || cmd == "settingsData")) return d;
     if (d->GetType("revision") != VTYPE_INT || d->GetInt("revision") < 1) return nullptr;
@@ -898,11 +970,142 @@ void WindowLifetime::Failed(Id id) {
   opened_ = false;
 }
 
+bool WindowLifetime::BeginClose(Id id) {
+  const auto it = windows_.find(id);
+  if (it == windows_.end() || !closing_.insert(id).second || it->second || failed_) return false;
+  for (const auto& entry : windows_)
+    if (!entry.second && !closing_.count(entry.first)) return false;
+  return true;
+}
+
 bool WindowLifetime::Drained(Id id) {
+  closing_.erase(id);
   return windows_.erase(id) && windows_.empty();
 }
 
 BrowseSession::BrowseSession(std::string locale) : locale_(std::move(locale)) {}
+
+bool BrowseSession::LoadSession(const std::string& json) {
+  if (private_window_ || !local_profile_ || pending_welcome() || cancelled_welcome() ||
+      json.size() > ProfileStore::kMaxSessionBytes) return false;
+  if (json.empty()) return restore_.Configure({}, false);
+  const CefString input(json);
+  if (input.ToString() != json) return false;
+  auto value = CefParseJSON(input, JSON_PARSER_RFC);
+  if (!value || value->GetType() != VTYPE_DICTIONARY) return false;
+  auto d = value->GetDictionary();
+  if (d->GetSize() != 2 || d->GetType("schema") != VTYPE_INT || d->GetInt("schema") != 1 ||
+      d->GetType("tabs") != VTYPE_LIST) return false;
+  auto rows = d->GetList("tabs");
+  if (!rows || rows->GetSize() > kTabLimit) return false;
+  std::vector<std::string> tabs;
+  std::set<std::string> grants;
+  size_t fields = 2;
+  for (size_t i = 0; i < rows->GetSize(); ++i) {
+    if (rows->GetType(i) != VTYPE_DICTIONARY) return false;
+    const auto row = rows->GetDictionary(i);
+    fields += row->GetSize();
+    if (row->GetSize() == 1 && row->GetType("local") == VTYPE_STRING) {
+      const auto it = kSavedLocal.find(row->GetString("local").ToString());
+      if (it == kSavedLocal.end()) return false;
+      tabs.emplace_back(Document(it->second));
+      continue;
+    }
+    double at = 0, visits = 0;
+    if (row->GetSize() != 3 || row->GetType("get") != VTYPE_STRING ||
+        !PositiveInteger(row, "at", kLastTimestamp, at) ||
+        !PositiveInteger(row, "n", std::numeric_limits<unsigned>::max(), visits)) return false;
+    const auto url = row->GetString("get").ToString();
+    if (SavedHost(url).empty()) return false;
+    // A profile can be used with an older release or without this flag.
+    // Forget a stale address instead of reviving a deleted history record.
+    const auto site = CurrentVisit(history_, url);
+    if (site && site->at == at && site->visits == visits) {
+      tabs.push_back(url);
+      grants.insert(url);
+    }
+  }
+  if (Members(json, true) != fields || !restore_.Configure(std::move(tabs), true)) return false;
+  deferred_grants_ = std::move(grants);
+  return true;
+}
+
+bool BrowseSession::DeferredAvailable(const WebTab& tab) const {
+  return local_profile_ && !private_window_ && restore_.recording() && tab.surface == Surface::Session &&
+         deferred_grants_.count(tab.deferred_get) && CurrentVisit(history_, tab.deferred_get);
+}
+
+bool BrowseSession::WillSaveSession() const {
+  if (private_window_ || !local_profile_ || pending_welcome() || cancelled_welcome() ||
+      !restore_.should_write()) return false;
+  // Existing opt-in lists may be cleared, but don't create an empty sidecar
+  // for the first time if all visits have been removed.
+  if (restore_.existing()) return true;
+  for (const auto& target : restore_.targets()) {
+    if (CurrentVisit(history_, target)) return true;
+    for (const auto& entry : kSavedLocal)
+      if (target == Document(entry.second)) return true;
+  }
+  return false;
+}
+
+std::optional<std::string> BrowseSession::EncodeSession() const {
+  if (!WillSaveSession() || restore_.targets().size() > kTabLimit) return std::nullopt;
+  auto list = CefListValue::Create();
+  for (const auto& target : restore_.targets()) {
+    auto row = CefDictionaryValue::Create();
+    if (const auto* site = CurrentVisit(history_, target)) {
+      row->SetString("get", target);
+      row->SetDouble("at", static_cast<double>(site->at));
+      row->SetDouble("n", static_cast<double>(site->visits));
+    } else {
+      for (const auto& entry : kSavedLocal)
+        if (target == Document(entry.second)) row->SetString("local", entry.first);
+      if (!row->GetSize()) continue;
+    }
+    list->SetDictionary(list->GetSize(), row);
+  }
+  auto out = CefDictionaryValue::Create();
+  out->SetInt("schema", 1);
+  out->SetList("tabs", list);
+  auto json = Json(out);
+  if (json.empty() || json.size() > ProfileStore::kMaxSessionBytes) return std::nullopt;
+  return json;
+}
+
+std::optional<std::string> BrowseSession::SessionInfo(TabId ticket, const WebTab* placeholder) const {
+  if (private_window_ || !local_profile_ || ticket <= 0) return std::nullopt;
+  if (placeholder ? !restore_.recording() || placeholder->surface != Surface::Session
+                  : !restore_.Offering(ticket)) return std::nullopt;
+  const bool available = !placeholder || DeferredAvailable(*placeholder);
+  auto out = CefDictionaryValue::Create();
+  out->SetInt("ticket", ticket);
+  out->SetBool("placeholder", !!placeholder);
+  out->SetBool("available", available);
+  out->SetInt("count", placeholder ? 1 : static_cast<int>(restore_.targets().size()));
+  auto sites = CefListValue::Create();
+  std::set<std::string> seen;
+  const auto append = [&](const std::string& url) {
+    if (sites->GetSize() >= 4) return;
+    auto host = SavedHost(url);
+    if (host.empty() || !seen.insert(host).second) return;
+    auto row = CefDictionaryValue::Create();
+    row->SetString("host", host);
+    sites->SetDictionary(sites->GetSize(), row);
+  };
+  if (placeholder) {
+    if (available) append(placeholder->deferred_get);
+  } else {
+    for (const auto& target : restore_.targets()) append(target);
+  }
+  out->SetList("sites", sites);
+  return Json(out);
+}
+
+std::optional<std::string> BrowseSession::SelectSaved(const SavedSelection& selection, const WebTab& tab) const {
+  if (!selection.permitted() || !DeferredAvailable(tab)) return std::nullopt;
+  return tab.deferred_get;
+}
 
 bool BrowseSession::BeginWelcome(bool requested, bool fresh, bool explicit_locale) {
   if (private_window_ || welcome_ != Welcome::Off ||
@@ -1114,7 +1317,10 @@ bool BrowseSession::Visit(const std::string& url, const std::string& title, std:
     history_.erase(previous);
   }
   history_.insert(history_.begin(), {*target, SafeTitle(title), now, count});
-  if (history_.size() > kHistoryLimit) history_.pop_back();
+  if (history_.size() > kHistoryLimit) {
+    deferred_grants_.erase(history_.back().url);
+    history_.pop_back();
+  }
   return true;
 }
 
@@ -1140,8 +1346,10 @@ std::string BrowseSession::Snapshot(const TabModel& model, const std::map<TabId,
     const bool web = page.surface == Surface::Web;
     auto item = CefDictionaryValue::Create();
     item->SetInt("id", tab.id);
-    item->SetString("url", web ? page.url : Document(page.surface));
-    item->SetString("title", web ? page.title : PageTitle(page.surface, locale_ == "ru-RU"));
+    const bool deferred = page.surface == Surface::Session;
+    const auto host = deferred && DeferredAvailable(page) ? SavedHost(page.deferred_get) : std::string();
+    item->SetString("url", web ? page.url : deferred ? "" : Document(page.surface));
+    item->SetString("title", web ? page.title : !host.empty() ? host : PageTitle(page.surface, locale_ == "ru-RU"));
     item->SetString("fav", "");
     item->SetBool("loading", tab.phase == Phase::Creating || page.loading);
     item->SetBool("canBack", page.back);
@@ -1258,6 +1466,7 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed,
     const bool history = cmd == "historyList";
     out->SetList(history ? "v" : "b", Sites(history ? history_ : bookmarks_, d->GetString("q")));
   } else if (cmd == "historyClear") {
+    deferred_grants_.clear();
     history_.clear();
     changed = true;
   } else if (cmd == "bookmarkAdd") {
@@ -1277,7 +1486,10 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed,
     auto& list = cmd == "historyRemove" ? history_ : bookmarks_;
     auto it = Find(list, *url);
     const bool remove = it != list.end();
-    if (remove) list.erase(it);
+    if (remove) {
+      if (cmd == "historyRemove") deferred_grants_.erase(*url);
+      list.erase(it);
+    }
     else if (cmd == "bookmarkToggle") {
       if (list.size() >= kBookmarkLimit) return std::nullopt;
       list.insert(list.begin(), {*url, SafeTitle(d->GetString("title")), 0, 0});

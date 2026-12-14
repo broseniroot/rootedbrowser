@@ -333,6 +333,279 @@ void Routes() {
   REQUIRE(!BrowseTarget(std::string("bad\0input", 9), "ddg"));
 }
 
+void RestoreContract() {
+  const auto role = S::Session;
+  const std::string route = Document(role);
+  REQUIRE(route == "rooted://app/session.html" && LocalDocument(route) == role);
+  REQUIRE(std::string(Document(role, true)).empty());
+  REQUIRE(!CanQuery(role, true, true, false, route, 10, true));
+  REQUIRE(!CanQuery(role, true, true, false, "", 10, true));
+  REQUIRE(!CanQuery(role, true, true, false, route, 1025));
+  REQUIRE(!BrowseTarget(route, "ddg") && !BrowseTarget("rooted://session", "ddg"));
+  for (const auto& name : BrowseFiles())
+    REQUIRE(!!AssetMime(role, name) == (name == "common.js" || name == "inter-rooted.woff2" ||
+                                       name == "browse.js" || name == "browse.css"));
+  for (const auto* cmd : {"sessionInfo", "restoreSession", "discardSession", "openSavedTab", "closeSavedTab"}) {
+    const auto prefix = std::string("{\"cmd\":\"") + cmd + "\"";
+    const auto raw = prefix + (std::string(cmd) == "sessionInfo" ? "}" : ",\"ticket\":1}");
+    REQUIRE(BrowseCommand(role, raw));
+    for (const auto other : {S::Web, S::Chrome, S::NewTab, S::History, S::Bookmarks, S::Downloads,
+                             S::DownloadCard, S::Suggestions, S::MainMenu, S::Settings, S::Design,
+                             S::PageError, S::CloseConfirm, S::Welcome}) REQUIRE(!BrowseCommand(other, raw));
+    for (const auto* suffix : {R"(,"ticket":0})", R"(,"ticket":true})", R"(,"ticket":1,"ticket":1})",
+                               R"(,"ticket":1,"url":"https://user.test/"})", R"(,"ticket":"1"})"})
+      REQUIRE(!BrowseCommand(role, prefix + suffix));
+  }
+  for (const auto* raw : {R"({"cmd":"restoreSession"})", R"({"cmd":"sessionInfo","ticket":1})",
+                           R"({"cmd":"navigate","url":"https://site.test/"})", R"({"cmd":"ready"})",
+                           R"({"cmd":"newWindow"})", R"({"cmd":"historyList"})",
+                           R"({"cmd":"bookmarksList"})", R"({"cmd":"newtabData"})",
+                           R"({"cmd":"omniboxSources"})", R"({"cmd":"downloadsList"})"})
+    REQUIRE(!BrowseCommand(role, raw));
+
+  WebTab tab;
+  for (auto surface : {S::Chrome, S::NewTab, S::History, S::Bookmarks, S::Downloads, S::Settings,
+                       S::Design, S::Welcome, S::Session, S::PageError, S::CloseConfirm, S::DownloadCard,
+                       S::Suggestions, S::MainMenu}) {
+    tab.surface = surface;
+    tab.previous_get = "https://example.test/return";
+    const bool restorable = surface == S::History || surface == S::Bookmarks ||
+        surface == S::Downloads || surface == S::Settings || surface == S::Design;
+    REQUIRE(!!tab.SnapshotTarget(Document(surface), false) == restorable);
+    REQUIRE(!tab.SnapshotTarget(Document(surface), true));
+    REQUIRE(!tab.SnapshotTarget("https://example.test/", false));
+  }
+  const std::string url = "https://test.example/secret-path";
+  tab.surface = S::Web;
+  tab.url = url;
+  tab.direct_get = tab.secure = true;
+  for (int code = -1; code <= 600; ++code)
+    REQUIRE(!!tab.SnapshotTarget(url, false, url, url, code, false) == (code == 200));
+  for (int bits = 0; bits < 512; ++bits) {
+    tab.direct_get = !(bits & 1);
+    tab.secure = !(bits & 2);
+    tab.failed = bits & 4;
+    tab.loading = bits & 8;
+    REQUIRE(!!tab.SnapshotTarget((bits & 16) ? "" : url, bits & 32,
+        (bits & 64) ? url + "/mismatch" : url, (bits & 128) ? url + "/redirect" : url,
+        200, bits & 256) == !bits);
+  }
+  tab.failed = tab.loading = false;
+  tab.direct_get = tab.secure = true;
+  for (const auto* address : {"http://a.test/?", "http://a.test/#", "https://a.test/search?q=input",
+                        "https://a.test/path#auth", "https://user@a.test/", "http://A.TEST/",
+                        "file:///tmp/example", "rooted://app/newtab.html"}) {
+    tab.url = address;
+    REQUIRE(!tab.SnapshotTarget(address, false, address, address, 200, false));
+  }
+}
+
+void RestoreFormat() {
+  const std::string url = "https://test.example/secret-path";
+  const std::string valid = R"({"schema":1,"tabs":[{"get":"https://test.example/secret-path","at":104,"n":1},{"local":"bookmarks"}]})";
+  const std::vector<std::string> targets{url, Document(S::Bookmarks)};
+  const std::string local = R"({"local":"history"})";
+  std::string twelve = R"({"schema":1,"tabs":[)" + local;
+  for (size_t i = 1; i < kTabLimit; ++i) twelve += "," + local;
+  const std::vector<std::string> invalid = {
+    " ", "{", "null", "[]", "{}", R"({"tabs":[]})", R"({"schema":2,"tabs":[]})",
+    R"({"schema":1,"tabs":null})", R"({"schema":1,"tabs":[null]})",
+    R"({"schema":1,"tabs":[],"tabs":[]})", R"({"schema":1,"schema":1,"tabs":[]})",
+    R"({"schema":1,"tabs":[{"local":"history","local":"history"}]})",
+    R"({"schema":1,"tabs":[{"local":"newtab"}]})", R"({"schema":1,"tabs":[{"local":"welcome"}]})",
+    R"({"schema":1,"tabs":[{"local":"session"}]})", R"({"schema":1,"tabs":[{"local":"menu"}]})",
+    R"({"schema":1,"tabs":[{"local":"rooted://app/history.html"}]})",
+    R"({"schema":1,"tabs":[{"get":"https://a.test/","at":0,"n":1}]})",
+    R"({"schema":1,"tabs":[{"get":"https://a.test/","at":1,"n":0}]})",
+    R"({"schema":1,"tabs":[{"get":"https://a.test/","at":1,"n":1,"n":2}]})",
+    R"({"schema":1,"tabs":[{"get":"https://a.test/","at":1,"n":1,"method":"POST"}]})",
+    R"({"schema":1,"tabs":[{"get":"https://a.test/?q=search","at":1,"n":1}]})",
+    R"({"schema":1,"tabs":[{"get":"https://a.test/#key","at":1,"n":1}]})",
+    R"({"schema":1,"tabs":[{"get":"https://u:p@a.test/","at":1,"n":1}]})",
+    R"({"schema":1,"tabs":[{"get":"rooted://app/history.html","at":1,"n":1}]})",
+    R"({"schema":1,"tabs":[{"get":"file:///tmp/test","at":1,"n":1}]})",
+    R"({"schema":1,"tabs":[{"local":"history"},{"local":"unknown"}]})",
+    twelve + "," + local + "]}", std::string(ProfileStore::kMaxSessionBytes + 1, ' ')};
+  for (const auto& data : invalid) {
+    BrowseSession session("en-US");
+    REQUIRE(session.LoadProfile("", false) && !session.LoadSession(data));
+    REQUIRE(!session.restore().Claim(1) && !session.restore().Capture(targets));
+    REQUIRE(!session.EncodeSession() && session.EncodeProfile());
+  }
+  BrowseSession ephemeral("en-US");
+  REQUIRE(!ephemeral.LoadSession(valid));
+  auto isolated = ephemeral.NewPrivateSession();
+  REQUIRE(!isolated->LoadSession(valid) && !isolated->SessionInfo(1));
+  BrowseSession full("en-US");
+  REQUIRE(full.LoadProfile("", false) && full.LoadSession(twelve + "]}"));
+  REQUIRE(full.restore().Claim(1) && full.restore().Accept(1).size() == kTabLimit);
+  BrowseSession normal("ru-RU");
+  REQUIRE(normal.LoadProfile("", false) && !normal.restore().Capture(targets));
+  REQUIRE(normal.Visit(url, "Unexposed title", 104) && normal.LoadSession(valid));
+  REQUIRE(!normal.LoadSession("") && !normal.SessionInfo(1));
+  auto& plan = normal.restore();
+  REQUIRE(!plan.Claim(0) && plan.Claim(1) && !plan.Claim(2));
+  REQUIRE(!plan.Decline(2) && plan.Accept(2).empty() && !plan.Complete(1));
+  auto info = normal.SessionInfo(1);
+  REQUIRE(info && info->find("secret-path") == std::string::npos &&
+          info->find("Unexposed") == std::string::npos && info->find("https") == std::string::npos);
+  REQUIRE(Parse(*info)->GetList("sites")->GetDictionary(0)->GetString("host") == "test.example");
+  REQUIRE(Parse(*info)->GetInt("count") == 2 && !Parse(*info)->GetBool("placeholder"));
+  REQUIRE(plan.Accept(1) == targets);
+  REQUIRE(plan.Accept(1).empty() && !plan.Decline(1) && !plan.Complete(2));
+  REQUIRE(!normal.SessionInfo(1) && !plan.Capture(targets) && !normal.EncodeSession());
+  REQUIRE(plan.Complete(1) && !plan.Complete(1));
+  WebTab tab;
+  tab.surface = S::Session;
+  tab.deferred_get = url;
+  REQUIRE(tab.SnapshotTarget(Document(S::Session), false) == url);
+  info = normal.SessionInfo(2, &tab);
+  REQUIRE(info && Parse(*info)->GetBool("placeholder") && Parse(*info)->GetBool("available"));
+  REQUIRE(info->find("secret-path") == std::string::npos && info->find("Unexposed") == std::string::npos);
+  TabIds ids;
+  TabModel model(ids);
+  const auto id = model.Open().create;
+  model.Created(id);
+  const auto strip = normal.Snapshot(model, {{id, tab}});
+  REQUIRE(strip.find("test.example") != std::string::npos && strip.find("secret-path") == std::string::npos);
+  for (int bits = 0; bits < 64; ++bits)
+    for (auto gesture : {SavedGesture::None, SavedGesture::Click, SavedGesture::Shortcut, SavedGesture::Button}) {
+      const SavedSelection action{2, (bits & 1) ? 3 : 2, (bits & 2) ? 2 : -2, gesture,
+                                  !(bits & 4), !(bits & 8), !(bits & 16), !!(bits & 32)};
+      REQUIRE(!!normal.SelectSaved(action, tab) == (!bits && gesture != SavedGesture::None));
+      REQUIRE(!isolated->SelectSaved(action, tab));
+    }
+  const SavedSelection picked{2, 2, -2, SavedGesture::Click, true, true, true, false};
+  REQUIRE(normal.SelectSaved(picked, tab) == url);
+  Ask(normal, S::History, R"({"cmd":"historyClear"})", true);
+  REQUIRE(!normal.SelectSaved(picked, tab) && !Parse(*normal.SessionInfo(2, &tab))->GetBool("available"));
+  REQUIRE(!tab.ForgetDeferred("https://other.test/") && tab.ForgetDeferred(url));
+  REQUIRE(!tab.SnapshotTarget(Document(S::Session), false) && !normal.SelectSaved(picked, tab));
+  REQUIRE(plan.Capture(targets) && !plan.Capture({}));
+  auto encoded = normal.EncodeSession();
+  REQUIRE(encoded && Parse(*encoded)->GetList("tabs")->GetSize() == 1 &&
+          encoded->find("test.example") == std::string::npos);
+
+  // A duplicate of an open saved page may be selected later as a second
+  // tab. Removing/evicting the address must instead revoke its card, even
+  // when the very same timestamp/address is subsequently visited again.
+  for (int mode = 0; mode < 3; ++mode) {
+    BrowseSession source("en-US");
+    REQUIRE(source.LoadProfile("", false) && source.Visit(url, "Stored", 104));
+    REQUIRE(source.LoadSession(valid) && source.restore().Claim(1));
+    REQUIRE(source.restore().Accept(1) == targets && source.restore().Complete(1));
+    tab.deferred_get = url;
+    REQUIRE(source.SelectSaved(picked, tab) == url);
+    REQUIRE(source.Visit(url, "Second tab", 105) && source.SelectSaved(picked, tab) == url);
+    if (mode == 0) Ask(source, S::History, R"({"cmd":"historyClear"})", true);
+    if (mode == 1)
+      Ask(source, S::History, "{\"cmd\":\"historyRemove\",\"url\":\"" + url + "\"}", true);
+    if (mode == 2) {
+      for (int n = 0; n < 500; ++n)
+        REQUIRE(source.Visit("https://replacement.test/" + std::to_string(n), "", 105 + n));
+    }
+    REQUIRE(!source.DeferredAvailable(tab) && source.Visit(url, "Revisited", 104));
+    REQUIRE(!source.SelectSaved(picked, tab) && !Parse(*source.SessionInfo(2, &tab))->GetBool("available"));
+    REQUIRE(source.Snapshot(model, {{id, tab}}).find("test.example") == std::string::npos);
+    REQUIRE(source.restore().Capture({}) && source.WillSaveSession());
+    REQUIRE(Parse(*source.EncodeSession())->GetList("tabs")->GetSize() == 0);
+  }
+
+  for (int mismatch : {0,1,2}) {
+    BrowseSession old("en-US");
+    REQUIRE(old.LoadProfile("", false));
+    if (mismatch) old.Visit(url, "Old", 103);
+    if (mismatch == 2) old.Visit(url, "Old", 104);
+    REQUIRE(old.LoadSession(valid) && old.restore().Claim(1));
+    REQUIRE(old.restore().Accept(1) == std::vector<std::string>{Document(S::Bookmarks)});
+  }
+}
+
+void RestoreRoundTrip() {
+  namespace fs = std::filesystem;
+  char base[] = "/tmp/rooted-test-restore-XXXXXX";
+  REQUIRE(mkdtemp(base));
+  const auto path = fs::path(base) / "state";
+  REQUIRE(setenv("HOME", base, 1) == 0 && setenv("XDG_STATE_HOME", path.c_str(), 1) == 0);
+  const auto file = path / "rooted-linux-pilot/profile-v1/session-v1.json";
+  const std::string url = "http://fixture.test/normal";
+  const std::vector<std::string> targets{url, Document(S::History), Document(S::Design),
+      Document(S::Downloads), Document(S::Settings), Document(S::Bookmarks), url};
+  std::string error, state, snapshot, original;
+  std::ostringstream errors;
+  const std::string unknown = R"({"schema":2,"tabs":[]})";
+  for (int turn = 0; turn < 9; ++turn) {
+    auto store = ProfileStore::Open(error);
+    BrowseSession session("en-US");
+    REQUIRE(store && store->Read(state, error) && session.LoadProfile(state, false));
+    struct stat before{}, after{};
+    if (turn >= 2) REQUIRE(stat(file.c_str(), &before) == 0);
+    if (turn != 2) {
+      REQUIRE(store->ReadSession(snapshot, error));
+      REQUIRE(session.LoadSession(snapshot) == (turn < 7));
+    }
+    auto privacy = session.NewPrivateSession();
+    REQUIRE(!privacy->LoadSession(snapshot) && !privacy->restore().Capture(targets));
+    auto& plan = session.restore();
+    if (turn == 0) {
+      REQUIRE(!plan.Claim(1) && session.Visit(url, "Forgotten", 100));
+      Ask(session, S::History, R"({"cmd":"historyClear"})", true);
+      REQUIRE(plan.Capture({url}) && !session.WillSaveSession() && !session.EncodeSession());
+    } else if (turn == 1) {
+      REQUIRE(session.Visit(url, "Normal title", 123));
+      REQUIRE(plan.Capture(targets) && session.EncodeSession());
+      original = *session.EncodeSession();
+      REQUIRE(original.find("Normal title") == std::string::npos && original.find("private") == std::string::npos);
+    } else if (turn == 2) {
+      // No flag: even the in-memory model has no saved list or writer.
+      REQUIRE(!plan.Claim(1) && !plan.Capture(targets));
+    } else if (turn == 3 || turn == 4) {
+      REQUIRE(snapshot == original && plan.Claim(1));
+      if (turn == 3) REQUIRE(plan.Decline(1) && !plan.Decline(1));
+      REQUIRE(!plan.Capture(targets) && !session.EncodeSession());
+    } else if (turn == 5) {
+      REQUIRE(snapshot == original && plan.Claim(1) && plan.Accept(1) == targets);
+      REQUIRE(plan.Complete(1) && plan.Capture({Document(S::Settings)}));
+    } else if (turn == 6) {
+      REQUIRE(plan.Claim(1) && plan.Accept(1) == std::vector<std::string>{Document(S::Settings)});
+    } else {
+      REQUIRE(snapshot == unknown && !plan.Claim(1) && !plan.Capture(targets));
+    }
+    REQUIRE(PendingProfile(session).Commit(*store, errors) && errors.str().empty());
+    if (turn == 0) REQUIRE(!fs::exists(file));
+    if (turn == 2 || turn == 3 || turn == 4 || turn == 7 || turn == 8)
+      REQUIRE(stat(file.c_str(), &after) == 0 && before.st_ino == after.st_ino);
+    if (turn == 6) REQUIRE(store->WriteSession(unknown, error));
+  }
+  fs::remove_all(base);
+  std::cout << "PASS saved tabs: opt-in, no write on decline, unresolved or unknown version\n";
+}
+
+void RestoreCloseOrder() {
+  // OnWindowClosing and OnBeforeClose are asynchronous; the last normal
+  // window to start closing wins even if a private window drains later.
+  std::array<int,4> order{0,1,2,3};
+  do {
+    std::array<int,4> drain{0,1,2,3};
+    do {
+      bool opened = false;
+      WindowLifetime lifetime(opened);
+      std::array<WindowLifetime::Id,4> ids{lifetime.Register(false), lifetime.Register(true),
+                                         lifetime.Register(false), lifetime.Register(true)};
+      for (auto id : ids) lifetime.Ready(id);
+      int left = 2;
+      for (int index : order) {
+        const bool last = index % 2 == 0 && --left == 0;
+        REQUIRE(lifetime.BeginClose(ids[index]) == last);
+        REQUIRE(!lifetime.BeginClose(ids[index]));
+      }
+      for (int i = 0; i < 4; ++i)
+        REQUIRE(lifetime.Drained(ids[drain[i]]) == (i == 3));
+      REQUIRE(opened && !lifetime.BeginClose(ids[0]));
+    } while (std::next_permutation(drain.begin(), drain.end()));
+  } while (std::next_permutation(order.begin(), order.end()));
+}
+
 void WelcomeContract() {
   constexpr auto page = S::Welcome;
   constexpr char status[] = R"({"cmd":"welcomeStatus"})";
@@ -829,7 +1102,7 @@ void Isolation() {
   REQUIRE(!HasOfflineViewInfo(CefDictionaryValue::Create()));
   REQUIRE(HasOfflineViewInfo(OfflineViewInfo()));
   for (const auto page : {S::Chrome, S::NewTab, S::Suggestions, S::History, S::Bookmarks, S::Settings,
-                          S::PageError, S::CloseConfirm, S::Welcome}) {
+                          S::PageError, S::CloseConfirm, S::Welcome, S::Session}) {
     REQUIRE(LocalDocument(Document(page)) == page);
     REQUIRE(CanQuery(page, true, true, false, Document(page), 64));
     REQUIRE(!CanQuery(page, false, true, false, Document(page), 64));
@@ -2280,6 +2553,10 @@ int main(int argc, char** argv) {
   InterfaceScale();
   LastTabSettings();
   HomeNavigation();
+  RestoreContract();
+  RestoreFormat();
+  RestoreRoundTrip();
+  RestoreCloseOrder();
   WelcomeContract();
   WelcomeRoundTrip();
   NetworkErrors();

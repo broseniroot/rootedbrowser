@@ -423,7 +423,7 @@ function gestures() {
   vm.runInContext(stripHandlers, env);
   const press = (index, x) => env.beginTabPress(point(x, children[index]), state.tabs[index], children[index]);
   function point(x, chip = children[0], y = 12) {
-    return {pointerId:19,isPrimary:true,button:0,buttons:1,target:chip,clientX:x,clientY:y,
+    return {isTrusted:true,pointerId:19,isPrimary:true,button:0,buttons:1,target:chip,clientX:x,clientY:y,
             screenX:x,screenY:y,preventDefault(){},stopPropagation(){}};
   }
   return {events, children, state, hooks, press, point,
@@ -439,6 +439,12 @@ function gestures() {
   g.hooks.pointerdown({...g.point(45),button:2});
   g.hooks.pointerdown({...g.point(45,{closest:() => null}),button:2});
   assert.deepEqual(g.events.slice(-2), [{cmd:"tabContextTarget",id:1},{cmd:"tabContextTarget",id:0}]);
+}
+{
+  const g = gestures();
+  g.press(1, 130);
+  g.hooks.pointerup({...g.point(130), isTrusted:false});
+  assert.ok(g.released() && !g.events.length);
 }
 for (const [i,x,drop,order] of [[0,15,215,[2,3,1]],[2,215,15,[3,1,2]],[0,15,115,[2,1,3]]]) {
   const g = gestures();
@@ -463,6 +469,92 @@ for (const reason of ["escape","blur","pointercancel","lostpointercapture","outs
   assert.deepEqual(g.state.tabs.map(t => t.id), [1,2,3]);
 }
 console.log("PASS shared strip click/target, both directions, skipped slots and six drag cancellation paths");
+
+// No startup demand, rerender, keyboard preview or late reply opens a
+// saved site. Only an explicit action carries the native one-tab ticket.
+for (const lang of ["en-US", "ru-RU"]) for (const card of [false,true]) {
+  function mount() {
+    const calls = [], responses = [], events = {};
+    const nodes = Object.fromEntries(["sessionTitle", "sessionHint", "sessionSites", "sessionHosts",
+      "count", "countWord", "no", "yes"].map(id => [id, {
+      disabled:true, textContent:"", children:[],
+      append(n) { this.children.push(n); }, replaceChildren() { this.children=[]; },
+      focus() { if (!this.disabled) document.activeElement = this; }
+    }]));
+    const document = {documentElement:{dataset:{rootedBrowse:"1",rootedTabLimit:"12"},lang},
+      body:{dataset:{rootedSession:"1"},toggleAttribute(k,v){ this[k]=v; }},
+      getElementById: k => nodes[k], createElement(tag) { assert.equal(tag,"span"); return {}; }};
+    const R = {json(query) {
+      calls.push({...query});
+      const answer = deferred();
+      responses.push(answer);
+      return answer.promise;
+    }};
+    vm.runInNewContext(files["browse.js"], {document,window:{RootedUI:R},
+      addEventListener(k,f) { events[k]=f; }});
+    const reply = async value => { responses.shift().resolve(value); await tick(); };
+    const key = (key, extra={}) => events.keydown({key,isTrusted:true,preventDefault(){},...extra});
+    return {nodes,calls,responses,events,reply,document,key};
+  }
+  const data={ticket:7,placeholder:card,available:true,count:card?1:3,sites:[{host:"fixture.test"}]};
+  const trusted={isTrusted:true};
+  for (const invalid of [{ticket:0},{ticket:"7"},{ticket:2147483648},{count:13},{count:0},
+                         {sites:[{host:"https://fixture.test/path"}]},{sites:[{host:"image(x)"}]},
+                         {sites:[{host:"test",src:"abc"}]},{available:false},{url:"private-path"}]) {
+    const ui=mount();
+    await ui.reply({...data,...invalid});
+    ui.nodes.yes.onclick(trusted); ui.nodes.no.onclick(trusted); ui.key("Escape");
+    assert.ok(ui.nodes.yes.disabled && ui.nodes.no.disabled);
+    assert.deepEqual(ui.calls,[{cmd:"sessionInfo"}]);
+  }
+  for (const yes of [false,true]) {
+    const ui=mount();
+    const {calls,nodes,key,events,document,responses}=ui;
+    const {yes:accept,no}=nodes;
+    assert.deepEqual(calls,[{cmd:"sessionInfo"}]);
+    accept.onclick(trusted);
+    await ui.reply(data);
+    assert.equal(document.body["data-saved-tab"],card);
+    assert.equal(document.activeElement,card?undefined:no);
+    assert.equal(nodes.sessionSites.children.length,card?0:1);
+    assert.equal(card?nodes.sessionTitle.textContent:nodes.sessionHosts.textContent,
+      card?"fixture.test":" · fixture.test");
+    assert.ok(!accept.disabled && !no.disabled);
+    accept.onclick({isTrusted:false});no.onclick({isTrusted:false});
+    if (card) { key("Escape"); key("Enter"); (yes?accept:no).focus(); }
+    else if (yes) key("Tab");
+    key("Enter",{isTrusted:false});key("Enter",{repeat:true});key("Enter",{isComposing:true});
+    key("Enter",{altKey:true});key("Enter",{ctrlKey:true});
+    assert.equal(calls.length,1);
+    assert.equal(document.activeElement,yes?accept:no);
+    events["rooted-locale"]();
+    const late=responses.shift();
+    key(card||yes?"Enter":"Escape");
+    key("Enter");accept.onclick(trusted);no.onclick(trusted);
+    assert.deepEqual(calls,[{cmd:"sessionInfo"},{cmd:"sessionInfo"},
+      {cmd:card?(yes?"openSavedTab":"closeSavedTab"):(yes?"restoreSession":"discardSession"),ticket:7}]);
+    late.resolve(data); await tick();
+    assert.ok(accept.disabled && no.disabled);
+    await ui.reply({});
+    if (card&&!yes) {
+      assert.deepEqual(calls.at(-1),{cmd:"sessionInfo"});
+      await ui.reply(data);
+      assert.ok(!accept.disabled);
+    } else assert.equal(calls.length,3);
+  }
+  const ui=mount();
+  await ui.reply(data);
+  ui.events["rooted-locale"]();
+  const old=ui.responses.shift();
+  ui.events["rooted-native"]({detail:{type:"settingsChanged"}});
+  await ui.reply(card?{...data,available:false,sites:[]}:{...data,ticket:8});
+  old.resolve(data); await tick();
+  ui.nodes.yes.onclick(trusted);
+  assert.ok(ui.nodes.yes.disabled);
+  assert.equal(ui.nodes.no.disabled,!card);
+  assert.ok(ui.calls.every(c=>c.cmd==="sessionInfo"));
+}
+console.log("PASS saved tabs: EN/RU consent, host-only previews, stale, repeated and hidden activation");
 
 // A first run is one local view, not a normal tab or a settings page.
 // Exercise form events against delayed replies without a native window.

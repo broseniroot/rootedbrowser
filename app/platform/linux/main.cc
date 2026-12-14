@@ -388,6 +388,7 @@ int main(int argc, char** argv) {
   bool browse = false;
   bool local_profile = false;
   bool explicit_welcome = false;
+  bool remember_tabs = false;
   bool explicit_locale = false;
   bool smoke = false;
   std::string expected_dpr = "0";
@@ -405,6 +406,7 @@ int main(int argc, char** argv) {
     else if (arg == "--browse") browse = true;
     else if (arg == "--local-profile") local_profile = true;
     else if (arg == "--welcome") explicit_welcome = true;
+    else if (arg == "--remember-tabs") remember_tabs = true;
     else if (arg == "--locale=en-US" || arg == "--locale=ru-RU") {
       locale = arg.substr(9);
       explicit_locale = true;
@@ -413,12 +415,13 @@ int main(int argc, char** argv) {
     else if (arg == "--ozone-platform=wayland") app->backend = "wayland";
     else {
       std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
-                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile] [--welcome] | --setup | --print-setup | "
+                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile] [--welcome | --remember-tabs] | --setup | --print-setup | "
                    "--smoke-test [--expect-dpr=1|1.5|2]]\n";
       return 2;
     }
   }
   if (print_page + print_setup + setup + smoke + tabs + browse > 1 ||
+      (remember_tabs && (!local_profile || explicit_welcome)) ||
       ((local_profile || explicit_welcome) && !browse) || (expected_dpr != "0" && !smoke)) return 2;
   if (smoke) {
     // Both strings come from exact allow-lists above. Measure, never force, desktop scale.
@@ -526,6 +529,13 @@ int main(int argc, char** argv) {
     if (!store->ReadUiPrefs(prefs, error) || !app->browse_session->LoadUiPrefs(prefs)) {
       std::cerr << "Saved UI preferences unavailable; using session-only scale and last-tab setting, "
                    "file left unchanged\n";
+    }
+    if (remember_tabs) {
+      std::string tabs;
+      if (!store->ReadSession(tabs, error) || !app->browse_session->LoadSession(tabs))
+        std::cerr << "Saved tabs unavailable; leaving the session file unchanged\n";
+      else
+        std::cerr << "Remember tabs enabled: eligible addresses are saved in plain text\n";
     }
     if (locale != app->browse_session->locale()) {
       locale = app->browse_session->locale();

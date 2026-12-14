@@ -27,7 +27,7 @@ BUNDLE = {
         "ui/index.html", "ui/app.css", "ui/app.js", "ui/local-tabs.css", "ui/local-tabs.js", "ui/local-page.js",
         "ui/omnibox-core.js", "ui/browse.js", "ui/browse.css", "ui/common.js", "ui/data.html",
         "ui/downloads-popup.html", "ui/downloads.html", "ui/downloads.js", "ui/menu.html",
-        "ui/settings.html", "ui/design.html", "ui/error.html", "ui/confirm.html", "ui/first-run.html",
+        "ui/settings.html", "ui/design.html", "ui/error.html", "ui/confirm.html", "ui/first-run.html", "ui/session.html",
         "ui/omnibox.js", "ui/omnibox.css", "ui/omnibox-popup.js",
         "ui/omnibox-popup.html", "ui/omnibox-worker.js",
         "libcef.so", "libEGL.so",
@@ -145,6 +145,14 @@ def first_run_receipt(text):
     return form_receipt(text, MARKER, Controls, MOUNT, set(REQUIRED))
 
 
+def session_receipt(text):
+    """Only a dormant banner, not a serialized list, URL or OSR script."""
+    from stage_session import Controls, MARKER, MOUNT, verify_head
+    verify_head(text.partition(MARKER)[0])
+    return form_receipt(text, MARKER, Controls, MOUNT,
+                        {"labels.session.notNow", "labels.session.restore"})
+
+
 def form_receipt(text, marker, parser, mount_marker, required, controller=""):
     head, tag, body = text.partition(marker)
     controls, mount, tail = body.partition(mount_marker)
@@ -220,8 +228,9 @@ def check(prefix):
         error_receipt((prefix / LIB / "ui/error.html").read_text(encoding="utf-8"))
         confirm_receipt((prefix / LIB / "ui/confirm.html").read_text(encoding="utf-8"))
         first_run_receipt((prefix / LIB / "ui/first-run.html").read_text(encoding="utf-8"))
+        session_receipt((prefix / LIB / "ui/session.html").read_text(encoding="utf-8"))
     except (ValueError, KeyError) as error:
-        raise SystemExit(f"Invalid Linux settings, design, error, confirmation or first-run document: {error}") from None
+        raise SystemExit(f"Invalid staged Linux document: {error}") from None
     for elf in [prefix / LIB / NAME, prefix / LIB / "libcef.so"]:
         with elf.open("rb") as stream:
             header = stream.read(20)

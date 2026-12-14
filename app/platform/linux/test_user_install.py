@@ -38,7 +38,7 @@ class InstallTest(unittest.TestCase):
         self.first = self.fixture("1")
         self.second = self.fixture("2")
 
-    def fixture(self, version):
+    def fixture(self, version, *, session_banner=False):
         source = self.work / version
         prefix = source / "usr"
         files = {f"bin/{installer.NAME}": f'#!/bin/sh\nprintf "%s\\n" "test {version}"\n',
@@ -46,6 +46,8 @@ class InstallTest(unittest.TestCase):
                  f"lib/{installer.NAME}/libcef.so": "mock runtime",
                  installer.DESKTOP: (HERE / f"{installer.APP_ID}.desktop").read_text(),
                  installer.ICON: "mock icon"}
+        if session_banner:
+            files[f"lib/{installer.NAME}/ui/session.html"] = "mock session banner"
         for path, data in files.items():
             dest = prefix / path
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -101,6 +103,34 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(saved.stat().st_ino, original.st_ino)
         self.assertEqual(saved.stat().st_mtime_ns, original.st_mtime_ns)
         self.assertEqual(saved.stat().st_mode, original.st_mode)
+
+    def test_session_update_scope(self):
+        # Installation owns the banner but must not parse, replace or remove
+        # the user's session file, even if its schema comes from a newer build.
+        new = self.fixture("3", session_banner=True)
+        card = self.current / f"usr/lib/{installer.NAME}/ui/session.html"
+        self.command(self.first, "install")
+        self.assertFalse(card.exists())
+        saved = self.state / installer.NAME / "profile-v1/session-v1.json"
+        saved.parent.mkdir(parents=True, mode=0o700)
+        saved.write_bytes(b'{"schema":999,"tabs":[{"local":"history"}]}')
+        saved.chmod(0o600)
+
+        def snapshot():
+            st = saved.lstat()
+            return (st.st_dev, st.st_ino, st.st_mode, st.st_mtime_ns, st.st_ctime_ns, saved.read_bytes())
+
+        original = snapshot()
+        for action, present in (("install", True), ("rollback", False), ("rollback", True)):
+            self.command(new, action)
+            self.assertEqual(card.exists(), present)
+            if present:
+                self.assertEqual(card.read_text(), "mock session banner")
+            self.assertNotIn("--remember-tabs", self.menu.read_text())
+            self.assertEqual(snapshot(), original)
+        self.uninstall("--confirm", self.preview())
+        self.assertFalse(card.exists())
+        self.assertEqual(snapshot(), original)
 
     def test_corrupt_update(self):
         self.command(self.first, "install")

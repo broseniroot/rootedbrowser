@@ -42,6 +42,23 @@ bool Inputs() {
   CHECK_UI(UiScale("125").Confirm(1081, 741, true) == CefRect(253, 203, 575, 335));
   CHECK_UI(UiScale("200").Confirm(640, 360, true) == CefRect(0, 0, 640, 360));
   CHECK_UI(UiScale("80").Confirm(1, 1, false) == CefRect(0, 0, 1, 1));
+  CHECK_UI(UiScale().Session(1080, 650) == CefRect(8, 8, 1064, 68));
+  CHECK_UI(UiScale().Session(1, 1) == CefRect(0, 0, 1, 1));
+  CHECK_UI(UiScale("200").Session(640, 96) == CefRect(16, 16, 608, 64));
+  for (const auto& mode : modes) {
+    const UiScale scale(mode.key);
+    const int gap = scale.Dip(8);
+    for (int edge : {360, 520, 760}) {
+      const int width = edge * mode.factor / 100 + gap * 2;
+      for (int offset : {-1, 0, 1}) {
+        const auto css = edge == 760 ? (offset > 0 ? 68 : 116) :
+                         edge == 520 ? (offset > 0 ? 116 : 180) : (offset > 0 ? 180 : 246);
+        const auto rect = scale.Session(width + offset, 720);
+        CHECK_UI(rect.width == width + offset - gap * 2 && rect.x == gap && rect.y == gap);
+        CHECK_UI(rect.height == std::lround(css * mode.factor / 100.0));
+      }
+    }
+  }
   CHECK_UI(UiScale().Downloads(1080, 740, true) == CefRect(666, 94, 406, 450));
   CHECK_UI(UiScale().Downloads(1080, 740, false) == CefRect(666, 68, 406, 450));
   CHECK_UI(UiScale().Suggestions(1080, 740, 118, 60, 395, 3, 0) == CefRect(118, 64, 395, 180));
@@ -59,6 +76,8 @@ bool Inputs() {
     CHECK_UI(UiScale().Suggestions(1080, 740, 20, 60, invalid, 3, 0).IsEmpty());
   }
   for (int bad : {-2147483647, -1, 0}) {
+    CHECK_UI(UiScale().Session(bad, 420).IsEmpty());
+    CHECK_UI(UiScale().Session(1080, bad).IsEmpty());
     CHECK_UI(UiScale().Confirm(bad, 420, true).IsEmpty());
     CHECK_UI(UiScale().Confirm(1080, bad, false).IsEmpty());
     CHECK_UI(UiScale().Menu(bad, 420).IsEmpty());
@@ -99,6 +118,16 @@ bool Window(const Mode& mode, const CefSize& view, double dpr) {
     CHECK_UI(card.y == strip + std::lround(4 * ratio));
     CHECK_UI(card.x + card.width == w - margin && card.height + card.y <= h - margin);
     CHECK_UI(strip + FindMetrics::For(scale, w).height < h);
+    for (int find : {0, FindMetrics::For(scale, w).height}) {
+      const int room = h - strip - find;
+      const auto banner = scale.Session(w, room);
+      CHECK_UI(Inside(banner, w, room) && banner.x == margin && banner.y == margin);
+      const int wide = banner.width * 100;
+      const int css = wide > 760 * mode.factor ? 68 : wide > 520 * mode.factor ? 116 :
+                      wide > 360 * mode.factor ? 180 : 246;
+      CHECK_UI(banner.width == w - margin * 2);
+      CHECK_UI(banner.height == std::min(room - 2 * margin, static_cast<int>(std::lround(css * ratio))));
+    }
   }
   for (double left : {-1.e90, -1., 0., 91.35, 1080., 1.e90}) {
     for (int measured : {-1, 0, 1, 151, 392, 4096, 2147483647}) {

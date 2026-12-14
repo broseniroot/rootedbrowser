@@ -9,6 +9,42 @@ html[data-rooted-browse] .sidebar :is(.nav-group,[data-palette-open]),
 html[data-rooted-browse] .sidebar .nav-link:not([data-go="history"],[data-go="bookmarks"],[data-go="downloads"],[data-go="settings"],[data-go="design"]) {
   display: none !important;
 }
+/* Session strips are local. No favicon fetches, off-screen actions or
+   clipped hints when the shared desktop banner is scaled to a tiny width. */
+body[data-rooted-session] { overflow-y:auto !important; }
+body[data-rooted-session] .session-bar {
+  box-sizing:border-box; min-height:100vh; height:auto; padding-block:4px;
+}
+body[data-rooted-session] .session-hint { display:inline; }
+body[data-rooted-session] .session-hint::before { content:" · "; }
+body[data-rooted-session][data-saved-tab] .session-hint::before { content:""; }
+body[data-rooted-session] .session-copy p { display:block; white-space:normal; overflow-wrap:anywhere; }
+body[data-rooted-session] .session-copy h1 { white-space:normal; overflow-wrap:anywhere; }
+body[data-rooted-session] #sessionHosts {
+  display:inline-block; max-width:min(220px,18vw); white-space:nowrap;
+  text-overflow:ellipsis; overflow:hidden; vertical-align:bottom;
+}
+body[data-rooted-session] [hidden] { display:none !important; }
+body[data-rooted-session][data-saved-tab] {
+  display:grid; align-items:safe center; justify-items:center; min-height:100vh;
+}
+body[data-rooted-session][data-saved-tab] .session-bar {
+  width:min(780px,100%); min-height:0; padding-block:22px;
+}
+@media (max-width:900px) {
+  body[data-rooted-session] .session-sites { display:none; }
+}
+@media (max-width:760px) {
+  body[data-rooted-session] .session-bar { gap:8px; padding-inline:10px; }
+  body[data-rooted-session] .session-icon { display:none; }
+  body[data-rooted-session] #sessionHosts { max-width:42vw; }
+}
+@media (max-width:520px) {
+  body[data-rooted-session] .session-bar { flex-direction:column; justify-content:center; }
+  body[data-rooted-session] .session-copy { flex:0 0 auto; width:100%; text-align:center; }
+  body[data-rooted-session] .session-actions { display:flex; flex-wrap:wrap; justify-content:center; }
+  body[data-rooted-session] .session-actions .button { min-width:0; height:auto; white-space:normal; }
+}
 /* Keep the shared first-run illustration inert and omit unsupported controls.
    At high UI scale, keep both steps and all actions reachable by scrolling. */
 body[data-rooted-first-run] #welcomePreview :is(.w-toolbar b,[data-icon="shield"]) { display:none; }

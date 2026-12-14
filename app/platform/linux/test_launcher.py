@@ -36,6 +36,8 @@ with tempfile.TemporaryDirectory(prefix="ROOTED тест ") as tmp:
         raise SystemExit("Web mode missing from the launcher help")
     if b"--local-profile" not in call(link, "--help"):
         raise SystemExit("Local profile opt-in is undocumented")
+    if b"--browse --local-profile --remember-tabs" not in call(link, "--help"):
+        raise SystemExit("Session opt-in is undocumented")
     if b"--browse --welcome" not in call(link, "--help"):
         raise SystemExit("Browser wizard missing from the launcher help")
     for args in [("--version",), ("--print-newtab", "--locale=ru-RU"),
@@ -44,15 +46,25 @@ with tempfile.TemporaryDirectory(prefix="ROOTED тест ") as tmp:
             raise SystemExit(f"Launcher altered response for {args}")
     for entry in (launcher, link):
         call(entry, "--browse", "--local-profile", expected=3)
+        call(entry, "--browse", "--local-profile", "--remember-tabs", expected=3)
+        call(entry, "--browse", "--remember-tabs", "--locale=en-US", "--local-profile", expected=3)
         call(entry, "--browse", "--welcome", expected=3)
         call(entry, "--browse", "--welcome", "--local-profile", "--locale=ru-RU", expected=3)
     if state.exists():
         raise SystemExit("Unavailable desktop must not create a local profile")
-    for args in [("--welcome",), ("--welcome", "--local-profile"), ("--setup", "--welcome"),
+    for args in [("--remember-tabs",), ("--browse", "--remember-tabs"),
+                 ("--remember-tabs", "--local-profile"), ("--setup", "--remember-tabs"),
+                 ("--tabs", "--local-profile", "--remember-tabs"),
+                 ("--browse", "--local-profile", "--remember-tabs", "--welcome"),
+                 ("--browse", "--remember-tabs=on", "--local-profile"),
+                 ("--browse", "--restore-tabs", "--local-profile"),
+                 ("--welcome",), ("--welcome", "--local-profile"), ("--setup", "--welcome"),
                  ("--tabs", "--welcome"), ("--print-setup", "--welcome"),
                  ("--browse", "--first-run"), ("--browse", "--welcome=other"),
                  ("--local-profile",), ("--local-profile", "--tabs"),
                  ("--browse", "--local-profile=/tmp/test"), ("--browse", "--setup"), ("--browse", "https://example.invalid"),
                  ("--browse", "--check-host"), ("--help", "--version")]:
         call(link, *args, expected=2)
+    if state.exists():
+        raise SystemExit("Rejected options created a profile")
 print("Launcher path, symlink, argument separation, language and CLI checks passed")

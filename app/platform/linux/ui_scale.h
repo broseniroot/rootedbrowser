@@ -50,6 +50,19 @@ class UiScale final {
     return CefRect((width - w) / 2, (height - h) / 2, w, h);
   }
 
+  CefRect Session(int width, int available_height) const {
+    // Relative to the content area, below the strip. The ordinary Windows
+    // banner is 68 CSS px with an 8 px inset. Narrow layouts retain the
+    // explanation and actions instead of hiding what Restore will do.
+    if (width <= 0 || available_height <= 0) return {};
+    const int margin = Dip(8);
+    const int x = std::min(margin, (width - 1) / 2);
+    const int y = std::min(margin, (available_height - 1) / 2);
+    const int w = width - 2 * x;
+    const int css = w > Dip(760) ? 68 : w > Dip(520) ? 116 : w > Dip(360) ? 180 : 246;
+    return CefRect(x, y, w, std::min(available_height - 2 * y, Dip(css)));
+  }
+
   CefRect Downloads(int width, int height, bool show_bar) const {
     return Card(width, height, StripHeight(show_bar) + Dip(4), 406, 450);
   }

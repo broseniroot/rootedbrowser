@@ -4,10 +4,12 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "browse_keys.h"
+#include "browse_restore.h"
 #include "include/cef_values.h"
 #include "tab_model/tab_protocol.h"
 
@@ -16,7 +18,7 @@ namespace rooted::linux_pilot {
 // No page value is inferred from the command payload.
 enum class Surface {
   Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu, Settings, Design,
-  PageError, CloseConfirm, Welcome
+  PageError, CloseConfirm, Welcome, Session
 };
 enum class LibraryChange { History, Bookmarks };
 // Re-read through the ordinary page-specific query gate. No records or URLs
@@ -65,6 +67,12 @@ struct WebTab {
   bool direct_get = false;  // only set by a matching successful OnLoadEnd
   // Never serialize the one-step Home return to the strip, disk or start view.
   std::string previous_get;
+  // Native only; a session placeholder is a local document, not a site.
+  std::string deferred_get;
+  bool ForgetDeferred(const std::string& removed = {});
+  std::optional<std::string> SnapshotTarget(const std::string& frame, bool busy,
+        const std::string& visible = {}, const std::string& original = {},
+        int status = 0, bool has_post_data = true) const;
   bool CanGoHome(const std::string& frame, const std::string& visible,
                  const std::string& original, int status, bool has_post_data) const;
   bool ForgetReturn(const std::string& removed = {});
@@ -88,10 +96,12 @@ class WindowLifetime {
   Id Register(bool private_window);
   void Ready(Id id);
   void Failed(Id id);
+  bool BeginClose(Id id);  // last ordinary window, before asynchronous teardown
   bool Drained(Id id);
   size_t live() const { return windows_.size(); }
  private:
   std::map<Id, bool> windows_;  // true for private, which never authorizes a profile write
+  std::set<Id> closing_;
   Id next_ = 0;
   bool& opened_;
   bool failed_ = false;
@@ -116,6 +126,15 @@ class BrowseSession {
   bool cancelled_welcome() const { return welcome_ == Welcome::Cancelled; }
   void CancelWelcome();
   std::optional<std::string> WelcomeQuery(const CefString& raw, bool active);
+  // Opt-in --remember-tabs. No profile reads or disk access in a view.
+  bool LoadSession(const std::string& json);
+  RestorePlan& restore() { return restore_; }
+  const RestorePlan& restore() const { return restore_; }
+  bool WillSaveSession() const;
+  bool DeferredAvailable(const WebTab& tab) const;
+  std::optional<std::string> EncodeSession() const;
+  std::optional<std::string> SessionInfo(TabId ticket, const WebTab* placeholder = nullptr) const;
+  std::optional<std::string> SelectSaved(const SavedSelection& selection, const WebTab& tab) const;
   bool private_window() const { return private_window_; }
   const std::string& locale() const { return locale_; }
   const std::string& engine() const { return engine_; }
@@ -157,6 +176,10 @@ class BrowseSession {
                                    const std::string& omit_from_start = {});
 
  private:
+  RestorePlan restore_;
+  // Up to kTabLimit URLs. Revoked on history removal/eviction; revisiting
+  // the same URL later cannot recreate a grant for a forgotten card.
+  std::set<std::string> deferred_grants_;
   enum class Welcome { Off, Language, Theme, Done, Cancelled };
   Welcome welcome_ = Welcome::Off;
   int welcome_revision_ = 1;

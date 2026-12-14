@@ -66,8 +66,9 @@ constexpr TabId kMenu = kPopup + 2;
 constexpr TabId kError = kPopup + 3;
 constexpr TabId kConfirm = kPopup + 4;
 constexpr TabId kWelcome = kPopup + 5;  // startup only, not a tab or overlay
+constexpr TabId kSession = kPopup + 6;  // once, over the initial blank tab
 bool Overlay(TabId slot) {
-  return slot == kPopup || slot == kCard || slot == kMenu || slot == kConfirm;
+  return slot == kPopup || slot == kCard || slot == kMenu || slot == kConfirm || slot == kSession;
 }
 class BrowseWindow;
 
@@ -157,7 +158,11 @@ class BrowseWindow final : public CefWindowDelegate {
   }
   bool CanClose(Window window) override;
   void OnWindowClosing(Window) override {
-    if (!model_.stopping()) shared_->session->CancelWelcome();
+    const bool last = shared_->lifetime->BeginClose(window_id_);
+    if (!model_.stopping()) {
+      shared_->session->CancelWelcome();
+      if (last) CaptureSession();
+    }
     Stop();
   }
   void OnWindowDestroyed(Window) override;
@@ -184,6 +189,14 @@ class BrowseWindow final : public CefWindowDelegate {
   }
   void StartBrowser(Window window);
   void FinishWelcome();
+  void CaptureSession();
+  bool PositionRestore();
+  bool BlankSeed(TabId id) const;
+  void ShowRestore();
+  bool DecideRestore(bool accept);
+  bool MountSession(TabId seed, const std::vector<std::string>& targets);
+  bool LoadSaved(TabId id, SavedGesture gesture);
+  std::optional<std::string> SessionCommand(TabId slot, Dict request);
   void Stop();
   void Fail(const char* reason);
   void MaybeQuit();
@@ -254,6 +267,11 @@ class BrowseWindow final : public CefWindowDelegate {
   FindBar find_;
   TabModel model_;
   StripContext tab_context_;
+  TabId restore_seed_ = 0;
+  CefRefPtr<CefOverlayController> restore_bar_;
+  std::set<TabId> restore_disabled_;
+  bool restore_ready_ = false;
+  bool restore_posted_ = false;
   CloseGate close_gate_;
   CefRefPtr<CefOverlayController> confirm_;
   std::set<TabId> disabled_views_;
@@ -355,6 +373,7 @@ class CommonClient : public CefClient, public CefLifeSpanHandler,
   }
   bool OnSetFocus(Browser, FocusSource source) override {
     return slot_ == kPopup || source == FOCUS_SOURCE_NAVIGATION ||
+           (slot_ != kSession && owner_->restore_seed_) ||
            (slot_ != kConfirm && owner_->close_gate_.visible());
   }
   bool OnPreKeyEvent(Browser browser, const CefKeyEvent& event, CefEventHandle, bool*) override {
@@ -476,6 +495,8 @@ class LocalClient final : public CommonClient, public Router::Handler {
                              !owner_->closed_.empty(),
                              owner_->shared_->session->last_tab_close() == LastTab::Keep};
     for (const auto& item : TabOptions(state, ru)) {
+      // A placeholder is bound to its original tab and preview consent.
+      if (it->second.surface == S::Session && item.action == TabAction::Duplicate) continue;
       const int command = MENU_ID_USER_FIRST + 100 + static_cast<int>(item.action);
       if ((item.separator && !menu->AddSeparator()) || !menu->AddItem(command, item.label) ||
           (!item.enabled && !menu->SetEnabled(command, false))) {
@@ -523,6 +544,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
     if (slot_ == kPopup) owner_->popup_ready_ = false;
     if (slot_ == kCard) owner_->card_ready_ = false;
     if (slot_ == kMenu) owner_->menu_ready_ = false;
+    if (slot_ == kSession) owner_->restore_ready_ = false;
     if (slot_ == kConfirm) owner_->confirm_ready_ = false;
     if (slot_ == kError) {
       owner_->error_ready_ = false;
@@ -590,6 +612,12 @@ class LocalClient final : public CommonClient, public Router::Handler {
         owner_->views_.at(kWelcome)->RequestFocus();
         return;
       }
+      if (slot_ == kSession) {
+        owner_->ApplyUiZoom(slot_, browser);
+        owner_->restore_ready_ = true;
+        owner_->ShowRestore();
+        return;
+      }
       owner_->SyncSettings(slot_);
       owner_->SyncLibrary(slot_);
       if (slot_ == kConfirm) {
@@ -602,8 +630,10 @@ class LocalClient final : public CommonClient, public Router::Handler {
       }
     }
   }
-  void OnLoadError(Browser, Frame frame, ErrorCode error, const CefString&, const CefString&) override {
+  void OnLoadError(Browser browser, Frame frame, ErrorCode error, const CefString&, const CefString&) override {
     if (!frame || !frame->IsMain() || error == ERR_ABORTED) return;
+    if (page_ == S::Session && !owner_->Owns(slot_, browser)) return;
+    if (slot_ == kSession) { owner_->DecideRestore(false); return; }
     if (slot_ == kWelcome && !owner_->shared_->session->pending_welcome()) return;
     if (slot_ == kConfirm) owner_->ConfirmUnavailable();
     else if (slot_ == kError) owner_->ErrorUnavailable();
@@ -611,6 +641,8 @@ class LocalClient final : public CommonClient, public Router::Handler {
   }
   void OnRenderProcessTerminated(Browser browser, TerminationStatus, int, const CefString&) override {
     router_->OnRenderProcessTerminated(browser);
+    if (page_ == S::Session && !owner_->Owns(slot_, browser)) return;
+    if (slot_ == kSession) { owner_->DecideRestore(false); return; }
     if (slot_ == kWelcome && !owner_->shared_->session->pending_welcome()) return;
     if (slot_ == kConfirm) owner_->ConfirmUnavailable();
     else if (slot_ == kError) owner_->ErrorUnavailable();
@@ -619,7 +651,8 @@ class LocalClient final : public CommonClient, public Router::Handler {
 
  private:
   bool StripFrame(Browser browser, Frame frame) const {
-    if (slot_ != kStrip || page_ != S::Chrome || !owner_->ready_ || owner_->close_gate_.pending() ||
+    if (slot_ != kStrip || page_ != S::Chrome || !owner_->ready_ || owner_->restore_seed_ ||
+        owner_->close_gate_.pending() ||
         !owner_->Owns(slot_, browser) ||
         !frame || !frame->IsValid() || !frame->IsMain() || frame->GetURL() != document_)
       return false;
@@ -859,6 +892,10 @@ void BrowseWindow::StartBrowser(Window window) {
     Fail("cannot attach initial browser views");
     return;
   }
+  if (shared_->session->restore().Claim(model_.active())) {
+    restore_seed_ = model_.active();
+    if (!Attach(kSession, S::Session, Document(S::Session))) DecideRestore(false);
+  }
   if (!window->IsVisible()) {
     CenterPilotWindow(window);
     window->Show();
@@ -867,6 +904,160 @@ void BrowseWindow::StartBrowser(Window window) {
     window->Layout();
   }
   Refresh(true);
+}
+
+void BrowseWindow::CaptureSession() {
+  auto& plan = shared_->session->restore();
+  if (!plan.recording() || shared_->session->private_window() || !window_ ||
+      !ready_ || !model_.CanChangeOrder()) return;
+  std::vector<std::string> targets;
+  for (const auto& tab : model_.tabs()) {
+    if (!ledger_.Live(tab.id) || !pages_.count(tab.id)) continue;
+    const auto& page = pages_.at(tab.id);
+    const bool web = page.surface == S::Web;
+    if (page.surface == S::Session && !shared_->session->DeferredAvailable(page)) continue;
+    auto browser = Get(web ? tab.id : -tab.id);
+    if (!browser || browser->IsLoading() || shared_->downloads->Busy(tab.id)) continue;
+    auto frame = browser->GetMainFrame();
+    if (!frame || !frame->IsValid() || !frame->IsMain()) continue;
+    auto entry = web ? browser->GetHost()->GetVisibleNavigationEntry() : nullptr;
+    if (web && (!entry || !entry->IsValid())) continue;
+    auto target = web ? page.SnapshotTarget(frame->GetURL(), false, entry->GetURL(),
+                              entry->GetOriginalURL(), entry->GetHttpStatusCode(), entry->HasPostData())
+                      : page.SnapshotTarget(frame->GetURL(), false);
+    if (target) targets.push_back(*target);
+  }
+  plan.Capture(std::move(targets));
+}
+
+bool BrowseWindow::PositionRestore() {
+  if (!window_ || !restore_bar_ || !restore_bar_->IsValid()) return false;
+  const auto area = window_->GetClientAreaBoundsInScreen();
+  const auto top = scale_.StripHeight(shared_->session->show_bar());
+  auto bounds = scale_.Session(area.width, area.height - top);
+  if (bounds.IsEmpty()) return false;
+  bounds.y += top;
+  if (restore_bar_->GetBounds() != bounds) restore_bar_->SetBounds(bounds);
+  return true;
+}
+
+bool BrowseWindow::BlankSeed(TabId id) const {
+  const auto it = pages_.find(id);
+  return id > 0 && model_.active() == id && model_.tabs().size() == 1 &&
+         model_.CanChangeOrder() && ledger_.Live(id) && it != pages_.end() &&
+         it->second.surface == S::NewTab && it->second.previous_get.empty() &&
+         !shared_->downloads->Busy(id);
+}
+
+void BrowseWindow::ShowRestore() {
+  if (!restore_seed_ || restore_posted_ || !restore_ready_ || !window_ || !ready_ ||
+      model_.stopping() || !ledger_.Live(restore_seed_)) return;
+  if (!BlankSeed(restore_seed_) || !Get(kSession) || !PositionRestore()) {
+    DecideRestore(false);
+    return;
+  }
+  if (restore_bar_->IsVisible()) return;
+  for (const auto& [slot, view] : views_) {
+    if (Overlay(slot) || !view->IsValid() || !view->IsEnabled()) continue;
+    restore_disabled_.insert(slot);
+    view->SetEnabled(false);
+  }
+  restore_bar_->SetVisible(true);
+  views_.at(kSession)->RequestFocus();
+}
+
+bool BrowseWindow::DecideRestore(bool accept) {
+  auto& plan = shared_->session->restore();
+  const auto seed = restore_seed_;
+  if (!seed || !window_ || model_.stopping() || restore_posted_ || !plan.Offering(seed)) return false;
+  if (accept && (!ready_ || !restore_ready_ || !window_->IsActive() || !BlankSeed(seed) ||
+      !restore_bar_ || !restore_bar_->IsValid() || !restore_bar_->IsVisible())) return false;
+  std::vector<std::string> targets;
+  if (accept) targets = plan.Accept(seed);
+  else if (!plan.Decline(seed)) return false;
+  restore_posted_ = true;
+  return Post([self = CefRefPtr<BrowseWindow>(this), seed, targets = std::move(targets)] {
+    if (!self->window_ || self->model_.stopping() || self->restore_seed_ != seed) return;
+    if (self->restore_bar_ && self->restore_bar_->IsValid()) self->restore_bar_->SetVisible(false);
+    for (auto slot : self->restore_disabled_) {
+      auto it = self->views_.find(slot);
+      if (it != self->views_.end() && it->second->IsValid()) it->second->SetEnabled(true);
+    }
+    self->restore_disabled_.clear();
+    self->restore_seed_ = 0;
+    if (!targets.empty() && !self->MountSession(seed, targets))
+      std::cerr << "Could not restore tabs; preserving the saved list\n";
+    self->Refresh(true);
+  });
+}
+
+bool BrowseWindow::MountSession(TabId seed, const std::vector<std::string>& targets) {
+  if (!BlankSeed(seed) || targets.empty() || targets.size() > kTabLimit) return false;
+  std::vector<TabId> created;
+  // The extra physical slot is the existing empty seed. Keep it alive
+  // through attachment so any failure can roll back without losing it.
+  for (const auto& url : targets) {
+    if (!ledger_.CanCreate()) break;
+    const bool web = LocalDocument(url) == S::Web;
+    const auto out = model_.Open(false);
+    if (!out.create) break;
+    if (web) {
+      auto& page = pages_[out.create];
+      page.surface = S::Session;
+      page.deferred_get = url;
+    }
+    // A web address never reaches Attach: the paired network view starts
+    // blank even for the first restored tab. Refresh does not redeem it.
+    if (!Apply(out, web ? "" : url)) break;
+    created.push_back(out.create);
+  }
+  if (created.size() != targets.size()) {
+    for (auto id : created) Apply(model_.Close(id, LastTab::Keep));
+    return false;
+  }
+  Apply(model_.Close(seed, LastTab::Keep));
+  model_.Activate(created.front());
+  return shared_->session->restore().Complete(seed);
+}
+
+bool BrowseWindow::LoadSaved(TabId id, SavedGesture gesture) {
+  if (!window_ || !ready_ || model_.stopping() || !pages_.count(id) || !Get(-id)) return false;
+  const SavedSelection selection{id, model_.active(), ShownSlot(), gesture, ledger_.Live(id),
+      window_->IsActive(), window_->IsVisible() && views_.at(-id)->IsVisible(),
+      restore_seed_ || close_gate_.pending() || menu_wanted_ || WithDownloads() || model_.Replacing(id)};
+  const auto target = shared_->session->SelectSaved(selection, pages_.at(id));
+  return target && Navigate(*target);
+}
+
+std::optional<std::string> BrowseWindow::SessionCommand(TabId slot, Dict request) {
+  if (slot >= 0 || (Overlay(slot) && slot != kSession) || shared_->session->private_window())
+    return std::nullopt;
+  const bool prompt = slot == kSession;
+  if (prompt ? !restore_seed_ : !pages_.count(-slot) || pages_.at(-slot).surface != S::Session)
+    return std::nullopt;
+  const auto cmd = request->GetString("cmd");
+  if (cmd == "designGet") {
+    bool unchanged;
+    return shared_->session->Query(request, unchanged);
+  }
+  if (cmd == "settingsData") {
+    auto out = CefDictionaryValue::Create();
+    out->SetString("locale", shared_->session->locale());
+    return Json(out);
+  }
+  const auto id = prompt ? restore_seed_ : -slot;
+  if (cmd == "sessionInfo")
+    return shared_->session->SessionInfo(id, prompt ? nullptr : &pages_.at(id));
+  if (request->GetInt("ticket") != id || close_gate_.pending() || !window_->IsActive())
+    return std::nullopt;
+  if (prompt) {
+    if ((cmd == "restoreSession" || cmd == "discardSession") && DecideRestore(cmd == "restoreSession"))
+      return "{}";
+  } else if (slot == ShownSlot() && !restore_seed_ && ledger_.Live(id) && !menu_wanted_ && !WithDownloads()) {
+    if (cmd == "openSavedTab" && LoadSaved(id, SavedGesture::Button)) return "{}";
+    if (cmd == "closeSavedTab" && CloseTab(id)) return "{}";
+  }
+  return std::nullopt;
 }
 
 CloseContents BrowseWindow::ClosingContents() const {
@@ -880,7 +1071,7 @@ CloseContents BrowseWindow::ClosingContents() const {
 bool BrowseWindow::CanClose(Window window) {
   if (model_.stopping()) return true;  // teardown of a failed or closing window
   if (!window_ || !window || !window_->IsSame(window)) return false;
-  if (views_.count(kWelcome)) return true;
+  if (views_.count(kWelcome) || restore_seed_) return true;
   const auto action = close_gate_.Request(ClosingContents());
   if (action == CloseGate::Action::Allow) return true;
   // Do not construct or destroy a child view inside a window-manager
@@ -1042,6 +1233,7 @@ void BrowseWindow::Fail(const char* reason) {
 void BrowseWindow::OnWindowDestroyed(Window) {
   Stop();
   window_ = nullptr;
+  restore_bar_ = nullptr;
   content_ = nullptr;
   popup_ = nullptr;
   card_ = nullptr;
@@ -1062,6 +1254,9 @@ void BrowseWindow::MaybeQuit() {
 
 bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
   if (!window_ || model_.stopping() || views_.count(slot)) return false;
+  if ((page == S::Session && (shared_->session->private_window() ||
+          (slot == kSession ? !restore_seed_ : slot >= 0 || Overlay(slot) || !pages_.count(-slot) ||
+           pages_.at(-slot).deferred_get.empty()))) || (slot == kSession && page != S::Session)) return false;
   if ((slot == kWelcome) != (page == S::Welcome) ||
       shared_->session->pending_welcome() != (slot == kWelcome) ||
       shared_->session->cancelled_welcome()) return false;
@@ -1086,9 +1281,10 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
     views_.emplace(slot, view);
     if (Overlay(slot)) {
       auto& overlay = slot == kPopup ? popup_ : slot == kCard ? card_ :
-                      slot == kConfirm ? confirm_ : menu_;
+                      slot == kConfirm ? confirm_ : slot == kSession ? restore_bar_ : menu_;
       overlay = window_->AddOverlayView(view, CEF_DOCKING_MODE_CUSTOM, slot != kPopup);
       if (overlay && overlay->IsValid()) {
+        if (slot == kSession) overlay->SetVisible(false);
         // Hidden initial bounds, replaced with a client-clamped rectangle before showing.
         overlay->SetBounds(CefRect(0, scale_.StripHeight(shared_->session->show_bar()),
                                    scale_.Dip(360), scale_.Dip(160)));
@@ -1168,6 +1364,9 @@ void BrowseWindow::Closed(TabId slot) {
       });
       if (!posted && out.create) model_.Failed(out.create);
     }
+  } else if (slot == kSession) {
+    restore_bar_ = nullptr;
+    if (!model_.stopping()) DecideRestore(false);
   } else if (slot == kWelcome) {
     if (!model_.stopping() && shared_->session->pending_welcome()) Fail("welcome closed unexpectedly");
   } else if (slot == kConfirm) {
@@ -1242,7 +1441,7 @@ bool BrowseWindow::Open(const std::string& target, bool foreground, TabId opener
       model_.tabs().size() >= kTabLimit || !ledger_.CanCreate()) return false;
   const auto page = LocalDocument(target);
   if (page == S::Chrome || page == S::Suggestions || page == S::DownloadCard || page == S::MainMenu ||
-      page == S::PageError || page == S::CloseConfirm || page == S::Welcome ||
+      page == S::PageError || page == S::CloseConfirm || page == S::Welcome || page == S::Session ||
       (page == S::Web && !target.empty() && !HttpURL(target))) return false;
   const auto out = after ? model_.OpenAfter(after) : model_.Open(foreground, opener);
   const bool ok = out.create && Apply(out, target);
@@ -1306,6 +1505,7 @@ bool BrowseWindow::Navigate(const std::string& target) {
   if (leaving_local) {
     auto& page = pages_.at(id);
     page.ForgetReturn();
+    page.ForgetDeferred();
     page.surface = S::Web;
     page.url = *url;
     page.loading = true;
@@ -1391,6 +1591,11 @@ void BrowseWindow::NotifyLibrary(LibraryChange change, TabId origin) {
     for (auto& [id, page] : window->pages_) {
       // The initiating data page already refreshes on its IPC reply.
       if (window == this && origin == -id) continue;
+      if (change == LibraryChange::History && page.surface == S::Session &&
+          !target.DeferredAvailable(page) && page.ForgetDeferred()) {
+        window->Publish();
+        window->SyncSettings(-id);
+      }
       if (source.MayNotify(target, page.surface, change)) page.library_dirty = true;
     }
     window->SyncLibrary(window->ActiveSlot());
@@ -1515,7 +1720,8 @@ void BrowseWindow::Refresh(bool focus) {
   }
   window_->Layout();
   SyncLibrary(active);
-  if (focus && active && !close_gate_.pending() && Get(active)) views_.at(active)->RequestFocus();
+  if (restore_seed_) ShowRestore();
+  if (focus && active && !restore_seed_ && !close_gate_.pending() && Get(active)) views_.at(active)->RequestFocus();
   Publish();
 }
 
@@ -1585,14 +1791,18 @@ bool BrowseWindow::TabCommand(const CefString& raw, Dict d, TabDispatch source) 
   std::string saved;
   if (closing && pages_.count(closing)) {
     const auto& tab = pages_.at(closing);
-    saved = tab.surface == S::Web ? tab.url : Document(tab.surface);
+    if (tab.surface != S::Session) saved = tab.surface == S::Web ? tab.url : Document(tab.surface);
   }
   const bool ok = Apply(reply->effects);
   if (ok && !saved.empty()) {
     if (closed_.size() == 20) closed_.erase(closed_.begin());
     closed_.push_back(saved);
   }
-  if (source == TabDispatch::Direct) Refresh(ok && reply->focus);
+  if (source == TabDispatch::Direct) {
+    Refresh(ok && reply->focus);
+    if (ok && reply->focus && d->GetString("cmd") == "activateTab")
+      LoadSaved(d->GetInt("id"), SavedGesture::Click);
+  }
   return ok;
 }
 
@@ -1613,7 +1823,7 @@ bool BrowseWindow::ToggleAudio(TabId id) {
 }
 
 void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action) {
-  if (close_gate_.pending()) return;
+  if (restore_seed_ || close_gate_.pending()) return;
   if (!window_ || !ready_ || !selection.Matches(model_)) return;
   const auto id = selection.target;
   const auto it = pages_.find(id);
@@ -1627,6 +1837,7 @@ void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action)
       Open("", true, 0, id);
       break;
     case TabAction::Duplicate: {
+      if (page.surface == S::Session) break;
       // New navigation to the same address, not a copy of page form data,
       // the POST body, browser history, or a renderer's JS state.
       const std::string url = web ? page.url : Document(page.surface);
@@ -1656,6 +1867,22 @@ void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action)
 }
 
 bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& event) {
+  if (restore_seed_) {
+    if (!Owns(slot, browser)) return true;
+    const auto key = BrowseShortcut(event);
+    if (event.type == KEYEVENT_RAWKEYDOWN && event.windows_key_code == 0x1b) {
+      DecideRestore(false);
+      return true;
+    }
+    if (key == Key::CloseWindow || key == Key::CloseTab) {
+      Post([self = CefRefPtr<BrowseWindow>(this)] {
+        if (self->window_ && self->restore_seed_) self->window_->Close();
+      });
+      return true;
+    }
+    return slot != kSession || key != Key::Pass;
+  }
+  if (slot == kSession) return true;
   if (slot == kWelcome) {
     if (!Owns(slot, browser) || !shared_->session->pending_welcome()) return true;
     const auto action = BrowseShortcut(event);
@@ -1711,7 +1938,10 @@ bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& even
   if (key == Key::NextTab || key == Key::PreviousTab) {
     const auto result = CycleShortcut(model_, ledger_, slot == 0 ? 0 : model_.active(),
                                       ready_, true, event);
-    if (result == TabCycle::Switched) Refresh(true);
+    if (result == TabCycle::Switched) {
+      Refresh(true);
+      LoadSaved(model_.active(), SavedGesture::Shortcut);
+    }
     return result != TabCycle::Pass;
   }
   Action(key, event.windows_key_code);
@@ -1719,7 +1949,7 @@ bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& even
 }
 
 bool BrowseWindow::Action(Key key, int code) {
-  if (!window_ || model_.stopping() || close_gate_.pending()) return false;
+  if (!window_ || model_.stopping() || restore_seed_ || close_gate_.pending()) return false;
   const auto id = model_.active();
   const auto slot = ActiveSlot();
   auto browser = Get(slot);
@@ -1770,6 +2000,7 @@ bool BrowseWindow::Action(Key key, int code) {
       if (index >= tabs.size() || !ledger_.Live(tabs[index].id)) return false;
       model_.Activate(tabs[index].id);
       Refresh(true);
+      LoadSaved(model_.active(), SavedGesture::Shortcut);
       return true;
     }
     case Key::ToggleBar:
@@ -1910,6 +2141,8 @@ bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
 }
 
 void BrowseWindow::LayoutOverlays() {
+  if (restore_seed_ && restore_bar_ && restore_bar_->IsValid() && restore_bar_->IsVisible() &&
+      !PositionRestore()) DecideRestore(false);
   if (close_gate_.visible() && !PositionConfirm()) {
     close_gate_.Cancel();
     ScheduleConfirm();
@@ -2077,6 +2310,10 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   const auto request = BrowseCommand(page, raw);
   if (!request) return std::nullopt;
   const auto cmd = request->GetString("cmd").ToString();
+  if (page == S::Session) return SessionCommand(slot, request);
+  if (restore_seed_ && cmd != "ready" && cmd != "settingsData" && cmd != "designGet" &&
+      cmd != "newtabData" && cmd != "omniboxReady" && cmd != "omniboxSources" &&
+      cmd != "omniboxHide" && cmd != "sidebarState") return std::nullopt;
   if (slot == kConfirm && page == S::CloseConfirm) return ConfirmCommand(request);
   if (close_gate_.pending() && cmd != "ready" && cmd != "settingsData" &&
       cmd != "designGet" && cmd != "popupReady" && cmd != "omniboxReady" &&
@@ -2156,8 +2393,9 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
         for (auto* window : shared_->windows) {
           auto& recent = window->closed_;
           const auto removed = cmd == "historyClear" ? std::string() : request->GetString("url").ToString();
-          for (auto& [id, tab] : window->pages_)
+          for (auto& [id, tab] : window->pages_) {
             if (tab.ForgetReturn(removed)) window->Publish();
+          }
           if (cmd == "historyClear") recent.clear();
           else recent.erase(std::remove(recent.begin(), recent.end(), request->GetString("url").ToString()),
                             recent.end());

@@ -29,6 +29,8 @@ def exercise(current, previous, home):
     saved = state / NAME / "profile-v1/state.json"
     colors = saved.with_name("appearance-v1.json")
     prefs = saved.with_name("ui-prefs-v1.json")
+    session = saved.with_name("session-v1.json")
+    banner = Path("usr/lib") / NAME / "ui/session.html"
     cli = home / ".local/bin" / NAME
     menu = data / "applications" / DESKTOP
     managed = data / NAME / "current"
@@ -62,6 +64,11 @@ def exercise(current, previous, home):
         commands = [line for line in menu.read_text().splitlines() if line.startswith("Exec=")]
         expected = f'Exec="{managed}/usr/bin/{NAME}" --browse'
         require(commands and commands[0] == expected, "Default shortcut is not temporary")
+        require(not any("--remember-tabs" in line for line in commands), "Shortcut enabled session recovery")
+        require((managed / banner).exists() == (package / banner).exists(), "Mismatched session resources")
+        if (package / banner).exists():
+            require((managed / banner).read_bytes() == (package / banner).read_bytes(),
+                    "Session banner differs from payload")
         print("Active verified:", identity[:12], flush=True)
 
     def version(package):
@@ -74,7 +81,7 @@ def exercise(current, previous, home):
     manage("install", previous)
     active(previous)
     older = managed.resolve()
-    require(not saved.exists() and not colors.exists() and not prefs.exists(),
+    require(not any(path.exists() for path in (saved, colors, prefs, session)),
             "Installer touched profile on first use")
     for directory in [state, state / NAME, saved.parent]:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -92,24 +99,29 @@ def exercise(current, previous, home):
     original = record(saved)
     manage("install")
     active(current)
-    require(record(saved) == original and not colors.exists() and not prefs.exists(),
+    require(record(saved) == original and not any(path.exists() for path in (colors, prefs, session)),
             "Installer changed v1 state or created optional settings")
-    # Simulate two optional settings chosen in the new version. The installer
-    # must leave all three private files alone, even when rolling back.
+    # Synthetic optional settings and an explicitly saved session. The
+    # installer must leave all four private files alone during rollback.
     colors.write_text('{"schema":1,"theme":"light","accent":"lilac"}', encoding="utf-8")
     colors.chmod(0o600)
     prefs.write_text('{"schema":1,"uiScale":"125","lastTabClose":"keep"}', encoding="utf-8")
     prefs.chmod(0o600)
+    session.write_text('{"schema":1,"tabs":[{"get":"https://example.test/two","at":1000,"n":2},'
+                       '{"local":"settings"}]}', encoding="utf-8")
+    session.chmod(0o600)
 
     def snapshot():
-        return record(saved), record(colors), record(prefs)
+        return record(saved), record(colors), record(prefs), record(session)
 
     baseline = snapshot()
     help_text = invoke(cli, "--help")
     require(b"--local-profile" in help_text and b"--browse --welcome" in help_text,
             "Missing profile or wizard help")
+    require(b"--browse --local-profile --remember-tabs" in help_text, "Missing session help")
+    require((current / banner).is_file(), "Missing session prompt")
     require(set(path.name for path in saved.parent.iterdir()) ==
-            {saved.name, colors.name, prefs.name}, "Unexpected profile marker")
+            {saved.name, colors.name, prefs.name, session.name}, "Unexpected profile marker")
     wizard = Path("usr/lib") / NAME / "ui/first-run.html"
     require((managed / wizard).read_bytes() == (current / wizard).read_bytes(), "Missing wizard")
     require(sum("--local-profile" in line for line in menu.read_text().splitlines()) == 1,
@@ -121,6 +133,10 @@ def exercise(current, previous, home):
         invoke(cli, "--browse", "--local-profile", "--locale=" + locale, code=3)
         invoke(current / "Rooted", "--local-profile", "--locale=" + locale, code=3)
         invoke(current / "Rooted", "--welcome", "--local-profile", "--locale=" + locale, code=3)
+        invoke(current / "Rooted", "--local-profile", "--remember-tabs", "--locale=" + locale, code=3)
+    invoke(cli, "--browse", "--remember-tabs", code=2)
+    invoke(cli, "--browse", "--local-profile", "--remember-tabs", "--welcome", code=2)
+    invoke(cli, "--browse", "--local-profile", "--restore-tabs", code=2)
     invoke(cli, "--welcome", code=2)
     invoke(cli, "--browse", "--first-run", code=2)
     invoke(cli, "--browse", "--welcome", code=3)
@@ -161,11 +177,11 @@ def exercise(current, previous, home):
         require(not os.path.lexists(path), f"Managed entry remains: {path}")
     require(snapshot() == baseline, "Uninstall changed the synthetic profile")
     require(set(path.name for path in saved.parent.iterdir()) ==
-            {saved.name, colors.name, prefs.name}, "Installer left a first-run marker")
+            {saved.name, colors.name, prefs.name, session.name}, "Installer left a first-run marker")
     require((current / native).is_file() and (previous / native).is_file(),
             "Uninstall affected an unpacked source archive")
     print("PASS real install/upgrade/reinstall, reject damaged rollback, rollback/reactivate,"
-          " unlink, EN/RU CLI, preview, confirmed uninstall and unchanged synthetic XDG profile + colors + UI prefs")
+          " unlink, EN/RU CLI, preview, confirmed uninstall and unchanged synthetic XDG profile + colors + UI prefs + tabs")
 
 
 def build_reference(source, cef, work):

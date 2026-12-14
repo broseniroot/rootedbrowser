@@ -30,6 +30,104 @@
   const byId = id => document.getElementById(id);
   const input = byId("omnibox");
   const warn = () => tr("Use a web address or a search phrase", "Введите адрес сайта или поисковый запрос");
+  if (document.body.dataset.rootedSession === "1") {
+    const no = byId("no"), yes = byId("yes"), title = byId("sessionTitle");
+    const count = byId("count"), word = byId("countWord"), hosts = byId("sessionHosts");
+    const hint = byId("sessionHint"), sites = byId("sessionSites");
+    let state, revision = 0, busy = false;
+    function render(data) {
+      const limit = Number(document.documentElement.dataset.rootedTabLimit);
+      if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(data?.ticket) ||
+          data.ticket <= 0 || data.ticket > 2147483647 || Object.keys(data).length !== 5 ||
+          !Number.isInteger(data.count) || data.count < 1 ||
+          data.count > limit || (!data.placeholder && !data.available) ||
+          typeof data.placeholder !== "boolean" || typeof data.available !== "boolean" ||
+          !Array.isArray(data.sites) || data.sites.length > Math.min(data.count, 4) ||
+          data.sites.some(s => typeof s?.host !== "string" || Object.keys(s).length !== 1 || !/^[A-Za-z0-9._:\[\]-]{1,253}$/.test(s.host)) ||
+          (data.placeholder && (data.count !== 1 || data.available !== (data.sites.length === 1))) ||
+          (state && (state.ticket !== data.ticket || state.placeholder !== data.placeholder)))
+        throw new Error("Invalid saved-tab state");
+      const names = data.sites.map(s => s.host);
+      const one = data.placeholder;
+      document.body.toggleAttribute("data-saved-tab", one);
+      count.hidden = word.hidden = sites.hidden = one;
+      if (one) {
+        title.textContent = data.available ? names[0] : tr("No longer in history", "Адрес удалён из истории");
+        hosts.textContent = "";
+        hint.textContent = data.available ?
+          tr("This site hasn’t loaded yet.", "Сайт ещё не загружен.") :
+          tr("This saved address was removed.", "Сохранённый адрес больше недоступен.");
+        no.textContent = tr("Close tab", "Закрыть вкладку");
+        yes.textContent = tr("Open site", "Открыть сайт");
+      } else {
+        const n = data.count;
+        count.textContent = String(n);
+        word.textContent = tr(n === 1 ? "tab" : "tabs", n === 1 ? "вкладка" : n < 5 ? "вкладки" : "вкладок");
+        hosts.textContent = names.length ? " · " + names.slice(0,2).join(", ") : "";
+        hint.textContent = tr("Sites load only when selected.", "Сайты загрузятся только при выборе.");
+        sites.replaceChildren();
+        for (const name of names) {
+          const dot = document.createElement("span");
+          dot.className = "session-site";
+          dot.title = name;
+          dot.textContent = name[0].toUpperCase();
+          sites.append(dot);
+        }
+      }
+      const initial = !state;
+      state = data;
+      no.disabled = false;
+      yes.disabled = !data.available;
+      if (initial && !one) no.focus();
+    }
+    async function read() {
+      if (busy) return;
+      const serial = ++revision;
+      try {
+        const info = await R.json({cmd:"sessionInfo"});
+        if (revision === serial && !busy) render(info);
+      } catch {
+        if (revision !== serial || busy) return;
+        yes.disabled = no.disabled = true;
+        hint.textContent = tr("Unavailable. Press Esc to return.", "Недоступно. Нажмите Esc для возврата.");
+      }
+    }
+    async function choose(event, accept) {
+      if (!event.isTrusted || busy || !state || (accept ? yes : no).disabled) return;
+      const cmd = state.placeholder ? accept ? "openSavedTab" : "closeSavedTab" :
+                                      accept ? "restoreSession" : "discardSession";
+      ++revision;
+      busy = yes.disabled = no.disabled = true;
+      try {
+        await R.json({cmd, ticket:state.ticket});
+        if (!state.placeholder || accept) return;
+        // A last-tab close can be cancelled in the independent close prompt.
+      } catch {}
+      busy = false;
+      read();
+    }
+    no.onclick = e => choose(e, false);
+    yes.onclick = e => choose(e, true);
+    addEventListener("keydown", event => {
+      if (!event.isTrusted || !state || event.isComposing) return;
+      if (event.key === "Tab" && !state.placeholder) {
+        event.preventDefault();
+        if (!busy) (document.activeElement === no && !yes.disabled ? yes : no).focus();
+      } else if (event.key === "Escape" && !state.placeholder) {
+        event.preventDefault();
+        if (!event.repeat) choose(event, false);
+      } else if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        if (!event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey &&
+            (document.activeElement === yes || document.activeElement === no))
+          choose(event, document.activeElement === yes);
+      }
+    });
+    addEventListener("rooted-native", ({detail}) => { if (detail?.type === "settingsChanged") read(); });
+    addEventListener("rooted-locale", read);
+    read();
+    return;
+  }
   if (document.body.dataset.rootedFirstRun === "1") {
     // This is a startup-only client. Do not run the regular tab controller or
     // save individual settings during a preview. Reuse the two Windows steps,

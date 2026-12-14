@@ -16,6 +16,7 @@ class ProfileStore {
   static constexpr size_t kMaxBytes = 8 * 1024 * 1024;
   static constexpr size_t kMaxAppearanceBytes = 1024;
   static constexpr size_t kMaxUiPrefsBytes = 1024;
+  static constexpr size_t kMaxSessionBytes = 128 * 1024;
   static std::unique_ptr<ProfileStore> Open(std::string& error);
 
   ~ProfileStore();
@@ -26,8 +27,9 @@ class ProfileStore {
   bool Read(std::string& json, std::string& error);
   bool Write(const std::string& json, std::string& error);
 
-  // Call after all three reads, under this store's lock. Only a verified
-  // empty directory is a first run. This never creates a "wizard done" file.
+  // Call after reading state, appearance and preferences. Only a verified
+  // empty directory under the lock is a first run. This never reads session
+  // contents or creates a "wizard done" file.
   bool Fresh() const;
 
   // The independent sidecar is optional: a failure must not block the v1
@@ -41,8 +43,14 @@ class ProfileStore {
   bool ReadUiPrefs(std::string& json, std::string& error);
   bool WriteUiPrefs(const std::string& json, std::string& error);
 
+  // Only --local-profile --remember-tabs reads or saves this independent
+  // file. Its existence is not permission to reopen any site. Do not save
+  // after a failed parse, an unanswered prompt or a declined restoration.
+  bool ReadSession(std::string& json, std::string& error);
+  bool WriteSession(const std::string& json, std::string& error);
+
  private:
-  // Only these three internal slots may name a destination. Track each file
+  // Only these four internal slots may name a destination. Track each file
   // separately under the same session lock and pinned directory descriptor.
   struct Slot {
     const char* name;
@@ -62,5 +70,6 @@ class ProfileStore {
   Slot state_{"state.json", kMaxBytes};
   Slot appearance_{"appearance-v1.json", kMaxAppearanceBytes};
   Slot ui_prefs_{"ui-prefs-v1.json", kMaxUiPrefsBytes};
+  Slot session_{"session-v1.json", kMaxSessionBytes};
 };
 }  // namespace rooted::linux_pilot

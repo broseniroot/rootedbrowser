@@ -110,7 +110,8 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         name = self.path[len(prefix):]
-        if name in ("home", "private-home", "draft", "posted"):
+        if name in ("home", "private-home", "draft", "posted", "one", "three", "private-first"):
+            # Count even a request whose renderer never ran pageshow.
             self.server.seen["get/" + name] += 1
         if name == "recover":
             # No response at all until the harness enables the explicit
@@ -331,6 +332,8 @@ def fixture_test(server):
             raise RuntimeError("Invalid local fixture: " + path)
         if path in ("scale", "private-scale") and b'href="scale.css"><div id="sample"' not in body:
             raise RuntimeError("Missing scale fixture")
+        if path in ("one", "three", "private-first") and server.seen["get/" + path] != 1:
+            raise RuntimeError("Invalid restore request counter")
         if path == "two" and not all(x in body for x in
                 (b"event.isTrusted", b"/seen/two/context", b"/seen/two/reloaded")):
             raise RuntimeError("Missing context menu fixture")
@@ -371,7 +374,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
         live_data=False, ui_scale=False, page_error=False,
         confirm_close=False, confirm_wm_close=False, last_tab_close=False, ui_prefs_profile=False,
-        home_key=False, first_run=False):
+        home_key=False, first_run=False, restore_tabs=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -384,8 +387,13 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         command.append("--local-profile")
     initial_env = dict(env, XDG_STATE_HOME=home + "/first-state")
     # Omit the application locale only for an automatic first-run offer.
-    proc = (subprocess.Popen(command, env=initial_env) if first_run else
-            subprocess.Popen([*command, "--locale=" + locale], env=env))
+    remembered = [*command, "--locale=" + locale, "--remember-tabs"]
+    if first_run:
+        proc = subprocess.Popen(command, env=initial_env)
+    elif restore_tabs:
+        proc = subprocess.Popen(remembered, env=initial_env)
+    else:
+        proc = subprocess.Popen([*command, "--locale=" + locale], env=env)
     base = "http://127.0.0.1:" + str(server.server_port) + "/" + server.token + "/"
 
     def tool(*args, required=True):
@@ -646,6 +654,153 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             raise RuntimeError("Temporary setup changed stored data or contacted the fixture")
         # Run the ordinary explicit-locale profile contract in a second,
         # pristine directory. It must not be interrupted by setup.
+        proc = subprocess.Popen([*command, "--locale=" + locale], env=env)
+
+    def check_restore():
+        nonlocal proc, wid
+        directory = Path(initial_env["XDG_STATE_HOME"]) / "rooted-linux-pilot" / "profile-v1"
+        snapshot = directory / "session-v1.json"
+
+        def counts():
+            return tuple(server.seen[k] for k in
+                         ("get/one", "get/home", "get/three", "get/private-first", "get/posted", "post"))
+
+        def unchanged(expected):
+            time.sleep(.50)
+            if counts() != expected:
+                raise RuntimeError("A saved address was loaded without that tab being selected")
+
+        def receipt():
+            # Only after clean exit, and only the disposable fixture file.
+            stamp = snapshot.stat()
+            if stamp.st_mode & 0o777 != 0o600:
+                raise RuntimeError("Unexpected saved list permissions")
+            return stamp.st_ino, stamp.st_mtime_ns, snapshot.read_bytes()
+
+        def assert_order():
+            data = json.loads(receipt()[-1])
+            rows = data.get("tabs", [])
+            if (set(data) != {"schema", "tabs"} or data["schema"] != 1 or len(rows) != 3 or
+                    rows[2] != {"local": "history"} or
+                    [row.get("get") for row in rows[:2]] != [base + "one", base + "home"] or
+                    any(set(row) != {"get", "at", "n"} or row["at"] <= 0 or row["n"] <= 0
+                        for row in rows[:2])):
+                raise RuntimeError("Saved a private, earlier, POST or unsupported tab, or changed order")
+
+        def shutdown():
+            if proc.wait(timeout=12) != 0:
+                raise RuntimeError("Restore fixture did not exit cleanly")
+
+        def close_group():
+            key("ctrl+shift+w")
+            wait(lambda: window_colors()[0x963b33] > 640, "multi-tab close confirmation", 12)
+            time.sleep(.3)
+            key("Tab")
+            key("Return")
+
+        def offered():
+            # Only the session prompt puts a large primary action at the
+            # top of this start page. The card has its button near center.
+            return window_colors()[0xb6e9c7] - window_colors(True)[0xb6e9c7] > 1300
+
+        def launch(offer, enabled=True):
+            nonlocal proc
+            flags = remembered if enabled else [*command, "--locale=" + locale]
+            proc = subprocess.Popen(flags, env=initial_env)
+            front(wait(window, "reopened local profile", 15))
+            if offer:
+                wait(offered, "visible offer above the start page", 12)
+                time.sleep(.35)
+            else:
+                wait(lambda: window_colors()[0x131916] > 4000, "ordinary start")
+                time.sleep(.55)
+                if offered():
+                    raise RuntimeError("Unexpected session offer")
+
+        # Save the second ordinary window while another private one lives.
+        front(wait(window, "new ordinary window", 15))
+        first = wid
+        expect("one", lambda: navigate("one"), "fresh fixture origin")
+        expect("three", lambda: navigate("three"), "first window only")
+        key("ctrl+n")
+        front(wait(lambda: window(exclude=first), "second ordinary window", 15))
+        last = wid
+        expect("one", lambda: navigate("one"), "first saved GET")
+        key("ctrl+t")
+        time.sleep(.5)
+        expect("home", lambda: navigate("home"), "second saved GET")
+        key("ctrl+t")
+        time.sleep(.5)
+        expect("home", lambda: navigate("home"), "form in an additional tab")
+        wait(lambda: window_colors()[0xac3674] > 6000, "local form displayed")
+        send("mousemove", "--window", wid, "360", "280")
+        expect("posted", lambda: send("click", "1"), "POST excluded from the saved list")
+        key("ctrl+h")
+        time.sleep(.65)
+        key("ctrl+shift+n")
+        front(wait(lambda: window(True), "private window during capture", 15))
+        private = wid
+        expect("private-first", lambda: navigate("private-first"), "private site excluded from capture")
+        front(first)
+        key("ctrl+shift+w")
+        wait(lambda: window() == last, "closing earlier ordinary window")
+        front(last)
+        close_group()
+        wait(lambda: not window(), "last ordinary window closed")
+        front(private)
+        if snapshot.exists():
+            raise RuntimeError("Saved the list before an orderly application shutdown")
+        key("ctrl+shift+w")
+        shutdown()
+        assert_order()
+        original, before = receipt(), counts()
+        if before != (2, 2, 1, 1, 0, 1):
+            raise RuntimeError("Unexpected initial GET/POST counts")
+
+        # Two kinds of explicit decline, and a launch without the flag.
+        for choice in ("Escape", "Return", None):
+            launch(choice is not None, choice is not None)
+            if choice:
+                key(choice)
+                wait(lambda: not offered(), "declined restore without replacing start")
+            unchanged(before)
+            key("ctrl+shift+w")
+            shutdown()
+            if receipt() != original or counts() != before:
+                raise RuntimeError("Decline or a flagless launch changed the saved list")
+
+        launch(True)
+        key("Tab")  # the default is Not now
+        key("Return")
+        wait(lambda: window_colors(True)[0xb6e9c7] > 1300, "local placeholder, no initial GET", 12)
+        unchanged(before)
+        key("ctrl+3")  # local history, not a network selection
+        wait(lambda: window_colors(True)[0xb6e9c7] < 1000, "restored history tab")
+        unchanged(before)
+        expect("one", lambda: key("ctrl+1"), "one explicit GET of the first address")
+        after = (3, 2, 1, 1, 0, 1)
+        key("ctrl+1")
+        unchanged(after)
+        expect("home", lambda: key("ctrl+2"), "one explicit GET of the second address")
+        wait(lambda: window_colors()[0xac3674] > 6000, "second restored website")
+        after = (3, 3, 1, 1, 0, 1)
+        unchanged(after)
+        close_group()
+        shutdown()
+        assert_order()
+
+        # Keep future versions and malformed data byte-for-byte. This is
+        # the only file modified by the test, in its own disposable folder.
+        for value in (b'{"schema":2,"tabs":[]}', b'{"schema":1,"tabs":['):
+            snapshot.write_bytes(value)
+            unsupported = receipt()
+            launch(False)
+            unchanged(after)
+            key("ctrl+shift+w")
+            shutdown()
+            if receipt() != unsupported or counts() != after:
+                raise RuntimeError("Wrong-version or invalid list was rewritten or used")
+        # Keep the existing no-autoload profile tests in a separate profile.
         proc = subprocess.Popen([*command, "--locale=" + locale], env=env)
 
     def check_home():
@@ -1138,10 +1293,13 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
     try:
         if first_run:
             check_first_run()
+        if restore_tabs:
+            check_restore()
+        frame_count = server.seen["seen/frame/isolated"]
         wid = wait(window, "shared ROOTED controls and ready IPC", 15)
         focus(wid)
         expect("one", lambda: navigate("one"), "typed navigation")
-        wait(lambda: server.seen["seen/frame/isolated"], "subframe isolation")
+        wait(lambda: server.seen["seen/frame/isolated"] > frame_count, "subframe isolation")
         expect("two", lambda: navigate("redirect"), "HTTP redirect")
         if web_menu:
             check_web_menu()
@@ -1286,6 +1444,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
         elif state.exists() or appearance.exists() or prefs.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
+        if restore_tabs:
+            print(f"ROOTED_RESTORE_PASS {locale} save/decline/defer/select/private/preserve")
         if first_run:
             print(f"ROOTED_FIRST_RUN_PASS {locale} cancel/finish/reopen/explicit/private")
         if home_key:
@@ -1357,7 +1517,13 @@ def main():
                         help="verify saved scale and last-tab mode in a disposable --local-profile")
     parser.add_argument("--first-run", action="store_true",
                         help="verify welcome in a dedicated disposable English profile run")
+    parser.add_argument("--restore-tabs", action="store_true",
+                        help="verify a consented, deferred restore in an isolated disposable profile")
     args = parser.parse_args()
+    if args.restore_tabs and (args.locale != "en-US" or not args.local_profile or args.first_run or
+                              args.private_window or args.web_menu or args.main_menu or args.settings or
+                              args.ui_prefs_profile or args.design_profile):
+        parser.error("--restore-tabs requires a dedicated --local-profile --locale=en-US run")
     if args.first_run and (args.locale != "en-US" or not args.local_profile or args.private_window or
                            args.web_menu or args.main_menu or args.settings or
                            args.ui_prefs_profile or args.design_profile):
@@ -1401,7 +1567,7 @@ def main():
             print("Window-manager check requires xprop", file=sys.stderr)
             return 3
         if ((args.design or args.design_profile or args.ui_prefs_profile or args.live_data or
-             args.ui_scale or args.home or args.first_run or args.page_error or confirm)
+             args.ui_scale or args.home or args.first_run or args.restore_tabs or args.page_error or confirm)
                 and not shutil.which("xwd")):
             print("Window palette test requires xwd", file=sys.stderr)
             return 3
@@ -1443,7 +1609,7 @@ def main():
                             args.private_window, args.web_menu, args.main_menu, args.settings,
                             args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
                             args.confirm_close, args.confirm_wm_close, args.last_tab_close, args.ui_prefs_profile,
-                            args.home, args.first_run)
+                            args.home, args.first_run, args.restore_tabs)
         finally:
             server.shutdown()
             thread.join()
