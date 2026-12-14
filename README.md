@@ -10,42 +10,105 @@
   <img src="https://img.shields.io/badge/CEF-144-585172" alt="CEF 144">
 </p>
 
-**Current version [8.9.10.19](app/src/version.h) · [main](https://github.com/broseniroot/rootedbrowser/tree/main)** · [Source code](app/) · [Build on Windows](#building-from-source)
+**Current version [8.9.10.19](app/src/version.h) · [main](https://github.com/broseniroot/rootedbrowser/tree/main)** · [Source code](app/) · [Русский](README.ru.md) · [Build on Windows](#building-from-source)
 
-[Getting started](#getting-started) · [Design](#design-your-workspace) · [AI](#work-with-an-agent) · [APIs](#extend-rooted) · [Testing](#development-and-testing) · [Documentation](#documentation) · [License](#license)
+[Getting started](#getting-started) · [Tabs and search](#everyday-browsing) · [Privacy and data](#privacy-and-local-data) · [Design](#design-your-workspace) · [Media](#sound-and-video) · [AI](#work-with-an-agent)
+
+[Modules](#local-modules) · [MCP](#mcp-servers) · [Automation](#connect-a-local-client) · [Design API](#preview-a-layout) · [Testing](#development-and-testing) · [Documentation](#documentation) · [License](#license)
 
 ROOTED is a Chromium-based browser for Windows. Give a research project a wide vertical tab list, keep a compact toolbar for writing, and switch between the two with saved design profiles. You can make these changes in the editor, in code, or by asking an AI agent.
 
 ![New Tab with the Vertical Arc theme, tabs and bookmarks on the left](docs/images/tabs.png)
 
-*UI preview · [Vertical Arc](app/docs/examples/vertical-arc.rooted-theme.json) with sample tabs and bookmarks. The interface is in Russian. All images on this page use the local preview with simulated browser data.*
+*UI preview · [Vertical Arc](app/docs/examples/vertical-arc.rooted-theme.json) with sample tabs and bookmarks. The screenshots show the Russian interface. All images on this page use the local preview with simulated browser data.*
 
 ## Getting started
 
 1. The default branch contains the current source. [Build from source](#building-from-source) on Windows 10 or 11 x64. Contributors with repository access can also use the **installer** artifact from a successful [Windows workflow](.github/workflows/installer.yml) for the intended commit.
 2. For an installer, compare `Get-FileHash .\RootedSetup-8.9.10.19.exe -Algorithm SHA256` with the matching `.sha256` file before running it. The installer is unsigned. Windows SmartScreen may warn you.
-3. Open `rooted://design` in the address bar. Save your current design as a profile before trying a preset. AI setup is optional.
+3. Press `Ctrl+L` and type `rooted://settings`. Search for a setting or use the sidebar to open an internal page. The labels below match the **Russian** interface. No model, module or MCP server is needed for normal browsing.
 
-To explore the interface without a Windows build, run `python app/ui-source/build.py app` from the repository root and open `app/preview.html` in a desktop browser. The preview runs with sample data and a simulated native bridge.
+**Just looking around?** Run `python app/ui-source/build.py app` from the repository root and open `app/preview.html` in a desktop browser. The preview uses sample data and a simulated native bridge. It cannot verify Windows integration, module execution or service connections.
+
+## Everyday browsing
+
+### Tabs and shortcuts
+
+| Action | Default shortcut |
+| --- | --- |
+| Open, close or reopen a tab | `Ctrl+T`, `Ctrl+W`, `Ctrl+Shift+T` |
+| Next or previous tab; jump to a tab | `Ctrl+Tab`, `Ctrl+Shift+Tab`; `Ctrl+1` to `Ctrl+8`, `Ctrl+9` for the last |
+| New window; private window | `Ctrl+N`; `Ctrl+Shift+N` |
+| Find on page, reload, print | `Ctrl+F`, `F5`, `Ctrl+P` |
+| Zoom in, out or reset page zoom | `Ctrl++`, `Ctrl+-`, `Ctrl+0`; keypad plus and minus also work |
+| Full screen; DevTools | `F11`; `F12` |
+| Show or hide the AI panel | `Ctrl+Shift+A` |
+
+Drag tabs to reorder them. Right-click a tab to duplicate it, mute it or close tabs to its right. In Settings → **Загрузки и данные**, choose what happens when you close the last tab: ask, close the window immediately or keep a new tab. If the session bar appears at startup, choose **Восстановить** to reopen saved tabs or **Не сейчас** to continue without them.
+
+Open `rooted://hotkeys` to find an action, change a binding or assign another combination to the same action. Press the new keys together. ROOTED reports conflicts; `Esc` cancels capture.
+
+### Address bar and search
+
+- Press `Ctrl+L` and type part of a title or URL. Local results include open tabs, bookmarks and history, with matching for some typos and Russian/English layout mix-ups. Select with the arrow keys and `Enter`. Use `Alt+Enter` to open in a new tab or `Esc` to dismiss suggestions.
+- Under **Основное**, choose DuckDuckGo, Google, Bing or Brave Search for the address bar and new tab. **Search suggestions are on by default.** Eligible text can leave the browser as you type. Brave uses DuckDuckGo for completions, and a fallback provider may be tried. Choose **Поисковые подсказки в адресной строке → Только локальные** to keep suggestions local. Submitting a web search still sends the query.
+- Type `?`, a space and a question to get the AI action instead. Selecting it sends the question to the chat with its current model and access mode. Typing alone does not ask the model.
+
+### Bookmarks and downloads
+
+Use `Ctrl+D` to toggle a bookmark and `Ctrl+Shift+B` to show the bookmarks bar. Manage saved pages in `rooted://bookmarks`; find a previous visit in `rooted://history` (`Ctrl+H`). Quick links on the new tab page are separate from bookmarks.
+
+The download popup shows all active transfers, including paused ones, plus up to 24 recent inactive entries. For the full searchable list open `rooted://downloads` (`Ctrl+J`). Pause, resume, cancel or retry where available, open a file or its folder, or copy the path. Removing a history entry does not delete the file. Speed is the total for ROOTED downloads, not the whole computer.
+
+In **Загрузки и данные**, choose whether to ask where to save and how to handle duplicate names: rename automatically, ask or overwrite. Let transfers finish before closing the last window.
+
+## Privacy and local data
+
+**Shields.** Open the shield on a site to check blocked requests. At `rooted://shields`, set browser defaults or exceptions for one site. Controls cover ads, trackers, telemetry, hiding empty ad space, removing tracking tags from links, limiting referrers and trying HTTPS. If a page breaks, try a site exception first. List rules apply to embedded requests, not addresses entered in the address bar. To supplement the built-in filters, place `ads.txt`, `trackers.txt`, `telemetry.txt` or `custom.txt` in the profile’s `filters` directory and choose **Перечитать списки**.
+
+**Import.** At `rooted://import`, choose data types first, then select your own detected profiles in Chrome, Edge, Brave or Firefox. The selection applies to **all** checked profiles. Use **Обновить** to rescan, **Начать импорт** to start, then review the counts and skipped items. Stopping midway does not undo items already imported. For bookmarks alone, **HTML-закладки** accepts an exported bookmarks file. Protected cookies and passwords may need separate authorization or be unavailable. Local Storage, IndexedDB and device keys do not transfer; sites may require a fresh sign-in.
+
+**Profile.** The Windows profile is in `%LOCALAPPDATA%\Rooted`. A private window uses a separate browsing context; it does not hide network activity from websites. Manage saved logins at `rooted://passwords`. Windows DPAPI protects saved secrets such as provider keys under your Windows account, not the entire profile. Keep the directory, logs and chat exports private. Under **Сброс**, clearing history, deleting bookmarks and resetting appearance are separate actions.
 
 ## Design your workspace
 
-| Goal | Try this in `rooted://design` |
-| --- | --- |
-| Read long page titles | Move tabs to the left or right, then adjust the sidebar width. Top and bottom layouts keep more space for page content. |
-| Keep common actions nearby | Reorder navigation, address bar, Shields, Downloads and AI. Change icon size, tab height and density. |
-| Make a distinct workspace | Choose a palette, fonts, corner radii, backgrounds and animations. Fine-tune individual elements with CSS. |
-| Reuse a design | Save a named profile, switch profiles or export a theme as JSON. Import a [sample theme](app/docs/examples/) to see how it works. |
+Open `rooted://design`. A design profile changes the browser’s look, not the identity or data you browse with.
+
+1. **Keep a way back.** Use **Сохранить как** to name your current layout. Saved edits update the active profile, so make a second copy for experiments. Use **Переключить** to go back, or rename and delete profiles in the same bar.
+2. **Try a layout.** Put tabs on the left or right for long titles, or at the top or bottom for wider pages. Change sidebar width, tab height, density, button order, icons, fonts, colors, corner radii and panel transparency.
+3. **Set backgrounds separately.** The tab area and individual internal pages can use colors, gradients, images, GIFs or video. Remote assets require network requests. Choose a custom error screen or Chromium’s standard page under **Основное**. `F5` retries the original address.
+4. **Share a theme.** Export the theme as JSON. To try [Vertical Arc](app/docs/examples/vertical-arc.rooted-theme.json), [Forest](app/docs/examples/forest.rooted-theme.json) or [OLED Glass](app/docs/examples/oled-glass.rooted-theme.json), choose **Импорт** in the JSON editor. **Применить JSON** replaces the whole `rooted.design/v1` document. Review custom CSS, embedded images and remote URLs before sharing.
 
 ![Design editor with saved profiles, theme controls and color presets](docs/images/design.png)
 
 *UI preview · The Design page, including the profile controls and preset library.*
 
+**Quick adjustments.** Settings → **Внешний вид** offers dark, light and system themes, an accent color, eight chat styles and UI scaling independent of page zoom. Under **Загрузки и данные**, let the window and taskbar logo follow the active theme, custom colors, the time of day or download activity.
+
+**Motion.** In **Основное**, choose a genie, fade, slide or no animation for panels and menus. The system’s reduced-motion preference takes priority. The editor also supports per-element styles, keyframes and window effects. In this revision the address suggestions use a separate native popup; [custom effects for that popup do not apply](docs/feedback/8.9.10.19/NOTES.md).
+
+## Sound and video
+
+- Mute a tab without silencing the others. Under **Внешний вид → Визуализация звука**, show a spectrum on both sides of the address bar across the browser or only when the active tab plays audio. Choose bars, a wave, dots or a line, adjust frequency order and fading, or use a [theme or module visualizer](docs/AUDIO-VISUALIZER-API.md).
+- If a site only offers H.264/AAC, builds with the codec host and compatible Windows decoders can convert it to VP9/Opus. In **Основное → Видео**, choose sites or use automatic mode with exclusions, then restart ROOTED. Hardware decoding can help, but VP9 encoding still uses CPU and adds delay. Playback is not guaranteed. **Widevine DRM and Chrome Web Store extensions are unsupported.**
+
 ## Work with an agent
 
-Open `rooted://providers`, configure a provider and select a model in the AI panel. Choose a model with tool support to change the browser. Attach a selection for a focused question, summarize the active page or compare information across tabs.
+### Choose a model
 
-**Read only** is for inspection. **Ask first** lets the agent propose changes and requests confirmation. **Full access** allows supported changes without the usual confirmation step. Try this in **Ask first** and review the design change and profile save.
+1. Open `rooted://providers`. Use **Быстрая настройка** or add a compatible cloud or local provider. Match the base URL, request path and API format: OpenAI-compatible Chat Completions, OpenAI Responses or Anthropic-compatible Messages. A custom URL does not enable arbitrary protocols.
+2. Add the exact model ID manually or load a list from the provider with **Загрузить /models**. Fetching a catalog or model list may contact a service. Check tool support for browser actions and vision support for images. A catalog entry does not guarantee either.
+3. Save, open the AI panel with `Ctrl+Shift+A` and select a model. The provider indicator means enabled, not connected. After repeated failures you can accept a switch to a configured fallback. The new provider may receive the conversation and context; switching does not undo completed actions.
+
+### Choose what the agent can do
+
+| Mode | What to expect |
+| --- | --- |
+| **Read only** | Tools marked as read-only. This does not mean offline or private. |
+| **Ask first** | Review proposed changes that require confirmation. It is not a prompt before every request. |
+| **Full access** | Fewer prompts for supported changes. Separate module trust and MCP policies still apply. |
+
+Attach selected text, ask for a summary or translation, compare tabs or supply an image to a vision model. Check which pages, screenshots and tool results you are sharing: they can go to the provider or connected services. Try this in **Ask first** on a copy of your design:
 
 > Move my tabs to the left, give the toolbar a darker background, and save this layout as ‘Focus’.
 
@@ -53,43 +116,102 @@ Open `rooted://providers`, configure a provider and select a model in the AI pan
 
 *UI preview · An unsent request in Ask first mode. No provider was contacted.*
 
-Skills package reusable instructions. Optional subagents can split independent work across up to five concurrent tasks. They start disabled, with a default limit of 150 steps per task, adjustable from 1 to 500. Connect selected MCP servers in Settings to make additional tools available. Page content, selections and tool results may go to the configured provider or connected services. Review their data policies and grant only the access you need.
+Review the action and arguments on each confirmation card. Allow once, allow that tool for the task, or decline. Task-wide permission can cover different arguments later. If the preview is truncated and you cannot tell what will happen, decline.
+
+### Chats and ongoing tasks
+
+- **Skills and subagents.** Save reusable instructions as skills. Optional subagents can work on up to five independent tasks concurrently. They start disabled, with a default of 150 steps per subagent, adjustable from 1 to 500.
+- **History and cost.** Search and rename chats, start a temporary chat or export Markdown. Inspect exports for private tool results. Disabling memory does not delete existing memories. Automatic summaries can make extra model requests. Usage estimates for a chat, today or the session are separate from remaining context and are not a bill.
+- **Voice.** With local transcription support, download a speech model in **ИИ и модули**, select a language or auto-detect, and enable review before sending. Audio is transcribed locally; sending the text still uses the chat provider.
+- **Background tasks.** Ask for a one-time or recurring check. Review the schedule, tool and action before approving it. Use **Фоновые задачи** in chat to see the last result or error, pause, run now or remove a task. These tasks require ROOTED to stay open.
+- **Notifications.** Configure Windows alerts or opt into Telegram or Discord delivery separately under **ИИ и модули**. Status, response excerpts and chat titles have different privacy implications. Private Telegram replies and commands are optional while ROOTED runs. These controls are separate from MCP.
 
 ## Extend ROOTED
 
-| Interface | Where it runs | Example |
+| What you want | Use | Who initiates the action? |
 | --- | --- | --- |
-| [Design API](app/docs/ROOTED-DESIGN-API.md) | Trusted ROOTED internal pages | Preview a layout, validate theme JSON and save a profile. |
-| [Module API](app/docs/MODULE-API.md) | Permissioned JavaScript modules | [Show a badge](app/examples/modules/hello-world/) or [apply a temporary new-tab style](app/examples/modules/newtab-night/). |
-| [Automation API](app/docs/AUTOMATION-API.md) | External programs over an authenticated local WebSocket | Inspect open tabs or subscribe to navigation events with [Node.js or Python](app/examples/automation/). |
+| Reuse a look | [Design API](#preview-a-layout) | A trusted internal page previews or saves a theme. |
+| Add behavior to ROOTED | [Local module](#local-modules) | JavaScript in a separate Windows host responds to browser events. |
+| Give chat tools from another app | [MCP](#mcp-servers) | ROOTED acts as the client of a tool server. |
+| Control ROOTED from another program | [Automation API](#connect-a-local-client) | A local client calls ROOTED’s WebSocket server. |
+
+### Local modules
+
+A module is a local script, not a Chrome extension or a chat skill. It can subscribe to events, update a badge, store its own settings or add a temporary style, depending on its permissions. **Only enable code you trust.** The separate `rooted_module_host.exe` helps isolate crashes. It is not a security sandbox.
+
+**Try a reversible example.**
+
+1. Review the [newtab-night files](app/examples/modules/newtab-night/). Open `rooted://modules` → **Открыть папку** and copy the entire `newtab-night` directory directly into `%LOCALAPPDATA%\Rooted\modules`. The two files should be `newtab-night\manifest.json` and `newtab-night\main.js`.
+2. Choose **Пересканировать**. This reloads modules and can restart their shared host. **Обновить** only refreshes status. New or changed code, including AI-generated code, starts disabled pending review.
+3. Check the ID, version, script and permission list on the card and in the files. This example only needs `design.scoped`. If you trust the code, switch it on and confirm the risk acknowledgment. Never grant extra access just to dismiss a warning.
+4. Open a new tab. Its colors should change while the module is active. Disable the module to remove the temporary style without changing the saved theme. **Удалить** asks to move the module to the Recycle Bin.
+
+**What the manifest means.** The [example manifest](app/examples/modules/newtab-night/manifest.json) names the entry point and requests one permission:
+
+```json
+{
+  "id": "newtab-night",
+  "name": "Newtab night (scoped only)",
+  "version": "1.0.0",
+  "minApi": 2,
+  "entry": "main.js",
+  "description": "Temporary newtab colors. Disable to restore your unchanged theme.",
+  "permissions": ["design.scoped"]
+}
+```
+
+- Required: `id`, `name`, `version`, `entry` and `permissions`. Use a unique ID. Optional: `minApi`, `description` and `settings`. Prefer a folder with explicit permissions to a standalone `.js` file, which receives a generated manifest.
+- The host uses **synchronous Windows JScript (ES5/CommonJS)**, not Node.js. Use `rooted.system.list()` for the installed method catalog and `rooted.call(name, params)` to invoke a permitted method. Check its required inputs and status: `limited`, `experimental` and `unavailable` are not promises of full support. Browser memory access requires a separate grant.
+- Study [hello-world](app/examples/modules/hello-world/) for navigation events and a badge, [page-title-badge](app/examples/modules/page-title-badge/) for a configurable limit or [settings-counter](app/examples/modules/settings-counter/) for `bool`, `string`, `number`, `select` and `color` controls. Settings appear on the module card and under **ИИ и модули** when declared. Values apply to the module, not just one page.
+- **No change?** Check folder depth, entry filename, minimum API and the card’s error message. Inspect host status and the last 200 lines of `modules.log` on the modules page. Logs can contain URLs. See the [Module API v2 manual](app/docs/MODULE-API.md), [manifest schema](app/docs/rooted-module-manifest.schema.json) and [examples](app/examples/).
+
+### MCP servers
+
+**Model Context Protocol (MCP)** lets a tool-capable chat model use tools advertised by another program. ROOTED is the **MCP client for AI chat**. It includes two service-specific servers, not a general-purpose MCP endpoint for controlling the browser. External browser clients should use [Automation](#connect-a-local-client).
+
+| Preset | How it works | Example use |
+| --- | --- | --- |
+| GitHub | Remote Streamable HTTP | Review an issue or pull request. |
+| Gmail, Mail.ru | Local Node.js package via `npx` | Find a message or prepare a draft. |
+| Telegram, Discord | Local packages via `npx` | Work with a Telegram account or a Discord bot, respectively. |
+| [Steam](app/mcp/steam-mcp.mjs) | Included Node.js server over standard input/output (`stdio`) | Inspect installed games or downloads. Some tools need the Steam client or a web service. |
+| [ZCode](app/mcp/zcode-mcp.mjs) | Included Node.js bridge from MCP to ACP | Delegate a coding task to a separately installed, configured ZCode agent. It can run commands and modify files in the chosen folder. |
+
+These are connection options, not preconnected accounts. A local process can still contact external services. Check the required software, account rights and service policies first.
+
+1. **Choose a server.** Go to `rooted://settings` → **MCP-серверы**. Select a preset or **Свой сервер**. For `stdio`, review the command, one argument per line and any environment settings. It runs under your Windows account. For Streamable HTTP, check the endpoint and any required headers. Keep private values in the settings form, not in chat or examples.
+2. **Choose a confirmation policy.** Start with **Для всех вызовов** (all calls). **Для изменяющих действий** relies on how the server labels read-only tools. **Не спрашивать** skips the MCP prompt. Review any launch consent separately. An AI setup suggestion is not permission to run a server.
+3. **Test only when ready.** **Сохранить и проверить** starts the local process or contacts the endpoint immediately. An `npx` preset may download a package on first use. Check connection status, tool count and names. If no tools appear, check that the server is enabled, Node.js is available where required and the selected model supports tools. Use **Изменить** and **Проверить** after corrections.
+4. **Pick the account.** Use **+ Аккаунт** for additional accounts. The active one is used by chat. Letting the AI switch accounts is a separate option.
+5. **Review calls.** For a first question, try *“Which MCP servers are configured? Report their status only. Do not run any service actions.”* Before allowing an action, check the server, active account, tool and arguments. **Разрешать в этой задаче** covers that server and tool for the current task, potentially with other arguments. Use **Отклонить** if unsure.
+6. **Stop access.** Turn the server off or remove its saved configuration. This does not undo a completed action or revoke permissions at the service. Windows DPAPI protects stored secret fields, not data you authorize a tool to send.
 
 ### Preview a layout
 
-Run this in a trusted internal page that exposes `RootedDesign`. The preview changes that page without saving the profile. The native browser controls the window geometry.
+On a trusted internal page exposing `RootedDesign`, this [Design API](app/docs/ROOTED-DESIGN-API.md) example previews a layout without saving the profile. The native browser controls window geometry.
 
 ```js
 const before = RootedDesign.get();
-await RootedDesign.patch({
+RootedDesign.patch({
   layout: { tabsPosition: "left" },
   metrics: { chromeWidth: 286, tabHeight: 42 },
   elements: { "chrome.toolbar": { style: { "background-color": "#191722" } } }
 });
-// Restore the original preview when finished with RootedDesign.apply(before).
 ```
+
+Run `RootedDesign.apply(before)` in the same context to restore the preview. For custom themes, see the [theme schema](app/docs/rooted-design-theme.schema.json), [CSS recipes](app/docs/examples/design-recipes.css) and [sample themes](app/docs/examples/).
 
 ### Connect a local client
 
-Enable the WebSocket API in `rooted://automation`. Supply the displayed port and token to your client through `ROOTED_PORT` and `ROOTED_TOKEN`. Keep the token out of code and logs. The [Node.js example](app/examples/automation/node-jsonrpc.mjs) handles authentication and sends JSON-RPC requests such as this one.
+Automation is off by default. For a local test with a blank tab, open `rooted://automation`, enable the WebSocket API, and check the actual endpoint shown. ROOTED listens on `127.0.0.1` and may choose another free port. In **Живая консоль**, choose **Подключить**, enter method `app.info` with parameters `{}` and choose **Вызвать**. The equivalent JSON-RPC 2.0 request after authentication is:
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"tabs.list","params":{}}
+{"jsonrpc":"2.0","id":1,"method":"app.info","params":{}}
 ```
 
-Run `node app/examples/automation/node-jsonrpc.mjs` with Node.js 22+ and a running instance of ROOTED. See the [client and module examples](app/examples/) for setup and permissions.
+The [Node.js 22+ example](app/examples/automation/node-jsonrpc.mjs) uses `ROOTED_PORT` and `ROOTED_TOKEN`, reads app and tab information and subscribes to `tabs.changed` and `nav.completed` for ten seconds. With a local test instance configured, run `node app/examples/automation/node-jsonrpc.mjs`. Keep the token out of code, logs and chat. Use a test profile: responses can include private page details. Also available: a [Python client](app/examples/automation/rooted_rpc.py) and the [Automation guide](app/docs/AUTOMATION-API.md). For current v2 methods, parameters and events, query `app.apiSchema` with `{}`; the guide also contains older v1 examples. Extended external rights are a separate opt-in.
 
-### Everyday browsing
-
-Shields filters ads and trackers. The browser includes a password manager, data import, downloads, bookmarks, history, customizable hotkeys and session restore. The tab audio visualizer shows which pages are playing sound. Media compatibility depends on the build and Windows decoders. Chrome Web Store extensions and Widevine playback are unsupported.
+**CDP is separate.** The [Playwright example](app/examples/automation/playwright-cdp.mjs) uses the Chrome DevTools Protocol, not the Automation token. Local applications can control pages while CDP is enabled. Leave it off outside trusted debugging sessions. Restart ROOTED after changing ports or CDP settings.
 
 ## Building from source
 
@@ -102,10 +224,10 @@ git clone https://github.com/broseniroot/rootedbrowser.git
 cd rootedbrowser
 ```
 
-Install Visual Studio 2022 with **Desktop development with C++**, CMake 3.21+ and Python 3.12. From a Windows x64 checkout, fetch the matching minimal CEF SDK with the repository script, or extract it under `cef_engine/` using the directory name in [CMakeLists.txt](app/CMakeLists.txt).
+Install Visual Studio 2022 with **Desktop development with C++**, CMake 3.21+, PowerShell 7 and Python 3.12. From a Windows x64 checkout, fetch the matching minimal CEF SDK with the repository script, or extract it under `cef_engine/` using the directory name in [CMakeLists.txt](app/CMakeLists.txt).
 
 ```powershell
-.\tools\ci\installer-ci.ps1 -Step cef
+pwsh .\tools\ci\installer-ci.ps1 -Step cef
 python app/ui-source/build.py app
 cmake -S app -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --parallel
@@ -116,7 +238,7 @@ Close any running copy before rebuilding. Optional components include the codec 
 
 ## Development and testing
 
-Run these commands from the root in Linux with Python 3.12, Node.js 22+, npm, g++, FFmpeg and ffprobe available. Install the libvpx and Opus development packages for the local media tests (`libvpx-dev` and `libopus-dev` on Debian or Ubuntu). Use a Python virtual environment.
+Linux is a test environment here, not a supported desktop build. Run these commands from the repository root on Linux with Python 3.12, Node.js 22+, npm, g++, FFmpeg and ffprobe available. Install the libvpx and Opus development packages for the local media tests (`libvpx-dev` and `libopus-dev` on Debian or Ubuntu). Use a Python virtual environment.
 
 ```bash
 python -m pip install beautifulsoup4 pillow
@@ -144,7 +266,7 @@ Reports go to `app/verification/`. The live Twitch check is opt-in and runs sepa
 
 ## Documentation
 
-The [project guide](PROJECT-GUIDE.md) maps the codebase. See [project status](docs/PROJECT-STATUS.md), [branch and rollback policy](docs/BRANCHES.md), [rendering notes](docs/OSR-PLAN.md) and [installer design](docs/INSTALLER-PLAN.md) for implementation details. Most technical notes are in Russian.
+For details beyond this overview, browse the [built-in help topics](app/docs/browser-help.source.json) and the [generated API catalog](app/api/rooted-api.catalog.json). The [project guide](PROJECT-GUIDE.md) maps the codebase. See [project status](docs/PROJECT-STATUS.md), [branch and rollback policy](docs/BRANCHES.md), [rendering notes](docs/OSR-PLAN.md) and [installer design](docs/INSTALLER-PLAN.md) for implementation details. Most technical notes are in Russian.
 
 ## Roadmap
 
