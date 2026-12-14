@@ -36,6 +36,7 @@ async function fixture(name='index.html',options={}){
  }
  await context.route('**/*',async route=>{const u=new URL(route.request().url());try{if(u.hostname!=='ui.test')throw Error('No network');const f=u.pathname.slice(1);if(f.includes('..'))throw Error('Bad path');await route.fulfill({body:await fs.readFile(path.join(app,'ui',f)),contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':'text/html'})}catch{await route.fulfill({status:404,body:''})}});
  await context.addInitScript(options=>{
+  window.__ROOTED_LOCALE__='ru-RU';
   window.emitNative=e=>{dispatchEvent(new CustomEvent('rooted-native',{detail:e}));window.__rootedEvent?.(e);};
   window.calls=[];window.saves=[];window.online=!!options.online;window.providers=options.noProvider?[]:[{id:'p',name:'Test',kind:'openai',baseURL:'https://provider.invalid',models:['test-model'],enabled:true}];window.failSave=false;window.failAsk=false;window.remoteDelay=0;window.sourceDelay=0;window.navDelay=0;window.failNavigate=false;
   if(options.noWorker)window.Worker=class{constructor(){throw Error('No worker')}};

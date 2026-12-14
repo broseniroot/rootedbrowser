@@ -4,6 +4,7 @@ import re
 import subprocess
 import unittest
 from pathlib import Path
+from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parents[1]
 read = lambda rel: (ROOT / rel).read_text(encoding="utf-8")
@@ -19,9 +20,15 @@ class AiStyles(unittest.TestCase):
             self.assertIn('"' + s + '"', storage, s)
             self.assertIn('"' + s + '"', common, s)
         settings = read("ui/settings.html")
-        self.assertIn('id="aiChatStyle" data-ui-choice="cards" data-art-prefix="ai-"', settings)
-        for s in STYLES:
-            self.assertIn('<option value="' + s + '">', settings)
+        # Localization adds per-node attributes; verify the choices on the
+        # actual settings control, not literal opening tags anywhere on the page.
+        controls = BeautifulSoup(settings, "html.parser").select("select#aiChatStyle")
+        self.assertEqual(len(controls), 1)
+        self.assertEqual(controls[0].get("data-ui-choice"), "cards")
+        self.assertEqual(controls[0].get("data-art-prefix"), "ai-")
+        options = controls[0].select("option")
+        self.assertEqual([o.get("value") for o in options], STYLES)
+        self.assertTrue(all(o.get_text(strip=True) for o in options))
 
     def test_every_style_has_css_and_preview_art(self):
         ai_css, v2 = read("ui/ai.css"), read("ui-source/ui-v2.css")

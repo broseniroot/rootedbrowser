@@ -8,6 +8,7 @@
 #include "jumplist.h"
 #include "mcp.h"
 #include "installer_integration.h"
+#include "ui_profile.h"
 #include <windows.h>
 #include <dwmapi.h>
 #pragma comment(lib, "dwmapi.lib")
@@ -570,6 +571,11 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
     if (wait != WAIT_OBJECT_0 && wait != WAIT_ABANDONED) return 0;
   }
 
+  // Profile evidence must be sampled before CEF creates its own files.
+  // A second-instance handoff above never changes setup state.
+  const RootedSetupHandoff setup_handoff = RootedPeekSetupHandoff();
+  RootedUiProfile& ui_profile = RootedUi();
+  ui_profile.Open(GetRootedDataDir(), setup_handoff.profile_reused);
   RootedInitializeProcessLifecycle();
   CefSettings settings;
   settings.no_sandbox = true;  // cef_sandbox.lib is wired up in Phase 7
@@ -602,7 +608,7 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
   // Installer: profile marker (detects an existing profile on reinstall) and
   // the one-shot first-run handoff from HKCU\Software\Rooted\Setup.
   RootedWriteProfileMarker(GetRootedDataDir());
-  const RootedSetupHandoff setup_handoff = RootedConsumeSetupHandoff();
+
   // Ф4: filter lists + shield settings live under <profile>\filters\ and must
   // be ready before the first tab issues a request.
   RootedShieldsInit();
@@ -623,14 +629,20 @@ int APIENTRY wWinMain(HINSTANCE hInstance,
     }
   }
 
-  // First run after install with «import from …» or the transfer extension
-  // chosen: open the import page (it reads setupHandoff). A reused profile
-  // never gets an import offer.
-  if (startup_url.empty() && setup_handoff.present && !setup_handoff.profile_reused &&
-      (!setup_handoff.import_from.empty() || setup_handoff.transfer_extension))
-    startup_url = L"rooted://import";
-  CreateRootedWindow(startup_url, n_cmd_show, false, nullptr,
-                     command_line->HasSwitch("rooted-private"));
+  // Explicit URLs and private windows keep their original path. An existing
+  // session keeps its normal prompt; setup is never added to the saved tabs.
+  const bool incognito = command_line->HasSwitch("rooted-private");
+  if (startup_url.empty() && !incognito) {
+    if (!setup_handoff.profile_reused && ui_profile.pending()) {
+      if (ui_profile.Offer(false, false, !RootedShell::LoadSavedSession().empty()))
+        startup_url = L"rooted://app/welcome.html";
+    } else if (setup_handoff.present) {
+      // Upgrades and reused profiles never trigger an automatic import.
+      RootedConsumeSetupHandoff();
+      RootedSetupHandoffClear();
+    }
+  }
+  CreateRootedWindow(startup_url, n_cmd_show, false, nullptr, incognito);
   // BUGS-r8955 §10: tasks + recently closed in the taskbar jump list.
   RootedJumpListUpdateNow({});
   RootedModulesStartHost();

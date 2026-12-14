@@ -9,6 +9,7 @@ the code that produces it.
 from __future__ import annotations
 
 from pathlib import Path
+from bs4 import BeautifulSoup
 import re
 import sys
 
@@ -225,14 +226,17 @@ check(
 )
 
 # ------------------------------------------------- BUGS-r8951: rename (§2)
+settings_dom = BeautifulSoup(built, "html.parser")
+kickers = settings_dom.select("#s-danger p.settings-group-kicker")
+links = settings_dom.select('a[data-snav="s-danger"]')
 check(
     "r8951 §2: section is called Сброс (kicker)",
-    '<p class="settings-group-kicker">Сброс</p>' in built,
+    len(kickers) == 1 and kickers[0].get_text(strip=True) == "Сброс",
     "kicker not renamed",
 )
 check(
     "r8951 §2: subnav link is called Сброс",
-    'data-snav="s-danger">' in built and ">Сброс<" in built,
+    bool(links) and all(a.get_text(strip=True) == "Сброс" for a in links),
     "subnav link not renamed",
 )
 check(

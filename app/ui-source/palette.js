@@ -6,14 +6,27 @@
 (() => {
   if (typeof document === "undefined" || window.__rootedPalette) return;
   window.__rootedPalette = true;
-  const DATA = window.ROOTED_PALETTE || { pages: [], items: [] };
+  const source = window.ROOTED_PALETTE || { pages: [], items: [] };
+  const tr = (name, fallback, args) => globalThis.RootedI18n?.t("palette." + name, args) ?? fallback;
+  let DATA = source, pageByKey;
+  // Build a localized view only when the palette is used. API keys, URLs,
+  // control values and live rows never go through the translation catalog.
+  function index() {
+    if (pageByKey) return;
+    const local = entry => entry.en ? {...entry, ...entry.en} : entry;
+    DATA = globalThis.RootedI18n?.locale === "en-US" ? {
+      pages: source.pages.map(page => ({...local(page), sub: (page.sub || []).map(local)})),
+      items: source.items.map(local)
+    } : source;
+    pageByKey = Object.fromEntries(DATA.pages.map(p => [p.k,p]));
+  }
   const R = () => window.RootedUI || {};
   const ROWS = ".setting-row, .notify-toggle-row, .notification-field, .p6-settings-link, .design-row, .hotkey-row, .module-setting, .danger-row, .import-type-picker";
   const HEADS = "h2.section-title, h3.notify-section-heading, .design-card > h2, .design-card > header h2, .settings-module-card > header strong";
   const norm = (s) => String(s || "").toLocaleLowerCase("ru-RU").replace(/ё/g, "е").replace(/\s+/g, " ").trim();
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const icon = (n) => (R().icon ? R().icon(n) : "");
-  const pageByKey = Object.fromEntries((DATA.pages || []).map((p) => [p.k, p]));
+
   function currentKey() {
     const b = document.body;
     if (!b) return "";
@@ -139,11 +152,11 @@
     }
     if (ctl.type === "range") {
       const el = ctl.el;
-      return '<span class="rp-range"><input type="range" tabindex="-1" min="' + esc(el.min) + '" max="' + esc(el.max) + '" step="' + esc(el.step || "1") + '" value="' + esc(el.value) + '"' + (el.disabled ? " disabled" : "") + ' aria-label="Значение"><output>' + esc(rangeText(el)) + "</output></span>";
+      return '<span class="rp-range"><input type="range" tabindex="-1" min="' + esc(el.min) + '" max="' + esc(el.max) + '" step="' + esc(el.step || "1") + '" value="' + esc(el.value) + '"' + (el.disabled ? " disabled" : "") + ' aria-label="' + esc(tr("value", "Значение")) + '"><output>' + esc(rangeText(el)) + "</output></span>";
     }
     if (ctl.type === "field") {
       const el = ctl.el, type = el.type === "color" ? "color" : el.type === "number" ? "number" : "text";
-      return '<input class="rp-field" type="' + type + '" value="' + esc(el.value) + '" placeholder="' + esc(el.placeholder || "") + '"' + (el.disabled ? " disabled" : "") + (type === "number" ? ' min="' + esc(el.min) + '" max="' + esc(el.max) + '" step="' + esc(el.step || "any") + '"' : "") + ' aria-label="Значение" spellcheck="false" autocomplete="off">';
+      return '<input class="rp-field" type="' + type + '" value="' + esc(el.value) + '" placeholder="' + esc(el.placeholder || "") + '"' + (el.disabled ? " disabled" : "") + (type === "number" ? ' min="' + esc(el.min) + '" max="' + esc(el.max) + '" step="' + esc(el.step || "any") + '"' : "") + ' aria-label="' + esc(tr("value", "Значение")) + '" spellcheck="false" autocomplete="off">';
     }
     const o = ctl.el.options[ctl.el.selectedIndex];
     const open = entry && expanded === keyOf(entry.it);
@@ -152,7 +165,7 @@
   function choicesHtml(ctl) {
     const opts = optionsOf(ctl.el);
     choiceAt = Math.max(0, Math.min(choiceAt, opts.length - 1));
-    return '<div class="rp-choices" role="listbox">' + (opts.length >= 8 ? '<input type="search" class="rp-choice-filter" placeholder="Поиск по вариантам" autocomplete="off" spellcheck="false" aria-label="Поиск по вариантам">' : "") + opts.map((o, i) => '<button type="button" tabindex="-1" role="option" class="rp-choice' + (i === choiceAt ? " is-hot" : "") + '" data-value="' + esc(o.value) + '" aria-selected="' + (o.value === ctl.el.value) + '"><span>' + esc(optText(o)) + (o.dataset.description ? "<small>" + esc(o.dataset.description) + "</small>" : "") + '</span><i aria-hidden="true"></i></button>').join("") + "</div>";
+    return '<div class="rp-choices" role="listbox">' + (opts.length >= 8 ? '<input type="search" class="rp-choice-filter" placeholder="' + esc(tr("choices", "Поиск по вариантам")) + '" autocomplete="off" spellcheck="false" aria-label="' + esc(tr("choices", "Поиск по вариантам")) + '">' : "") + opts.map((o, i) => '<button type="button" tabindex="-1" role="option" class="rp-choice' + (i === choiceAt ? " is-hot" : "") + '" data-value="' + esc(o.value) + '" aria-selected="' + (o.value === ctl.el.value) + '"><span>' + esc(optText(o)) + (o.dataset.description ? "<small>" + esc(o.dataset.description) + "</small>" : "") + '</span><i aria-hidden="true"></i></button>').join("") + "</div>";
   }
   function flip(ctl) {
     if (!ctl || ctl.el.disabled) return;
@@ -219,11 +232,11 @@
     root.hidden = true;
     root.innerHTML =
       '<div class="rp-backdrop" data-close></div>' +
-      '<div class="rp-panel" role="dialog" aria-modal="true" aria-label="Поиск по разделам">' +
+      '<div class="rp-panel" role="dialog" aria-modal="true" aria-label="' + esc(tr("dialog", "Поиск по разделам")) + '">' +
       '<div class="rp-crumb">' + icon("search") + '<span class="rp-crumb-text"></span></div>' +
-      '<div class="rp-search"><input type="search" class="rp-input" autocomplete="off" spellcheck="false" aria-controls="rpList" aria-autocomplete="list"><button type="button" class="rp-back" hidden>' + icon("back") + "<span>Все разделы</span></button></div>" +
-      '<div class="rp-list" id="rpList" role="listbox" aria-label="Результаты"></div>' +
-      '<div class="rp-foot"><span>Навигация <kbd>↑</kbd><kbd>↓</kbd></span><span>Открыть <kbd>↵</kbd></span><span class="rp-foot-right">Закрыть <kbd>Esc</kbd></span><span><kbd>Ctrl</kbd><kbd>K</kbd></span></div>' +
+      '<div class="rp-search"><input type="search" class="rp-input" autocomplete="off" spellcheck="false" aria-controls="rpList" aria-autocomplete="list"><button type="button" class="rp-back" hidden>' + icon("back") + "<span>" + esc(tr("all", "Все разделы")) + "</span></button></div>" +
+      '<div class="rp-list" id="rpList" role="listbox" aria-label="' + esc(tr("results", "Результаты")) + '"></div>' +
+      '<div class="rp-foot"><span>' + esc(tr("navigate", "Навигация")) + ' <kbd>↑</kbd><kbd>↓</kbd></span><span>' + esc(tr("open", "Открыть")) + ' <kbd>↵</kbd></span><span class="rp-foot-right">' + esc(tr("close", "Закрыть")) + ' <kbd>Esc</kbd></span><span><kbd>Ctrl</kbd><kbd>K</kbd></span></div>' +
       "</div>";
     document.body.append(root);
     input = root.querySelector(".rp-input");
@@ -259,6 +272,7 @@
     list.addEventListener("pointermove", (e) => { const n = e.target.closest(".rp-item"); if (n && +n.dataset.i !== active) setActive(+n.dataset.i, false, true); });
   }
   function open(withScope, query) {
+    index();
     if (!root) build();
     if (!root.hidden) { input.focus(); input.select(); return; }
     lastFocus = document.activeElement;
@@ -271,6 +285,15 @@
     requestAnimationFrame(() => root.classList.add("is-open"));
     input.focus();
   }
+  addEventListener("rooted-locale", () => {
+    pageByKey = null;
+    if (!root) return;
+    const visible = !root.hidden, query = input.value;
+    close();
+    root.remove();
+    root = null;
+    if (visible) open(scope, query);
+  });
   function close() {
     if (!root || root.hidden) return;
     root.classList.remove("is-open");
@@ -308,25 +331,26 @@
     if (scope) {
       const p = pageByKey[scope.k], sub = scope.c && p ? (p.sub || []).find((s) => s.id === scope.c) : null;
       crumb.innerHTML = '<span>' + esc(p ? p.t : scope.k) + "</span>" + (sub ? icon("chevron") + "<span>" + esc(sub.t) + "</span>" : "");
-      input.placeholder = "Поиск в разделе «" + (sub ? sub.t : p ? p.t : "") + "»";
+      const section = sub ? sub.t : p ? p.t : "";
+      input.placeholder = tr("searchIn", "Поиск в разделе «" + section + "»", {section});
       back.hidden = false;
       const inScope = all.filter((x) => x.k === scope.k && (!scope.c || x.c === scope.c));
       const hits = terms.length ? inScope.map((x) => [x, score(x, terms)]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]).map((x) => x[0]) : inScope;
-      if (terms.length) html += '<p class="rp-group">Результаты поиска (' + hits.length + ")</p>";
+      if (terms.length) html += '<p class="rp-group">' + esc(tr("hits", "Результаты поиска (" + hits.length + ")", {count:hits.length})) + "</p>";
       let g = null;
       for (const it of hits.slice(0, 200)) {
         if (!terms.length && it.g !== g) { g = it.g; if (g) html += '<p class="rp-group">' + esc(g) + "</p>"; }
         itemRow(it, false);
       }
-      if (!inScope.length) html += '<p class="rp-empty">' + (scope.k === key ? "В этом разделе нет настроек — только список." : "Откройте раздел, чтобы управлять им.") + "</p>";
-      if (scope.k !== key) add({ kind: "open", s: scope }, '<span class="rp-icon">' + icon("open") + '</span><span class="rp-text"><span class="rp-title">Открыть «' + esc(sub ? sub.t : p ? p.t : "") + '»</span><span class="rp-sub">Переключатели этого раздела станут живыми прямо здесь</span></span>', "is-action");
+      if (!inScope.length) html += '<p class="rp-empty">' + (scope.k === key ? tr("noControls", "В этом разделе нет настроек — только список.") : tr("visit", "Откройте раздел, чтобы управлять им.")) + "</p>";
+      if (scope.k !== key) add({ kind: "open", s: scope }, '<span class="rp-icon">' + icon("open") + '</span><span class="rp-text"><span class="rp-title">' + esc(tr("openSection", "Открыть «" + section + "»", {section})) + '</span><span class="rp-sub">' + esc(tr("controlHint", "Переключатели этого раздела станут живыми прямо здесь")) + '</span></span>', "is-action");
     } else {
-      crumb.innerHTML = "<span>Все разделы</span>";
-      input.placeholder = "Поиск настроек, разделов и действий";
+      crumb.innerHTML = "<span>" + esc(tr("all", "Все разделы")) + "</span>";
+      input.placeholder = tr("search", "Поиск настроек, разделов и действий");
       back.hidden = true;
       const secs = sections();
       if (!terms.length) {
-        html += '<p class="rp-group">Разделы</p>';
+        html += '<p class="rp-group">' + esc(tr("sections", "Разделы")) + '</p>';
         for (const s of secs) {
           const count = all.filter((x) => x.k === s.k && (!s.c || x.c === s.c)).length;
           add({ kind: "section", s }, (s.child ? "" : '<span class="rp-icon">' + icon(s.i || "settings") + "</span>") + '<span class="rp-text"><span class="rp-title">' + esc(s.t) + "</span>" + (!s.child && s.d ? '<span class="rp-sub">' + esc(s.d) + "</span>" : "") + "</span>" + (count ? '<span class="rp-count">' + count + "</span>" : "") + icon("chevron"), s.child ? "is-child" : "");
@@ -335,12 +359,12 @@
         const secHits = secs.map((s) => [s, score({ t: s.t, d: s.d, k: s.k }, terms)]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]);
         const hits = all.map((x) => [x, score(x, terms)]).filter((x) => x[1]).sort((a, b) => b[1] - a[1] || (a[0].k === key ? -1 : 0));
         if (secHits.length) {
-          html += '<p class="rp-group">Разделы</p>';
+          html += '<p class="rp-group">' + esc(tr("sections", "Разделы")) + '</p>';
           for (const [s] of secHits.slice(0, 6)) add({ kind: "section", s }, '<span class="rp-icon">' + icon(s.i || "settings") + '</span><span class="rp-text"><span class="rp-title">' + esc(s.t) + "</span>" + (s.child ? '<span class="rp-sub">' + esc(s.d) + "</span>" : "") + "</span>" + icon("chevron"));
         }
-        html += '<p class="rp-group">Результаты поиска (' + hits.length + ")</p>";
+        html += '<p class="rp-group">' + esc(tr("hits", "Результаты поиска (" + hits.length + ")", {count:hits.length})) + "</p>";
         for (const [it] of hits.slice(0, 80)) itemRow(it, true);
-        if (!hits.length && !secHits.length) html += '<p class="rp-empty">Ничего не найдено. Попробуйте другое слово.</p>';
+        if (!hits.length && !secHits.length) html += '<p class="rp-empty">' + esc(tr("empty", "Ничего не найдено. Попробуйте другое слово.")) + '</p>';
       }
     }
     list.innerHTML = html;

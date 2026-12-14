@@ -15,7 +15,7 @@
   let presentId=0,keyId=0;
   const rpc=d=>R.json(d);
   const quiet=d=>rpc(d).catch(()=>null);
-  const accessible=document.createElement('div');accessible.id='omnibox-options';accessible.className='sr-only';accessible.setAttribute('role','listbox');accessible.setAttribute('aria-label','Подсказки адресной строки');document.body.append(accessible);
+  const accessible=document.createElement('div');accessible.id='omnibox-options';accessible.className='sr-only';accessible.setAttribute('role','listbox');accessible.setAttribute('aria-label',(globalThis.RootedI18n?.t('omnibox.addressBarSuggestions') ?? "Подсказки адресной строки"));document.body.append(accessible);
   const live=document.createElement('div');live.className='sr-only';live.setAttribute('role','status');live.setAttribute('aria-live','polite');document.body.append(live);
   input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-controls',accessible.id);input.setAttribute('aria-expanded','false');
   try {
@@ -58,12 +58,24 @@
   function applyRows(next){
     if(!editing||composing||locked||escapeClosed)return;
     const wasOpen=open;
+    const locale=globalThis.RootedI18n;
     const list=Array.isArray(next)?next:[];
+    if(locale?.locale==="en-US"){
+      // Only the model's generated labels, not the user's query, URLs or titles.
+      const name=(C.engines[engine]||C.engines.ddg)[0];
+      for(const row of list){
+        if(row.kind==="ai")row.title=locale.t("omnibox.ask");
+        if(row.kind==="search")row.detail=locale.t("omnibox.searchEngine",{name});
+        if(row.kind==="suggestion")row.detail=locale.t("omnibox.searchSuggestion",{name});
+        if(row.kind==="tab")row.detail=locale.t("omnibox.switch",{host:new URL(row.url).hostname.replace(/^www\./,"")});
+        if(row.kind==="url")row.detail=locale.t(C.destination(row.text,engine).kind==="external"?"omnibox.openExternal":"omnibox.openAddress");
+      }
+    }
     // Same rows (e.g. a network answer that only repeats kept suggestions):
     // keep the model id so a click in flight is not dropped as stale.
     if(wasOpen&&list.length&&list.length===rows.length&&list.every((r,i)=>r.key===rows[i].key&&r.title===rows[i].title&&r.url===rows[i].url))return;
     rows=list;selected=0;open=!!rows.length;++model;a11y();
-    if(open){live.textContent=rows.length+' подсказок. Стрелки — выбор, Enter — открыть, Escape — закрыть.';schedulePresent();}
+    if(open){live.textContent=globalThis.RootedI18n?.t('omnibox.count',{count:rows.length}) ?? rows.length+' подсказок. Стрелки — выбор, Enter — открыть, Escape — закрыть.';schedulePresent();}
     else if(wasOpen)quiet({cmd:'omniboxHide',immediate:false});
   }
   function close(immediate=true,notify=true){
@@ -128,13 +140,13 @@
       // Keep native input focus until the capability gate accepts this gesture.
       close(true,false);
       try {await rpc({cmd:'omniboxAsk',text:row.text,requestId:crypto.randomUUID()});if(epoch===actionEpoch){editing=false;input.blur();}}
-      catch(e){if(epoch!==actionEpoch||activeId!==originTab)return;input.focus();input.value=original;editing=true;escapeClosed=false;changed();R.toast(e.message||'Не удалось открыть ИИ. Текст сохранён.');}
+      catch(e){if(epoch!==actionEpoch||activeId!==originTab)return;input.focus();input.value=original;editing=true;escapeClosed=false;changed();R.toast(e.message||(globalThis.RootedI18n?.t('omnibox.couldnTOpenAiYourTextHas') ?? "Не удалось открыть ИИ. Текст сохранён."));}
       return;
     }
     close(true);editing=false;
     const action=row.kind==='tab'&&!newTab?{cmd:'activateTab',id:row.tabId}:{cmd:newTab?'newTab':'navigate',url:row.url};
     try {await rpc(action);if(epoch===actionEpoch)input.blur();}
-    catch(e){if(epoch!==actionEpoch||activeId!==originTab)return;input.focus();input.value=original;changed();R.toast(e.message||'Не удалось выполнить переход.');}
+    catch(e){if(epoch!==actionEpoch||activeId!==originTab)return;input.focus();input.value=original;changed();R.toast(e.message||(globalThis.RootedI18n?.t('omnibox.couldnTOpenThisPage') ?? "Не удалось выполнить переход."));}
   }
   input.addEventListener('focus',()=>{++actionEpoch;pending=null;editing=true;
     // BUGS-r8955 §8: `typed` means the USER typed (set by the input event), not
@@ -196,6 +208,6 @@
     }
     else if(ev.type==='omniboxHover'&&open&&ev.model===model&&rows[ev.index]){selected=ev.index;locked=true;a11y();schedulePresent();}
     else if(ev.type==='omniboxDismiss'&&(ev.model===undefined||ev.model===model)){close(true,false);}
-    else if(ev.type==='omniboxUnavailable'){close(true,false);R.toast('Список подсказок не открылся. Нажмите Enter, чтобы перейти по введённому адресу или выполнить поиск.');}
+    else if(ev.type==='omniboxUnavailable'){close(true,false);R.toast((globalThis.RootedI18n?.t('omnibox.suggestionsDidnTOpenPressEnterTo') ?? "Список подсказок не открылся. Нажмите Enter, чтобы перейти по введённому адресу или выполнить поиск."));}
   }});
 })();

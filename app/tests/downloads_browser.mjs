@@ -13,6 +13,7 @@ async function fixture(popup,{delayed=false,manualIcons=false,saved=[],live=[sta
  const context=await browser.newContext({viewport:{width:popup?460:1100,height:760}});
  await context.route('**/*',async route=>{const file=new URL(route.request().url()).pathname.slice(1)||'downloads.html';try{let body=await fs.readFile(path.join(app,'ui',file));if(file.endsWith('.html'))body=Buffer.from(body.toString().replaceAll('rooted://app/downloads.js','/downloads.js'));await route.fulfill({body,contentType:file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'})}catch{await route.fulfill({status:404,body:''})}});
  await context.addInitScript(({delayed,manualIcons,saved,live,removeResult})=>{
+  window.__ROOTED_LOCALE__='ru-RU';
   window.calls=[];window.downloadRequests=[];window.iconRequests=[];
   window.finishIcon=(index,tag='ok')=>{
    const q=iconRequests[index];

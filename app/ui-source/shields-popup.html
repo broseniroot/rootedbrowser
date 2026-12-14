@@ -4,6 +4,9 @@
   const R = window.RootedUI, $ = (id) => document.getElementById(id);
   // Ключи и подписи совпадают со страницей rooted://shields, чтобы меню и
   // полная страница не расходились в формулировках.
+  const tr = (key, fallback, params) => window.RootedI18n?.t(key, params) ??
+    (params ? fallback.replace(/\{(\w+)\}/g, (_, name) => params[name]) : fallback);
+  // Keep the literal KEYS table available to the palette compiler.
   const KEYS = [
     ["ads", "Блокировать рекламу", "Рекламные сети и баннеры"],
     ["trackers", "Блокировать трекеры", "Аналитика, пиксели, телеметрия"],
@@ -22,6 +25,7 @@
   let state = null, busy = false;
 
   function plural(n, one, few, many) {
+    if (window.RootedI18n?.locale === "en-US") return Number(n) === 1 ? one : many;
     const a = Math.abs(n) % 100, b = a % 10;
     if (a > 10 && a < 20) return many;
     if (b > 1 && b < 5) return few;
@@ -70,7 +74,7 @@
     if (!state) return;
     const host = state.host || "";
     const known = !!host;
-    $("host").textContent = known ? host : "Системная страница";
+    $("host").textContent = known ? host : tr("shields.popup.system", "Системная страница");
     $("host").title = known ? host : "";
     $("siteControls").hidden = !known;
     $("unavailable").hidden = known;
@@ -87,24 +91,25 @@
     const blocked = Number(state.counters.blocked) || 0;
     $("count").textContent = blocked;
     $("countLabel").textContent = known
-      ? plural(blocked, "запрос заблокирован здесь", "запроса заблокировано здесь", "запросов заблокировано здесь")
-      : "откройте сайт, чтобы управлять блокировщиком";
+      ? plural(blocked, tr("shields.popup.request.one", "запрос заблокирован здесь"), tr("shields.popup.request.few", "запроса заблокировано здесь"), tr("shields.popup.request.many", "запросов заблокировано здесь"))
+      : tr("shields.popup.open", "откройте сайт, чтобы управлять блокировщиком");
     $("scale").textContent = known
-      ? "За сессию: " + state.session.blocked + " · за всё время: " + state.lifetime.blocked
+      ? tr("shields.popup.totals", "За сессию: {session} · за всё время: {lifetime}", {session: state.session.blocked, lifetime: state.lifetime.blocked})
       : "";
     const chips = $("chips");
     chips.replaceChildren();
     const parts = COUNTS.filter(([key]) => Number(state.counters[key]) > 0);
-    if (!parts.length) chips.append(chip(known ? "Пока ничего не заблокировано" : "Нет данных", true));
-    for (const [key, label] of parts) chips.append(chip(label + " · " + state.counters[key]));
+    if (!parts.length) chips.append(chip(known ? tr("shields.nothing", "Пока ничего не заблокировано") : tr("shields.popup.noData", "Нет данных"), true));
+    for (const [key, label] of parts) chips.append(chip(tr("shields.counter." + key, label) + " · " + state.counters[key]));
     $("masterLabel").textContent = on
-      ? "Защита включена" + (known ? " для " + host : "")
-      : "Защита выключена" + (known ? " для " + host : "");
+
+      ? tr("shields.popup.on", "Защита включена для {host}", {host})
+      : tr("shields.popup.off", "Защита выключена для {host}", {host});
     $("masterNote").textContent = !known
-      ? "Настройки сайта недоступны на внутренних страницах"
+      ? tr("shields.popup.internal", "Настройки сайта недоступны на внутренних страницах")
       : state.siteOverride
-        ? "Для этого сайта задано исключение"
-        : "Действуют настройки по умолчанию";
+        ? tr("shields.popup.custom", "Для этого сайта задано исключение")
+        : tr("shields.popup.default", "Действуют настройки по умолчанию");
     const master = $("master");
     master.setAttribute("aria-checked", String(on));
     master.disabled = !known;
@@ -113,19 +118,36 @@
     rows.replaceChildren();
     for (const [key, label, note] of KEYS) {
       const counted = COUNTS.some(([c]) => c === key) ? Number(state.counters[key]) || 0 : 0;
-      rows.append(row(key, label, note, state.site[key] !== false, !known || !on, counted));
+      rows.append(row(key, tr("shields.popup.rule." + key, label), tr("shields.popup.hint." + key, note), state.site[key] !== false, !known || !on, counted));
     }
     $("resetSite").hidden = !known || !state.siteOverride;
+  }
+
+  // A partial bridge reply must never become the next locale change's render input.
+  let unavailable = false;
+  function showUnavailable() {
+    state = null;
+    unavailable = true;
+    status(tr("shields.popup.needRooted", "Откройте меню блокировщика из панели браузера ROOTED."), true);
   }
 
   async function call(payload) {
     if (busy) return null;
     busy = true;
     try {
-      state = await R.json(payload);
+      const next = await R.json(payload);
+      if (!next || (next.host && (!next.site || !next.counters || !next.session || !next.lifetime))) {
+        showUnavailable();
+        return null;
+      }
+      state = next;
       render();
+      if (unavailable) status("");
+      unavailable = false;
       return state;
     } catch (e) {
+      state = null;
+      unavailable = false;
       status(e.message, true);
       return null;
     } finally {
@@ -137,7 +159,7 @@
     if (!state?.host) return;
     const done = await call({ cmd: "shieldsSet", key, value, scope: "site" });
     if (!done) return;
-    status((value ? "Включено" : "Выключено") + " для этого сайта.");
+    status(value ? tr("shields.popup.enabled", "Включено для этого сайта.") : tr("shields.popup.disabled", "Выключено для этого сайта."));
     $("reload").hidden = false;
     R.send({ cmd: "shieldsChanged" });
   }
@@ -148,13 +170,13 @@
   $("resetSite").onclick = async () => {
     const done = await call({ cmd: "shieldsResetSite" });
     if (!done) return;
-    status("Настройки сайта сброшены.");
+    status(tr("shields.popup.reset", "Настройки сайта сброшены."));
     $("reload").hidden = false;
     R.send({ cmd: "shieldsChanged" });
   };
   $("resetCounters").onclick = async () => {
     const done = await call({ cmd: "shieldsResetCounters" });
-    if (done) { status("Счётчики сессии обнулены."); R.send({ cmd: "shieldsChanged" }); }
+    if (done) { status(tr("shields.popup.countersReset", "Счётчики сессии обнулены.")); R.send({ cmd: "shieldsChanged" }); }
   };
   $("all").onclick = () => {
     const site = state && state.host ? "?site=" + encodeURIComponent("https://" + state.host) : "";
@@ -166,8 +188,12 @@
     if (typeof e === "string") e = JSON.parse(e);
     if (e && e.type === "shieldsRefresh") { $("reload").hidden = true; status(""); call({ cmd: "shieldsState" }); }
   };
+  addEventListener("rooted-locale", () => {
+    if (unavailable) showUnavailable();
+    else if (state) render();
+  });
   call({ cmd: "shieldsState" }).then((ok) => {
-    if (!ok) status("Откройте меню блокировщика из панели браузера ROOTED.", true);
+    if (!ok && !unavailable) showUnavailable();
   });
   setInterval(() => { if (!busy && !document.hidden) call({ cmd: "shieldsState" }); }, 4000);
 })();

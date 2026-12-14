@@ -4,8 +4,14 @@ let dragCtx = null;
 let renderFrame = 0;
 const closingTabIds = new Set();
 // Keep only the last chip content, not entire native snapshots or closed tabs.
-const renderedChips = new WeakMap();
+let renderedChips = new WeakMap();
 function scheduleRender() { if (!renderFrame) renderFrame = requestAnimationFrame(() => { renderFrame = 0; render(); }); }
+addEventListener("rooted-locale", () => {
+  renderedChips = new WeakMap();
+  const bar = $("bookmarksbar");
+  if (bar) delete bar.dataset.signature;
+  scheduleRender();
+});
 const cmd = (o) => window.RootedUI.send(o);
 // 8.9.10.13 (OSR-PLAN stage 1): the native genie/fold flows into the button
 // that opened the popup; its rect (CSS px of the chrome page) rides along.
@@ -59,13 +65,13 @@ window.__rootedEvent = function (json) {
     o.focus();
     o.select();
   } else if (ev.type === "download") {
-    if(ev.state === "start" || ev.state === "complete") toast(ev.state === "start" ? "Загрузка: " + ev.name : "Загрузка завершена");
+    if(ev.state === "start" || ev.state === "complete") toast(ev.state === "start" ? (globalThis.RootedI18n?.t('index.downloading') ?? "Загрузка: ") + ev.name : (globalThis.RootedI18n?.t('index.downloadComplete') ?? "Загрузка завершена"));
   } else if (ev.type === "zoom") {
     showZoomPercent(ev.percent);
   } else if (ev.type === "winstate") {
     const m = $("maxbtn");
     window.RootedUI.buttonIcon(m, ev.maximized ? "restore" : "maximize");
-    m.title = ev.maximized ? "Свернуть в окно" : "Развернуть";
+    m.title = ev.maximized ? (globalThis.RootedI18n?.t('index.restoreDown') ?? "Свернуть в окно") : (globalThis.RootedI18n?.t('index.maximize') ?? "Развернуть");
     m.setAttribute("aria-label", m.title);
   }
 };
@@ -77,7 +83,7 @@ function showZoomPercent(value) {
   if (!el) return;
   clearTimeout(zoomIndicatorTimer);
   el.textContent = `${percent}%`;
-  el.title = `Масштаб страницы: ${percent}%`;
+  el.title = globalThis.RootedI18n?.t("index.zoom",{percent}) ?? `Масштаб страницы: ${percent}%`;
   el.hidden = false;
   el.classList.remove("zoom-pop");
   requestAnimationFrame(() => el.classList.add("zoom-pop"));
@@ -191,7 +197,7 @@ function render() {
     d.dataset.id = t.id;
     d.tabIndex = 0;
     d.setAttribute("role", "tab");
-    d.title = t.title || t.url || "Новая вкладка";
+    d.title = t.title || t.url || (globalThis.RootedI18n?.t('index.newTab') ?? "Новая вкладка");
 
     /* favicon: while loading -> animated spinner (always, replaces it);
    once loaded and known -> img; otherwise -> globe */
@@ -225,7 +231,7 @@ function render() {
     }
     const title = d.querySelector('.title') || document.createElement("span");
     title.className = "title";
-    title.textContent = t.title || (t.loading ? "загрузка…" : prettyUrl(t.url) || "новая вкладка");
+    title.textContent = t.title || (t.loading ? (globalThis.RootedI18n?.t('index.loading') ?? "загрузка…") : prettyUrl(t.url) || (globalThis.RootedI18n?.t('index.newTabLabel') ?? "новая вкладка"));
     const audio = d.querySelector('.tab-audio') || document.createElement("button");
     audio.type = "button";
     audio.className = "tab-audio";
@@ -233,7 +239,7 @@ function render() {
     audio.dataset.rootedElement = "chrome.tab.audio";
     audio.dataset.playing = String(!!t.audible);
     audio.dataset.muted = String(!!t.muted);
-    audio.title = t.muted ? "Включить звук вкладки" : "Отключить звук вкладки";
+    audio.title = t.muted ? (globalThis.RootedI18n?.t('index.unmuteTab') ?? "Включить звук вкладки") : (globalThis.RootedI18n?.t('index.muteTab') ?? "Отключить звук вкладки");
     audio.setAttribute("aria-label", audio.title);
     audio.setAttribute("aria-pressed", String(!!t.muted));
     if (!audio.hidden && audio.dataset.icon !== String(!!t.muted)) { audio.replaceChildren(audioIcon(!!t.muted)); audio.dataset.icon = String(!!t.muted); }
@@ -245,7 +251,7 @@ function render() {
     const x = d.querySelector('.x') || document.createElement("button");
     x.type = "button";
     x.className = "x";
-    x.setAttribute("aria-label", "Закрыть вкладку: " + (t.title || "Новая вкладка"));
+    x.setAttribute("aria-label", (globalThis.RootedI18n?.t('index.closeTab') ?? "Закрыть вкладку: ") + (t.title || (globalThis.RootedI18n?.t('index.newTab') ?? "Новая вкладка")));
     x.textContent = "×";
     x.onclick = (e) => {
       e.stopPropagation();
@@ -358,7 +364,7 @@ function renderBar() {
   if (!items.length) {
     const hint = document.createElement("span");
     hint.className = "barhint";
-    hint.textContent = "★ — добавляйте сайты в закладки, они появятся здесь";
+    hint.textContent = (globalThis.RootedI18n?.t('index.useTheStarToBookmarkASite') ?? "★ — добавляйте сайты в закладки, они появятся здесь");
     bar.appendChild(hint);
     return;
   }
@@ -396,13 +402,13 @@ function renderBar() {
     x.type = "button";
     x.className = "bm-x";
     x.textContent = "×";
-    x.title = "Удалить закладку";
-    x.setAttribute("aria-label", "Удалить закладку: " + (b.t || host));
+    x.title = (globalThis.RootedI18n?.t('index.removeBookmark') ?? "Удалить закладку");
+    x.setAttribute("aria-label", (globalThis.RootedI18n?.t('index.removeBookmarkLabel') ?? "Удалить закладку: ") + (b.t || host));
     x.onclick = async (e) => {
       e.preventDefault(); e.stopPropagation(); if(x.disabled)return;
       x.disabled=true;
       try {await RootedUI.json({cmd:"bookmarkRemove",url:b.u});}
-      catch(error){x.disabled=false;toast(error.message||"Не удалось удалить закладку");}
+      catch(error){x.disabled=false;toast(error.message||(globalThis.RootedI18n?.t('index.couldnTRemoveTheBookmark') ?? "Не удалось удалить закладку"));}
     };
     chip.append(av, lbl, x);
     chip.onclick = () => cmd({ cmd: "navigate", url: b.u });
@@ -418,7 +424,7 @@ function closeTab(t, chip) {
   if (state.tabs.length > 1) closingTabIds.add(t.id);
   scheduleRender();
   window.RootedUI.query({cmd:'closeTab',id:t.id}).catch(error => {
-    closingTabIds.delete(t.id); scheduleRender(); toast(error.message || 'Не удалось закрыть вкладку');
+    closingTabIds.delete(t.id); scheduleRender(); toast(error.message || (globalThis.RootedI18n?.t('index.couldnTCloseTheTab') ?? "Не удалось закрыть вкладку"));
   });
 }
 
@@ -503,9 +509,9 @@ function renderSecurity(active) {
   icon.hidden = !secure && !insecure;
   icon.classList.toggle("secure",secure);icon.classList.toggle("insecure",insecure);
   icon.title = secure
-    ? "Защищённое соединение (HTTPS)"
+    ? (globalThis.RootedI18n?.t('index.secureConnectionHttps') ?? "Защищённое соединение (HTTPS)")
     : insecure
-      ? "Соединение не защищено (HTTP)"
+      ? (globalThis.RootedI18n?.t('index.notSecureHttp') ?? "Соединение не защищено (HTTP)")
       : "";
   icon.textContent = "";
   if (!icon.hidden) icon.appendChild(lockSvg(insecure));
@@ -530,7 +536,7 @@ function renderStar(active) {
   if (!bookmarkable) return;
   window.RootedUI.buttonIcon(star, "star");
   star.classList.toggle("on", !!active.star);
-  star.title = active.star ? "Убрать из закладок" : "В закладки";
+  star.title = active.star ? (globalThis.RootedI18n?.t('index.removeBookmarkLabelAction') ?? "Убрать из закладок") : (globalThis.RootedI18n?.t('index.bookmarkThisPage') ?? "В закладки");
   star.setAttribute("aria-label", star.title);
   star.setAttribute("aria-pressed", String(!!active.star));
 }
@@ -618,7 +624,7 @@ async function refreshShields() {
   const idle = () => {
     b.dataset.count = "";
     b.classList.remove("off");
-    b.title = "Блокировщик — реклама и трекеры";
+    b.title = (globalThis.RootedI18n?.t('index.shieldsAdsAndTrackers') ?? "Блокировщик — реклама и трекеры");
     b.setAttribute("aria-label", b.title);
   };
   if (!/^https?:/i.test(url)) { idle(); return; }
@@ -631,9 +637,9 @@ async function refreshShields() {
     b.dataset.count = n ? (n > 99 ? "99+" : String(n)) : "";
     b.classList.toggle("off", info.shields === false);
     b.title = info.shields === false
-      ? "Блокировщик выключен для " + (info.host || "этого сайта")
-      : n ? "Заблокировано на этом сайте: " + n
-          : "Блокировщик — реклама и трекеры";
+      ? (globalThis.RootedI18n?.t('index.shieldsIsOffFor') ?? "Блокировщик выключен для ") + (info.host || (globalThis.RootedI18n?.t('index.thisSite') ?? "этого сайта"))
+      : n ? (globalThis.RootedI18n?.t('index.blockedOnThisSite') ?? "Заблокировано на этом сайте: ") + n
+          : (globalThis.RootedI18n?.t('index.shieldsAdsAndTrackers') ?? "Блокировщик — реклама и трекеры");
     b.setAttribute("aria-label", b.title);
   } catch (_) {
     /* бейдж не критичен: тишина лучше шума в тулбаре */
@@ -649,7 +655,7 @@ addEventListener("rooted-native", (e) => {
 $("aibtn").onclick = () => cmd({cmd:"aiToggle",anchor:anchorOf("aibtn")});
 cmd({ cmd: "ready" });
 
-addEventListener("rooted-native",e=>{if(e.detail?.type!=="aiUnread")return;const b=document.getElementById("aibtn");if(!b)return;const n=Number(e.detail.count)||0;b.dataset.unread=n?String(n):"";b.setAttribute("aria-label",n?"ИИ: новых ответов "+n:"ИИ-помощник");b.title=n?"Новых ответов: "+n:"ИИ-помощник (Ctrl+Shift+A)";});
+addEventListener("rooted-native",e=>{if(e.detail?.type!=="aiUnread")return;const b=document.getElementById("aibtn");if(!b)return;const n=Number(e.detail.count)||0;b.dataset.unread=n?String(n):"";b.setAttribute("aria-label",n?(globalThis.RootedI18n?.t('index.newAiReplies') ?? "ИИ: новых ответов ")+n:(globalThis.RootedI18n?.t('index.aiAssistant') ?? "ИИ-помощник"));b.title=n?(globalThis.RootedI18n?.t('index.newReplies') ?? "Новых ответов: ")+n:(globalThis.RootedI18n?.t('index.aiAssistantCtrlShiftA') ?? "ИИ-помощник (Ctrl+Shift+A)");});
 
 // Variant B — spring. Native strip geometry remains unchanged.
 function springPulse(node,cls="spring-pop"){
@@ -662,7 +668,7 @@ for(const id of ["back","forward"]){const button=$(id);const echo=document.creat
 // V6.1: keep the selected tab visible; wheel and buttons reach overflow tabs.
 const tabViewport=$('tabs');
 const tabBefore=document.createElement('button'),tabAfter=document.createElement('button');
-for(const [b,label,sign] of [[tabBefore,'Предыдущие вкладки',-1],[tabAfter,'Следующие вкладки',1]]){
+for(const [b,label,sign] of [[tabBefore,(globalThis.RootedI18n?.t('index.previousTabs') ?? "Предыдущие вкладки"),-1],[tabAfter,(globalThis.RootedI18n?.t('index.nextTabs') ?? "Следующие вкладки"),1]]){
  b.type='button';b.className='tabs-scroll';b.textContent=sign<0?'‹':'›';b.setAttribute('aria-label',label);b.title=label;b.hidden=true;
  b.onclick=()=>tabViewport.scrollBy({left:sign*Math.max(120,tabViewport.clientWidth*.7),behavior:tabMotion()?'smooth':'instant'});
 }
@@ -797,8 +803,9 @@ if (new URLSearchParams(location.search).get("private") === "1") {
     if (!wrap || document.getElementById("private-badge")) return;
     const badge = document.createElement("span");
     badge.id = "private-badge";
-    badge.title = "Приватное окно: история, cookies и кэш не сохраняются после закрытия";
-    badge.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><path d="m4 4 16 16"/></svg><span>Приватно</span>';
+    badge.title = (globalThis.RootedI18n?.t('index.privateWindowHistoryCookiesAndCacheAre') ?? "Приватное окно: история, cookies и кэш не сохраняются после закрытия");
+    badge.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><path d="m4 4 16 16"/></svg><span></span>';
+    badge.querySelector('span').textContent = (globalThis.RootedI18n?.t('index.private') ?? "Приватно");
     wrap.parentNode.insertBefore(badge, wrap);
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", mark, { once: true });
@@ -927,7 +934,7 @@ window.RootedAudioViz=(()=>{
    for(let k=0;k<=count;k++){const x=side===0?W-k*W/count:k*W/count,y=mid+(k%2?1:-1)*at(k,count,side)*H*.42;if(k)g.lineTo(x,y);else g.moveTo(x,y);}
    g.stroke();}
  };
- const LABELS={bars:'Полоски',columns:'Столбики',wave:'Волна',dots:'Точки',line:'Линия'};
+ const LABELS={bars:(globalThis.RootedI18n?.t('index.bars') ?? "Полоски"),columns:(globalThis.RootedI18n?.t('index.columns') ?? "Столбики"),wave:(globalThis.RootedI18n?.t('index.wave') ?? "Волна"),dots:(globalThis.RootedI18n?.t('index.dots') ?? "Точки"),line:(globalThis.RootedI18n?.t('index.line') ?? "Линия")};
  function styleId(){let id=state.audioVizStyle||'bars';if(id==='theme')id=ID.test(cfg.style)?cfg.style:'bars';return custom.has(id)||BUILTIN[id]?id:'bars';}
  function publish(){try{localStorage.setItem('rooted.audioViz.styles',JSON.stringify([...custom].filter(([id])=>!BUILTIN[id]).map(([id,s])=>({id,label:s.label}))));}catch{}}
  function paint(g,W,H,side,dpr,color,id,time){

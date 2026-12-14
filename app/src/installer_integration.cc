@@ -120,10 +120,10 @@ void RootedWriteProfileMarker(const std::wstring& data_dir) {
   ::MoveFileExW(tmp.c_str(), marker.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
 
-RootedSetupHandoff RootedConsumeSetupHandoff() {
+static RootedSetupHandoff ReadSetupHandoff(bool consume) {
   RootedSetupHandoff h;
   HKEY key = nullptr;
-  if (::RegOpenKeyExW(HKEY_CURRENT_USER, kSetupKey, 0, KEY_READ | KEY_SET_VALUE, &key) != ERROR_SUCCESS) return h;
+  if (::RegOpenKeyExW(HKEY_CURRENT_USER, kSetupKey, 0, consume ? KEY_READ | KEY_SET_VALUE : KEY_READ, &key) != ERROR_SUCCESS) return h;
   DWORD pending = 0;
   if (ReadDword(key, nullptr, L"Pending", &pending) && pending) {
     h.present = true;
@@ -141,6 +141,7 @@ RootedSetupHandoff RootedConsumeSetupHandoff() {
     // A reused profile already has the user's data: never offer an import.
     if (h.profile_reused) { h.import_from.clear(); h.transfer_extension = false; }
   }
+  if (!consume) { ::RegCloseKey(key); return h; }
   // Consumed once, whatever it contained.
   for (const wchar_t* name : {L"Pending", L"ProfileReused", L"TransferExtension", L"ImportFrom"}) ::RegDeleteValueW(key, name);
   ::RegCloseKey(key);
@@ -148,6 +149,9 @@ RootedSetupHandoff RootedConsumeSetupHandoff() {
   g_handoff = h;
   return h;
 }
+
+RootedSetupHandoff RootedPeekSetupHandoff() { return ReadSetupHandoff(false); }
+RootedSetupHandoff RootedConsumeSetupHandoff() { return ReadSetupHandoff(true); }
 
 std::string RootedSetupHandoffJson() {
   std::lock_guard<std::mutex> lock(g_handoff_m);

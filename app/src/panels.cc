@@ -129,7 +129,7 @@ bool RootedTrustedPage(const std::string& url) {
   static const std::set<std::string> hosts={"history","bookmarks","settings","downloads","shields","design","automation","modules","import","hotkeys","passwords"};
   if(hosts.count(h)) return path.empty() || path=="/";
   if(h!="app") return false;
-  static const std::set<std::string> pages={"/password-manager.html","/omnibox-popup.html","/index.html","/newtab.html","/data.html","/history.html","/bookmarks.html","/settings.html","/downloads.html","/menu.html","/session.html","/confirm.html","/ai.html","/downloads-popup.html","/shields-popup.html","/providers.html","/shields.html","/design.html","/automation.html","/modules.html","/import.html","/hotkeys.html","/automation-openapi.json"};
+  static const std::set<std::string> pages={"/password-manager.html","/omnibox-popup.html","/index.html","/newtab.html","/welcome.html","/data.html","/history.html","/bookmarks.html","/settings.html","/downloads.html","/menu.html","/session.html","/confirm.html","/ai.html","/downloads-popup.html","/shields-popup.html","/providers.html","/shields.html","/design.html","/automation.html","/modules.html","/import.html","/hotkeys.html","/automation-openapi.json"};
   return pages.count(path)>0;
 }
 void FetchRootedFavicon(RootedShell* s,int64_t id,CefRefPtr<CefBrowser> b,const std::string& u) {

@@ -8,9 +8,10 @@ const app=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const output=process.env.ROOTED_TEST_OUTPUT||'/tmp/rooted-ai-menu';await fs.mkdir(output,{recursive:true});
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});const results=[];
 async function test(name,run){try{await run();results.push({name,ok:true});console.log('PASS',name)}catch(e){results.push({name,ok:false,error:e.stack});console.log('FAIL',name,e.message)}}
-async function fixture({width=420,reduced=false,populated=false}={}){
+async function fixture({width=420,reduced=false,populated=false,russian=false}={}){
  const context=await browser.newContext({viewport:{width,height:800},reducedMotion:reduced?'reduce':'no-preference'});
  await context.route('**/*',async route=>{const filename=new URL(route.request().url()).pathname.slice(1);try{await route.fulfill({body:await fs.readFile(path.join(app,'ui',filename)),contentType:filename.endsWith('.js')?'text/javascript':filename.endsWith('.css')?'text/css':'text/html'})}catch{await route.fulfill({status:404,body:''})}});
+ if(russian)await context.addInitScript(()=>{window.__ROOTED_LOCALE__='ru-RU';});
  await context.addInitScript(({populated})=>{
   window.calls=[];const reply=d=>{calls.push(d);if(d.cmd==='aiConfigGet')return {providers:populated?[{id:'one',name:'Provider One',kind:'openai',models:['small','large']},{id:'two',name:'Provider Two',kind:'openai',models:['vision']}]:[]};if(d.cmd==='aiChatList')return {chats:[]};if(d.cmd==='skillsList')return {skills:[]};if(d.cmd==='settingsData')return {motion:'macos',theme:'dark',accent:'mint'};return {}};
   window.__ROOTED_AI_TEST__=reply;window.cefQuery=q=>queueMicrotask(()=>q.onSuccess(JSON.stringify(reply(JSON.parse(q.request)))));
@@ -38,7 +39,7 @@ await test('Keyboard arrows/Home/End/Escape, inert closed menu and rapid reopen'
  }finally{await f.close()}
 });
 await test('All five actions retain original behavior and connections open the right page',async()=>{
- const f=await fixture();try{
+ const f=await fixture({russian:true});try{
   const action=async id=>{await f.page.locator('#aiMenuToggle').click();await f.page.locator('#'+id).click()};
   await action('newChat');await f.page.waitForFunction(()=>document.getElementById('contextNote').textContent==='Новый диалог');
   await action('historyOpen');await f.page.locator('#chatDrawer').waitFor({state:'visible'});await f.page.locator('#historyClose').click();

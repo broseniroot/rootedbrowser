@@ -7,6 +7,9 @@
   const R = window.RootedUI,
     $ = (id) => document.getElementById(id);
 
+  const tr = (key, fallback, params) => window.RootedI18n?.t(key, params) ??
+    (params ? fallback.replace(/\{(\w+)\}/g, (_, name) => params[name]) : fallback);
+  // Keep the literal KEYS table available to the palette compiler.
   const KEYS = [
     [
       "shields",
@@ -74,6 +77,7 @@
   }
 
   function plural(n, one, few, many) {
+    if (window.RootedI18n?.locale === "en-US") return Number(n) === 1 ? one : many;
     const a = Math.abs(n) % 100,
       b = a % 10;
     if (a > 10 && a < 20) return many;
@@ -118,8 +122,8 @@
         switchRow(
           scope,
           key,
-          label,
-          note,
+          tr("shields.rule." + key, label),
+          tr("shields.hint." + key, note),
           toggles[key] !== false,
           key !== "shields" && !master,
         ),
@@ -134,14 +138,14 @@
     if (!parts.length) {
       const empty = document.createElement("span");
       empty.className = "shields-chip quiet";
-      empty.textContent = "Пока ничего не заблокировано";
+      empty.textContent = tr("shields.nothing", "Пока ничего не заблокировано");
       box.append(empty);
       return;
     }
     for (const [key, label] of parts) {
       const chip = document.createElement("span");
       chip.className = "shields-chip";
-      chip.textContent = label + " · " + counters[key];
+      chip.textContent = tr("shields.counter." + key, label) + " · " + counters[key];
       box.append(chip);
     }
   }
@@ -151,28 +155,19 @@
       files = $("listFiles");
     files.textContent = "";
     if (!lists) {
-      summary.textContent = "Списки не загружены";
+      summary.textContent = tr("shields.notLoaded", "Списки не загружены");
       return;
     }
-    summary.textContent =
-      "Правил: " +
-      lists.network +
-      " сетевых · " +
-      lists.cosmetic +
-      " косметических";
+
+    summary.textContent = tr("shields.listTotals", "Правил: {network} сетевых · {cosmetic} косметических", lists);
     const own = (lists.files || []).filter((f) => f && f.name);
     if (!own.length) return;
     for (const file of own) {
       const line = document.createElement("p");
       line.className = "shields-file";
-      line.textContent =
-        file.name +
-        " — " +
-        file.network +
-        " сетевых, " +
-        file.cosmetic +
-        " косметических" +
-        (file.skipped ? ", пропущено " + file.skipped : "");
+
+      line.textContent = tr("shields.fileCounts", "{name} — {network} сетевых, {cosmetic} косметических", file)
+        + (file.skipped ? tr("shields.skipped", ", пропущено {skipped}", file) : "");
       files.append(line);
     }
   }
@@ -183,7 +178,7 @@
     if (!sites || !sites.length) {
       const empty = document.createElement("p");
       empty.className = "shields-file";
-      empty.textContent = "Исключений нет — везде действуют настройки по умолчанию.";
+      empty.textContent = tr("shields.allDefaults", "Исключений нет — везде действуют настройки по умолчанию.");
       box.append(empty);
       return;
     }
@@ -196,16 +191,16 @@
       strong.textContent = site.domain;
       const hint = document.createElement("p");
       const off = KEYS.filter(([key]) => site.toggles[key] === false).map(
-        ([, label]) => label.toLowerCase(),
+        ([key, label]) => tr("shields.rule." + key, label).toLowerCase(),
       );
       hint.textContent = off.length
-        ? "Выключено: " + off.join(", ")
-        : "Все правила блокировщика включены";
+        ? tr("shields.disabled", "Выключено: ") + off.join(", ")
+        : tr("shields.allEnabled", "Все правила блокировщика включены");
       text.append(strong, hint);
       const drop = document.createElement("button");
       drop.type = "button";
       drop.className = "quiet-button";
-      drop.textContent = "Сбросить";
+      drop.textContent = tr("shields.reset", "Сбросить");
       drop.onclick = () => reset("shieldsResetSite", "https://" + site.domain);
       row.append(text, drop);
       box.append(row);
@@ -216,20 +211,20 @@
     if (!state) return;
     const host = state.host || "";
     const known = !!siteUrl && !!host;
-    $("siteHost").textContent = known ? host : "Сайт не выбран";
+    $("siteHost").textContent = known ? host : tr("shields.noSite", "Сайт не выбран");
     $("siteNote").textContent = known
-      ? "Настройки действуют на домен " +
-        (state.domain || host) +
-        (state.siteOverride ? " · есть исключение" : "")
-      : "Откройте сайт и нажмите значок блокировщика в панели браузера.";
+
+      ? tr("shields.domain", "Настройки действуют на домен {domain}", {domain: state.domain || host})
+        + (state.siteOverride ? tr("shields.exception", " · есть исключение") : "")
+      : tr("shields.open", "Откройте сайт и нажмите значок блокировщика в панели браузера.");
     $("countSite").textContent = state.counters.total;
     $("countSession").textContent = state.session.total;
     $("countLifetime").textContent = state.lifetime.total;
     $("countSiteLabel").textContent = plural(
       state.counters.total,
-      "запрос на этом сайте",
-      "запроса на этом сайте",
-      "запросов на этом сайте",
+      tr("shields.request.one", "запрос на этом сайте"),
+      tr("shields.request.few", "запроса на этом сайте"),
+      tr("shields.request.many", "запросов на этом сайте"),
     );
     breakdown(state.counters);
     fillPanel($("sitePanel"), "site", state.site);
@@ -245,14 +240,31 @@
     renderSites(state.sites);
   }
 
+  // A partial bridge reply must never become the next locale change's render input.
+  let unavailable = false;
+  function showUnavailable() {
+    state = null;
+    unavailable = true;
+    status(tr("shields.needRooted", "Откройте эту страницу в браузере ROOTED."), true);
+  }
+
   async function call(payload) {
     if (busy) return null;
     busy = true;
     try {
-      state = await R.json(Object.assign({ url: siteUrl }, payload));
+      const next = await R.json(Object.assign({ url: siteUrl }, payload));
+      if (!next?.counters || !next.session || !next.lifetime || !next.site || !next.global) {
+        showUnavailable();
+        return null;
+      }
+      state = next;
       render();
+      if (unavailable) status("");
+      unavailable = false;
       return state;
     } catch (e) {
+      state = null;
+      unavailable = false;
       status(e.message, true);
       return null;
     } finally {
@@ -262,32 +274,36 @@
 
   async function apply(scope, key, value) {
     if (scope === "site" && !siteUrl) {
-      status("Сначала откройте сайт: исключение привязывается к домену.", true);
+      status(tr("shields.openBefore", "Сначала откройте сайт: исключение привязывается к домену."), true);
       return;
     }
     const done = await call({ cmd: "shieldsSet", key, value, scope });
     if (done)
       status(
-        (scope === "site" ? "Для сайта: " : "По умолчанию: ") +
-          (value ? "включено" : "выключено") +
-          ". Обновите страницу, чтобы увидеть результат.",
+        (scope === "site" ? tr("shields.siteScope", "Для сайта: ") : tr("shields.defaultScope", "По умолчанию: ")) +
+          (value ? tr("shields.on", "включено") : tr("shields.off", "выключено")) +
+          tr("shields.reload", ". Обновите страницу, чтобы увидеть результат."),
       );
   }
 
   async function reset(cmd, url) {
     const done = await call(url ? { cmd, url } : { cmd });
-    if (done) status("Готово.");
+    if (done) status(tr("shields.done", "Готово."));
   }
 
   $("resetSite").onclick = () => reset("shieldsResetSite");
   $("resetCounters").onclick = () => reset("shieldsResetCounters");
   $("reloadLists").onclick = async () => {
     const done = await call({ cmd: "shieldsReloadLists" });
-    if (done) status("Списки перечитаны.");
+    if (done) status(tr("shields.listsReloaded", "Списки перечитаны."));
   };
 
+  addEventListener("rooted-locale", () => {
+    if (unavailable) showUnavailable();
+    else if (state) render();
+  });
   call({ cmd: "shieldsState" }).then((ok) => {
-    if (!ok) status("Откройте эту страницу в браузере ROOTED.", true);
+    if (!ok && !unavailable) showUnavailable();
   });
   setInterval(() => {
     if (!busy && !document.hidden) call({ cmd: "shieldsState" });

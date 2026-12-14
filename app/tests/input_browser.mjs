@@ -20,6 +20,7 @@ async function fixture(t,name,scale=1){
     const contentType=url.pathname.endsWith('.js')?'text/javascript':url.pathname.endsWith('.css')?'text/css':'text/html';
     return route.fulfill({body,contentType});
   });
+  if(name==='hotkeys')await p.addInitScript(()=>{window.__ROOTED_LOCALE__='ru-RU';});
   await p.addInitScript(()=>{
     window.calls=[];
     window.emit=detail=>dispatchEvent(new CustomEvent('rooted-native',{detail}));

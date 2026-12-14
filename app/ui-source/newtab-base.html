@@ -346,7 +346,7 @@
       ];
       const ICONS = { 'github.com': 'github', 'youtube.com': 'youtube', 'notion.so': 'notion', 'notion.com': 'notion', 'figma.com': 'figma', 'wikipedia.org': 'wikipedia', 'reddit.com': 'reddit' };
       const media = window.matchMedia('(prefers-color-scheme: dark)');
-      const numberFormat = new Intl.NumberFormat('ru-RU');
+      let numberFormat = new Intl.NumberFormat(globalThis.RootedI18n?.locale||'ru-RU'), lastStats = {};
       let prefs = readPrefs();
       let sourceSites = [];
       let dataState = native ? 'loading' : 'preview';
@@ -400,7 +400,7 @@
         }
         document.body.classList.toggle('focus-mode', prefs.focus);
         $('focusToggle').setAttribute('aria-pressed', String(prefs.focus));
-        $('focusToggle').title = prefs.focus ? 'Показать сайты и статистику' : 'Оставить только поиск';
+        $('focusToggle').title = prefs.focus ? (globalThis.RootedI18n?.t('newtab.showSitesAndStatistics') ?? "Показать сайты и статистику") : (globalThis.RootedI18n?.t('newtab.showOnlySearch') ?? "Оставить только поиск");
         $('showStats').checked = prefs.showStats;
         $('mini').hidden = !prefs.showStats;
         document.querySelectorAll('[data-theme-choice]').forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.themeChoice === prefs.theme)));
@@ -415,10 +415,10 @@
       function updateClock() {
         const now = new Date();
         const hour = now.getHours();
-        $('date').textContent = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' }).format(now);
-        $('clock').textContent = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(now);
+        $('date').textContent = new Intl.DateTimeFormat(globalThis.RootedI18n?.locale||'ru-RU', { weekday: 'long', day: 'numeric', month: 'long' }).format(now);
+        $('clock').textContent = new Intl.DateTimeFormat(globalThis.RootedI18n?.locale||'ru-RU', { hour: '2-digit', minute: '2-digit' }).format(now);
         $('clock').dateTime = now.toISOString();
-        $('clock').setAttribute('aria-label', 'Текущее время: ' + $('clock').textContent);
+        $('clock').setAttribute('aria-label', (globalThis.RootedI18n?.t('newtab.currentTime') ?? "Текущее время: ") + $('clock').textContent);
         $('greeting').textContent = rootedGreeting(now);
       }
       function svgIcon(symbol, className = 'icon') {
@@ -468,9 +468,9 @@
         if (!sites.length) {
           const empty = document.createElement('div'); empty.className = 'empty-state';
           const title = document.createElement('strong');
-          title.textContent = dataState === 'loading' ? 'Собираем ваши сайты…' : 'Место для ваших сайтов';
+          title.textContent = dataState === 'loading' ? (globalThis.RootedI18n?.t('newtab.loadingYourSites') ?? "Собираем ваши сайты…") : (globalThis.RootedI18n?.t('newtab.addYourFavoriteSitesHere') ?? "Место для ваших сайтов");
           const text = document.createElement('span');
-          text.textContent = dataState === 'loading' ? 'Получаем данные из браузера' : 'Нажмите «Добавить», чтобы сохранить первый ярлык.';
+          text.textContent = dataState === 'loading' ? (globalThis.RootedI18n?.t('newtab.gettingDataFromTheBrowser') ?? "Получаем данные из браузера") : (globalThis.RootedI18n?.t('newtab.clickAddToSaveYourFirstShortcut') ?? "Нажмите «Добавить», чтобы сохранить первый ярлык.");
           empty.append(title, text); grid.append(empty); return;
         }
         const cols=innerWidth<=640?3:6;const pageSize=cols*(innerHeight<760?1:2);const pageCount=Math.ceil(sites.length/pageSize);sitePage=Math.max(0,Math.min(sitePage,pageCount-1));
@@ -483,14 +483,14 @@
           if (!native) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
           const title = document.createElement('span'); title.className = 'site-title'; title.textContent = site.t;
           const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'tile-remove';
-          remove.title = 'Убрать из быстрого доступа'; remove.setAttribute('aria-label', 'Убрать «' + site.t + '»'); remove.append(svgIcon('i-close'));
+          remove.title = (globalThis.RootedI18n?.t('newtab.removeFromShortcuts') ?? "Убрать из быстрого доступа"); remove.setAttribute('aria-label', (globalThis.RootedI18n?.t('newtab.remove',{site:site.t}) ?? 'Убрать «' + site.t + '»')); remove.append(svgIcon('i-close'));
           remove.onclick = (event) => {
             event.preventDefault(); event.stopPropagation();
             const key = site.u.replace(/\/$/, '');
             const custom = prefs.links.findIndex((item) => item.u.replace(/\/$/, '') === key);
             if (custom >= 0) prefs.links.splice(custom, 1);
             else { prefs.hiddenSites ||= []; if (!prefs.hiddenSites.includes(key)) prefs.hiddenSites.push(key); prefs.hiddenSites = prefs.hiddenSites.slice(-100); }
-            persist(); renderSites(); toast('Сайт убран из быстрого доступа.');
+            persist(); renderSites(); toast((globalThis.RootedI18n?.t('newtab.siteRemovedFromShortcuts') ?? "Сайт убран из быстрого доступа."));
           };
           a.append(siteIcon(site), title, svgIcon('i-up-right', 'icon tile-arrow'), remove);
           a.addEventListener('click', (event) => {
@@ -503,23 +503,24 @@
       }
       function plural(n, forms) { return forms[n % 10 === 1 && n % 100 !== 11 ? 0 : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : 2]; }
       function renderStats(stats = {}) {
+        lastStats = stats;
         const labels = { trackers: ['трекер', 'трекера', 'трекеров'], sites: ['сайт', 'сайта', 'сайтов'], bookmarks: ['закладка', 'закладки', 'закладок'] };
         Object.keys(labels).forEach((key) => {
           const raw = stats[key];
           const n = typeof raw === 'number' || (typeof raw === 'string' && /^\d+$/.test(raw)) ? Number(raw) : NaN;
           const valid = Number.isSafeInteger(n) && n >= 0;
           $('stat-' + key).textContent = valid ? numberFormat.format(n) : '—';
-          $('stat-' + key).title = valid ? numberFormat.format(n) : 'Нет данных';
-          $('label-' + key).textContent = valid ? plural(n, labels[key]) : labels[key][2];
+          $('stat-' + key).title = valid ? numberFormat.format(n) : (globalThis.RootedI18n?.t('newtab.noData') ?? "Нет данных");
+          $('label-' + key).textContent = globalThis.RootedI18n?.locale === 'en-US' ? globalThis.RootedI18n.t('newtab.'+key+(valid && n===1?'Single':'Plural')) : valid ? plural(n, labels[key]) : labels[key][2];
         });
       }
       function queryNative(payload, timeout = 6000) {
         return new Promise((resolve, reject) => {
           let settled = false;
           const settle = (fn, value) => { if (settled) return; settled = true; clearTimeout(timer); fn(value); };
-          const timer = setTimeout(() => settle(reject, new Error('Тайм-аут ответа браузера')), timeout);
+          const timer = setTimeout(() => settle(reject, new Error((globalThis.RootedI18n?.t('newtab.theBrowserTookTooLongToRespond') ?? "Тайм-аут ответа браузера"))), timeout);
           try {
-            window.cefQuery({ request: JSON.stringify(payload), onSuccess: (text) => settle(resolve, text), onFailure: () => settle(reject, new Error('Не удалось получить данные браузера')) });
+            window.cefQuery({ request: JSON.stringify(payload), onSuccess: (text) => settle(resolve, text), onFailure: () => settle(reject, new Error((globalThis.RootedI18n?.t('newtab.couldnTGetBrowserData') ?? "Не удалось получить данные браузера"))) });
           } catch (error) { settle(reject, error); }
         });
       }
@@ -527,33 +528,33 @@
         if (!native) {
           sourceSites = DEMO.map(cleanSite); dataState = 'preview';
           $('previewBadge').hidden = false;
-          $('dataNote').textContent = 'Показаны примеры — статистика появится с реальными данными';
+          $('dataNote').textContent = (globalThis.RootedI18n?.t('newtab.sampleSitesStatisticsWillAppearOnceYou') ?? "Показаны примеры — статистика появится с реальными данными");
           renderSites(); renderStats(); return;
         }
         renderSites();
         try {
           const response = await queryNative({ cmd: 'newtabData' });
           const data = typeof response === 'string' ? JSON.parse(response) : response;
-          if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Неверный формат данных');
+          if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error((globalThis.RootedI18n?.t('newtab.invalidDataFormat') ?? "Неверный формат данных"));
           sourceSites = Array.isArray(data.top) ? data.top.map(cleanSite).filter(Boolean).slice(0, 10) : [];
           dataState = 'ready';
           renderStats(data.stats && typeof data.stats === 'object' ? data.stats : {});
           $('dataNote').textContent = '';
         } catch (_) {
           sourceSites = []; dataState = 'error'; renderStats();
-          $('dataNote').textContent = 'Данные браузера недоступны. Поиск и ваши ярлыки работают.';
+          $('dataNote').textContent = (globalThis.RootedI18n?.t('newtab.browserDataIsUnavailableSearchAndShortcuts') ?? "Данные браузера недоступны. Поиск и ваши ярлыки работают.");
         }
         renderSites();
       }
       function navigate(raw) {
         const value = raw.trim();
         if (!value) { $('q').focus(); return; }
-        if (/^(?:javascript|data|vbscript|file):/i.test(value)) { toast('Этот тип адреса нельзя открыть с новой вкладки.'); return; }
+        if (/^(?:javascript|data|vbscript|file):/i.test(value)) { toast((globalThis.RootedI18n?.t('newtab.thisTypeOfAddressCanTOpen') ?? "Этот тип адреса нельзя открыть с новой вкладки.")); return; }
         if (native) {
           try {
             // Передаём исходный ввод: поиск и выбор движка остаются на стороне ROOTED.
-            window.cefQuery({ request: JSON.stringify({ cmd: 'navigate', url: value }), onSuccess: () => {}, onFailure: () => toast('Не удалось открыть адрес. Попробуйте ещё раз.') });
-          } catch (_) { toast('Навигация браузера недоступна. Попробуйте ещё раз.'); }
+            window.cefQuery({ request: JSON.stringify({ cmd: 'navigate', url: value }), onSuccess: () => {}, onFailure: () => toast((globalThis.RootedI18n?.t('newtab.couldnTOpenTheAddressTryAgain') ?? "Не удалось открыть адрес. Попробуйте ещё раз.")) });
+          } catch (_) { toast((globalThis.RootedI18n?.t('newtab.browserNavigationIsUnavailableTryAgain') ?? "Навигация браузера недоступна. Попробуйте ещё раз.")); }
         } else {
           const url = safeSiteUrl(value) || 'https://duckduckgo.com/?q=' + encodeURIComponent(value);
           window.open(url, '_blank', 'noopener,noreferrer');
@@ -570,7 +571,7 @@
           const host = document.createElement('span'); host.className = 'host'; host.textContent = hostOf(site.u);
           text.append(title, host);
           const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'icon-button';
-          remove.setAttribute('aria-label', 'Удалить ярлык «' + site.t + '»'); remove.title = 'Удалить ярлык';
+          remove.setAttribute('aria-label', (globalThis.RootedI18n?.t('newtab.delete',{site:site.t}) ?? 'Удалить ярлык «' + site.t + '»')); remove.title = (globalThis.RootedI18n?.t('newtab.deleteShortcut') ?? "Удалить ярлык");
           remove.append(svgIcon('i-trash'));
           remove.addEventListener('click', () => {
             prefs.links.splice(index, 1); persist(); renderSavedLinks(); renderSites();
@@ -589,7 +590,7 @@
         navigate($('q').value);
       });
       document.querySelectorAll('.native-link').forEach((link) => link.addEventListener('click', (event) => {
-        if (!native) { event.preventDefault(); toast('Этот раздел откроется внутри браузера ROOTED.'); }
+        if (!native) { event.preventDefault(); toast((globalThis.RootedI18n?.t('newtab.thisSectionOpensInTheRootedBrowser') ?? "Этот раздел откроется внутри браузера ROOTED.")); }
       }));
       $('focusToggle').addEventListener('click', () => { prefs.focus = !prefs.focus; applyAppearance(); persist(); });
       $('customize').addEventListener('click', () => showDialog('appearanceDialog'));
@@ -614,12 +615,12 @@
       $('siteForm').addEventListener('submit', (event) => {
         event.preventDefault();
         const u = safeSiteUrl($('siteUrl').value);
-        if (!u) { siteError('Введите адрес сайта, например example.com или https://example.com.'); return; }
-        if (prefs.links.some((site) => site.u.replace(/\/$/, '') === u.replace(/\/$/, ''))) { siteError('Этот сайт уже есть в ваших ярлыках.'); return; }
-        if (prefs.links.length >= 10) { siteError('Можно сохранить до 10 ярлыков. Удалите один из списка ниже.'); return; }
+        if (!u) { siteError((globalThis.RootedI18n?.t('newtab.enterAWebsiteAddressSuchAsExample') ?? "Введите адрес сайта, например example.com или https://example.com.")); return; }
+        if (prefs.links.some((site) => site.u.replace(/\/$/, '') === u.replace(/\/$/, ''))) { siteError((globalThis.RootedI18n?.t('newtab.duplicate') ?? "Этот сайт уже есть в ваших ярлыках.")); return; }
+        if (prefs.links.length >= 10) { siteError((globalThis.RootedI18n?.t('newtab.youCanSaveUpTo10Shortcuts') ?? "Можно сохранить до 10 ярлыков. Удалите один из списка ниже.")); return; }
         prefs.links.unshift({ u, t: $('siteName').value.trim() || hostOf(u), f: '' });
         const saved = persist(); renderSites(); $('siteDialog').close();
-        toast(saved ? 'Сайт добавлен в быстрый доступ.' : 'Ярлык добавлен на эту сессию: сохранение недоступно.');
+        toast(saved ? (globalThis.RootedI18n?.t('newtab.siteAddedToShortcuts') ?? "Сайт добавлен в быстрый доступ.") : (globalThis.RootedI18n?.t('newtab.canTSaveChangesThisShortcutWill') ?? "Ярлык добавлен на эту сессию: сохранение недоступно."));
       });
       document.addEventListener('keydown', (event) => {
         if (event.isComposing || document.querySelector('dialog[open]')) return;
@@ -634,6 +635,10 @@
       // Ctrl+L и Ctrl+T не перехватываются: эти сочетания принадлежат самому браузеру.
       $('sitesPrev').onclick=()=>{sitePage--;renderSites();};$('sitesNext').onclick=()=>{sitePage++;renderSites();};
       addEventListener('resize',renderSites);
+      addEventListener('rooted-locale', () => {
+        numberFormat = new Intl.NumberFormat(RootedI18n.locale);
+        applyAppearance(); updateClock(); renderStats(lastStats); renderSites();
+      });
       applyAppearance(); updateClock(); loadData();
       let clockTimer;function refreshClock(){clearTimeout(clockTimer);updateClock();clockTimer=setTimeout(refreshClock,60000-Date.now()%60000+20);}
       refreshClock();addEventListener('focus',refreshClock);addEventListener('pageshow',refreshClock);

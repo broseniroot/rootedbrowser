@@ -178,6 +178,7 @@ await test('Manager groups sites, uses custom theme, has no add action, locks on
     try{const body=await fs.readFile(path.join(app,'ui',name));await route.fulfill({body,contentType:name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html'})}catch{await route.fulfill({status:404,body:''})}
   });
   await context.addInitScript(()=>{
+    window.__ROOTED_LOCALE__='ru-RU';
     window.calls=[];window.cefQuery=q=>{const d=JSON.parse(q.request);calls.push(d.cmd);let result={};
       if(d.cmd==='passwordSites')result={sites:[{site:'https://example.test',count:2},{site:'https://second.test',count:1}]};
       if(d.cmd==='passwordUnlockSite')result={session:'TEST_ONLY_grant',expiresIn:60,credentials:[{id:'fixture1',revision:'r1',username:'alice',url:d.site},{id:'fixture2',revision:'r2',username:'bob',url:d.site}]};
@@ -200,6 +201,7 @@ await test('Cancelled pending Windows check cannot reopen the manager or revoke 
   const context=await browser.newContext();
   await context.route('**/*',async route=>{const name=new URL(route.request().url()).pathname.slice(1)||'password-manager.html';try{await route.fulfill({body:await fs.readFile(path.join(app,'ui',name)),contentType:name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html'})}catch{await route.fulfill({status:404,body:''})}});
   await context.addInitScript(()=>{
+    window.__ROOTED_LOCALE__='ru-RU';
     window.calls=[];window.pending=[];
     window.cefQuery=q=>{const d=JSON.parse(q.request);calls.push(d.cmd);if(d.cmd==='passwordUnlockSite'){pending.push(q);return;}const result=d.cmd==='passwordSites'?{sites:[{site:'https://test',count:1}]}:{};queueMicrotask(()=>q.onSuccess?.(JSON.stringify(result)))};
   });

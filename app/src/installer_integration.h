@@ -23,6 +23,9 @@ struct RootedSetupHandoff {
   std::wstring import_from;        // browser id for the import wizard, or empty
   bool transfer_extension = false; // show transfer-extension instructions
 };
+// Inspect installer preferences without consuming them on a private, URL,
+// restore or interrupted first launch.
+RootedSetupHandoff RootedPeekSetupHandoff();
 RootedSetupHandoff RootedConsumeSetupHandoff();
 // Pending handoff for the UI, as JSON (empty object once consumed by the UI).
 std::string RootedSetupHandoffJson();

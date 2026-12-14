@@ -1,5 +1,6 @@
 (function (root) {
   "use strict";
+  const uiText = (key, fallback, params) => globalThis.RootedI18n?.t("ai." + key, params) ?? fallback;
   class Picker {
     constructor({
       model,
@@ -41,6 +42,27 @@
       this.search.oninput = () => this.refresh();
       this.temp = this.popup.querySelector(".picker-temp");
       this.temp.hidden = !onTemporary;
+      const labels = () => {
+        const node = selector => this.popup.querySelector(selector);
+        this.popup.setAttribute("aria-label", uiText("picker.label", "Выбор модели"));
+        node(".picker-heading small").textContent = uiText("picker.kicker", "ИИ-ПОМОЩНИК");
+        node(".picker-heading strong").textContent = uiText("picker.heading", "Выберите модель");
+        node(".picker-heading > span").textContent = uiText("picker.escape", "Esc · закрыть");
+        this.search.placeholder = uiText("picker.search", "Найти модель или провайдера…");
+        this.search.setAttribute("aria-label", uiText("picker.searchLabel", "Поиск модели"));
+        node("nav").setAttribute("aria-label", uiText("picker.providers", "Провайдеры"));
+        node(".picker-models").setAttribute("aria-label", uiText("picker.models", "Модели"));
+        this.temp.title = uiText("picker.tempHint", "Не сохранять в историю и не писать в память");
+        node(".picker-temp span").textContent = uiText("picker.temp", "Временный чат");
+        node(".manage-models").firstChild.data = uiText("picker.manage", "Подключения и модели") + " ";
+      };
+      if (root.RootedI18n) {
+        labels();
+        addEventListener("rooted-locale", () => {
+          labels();
+          if (this.isOpen(this.popup)) this.refresh();
+        });
+      }
       this.temp.onclick = () => { onTemporary?.(this.temp.getAttribute("aria-checked") !== "true"); this.syncTemp(); };
       this.popup.querySelector(".manage-models").onclick = () => {
         this.close();
@@ -287,10 +309,10 @@
         auto.setAttribute("aria-pressed", String(on));
         const t = document.createElement("span");
         t.className = "picker-model-name";
-        t.textContent = "Авто";
+        t.textContent = uiText("picker.auto", "Авто");
         const hint = document.createElement("small");
-        hint.textContent = "С фото — модель с Vision" + (on ? " · ✓" : "");
-        auto.title = "Выбранная модель остаётся основной; для сообщений с изображениями ROOTED возьмёт подключённую модель с Vision";
+        hint.textContent = uiText("picker.autoHint", "С фото — модель с Vision") + (on ? " · ✓" : "");
+        auto.title = uiText("picker.autoInfo", "Выбранная модель остаётся основной; для сообщений с изображениями ROOTED возьмёт подключённую модель с Vision");
         auto.append(t, hint);
         auto.onclick = () => { this.onAuto(!on); this.refresh(); };
         list.append(auto);
@@ -328,7 +350,7 @@
       this.position();
       if (!count) {
         const empty = document.createElement("p");
-        empty.textContent = "Моделей нет. Откройте Manage models.";
+        empty.textContent = uiText("picker.empty", "Моделей нет. Откройте Manage models.");
         list.append(empty);
       }
     }
@@ -349,8 +371,8 @@
     };
     if (this.onAuto && !q) {
       const on = !!this.getAuto?.();
-      const auto = row("picker-model picker-auto", "Авто", "С фото — модель с Vision", on);
-      auto.title = "Выбранная модель остаётся основной; для сообщений с изображениями ROOTED возьмёт подключённую модель с Vision";
+      const auto = row("picker-model picker-auto", uiText("picker.auto", "Авто"), uiText("picker.autoHint", "С фото — модель с Vision"), on);
+      auto.title = uiText("picker.autoInfo", "Выбранная модель остаётся основной; для сообщений с изображениями ROOTED возьмёт подключённую модель с Vision");
       auto.onclick = () => { this.onAuto(!on); this.refresh(); };
       list.append(auto);
     }
@@ -381,7 +403,7 @@
     }
     if (!providers.length || (q && !count)) {
       const empty = document.createElement("p");
-      empty.textContent = "Моделей нет. Откройте «Подключения и модели».";
+      empty.textContent = uiText("picker.empty", "Моделей нет. Откройте «Подключения и модели».");
       list.append(empty);
     }
     this.position();

@@ -39,7 +39,10 @@ def main():
                     assert x.testzip() is None and y.testzip() is None
                     assert x.namelist()==y.namelist()
                     for member in x.namelist():assert x.read(member)==y.read(member),(name,member)
-            else:assert a.read_bytes()==b.read_bytes(),name
+                    for item in x.infolist():
+                        assert item.date_time==(2026,1,1,0,0,0),(name,item.filename,item.date_time)
+                        assert item.external_attr >> 16 == 0o100644,(name,item.filename,item.external_attr)
+            assert a.read_bytes()==b.read_bytes(),name
         extra=['preview.html']+[p.relative_to(fresh).as_posix() for p in (fresh/'src').glob('*.h')]
         for name in extra:assert (fresh/name).read_bytes()==(ROOT/name).read_bytes(),name
     scheme=(ROOT/'src/scheme.cc').read_text()

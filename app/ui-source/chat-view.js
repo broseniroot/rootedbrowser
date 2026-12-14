@@ -1,6 +1,54 @@
 /* Persistent DOM, safe rich text and a display buffer independent of provider transport. */
 (function (root) {
   "use strict";
+  // Only controls created here are bound. Neither the text nor attributes
+  // of a provider reply are ever interpreted as translation instructions.
+  const messageFallback = {
+    copy: "Копировать",
+    copyReply: "Копировать ответ",
+    copied: "Скопировано",
+    failed: "Не удалось",
+    manual: "Выделите код вручную",
+    csv: "Скачать CSV",
+    save: "Сохранить",
+    saved: "Сохранено",
+    saving: "Скачиваю…",
+    notSaved: "Не сохранено",
+    expired: "Медиа больше 2 МБ не хранится в истории.",
+    image: "Изображение",
+    attached: "Прикреплённое изображение",
+    screenshot: "Результат: снимок страницы",
+    video: "Видео",
+    audio: "Аудио",
+    openTab: "Открыть во вкладке",
+    zoom: "Открыть в полном размере",
+    showFile: "Показать в папке",
+    sources: "Источники",
+    suggestions: "Подсказки следующего вопроса",
+    showTranscript: "Показать текст",
+    hideTranscript: "Скрыть текст",
+    play: "Слушать голосовое",
+    pause: "Пауза",
+    user: "Вы",
+    paused: "Задача приостановлена",
+  };
+  const messageText = key => root.RootedI18n?.t("ai.message." + key) ?? messageFallback[key];
+  const labels = new WeakMap();
+  function bindLabel(node, key, attribute = "") {
+    let slots = labels.get(node);
+    if (!slots) {
+      slots = Object.create(null);
+      labels.set(node, slots);
+      node.dataset.aiLabel = "";
+    }
+    if (slots[attribute] === key) return;
+    slots[attribute] = key;
+    writeLabel(node, key, attribute);
+  }
+  function writeLabel(node, key, attribute) {
+    if (attribute) node.setAttribute(attribute, messageText(key));
+    else node.textContent = messageText(key);
+  }
 // Tool group titles: browser actions vs MCP services vs background tasks.
 const MCP_TITLES = { telegram: "Telegram", gmail: "Gmail", mailru: "Mail.ru", discord: "Discord", steam: "Steam", github: "GitHub", zcode: "Z Code" };
 function toolKind(name) {
@@ -77,7 +125,7 @@ function toolKindTitle(kind) {
       if (!href.startsWith("data:")) {
         const R = root.RootedUI;
         if (!R?.query) throw Error("Сохранение доступно в браузере ROOTED");
-        button.disabled = true; button.textContent = "Скачиваю…";
+        button.disabled = true; bindLabel(button,"saving");
         let target = href;
         for (let hop = 0; hop < 4; hop++) {
           const r = JSON.parse(await R.query({ cmd: "aiMediaFetch", url: target }, 30000) || "{}");
@@ -89,13 +137,13 @@ function toolKindTitle(kind) {
       const a = document.createElement("a");
       a.href = href; a.download = mediaFileName(item, href); a.rel = "noopener";
       document.body.append(a); a.click(); a.remove();
-      button.textContent = "Сохранено";
+      bindLabel(button,"saved");
     } catch (e) {
-      button.textContent = "Не сохранено";
+      bindLabel(button,"notSaved");
       button.title = e?.message || String(e);
     } finally {
       button.disabled = false;
-      setTimeout(() => { button.textContent = "Сохранить"; }, 2400);
+      setTimeout(() => { bindLabel(button,"save"); }, 2400);
     }
   }
   function mediaFigure(item, inline) {
@@ -107,7 +155,7 @@ function toolKindTitle(kind) {
     if (!src) {
       const p = document.createElement("p");
       p.className = "chat-media-expired";
-      p.textContent = "Медиа больше 2 МБ не хранится в истории.";
+      bindLabel(p,"expired");
       fig.append(p);
     } else if (kind === "video" || kind === "audio") {
       const player = document.createElement(kind);
@@ -120,8 +168,8 @@ function toolKindTitle(kind) {
     } else {
       const img = document.createElement("img");
       img.referrerPolicy = "no-referrer"; img.loading = "lazy"; img.decoding = "async";
-      img.alt = caption || (kind === "gif" ? "GIF" : "Изображение");
-      img.dataset.zoomable = "1"; img.tabIndex = 0; img.title = "Открыть в полном размере";
+      if (caption || kind === "gif") img.alt = caption || "GIF"; else bindLabel(img,"image","alt");
+      img.dataset.zoomable = "1"; img.tabIndex = 0; bindLabel(img,"zoom","title");
       img.src = src;
       img.addEventListener("error", () => { fig.classList.add("is-broken"); }, { once: true });
       fig.append(img);
@@ -130,18 +178,18 @@ function toolKindTitle(kind) {
     bar.className = "chat-media-bar";
     const text = document.createElement("span");
     text.className = "chat-media-caption";
-    text.textContent = caption || ({ image: "Изображение", gif: "GIF", video: "Видео", audio: "Аудио" })[kind];
+    if (caption || kind === "gif") text.textContent = caption || "GIF"; else bindLabel(text,kind);
     bar.append(text);
     const source = mediaURL(item.source || "");
     if (source && source.startsWith("https:")) {
       const open = document.createElement("a");
       open.className = "chat-media-action"; open.href = source; open.target = "_blank"; open.rel = "noopener noreferrer";
-      open.textContent = "Открыть во вкладке";
+      bindLabel(open,"openTab");
       bar.append(open);
     }
     if (src) {
       const save = document.createElement("button");
-      save.type = "button"; save.className = "chat-media-action"; save.textContent = "Сохранить";
+      save.type = "button"; save.className = "chat-media-action"; bindLabel(save,"save");
       save.addEventListener("click", (e) => { e.preventDefault(); downloadMedia(item, src, save); });
       bar.append(save);
     }
@@ -208,9 +256,9 @@ function toolKindTitle(kind) {
   function tableRows(table){return [...table.rows].map(r=>[...r.cells].map(c=>c.textContent.replace(/\s+/g," ").trim()));}
   function tableTools(table){
     const bar=document.createElement("div");bar.className="table-tools";
-    const copy=document.createElement("button");copy.type="button";copy.className="table-tool";copy.textContent="Копировать";
-    copy.onclick=async()=>{try{await navigator.clipboard.writeText(tableRows(table).map(r=>r.join("\t")).join("\n"));copy.textContent="Скопировано";}catch{copy.textContent="Не удалось";}clearTimeout(copy._t);copy._t=setTimeout(()=>{copy.textContent="Копировать";},1600);};
-    const csv=document.createElement("button");csv.type="button";csv.className="table-tool";csv.textContent="Скачать CSV";
+    const copy=document.createElement("button");copy.type="button";copy.className="table-tool";bindLabel(copy,"copy");
+    copy.onclick=async()=>{try{await navigator.clipboard.writeText(tableRows(table).map(r=>r.join("\t")).join("\n"));bindLabel(copy,"copied");}catch{bindLabel(copy,"failed");}clearTimeout(copy._t);copy._t=setTimeout(()=>{bindLabel(copy,"copy");},1600);};
+    const csv=document.createElement("button");csv.type="button";csv.className="table-tool";bindLabel(csv,"csv");
     csv.onclick=()=>{const q=v=>/[",;\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;const text="\ufeff"+tableRows(table).map(r=>r.map(q).join(";")).join("\r\n");
       const url=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="rooted-table.csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);};
     bar.append(copy,csv);return bar;
@@ -237,7 +285,7 @@ function toolKindTitle(kind) {
       const state=["done","working","error"].includes(v.status)?v.status:"working";card.dataset.state=state;
       const row=el("div","rich-file");row.append(el("span","rich-file-icon",(cardText(v.name,80).split(".").pop()||"файл").slice(0,4).toUpperCase()));
       const copy=el("div","rich-file-copy");copy.append(el("strong","",cardText(v.name||"Файл",120)),el("span","rich-file-state",(state==="working"?"Создаю файл…":CARD_STATES[state])+(v.note?" · "+cardText(v.note,140):"")));row.append(copy);
-      if(state==="done"){const open=el("button","rich-action","Показать в папке");open.type="button";open.onclick=()=>open.dispatchEvent(new CustomEvent("rooted-card-action",{bubbles:true,detail:{action:"openChatFolder",name:cardText(v.name,200)}}));row.append(open);}
+      if(state==="done"){const open=el("button","rich-action");bindLabel(open,"showFile");open.type="button";open.onclick=()=>open.dispatchEvent(new CustomEvent("rooted-card-action",{bubbles:true,detail:{action:"openChatFolder",name:cardText(v.name,200)}}));row.append(open);}
       card.append(row);return card;
     }
     if(v.type==="progress"&&Array.isArray(v.steps)){
@@ -269,8 +317,8 @@ function toolKindTitle(kind) {
       const wrap=document.createElement("div");wrap.className="code-block";pre.replaceWith(wrap);
       const bar=document.createElement("div");bar.className="code-bar";
       const name=document.createElement("span");name.textContent=(/^language-([a-z0-9_+-]+)$/.exec(pre.querySelector("code")?.className||"")||[])[1]||"Code";
-      const copy=document.createElement("button");copy.type="button";copy.textContent="Копировать";
-      copy.onclick=async()=>{try{await navigator.clipboard.writeText(pre.textContent);copy.textContent="Скопировано";}catch{copy.textContent="Выделите код вручную";}};
+      const copy=document.createElement("button");copy.type="button";bindLabel(copy,"copy");
+      copy.onclick=async()=>{try{await navigator.clipboard.writeText(pre.textContent);bindLabel(copy,"copied");}catch{bindLabel(copy,"manual");}};
       bar.append(name,copy);wrap.append(bar,pre);
     }
   }
@@ -504,7 +552,7 @@ function toolKindTitle(kind) {
     let text=typeof d==='string'?d:d.text||d.content||d.answer||(m.name==='closeTab'?'':d.note);
     if(typeof text==='string'&&text&&!m.error&&m.name!=='askUser')line(cut(text,900),'result-text');
     if(!m.error&&!text&&!dl.childNodes.length&&m.name!=='plan'&&m.name!=='closeTab')line('Технические данные доступны ниже.','result-text');
-    if(m.image&&/^image\/(png|jpeg|webp)$/.test(m.mime||'')){const img=document.createElement('img');img.className='shot';img.alt='Результат: снимок страницы';img.src='data:'+m.mime+';base64,'+m.image;img.tabIndex=0;img.title='Открыть в полном размере';box.append(img);}
+    if(m.image&&/^image\/(png|jpeg|webp)$/.test(m.mime||'')){const img=document.createElement('img');img.className='shot';bindLabel(img,"screenshot","alt");img.src='data:'+m.mime+';base64,'+m.image;img.tabIndex=0;bindLabel(img,"zoom","title");box.append(img);}
     return box;
   }
   function toolDiagnostics(m){
@@ -628,7 +676,7 @@ function toolKindTitle(kind) {
   }
   function sourcesBox(list){
     const box=document.createElement("div");box.className="message-sources";
-    const head=document.createElement("span");head.className="sources-head";head.textContent="Источники";box.append(head);
+    const head=document.createElement("span");head.className="sources-head";bindLabel(head,"sources");box.append(head);
     for(const x of list){
       const a=document.createElement("a");a.className="source-chip";a.href=x.url;a.target="_blank";a.rel="noopener noreferrer";a.title=x.title?x.title+"\n"+x.url:x.url;
       const fav=document.createElement("span");fav.className="source-fav";fav.textContent=x.host[0].toUpperCase();fav.setAttribute("aria-hidden","true");
@@ -662,14 +710,14 @@ function toolKindTitle(kind) {
     if(box&&box._src===v.dataUrl)return;
     box?.remove();box=document.createElement("div");box.className="voice-message";box._src=v.dataUrl;
     const audio=document.createElement("audio");audio.preload="metadata";audio.src=v.dataUrl;
-    const play=document.createElement("button");play.type="button";play.className="voice-play";play.setAttribute("aria-label","Слушать голосовое");
+    const play=document.createElement("button");play.type="button";play.className="voice-play";bindLabel(play,"play","aria-label");
     const wave=document.createElement("div");wave.className="voice-peaks";wave.setAttribute("aria-hidden","true");
     const peaks=Array.isArray(v.peaks)&&v.peaks.length?v.peaks.slice(0,48):Array.from({length:32},()=>0.3);
     for(const p of peaks){const i=document.createElement("i");i.style.height=Math.round(14+Math.max(0,Math.min(1,Number(p)||0))*86)+"%";wave.append(i);}
     const time=document.createElement("span");time.className="voice-duration";time.textContent=fmtClock(v.duration);
-    const toggle=document.createElement("button");toggle.type="button";toggle.className="voice-text-toggle";toggle.textContent="Показать текст";toggle.setAttribute("aria-expanded","false");
-    toggle.onclick=()=>{const open=!node.classList.contains("voice-open");node.classList.toggle("voice-open",open);toggle.textContent=open?"Скрыть текст":"Показать текст";toggle.setAttribute("aria-expanded",String(open));};
-    const sync=()=>{const on=!audio.paused;play.dataset.playing=String(on);play.setAttribute("aria-label",on?"Пауза":"Слушать голосовое");const r=audio.duration?audio.currentTime/audio.duration:0;
+    const toggle=document.createElement("button");toggle.type="button";toggle.className="voice-text-toggle";bindLabel(toggle,"showTranscript");toggle.setAttribute("aria-expanded","false");
+    toggle.onclick=()=>{const open=!node.classList.contains("voice-open");node.classList.toggle("voice-open",open);bindLabel(toggle,open?"hideTranscript":"showTranscript");toggle.setAttribute("aria-expanded",String(open));};
+    const sync=()=>{const on=!audio.paused;play.dataset.playing=String(on);bindLabel(play,on?"pause":"play","aria-label");const r=audio.duration?audio.currentTime/audio.duration:0;
       [...wave.children].forEach((x,i)=>x.classList.toggle("played",i/wave.children.length<r));time.textContent=fmtClock(on||audio.currentTime?audio.currentTime:v.duration);};
     play.onclick=()=>{if(audio.paused)audio.play().catch(()=>{});else audio.pause();};
     for(const e of ["play","pause","timeupdate","ended"])audio.addEventListener(e,sync);
@@ -687,7 +735,11 @@ function toolKindTitle(kind) {
       // r8955: "jump to latest" pill, shown only when the reader scrolled away.
       this.jump=document.createElement("div");this.jump.className="chat-jump";
       const jumpButton=document.createElement("button");jumpButton.type="button";jumpButton.className="chat-jump-button";
-      jumpButton.title="К последнему сообщению";jumpButton.setAttribute("aria-label",jumpButton.title);jumpButton.tabIndex=-1;
+      this.labelJump = () => {
+        jumpButton.title = root.RootedI18n?.t("ai.history.jump") ?? "К последнему сообщению";
+        jumpButton.setAttribute("aria-label", jumpButton.title);
+      };
+      this.labelJump();jumpButton.tabIndex=-1;
       jumpButton.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
       jumpButton.onclick=()=>{this.pinned=true;this.el.scrollTo({top:this.el.scrollHeight,behavior:motionOff()?"auto":"smooth"});this.syncJump();};
       this.jump.append(jumpButton);this.el.append(this.jump);
@@ -696,6 +748,16 @@ function toolKindTitle(kind) {
       // Growth of any message (streamed text, an expanding step) keeps a pinned
       // reader at the bottom in the same frame instead of after the next chunk.
       this.resize=root.ResizeObserver?new ResizeObserver(()=>{this.follow();this.syncJump();}):null;
+    }
+    refreshLabels() {
+      this.labelJump();
+      // Only on a language change; no observer, first-paint or frame scan.
+      for (const node of this.el.querySelectorAll("[data-ai-label]")) {
+        const slots = labels.get(node);
+        if (slots) for (const attr in slots) writeLabel(node, slots[attr], attr);
+      }
+      for (const header of this.el.querySelectorAll(".message.user > header, .message.error > header"))
+        header.textContent = messageText(header.parentNode.classList.contains("user") ? "user" : "paused");
     }
     syncJump(){
       const away=!this.pinned&&this.el.scrollHeight-this.el.scrollTop-this.el.clientHeight>160;
@@ -716,9 +778,10 @@ function toolKindTitle(kind) {
       if(!final){bar?.remove();return;}
       if(!bar){
         bar=document.createElement("div");bar.className="message-actions";
-        const copy=document.createElement("button");copy.type="button";copy.className="message-action";copy.title="Копировать ответ";copy.setAttribute("aria-label","Копировать ответ");
-        copy.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>Копировать</span>';
-        copy.onclick=async()=>{const label=copy.querySelector("span");try{await navigator.clipboard.writeText(node.target||"");label.textContent="Скопировано";copy.classList.add("done");}catch{label.textContent="Не удалось";}clearTimeout(copy._reset);copy._reset=setTimeout(()=>{label.textContent="Копировать";copy.classList.remove("done");},1600);};
+        const copy=document.createElement("button");copy.type="button";copy.className="message-action";bindLabel(copy,"copyReply","title");bindLabel(copy,"copyReply","aria-label");
+        copy.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span></span>';
+        bindLabel(copy.querySelector("span"),"copy");
+        copy.onclick=async()=>{const text=copy.querySelector("span");try{await navigator.clipboard.writeText(node.target||"");bindLabel(text,"copied");copy.classList.add("done");}catch{bindLabel(text,"failed");}clearTimeout(copy._reset);copy._reset=setTimeout(()=>{bindLabel(text,"copy");copy.classList.remove("done");},1600);};
         bar.append(copy);node.append(bar);
       }
     }
@@ -876,9 +939,9 @@ function toolKindTitle(kind) {
           m.role === "event"
             ? ({summary:"Context",model_changed:"Model",model_selected:"Model",waiting:"Needs input",clarified:"Resumed"}[m.event]||"Agent")
             : m.role === "user"
-            ? "Вы"
+            ? messageText("user")
             : m.role === "error"
-              ? "Задача приостановлена"
+              ? messageText("paused")
               : (m.modelLabel || m.model || "ROOTED AI"); // §12: live status lives only in the composer pill
         // §12 (s12): while a reply streams, the composer pill is the only status;
         // the model line appears once there is actual reply text.
@@ -905,7 +968,7 @@ function toolKindTitle(kind) {
         }
         if(m.images?.length && node.images!==m.images){
           node.querySelector(".message-images")?.remove();const box=document.createElement("div");box.className="message-images";
-          for(const x of m.images){if(!root.RootedAIRuntime.validImage(x))continue;const img=document.createElement("img");img.src=x.dataUrl;img.alt=x.name||"Прикреплённое изображение";img.loading="lazy";img.tabIndex=0;img.title="Открыть в полном размере";box.append(img);}node.append(box);node.images=m.images;
+          for(const x of m.images){if(!root.RootedAIRuntime.validImage(x))continue;const img=document.createElement("img");img.src=x.dataUrl;if(x.name)img.alt=x.name;else bindLabel(img,"attached","alt");img.loading="lazy";img.tabIndex=0;bindLabel(img,"zoom","title");box.append(img);}node.append(box);node.images=m.images;
         }
         // F2: media the model attached with attachMedia (bytes, never hot links).
         const mediaSig=shownMedia?.length?shownMedia.map(x=>(x?.kind||"")+":"+(x?.dataUrl?.length||0)+":"+(x?.source||"")).join("|"):"";
@@ -1072,7 +1135,7 @@ function toolKindTitle(kind) {
       if(this.followSig===sig)return;
       this.followSig=sig;this.followBox?.remove();this.followBox=null;
       if(!node)return;
-      const box=document.createElement("div");box.className="followups";box.setAttribute("role","group");box.setAttribute("aria-label","Подсказки следующего вопроса");
+      const box=document.createElement("div");box.className="followups";box.setAttribute("role","group");bindLabel(box,"suggestions","aria-label");
       items.forEach((q,i)=>{const b=document.createElement("button");b.type="button";b.className="followup";b.textContent=q;b.dataset.index=String(i);
         b.onclick=()=>this.onFollowup?.(q);
         b.onkeydown=e=>{const all=[...box.querySelectorAll(".followup")];const k=all.indexOf(b);

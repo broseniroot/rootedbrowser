@@ -35,7 +35,7 @@ const server=http.createServer(async(req,res)=>{
   if(ext==='.html'&&!concept){
    body=String(body).replaceAll('rooted://app/','/');
    const scope=({'picker.html':'ai','data.html':'history','downloads-popup.html':'downloadsPopup','shields-popup.html':'shieldsPopup'})[name]||name.replace('.html','');
-   body=body.replace('<html',`<html data-rooted-scope="${scope}"`).replace('<head>',`<head><script>${bootstrap}</script><style id="rooted-boot">html{background:#241a33}</style><script id="rooted-design-boot" type="application/json">${JSON.stringify(design)}</script>`);
+   body=body.replace('<html',`<html data-locale="ru-RU" data-rooted-scope="${scope}"`).replace('<head>',`<head><script>${bootstrap}</script><style id="rooted-boot">html{background:#241a33}</style><script id="rooted-design-boot" type="application/json">${JSON.stringify(design)}</script>`);
    body=body.replace(/(<\/head>\s*<body[^>]*>)/,'$1<script>window.earlyTheme={bg:getComputedStyle(document.documentElement).backgroundColor,hidden:document.documentElement.style.visibility}</script>');
   }
   res.end(body);

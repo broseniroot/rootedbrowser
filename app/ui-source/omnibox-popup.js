@@ -1,7 +1,15 @@
 (() => {
   'use strict';
   const R=window.RootedUI,card=document.getElementById('suggestion-card'),list=document.getElementById('suggestions'),status=document.getElementById('suggestion-status');
-  const kinds={search:['search','Поиск'],url:['globe','Адрес'],history:['history','История'],bookmark:['bookmark','Закладка'],tab:['window','Вкладка'],suggestion:['search','Поиск'],ai:['','ИИ']};
+  const getKinds=()=>({search:['search',(globalThis.RootedI18n?.t('omnibox.search') ?? "Поиск")],url:['globe',(globalThis.RootedI18n?.t('omnibox.address') ?? "Адрес")],history:['history',(globalThis.RootedI18n?.t('omnibox.history') ?? "История")],bookmark:['bookmark',(globalThis.RootedI18n?.t('omnibox.bookmark') ?? "Закладка")],tab:['window',(globalThis.RootedI18n?.t('omnibox.tab') ?? "Вкладка")],suggestion:['search',(globalThis.RootedI18n?.t('omnibox.search') ?? "Поиск")],ai:['',globalThis.RootedI18n?.t("omnibox.ai") ?? "ИИ"]});
+  let kinds = getKinds();
+  addEventListener("rooted-locale", () => {
+    kinds = getKinds();
+    for (const row of list.children) {
+      const label = row.querySelector(".suggestion-kind");
+      if (label) label.textContent = (kinds[row.dataset.kind] || kinds.history)[1];
+    }
+  });
   let model=null,signature='',frame=0,pressed=-1,folded=true,openTimer=0,statusText='';
   let lastFrame=null,localChoice=false;
   // Older models lack a cursor stamp. Bound their outstanding echoes by row count.
@@ -102,7 +110,7 @@
       card.classList.remove('opening');void card.offsetWidth;card.classList.add('opening');
       clearTimeout(openTimer);openTimer=setTimeout(()=>card.classList.remove('opening'),700);
     }
-    const nextStatus=data.status==='loading'?'Поисковые подсказки…':data.status==='unavailable'?'Поисковик не ответил · локальные результаты':data.status==='unsupported'?'Для этого поисковика — локальные подсказки':data.online?'История, закладки и поиск':'Локально · сетевые подсказки выключены';
+    const nextStatus=data.status==='loading'?(globalThis.RootedI18n?.t('omnibox.loadingSearchSuggestions') ?? "Поисковые подсказки…"):data.status==='unavailable'?(globalThis.RootedI18n?.t('omnibox.searchEngineUnavailableLocalResults') ?? "Поисковик не ответил · локальные результаты"):data.status==='unsupported'?(globalThis.RootedI18n?.t('omnibox.localSuggestionsForThisSearchEngine') ?? "Для этого поисковика — локальные подсказки"):data.online?(globalThis.RootedI18n?.t('omnibox.historyBookmarksAndSearch') ?? "История, закладки и поиск"):(globalThis.RootedI18n?.t('omnibox.localResultsOnlineSuggestionsOff') ?? "Локально · сетевые подсказки выключены");
     const statusChanged=nextStatus!==statusText;statusText=nextStatus;if(statusChanged)status.textContent=nextStatus;
     if(reopening)schedulePaintedMeasure();else if(rowsChanged||statusChanged)scheduleMeasure();
   }

@@ -1,4 +1,5 @@
 #include "scheme.h"
+#include "ui_profile.h"
 
 #include <cstdio>
 #include <fstream>
@@ -77,7 +78,7 @@ bool InjectThemeBoot(std::string* body, const std::string& scope) {
   const size_t tag_end = body->find('>', html);
   if (tag_end == std::string::npos) return false;
   std::string tag = body->substr(html, tag_end - html + 1);
-  for (const char* attr : {"data-theme", "data-accent", "data-rooted-scope"}) {
+  for (const char* attr : {"data-theme", "data-accent", "data-rooted-scope", "data-locale"}) {
     for (size_t at = tag.find(attr); at != std::string::npos; at = tag.find(attr)) {
       const size_t open = tag.find('"', at);
       const size_t close =
@@ -90,7 +91,8 @@ bool InjectThemeBoot(std::string* body, const std::string& scope) {
   if (insert_at == std::string::npos) return false;
   // The scope label lets the first (pre-<body>) apply pick the page layer
   // that BootScopeFor chose; detectScope() takes over once <body> exists.
-  tag.insert(insert_at, " " + RootedThemeBootAttributes() +
+  tag.insert(insert_at, std::string(" data-locale=\"") + RootedUi().locale() +
+                            "\" " + RootedThemeBootAttributes() +
                             (BootScopeSafe(scope) ? " data-rooted-scope=\"" + scope + "\"" : std::string()));
   body->replace(html, tag_end - html + 1, tag);
   // Render-blocking until the document is parsed: Chromium keeps showing the
@@ -286,7 +288,7 @@ CefRefPtr<CefResourceHandler> UiSchemeFactory::Create(
     else if(host=="passwords")path="/password-manager.html";
     else path="/"+host+".html";
   }
-  static const std::set<std::string> files={"/omnibox-core.js","/omnibox-worker.js","/omnibox.js","/omnibox-popup.html","/omnibox-popup.js","/omnibox.css","/downloads.js","/rooted-transfer-extension.zip","/password-manager.html","/password-manager.css","/password-manager.js","/password-fill.js","/index.html","/app.css","/app.js","/newtab.html","/data.html","/history.html","/bookmarks.html","/settings.html","/downloads.html","/menu.html","/session.html","/confirm.html","/error.html","/logo-round.png","/logo-strip.png","/current-logo.ico","/common.js","/ai.html","/ai.css","/ai.js","/ai-compose.js","/ai-views.js","/api-contract.generated.js","/rooted-api.catalog.json","/ai-core.js","/ai-runtime.js","/agent-runtime.js","/downloads-popup.html","/providers.html","/providers.js","/providers.css","/ai-state.js","/greeting.js","/markdown-it.min.js","/model-catalog.js","/model-picker.js","/chat-view.js","/markdown-worker.js","/drilldown.js","/lightbox.js","/shields.html","/shields-popup.html","/design.html","/design-page.js","/automation.html","/modules.html","/import.html","/hotkeys.html","/automation-openapi.json","/rooted-automation-api.md","/rooted-module-api.md","/rooted-module-manifest.schema.json","/phase6-docs.zip","/rooted-design-api.md","/rooted-design-docs.zip","/rooted-design-theme.schema.json","/bg-topo.svg","/bg-dunes.svg","/bg-bloom.svg","/bg-nebula.webm","/bg-ember.webm","/bg-aurora.webm","/inter-rooted.woff2"};
+  static const std::set<std::string> files={"/omnibox-core.js","/omnibox-worker.js","/omnibox.js","/omnibox-popup.html","/omnibox-popup.js","/omnibox.css","/downloads.js","/rooted-transfer-extension.zip","/password-manager.html","/password-manager.css","/password-manager.js","/password-fill.js","/index.html","/app.css","/app.js","/newtab.html","/welcome.html","/data.html","/history.html","/bookmarks.html","/settings.html","/downloads.html","/menu.html","/session.html","/confirm.html","/error.html","/logo-round.png","/logo-strip.png","/current-logo.ico","/common.js","/ai.html","/ai.css","/ai.js","/ai-compose.js","/ai-views.js","/api-contract.generated.js","/rooted-api.catalog.json","/ai-core.js","/ai-runtime.js","/agent-runtime.js","/downloads-popup.html","/providers.html","/providers.js","/providers.css","/ai-state.js","/greeting.js","/markdown-it.min.js","/model-catalog.js","/model-picker.js","/chat-view.js","/markdown-worker.js","/drilldown.js","/lightbox.js","/shields.html","/shields-popup.html","/design.html","/design-page.js","/automation.html","/modules.html","/import.html","/hotkeys.html","/automation-openapi.json","/rooted-automation-api.md","/rooted-module-api.md","/rooted-module-manifest.schema.json","/phase6-docs.zip","/rooted-design-api.md","/rooted-design-docs.zip","/rooted-design-theme.schema.json","/bg-topo.svg","/bg-dunes.svg","/bg-bloom.svg","/bg-nebula.webm","/bg-ember.webm","/bg-aurora.webm","/inter-rooted.woff2"};
   if(!files.count(path))return nullptr;
 
   // Only this fixed route may read the internally generated icon. No request

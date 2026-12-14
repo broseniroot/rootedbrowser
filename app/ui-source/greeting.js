@@ -6,12 +6,12 @@
     const h = date.getHours();
     const text =
       h >= 5 && h < 12
-        ? "Доброе утро"
+        ? (root.RootedI18n?.t('common.goodMorning') ?? "Доброе утро")
         : h >= 12 && h < 18
-          ? "Добрый день"
+          ? (root.RootedI18n?.t('common.goodAfternoon') ?? "Добрый день")
           : h >= 18 && h < 23
-            ? "Добрый вечер"
-            : "Доброй ночи";
+            ? (root.RootedI18n?.t('common.goodEvening') ?? "Добрый вечер")
+            : (root.RootedI18n?.t('common.goodNight') ?? "Доброй ночи");
     return text + (name ? ", " + String(name).slice(0, 80) : "");
   }
   root.rootedGreeting = greeting;

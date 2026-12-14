@@ -1,4 +1,86 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Загрузки</title><link rel="stylesheet" href="app.css"><script src="common.js"></script><style>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><link rel="expect" href="#rooted-translated" blocking="render"><script>// The build passes only this document's catalog. No network or late translation scan.
+((messages) => {
+  "use strict";
+  const root = document.documentElement;
+  const storageKey = "rooted.locale.v1";
+  const native = typeof window.cefQuery === "function" && !window.__ROOTED_PREVIEW_RPC__;
+  const supported = value => value === "en-US" || value === "ru-RU";
+  function initial() {
+    if (supported(root.dataset.locale)) return root.dataset.locale;
+    if (supported(window.__ROOTED_LOCALE__)) return window.__ROOTED_LOCALE__;
+    if (!native) {
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (supported(saved)) return saved;
+      } catch (_) {}
+    }
+    return "en-US";
+  }
+  let locale = initial(), plural;
+  root.lang = root.dataset.locale = locale;
+  const bindings = [];
+  const token = /\{([A-Za-z][\w]*)\}/g;
+  function t(key, params = {}) {
+    const entry = messages[locale][key];
+    if (entry === undefined) return '[' + key + ']';
+    const value = typeof entry === "string" ? entry : entry[(plural ??= new Intl.PluralRules(locale)).select(params.count)] ?? entry.other;
+    return value.replace(token, (placeholder, name) =>
+      Object.hasOwn(params, name) ? String(params[name]) : placeholder);
+  }
+  function refresh() {
+    for (const binding of bindings) {
+      const {node, attr, key} = binding;
+      if (!node.isConnected) continue;
+      const current = attr ? node.getAttribute(attr) : node.data;
+      // A component that replaced a static label now owns it. Never translate
+      // user input, page titles, third-party text or other mutable content.
+      if (current !== binding.last) continue;
+      const next = binding.before + t(key) + binding.after;
+      if (current === next) continue;
+      if (attr) node.setAttribute(attr, next);
+      else node.data = next;
+      binding.last = next;
+    }
+  }
+  function mount() {
+    // Called once, by the parser, before the page's interactive scripts.
+    for (const el of document.querySelectorAll("[data-rl]")) {
+      for (const slot of el.dataset.rl.split(" ")) {
+        const [part,key] = slot.split(":");
+        const attr = part.startsWith("@") ? part.slice(1) : "";
+        const node = attr ? el : el.childNodes[Number(part)];
+        if (!node || (!attr && node.nodeType !== Node.TEXT_NODE)) continue;
+        const last = attr ? node.getAttribute(attr) : node.data;
+        const value = last?.trim();
+        if (!value || (value !== messages["ru-RU"][key] && value !== messages["en-US"][key])) continue;
+        if (el.tagName === "OPTION" && !el.hasAttribute("value")) el.setAttribute("value", el.value);
+        bindings.push({attr,node,key,last,before:last.slice(0,last.indexOf(value)),after:last.slice(last.indexOf(value)+value.length)});
+      }
+    }
+    refresh();
+  }
+  function setLocale(next) {
+    if (!supported(next)) throw new RangeError("Unsupported locale");
+    if (!native) {
+      try {localStorage.setItem(storageKey,next);} catch (_) {}
+    }
+    if (next === locale) return;
+    locale = next;
+    plural = null;
+    root.lang = root.dataset.locale = locale;
+    refresh();
+    dispatchEvent(new CustomEvent("rooted-locale",{detail:{locale}}));
+  }
+  window.RootedI18n = Object.freeze({get locale(){return locale;},t,setLocale,mount,
+    sourceMatches(key,value){return Object.hasOwn(messages["ru-RU"],key) && messages["ru-RU"][key] === value;}});
+  addEventListener("rooted-native",({detail})=>{
+    if (detail?.type === "settingsChanged" && supported(detail.locale)) setLocale(detail.locale);
+  });
+  if (!native) addEventListener("storage", e=>{
+    if (e.key === storageKey && supported(e.newValue)) setLocale(e.newValue);
+  });
+})({"en-US":{"common.anyDay":"Any day","common.anyDayButton":"Any day","common.backToTop":"Back to top","common.bookmarks":"Bookmarks","common.cancel":"Cancel","common.cancelLabel":"Cancel","common.couldnTCompleteTheAction":"Couldn’t complete the action.","common.couldnTConnectToTheBrowser":"Couldn’t connect to the browser.","common.date":"Date","common.delete":"Delete","common.goodAfternoon":"Good afternoon","common.goodEvening":"Good evening","common.goodMorning":"Good morning","common.goodNight":"Good night","common.history":"History","common.nextMonthButton":"Next month","common.noDate":"No date","common.noResults":"No results","common.openThisPageInRooted":"Open this page in ROOTED.","common.previousMonthButton":"Previous month","common.reset":"Reset","common.retry":"Retry","common.search":"Search","common.searchList":"Search list","common.site":"Site","common.theBrowserCouldnTCompleteTheCommand":"The browser couldn’t complete the command. Restart ROOTED if the problem continues. Code: ","common.theBrowserDidnTRespondTryAgain":"The browser didn’t respond. Try again.","common.theBrowserReturnedInvalidData":"The browser returned invalid data.","common.thisActionIsAvailableInTheRooted":"This action is available in the ROOTED browser.","common.thisAddressCanTBeOpenedFrom":"This address can’t be opened from the list.","common.today":"Today · ","common.todayButton":"Today","common.tryAgain":"Try again","common.yesterday":"Yesterday · ","downloads.activeError":"Cancel the active download before removing it.","downloads.cancel":"Cancel","downloads.cancelled":"Canceled","downloads.clear":"Clear","downloads.clearCompleted":"Clear completed","downloads.clearText":"Active downloads and files on disk will be kept.","downloads.clearTitle":"Clear completed downloads?","downloads.copy":"Copy path","downloads.earlier":"Earlier","downloads.empty":"No downloads yet","downloads.eta":"{duration} left","downloads.failed":"Interrupted · could not download the file","downloads.file":"File","downloads.folder":"Show in folder","downloads.gone":"Deleted","downloads.nothing":"No matches","downloads.now":"Downloading now","downloads.of":" of ","downloads.open":"Open","downloads.openFile":"Open file","downloads.openFolder":"Open folder","downloads.pause":"Pause","downloads.paused":"Paused · ","downloads.perSecond":"/s","downloads.popupSummary":"Active: {active} · Download speed: {speed}/s","downloads.preparing":"Preparing…","downloads.progress":"Progress: {file}","downloads.reason.access":"Interrupted: no access to the downloads folder","downloads.reason.blocked":"Blocked by system security","downloads.reason.crash":"Interrupted: download failed","downloads.reason.detached":"The tab closed before the download finished","downloads.reason.disk-full":"Interrupted: disk full","downloads.reason.expired":"Link expired","downloads.reason.file":"Interrupted: could not write the file","downloads.reason.network":"Interrupted: network problem","downloads.reason.restart":"Interrupted: the browser was closed","downloads.reason.server":"Interrupted: server error","downloads.reason.shutdown":"Interrupted while closing the browser","downloads.refreshFailed":"Could not refresh downloads: {error}","downloads.remove":"Remove","downloads.restart":"download again","downloads.resume":"Resume","downloads.retry":"Retry","downloads.stalled":"No response · ","downloads.summary":"Shown: {shown} · Active: {active} · Download speed: {speed}/s","downloads.today":"Today","downloads.units.bytes":"B","downloads.units.gb":"GB","downloads.units.hours":"h","downloads.units.kb":"KB","downloads.units.mb":"MB","downloads.units.min":"min","downloads.units.sec":"s","downloads.unknown":"Unknown status","downloads.unnamed":"file","downloads.yesterday":"Yesterday","labels.downloads-popup.allDownloads":"All downloads","labels.downloads-popup.recentDownloads":"Recent downloads","labels.index.close":"Close","labels.index.downloads":"Downloads"},"ru-RU":{"common.anyDay":"Любой день","common.anyDayButton":"Любой день","common.backToTop":"Наверх","common.bookmarks":"Закладки","common.cancel":"Отмена","common.cancelLabel":"Отменить","common.couldnTCompleteTheAction":"Не удалось выполнить действие.","common.couldnTConnectToTheBrowser":"Не удалось связаться с браузером.","common.date":"Дата","common.delete":"Удалить","common.goodAfternoon":"Добрый день","common.goodEvening":"Добрый вечер","common.goodMorning":"Доброе утро","common.goodNight":"Доброй ночи","common.history":"История","common.nextMonthButton":"Следующий месяц","common.noDate":"Без даты","common.noResults":"Ничего не найдено","common.openThisPageInRooted":"Откройте эту страницу в браузере ROOTED.","common.previousMonthButton":"Предыдущий месяц","common.reset":"Сбросить","common.retry":"Повторить","common.search":"Поиск","common.searchList":"Поиск по списку","common.site":"Сайт","common.theBrowserCouldnTCompleteTheCommand":"Браузер не выполнил команду. Перезапустите ROOTED, если ошибка повторяется. Код: ","common.theBrowserDidnTRespondTryAgain":"Браузер не ответил. Попробуйте ещё раз.","common.theBrowserReturnedInvalidData":"Браузер вернул некорректные данные.","common.thisActionIsAvailableInTheRooted":"Это действие доступно в браузере ROOTED.","common.thisAddressCanTBeOpenedFrom":"Этот адрес нельзя открыть из списка.","common.today":"Сегодня · ","common.todayButton":"Сегодня","common.tryAgain":"Попробовать снова","common.yesterday":"Вчера · ","downloads.activeError":"Активную загрузку нельзя убрать. Сначала отмените её.","downloads.cancel":"Отменить","downloads.cancelled":"Отменено","downloads.clear":"Очистить","downloads.clearCompleted":"Очистить завершённые","downloads.clearText":"Активные загрузки и файлы на диске останутся.","downloads.clearTitle":"Очистить завершённые загрузки?","downloads.copy":"Копировать путь","downloads.earlier":"Ранее","downloads.empty":"Загрузок пока нет","downloads.eta":"осталось {duration}","downloads.failed":"Прервано · не удалось скачать файл","downloads.file":"Файл","downloads.folder":"Показать в папке","downloads.gone":"Удалено","downloads.nothing":"Ничего не найдено","downloads.now":"Сейчас скачивается","downloads.of":" из ","downloads.open":"Открыть","downloads.openFile":"Открыть файл","downloads.openFolder":"Открыть папку","downloads.pause":"Пауза","downloads.paused":"На паузе · ","downloads.perSecond":"/с","downloads.popupSummary":"Активно: {active} · Сеть загрузок: {speed}/с","downloads.preparing":"Подготовка…","downloads.progress":"Прогресс: {file}","downloads.reason.access":"Прервано: нет доступа к папке загрузок","downloads.reason.blocked":"Заблокировано системой безопасности","downloads.reason.crash":"Прервано: сбой загрузки","downloads.reason.detached":"Вкладка закрылась до конца загрузки","downloads.reason.disk-full":"Прервано: нет места на диске","downloads.reason.expired":"Ссылка истекла","downloads.reason.file":"Прервано: ошибка записи файла","downloads.reason.network":"Прервано: проблема с сетью","downloads.reason.restart":"Прервано: браузер был закрыт","downloads.reason.server":"Прервано: ошибка сервера","downloads.reason.shutdown":"Прервано при закрытии браузера","downloads.refreshFailed":"Не удалось обновить загрузки: {error}","downloads.remove":"Убрать","downloads.restart":"скачайте заново","downloads.resume":"Продолжить","downloads.retry":"Повторить","downloads.stalled":"Нет ответа · ","downloads.summary":"Показано: {shown} · Активно: {active} · Сеть загрузок: {speed}/с","downloads.today":"Сегодня","downloads.units.bytes":"Б","downloads.units.gb":"ГБ","downloads.units.hours":"ч","downloads.units.kb":"КБ","downloads.units.mb":"МБ","downloads.units.min":"мин","downloads.units.sec":"с","downloads.unknown":"Неизвестный статус","downloads.unnamed":"файл","downloads.yesterday":"Вчера","labels.downloads-popup.allDownloads":"Все скачанные файлы","labels.downloads-popup.recentDownloads":"Последние скачанные файлы","labels.index.close":"Закрыть","labels.index.downloads":"Загрузки"}});
+</script><meta name="viewport" content="width=device-width,initial-scale=1"><title data-rl="0:labels.index.downloads">Загрузки</title><link rel="stylesheet" href="app.css"><script src="common.js"></script><style>
 /* Brave-like card. Since 8.9.9.4 the window is a square child of the browser window; the page fills it edge to edge. */
 html,body{height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:var(--dialog);padding:0;font-size:13px}
 .dl-head{display:flex;align-items:center;gap:10px;padding:14px 12px 10px 18px}.dl-head h1{flex:1;min-width:0;font-size:15px;font-weight:650;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -14,4 +96,4 @@ progress{display:block;width:100%;height:4px;margin:6px 0 1px;accent-color:var(-
 .actions button{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted)}.actions button:hover{background:color-mix(in srgb,var(--text) 10%,transparent);color:var(--text)}.actions .icon{width:16px;height:16px}
 .dl-foot{border-top:1px solid var(--line);padding:6px 8px}.dl-foot button{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:0 10px;border:0;border-radius:10px;background:transparent;color:var(--text);font-size:13px;text-align:left}.dl-foot button:hover{background:var(--hover)}.dl-foot span{flex:1}.dl-foot .icon{width:16px;height:16px;color:var(--muted)}
 #empty{padding:30px 16px;text-align:center;color:var(--muted)}button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}[hidden]{display:none!important}
-</style></head><body data-page="downloadsPopup"><header class="dl-head"><h1>Последние скачанные файлы</h1><button id="close" class="round" aria-label="Закрыть" title="Закрыть"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header><p id="summary" hidden></p><div id="items"></div><footer class="dl-foot"><button id="all" type="button"><span>Все скачанные файлы</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7m0-7L10 14M10 5H4v15h15v-6"/></svg></button></footer><script src="downloads.js"></script></body></html>
+</style></head><body data-page="downloadsPopup"><header class="dl-head"><h1 data-rl="0:labels.downloads-popup.recentDownloads">Последние скачанные файлы</h1><button data-rl="@aria-label:labels.index.close @title:labels.index.close" id="close" class="round" aria-label="Закрыть" title="Закрыть"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header><p id="summary" hidden></p><div id="items"></div><footer class="dl-foot"><button id="all" type="button"><span data-rl="0:labels.downloads-popup.allDownloads">Все скачанные файлы</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7m0-7L10 14M10 5H4v15h15v-6"/></svg></button></footer><script>RootedI18n.mount()</script><i id="rooted-translated" hidden></i><script src="downloads.js"></script></body></html>

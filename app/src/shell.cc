@@ -3,6 +3,7 @@
 #include "mcp.h"
 #include "shell.h"
 #include "installer_integration.h"
+#include "ui_profile.h"
 void RootedRefreshTaskbarIcon(HWND hwnd);
 #include "automation.h"
 #include "desktop_services.h"
@@ -1013,6 +1014,70 @@ bool UiCommandHandler::OnQuery(CefRefPtr<CefBrowser> browser,
     if((url!="rooted://settings"&&url!="rooted://settings/"&&url.rfind("rooted://app/settings.html",0)!=0)){callback->Failure(-3,"MCP settings are user-only");return true;}
     return RootedMcpQuery(cmd,dict,callback,false,true);
   }
+  const bool set_locale = cmd == "setSetting" && dict->GetString("k") == "locale";
+  if (set_locale || cmd == "welcomeStatus" || cmd == "welcomeTheme" || cmd == "welcomeDone") {
+    const std::string url = page_url();
+    const bool welcome = url == RootedUiProfile::kWelcome;
+    const bool settings_page = url == "rooted://app/settings.html" ||
+        url == "rooted://settings" || url == "rooted://settings/";
+    if (shell_->IsAI(browser) || (!welcome && !(set_locale && settings_page))) {
+      callback->Failure(-3, "Only from browser settings or setup");
+      return true;
+    }
+    auto& profile = RootedUi();
+    if (cmd == "welcomeStatus") {
+      callback->Success(std::string("{\"locale\":\"") + profile.locale() +
+                        "\",\"pending\":" + (!shell_->incognito() && profile.pending() ? "true}" : "false}"));
+      return true;
+    }
+    const auto active = shell_->ActiveBrowser();
+    const HWND window = shell_->NativeWindow();
+    if (shell_->incognito() || !active || !active->IsSame(browser) ||
+        !window || ::IsIconic(window) || ::GetForegroundWindow() != window ||
+        (welcome && !profile.pending())) {
+      callback->Failure(-3, "An active non-private window is required");
+      return true;
+    }
+    if (set_locale) {
+      if (!profile.SetLocale(dict->GetString("v").ToString())) {
+        callback->Failure(-2, "Could not save language");
+        return true;
+      }
+      shell_->SettingsChanged();
+      callback->Success(std::string("{\"locale\":\"") + profile.locale() + "\"}");
+      return true;
+    }
+    if (cmd == "welcomeTheme") {
+      const std::string theme = dict->GetString("theme");
+      if ((theme != "dark" && theme != "light" && theme != "system") ||
+          dict->GetType("expectedRevision") != VTYPE_INT || dict->GetInt("expectedRevision") < 0) {
+        callback->Failure(-2, "Invalid setup theme");
+        return true;
+      }
+      auto patch = CefDictionaryValue::Create(), appearance = CefDictionaryValue::Create();
+      appearance->SetString("theme", theme);
+      patch->SetDictionary("appearance", appearance);
+      std::string saved, error;
+      if (!RootedDesignPatch(patch, dict->GetInt("expectedRevision"), &saved, &error)) {
+        callback->Failure(-2, error);
+        return true;
+      }
+      shell_->SettingsChanged();
+      callback->Success(saved);
+      return true;
+    }
+    const std::string action = dict->GetString("action");
+    if ((action != "import" && action != "skip") || !profile.Complete()) {
+      callback->Failure(-2, "Could not finish setup");
+      return true;
+    }
+    // Preserve the installer's optional selection for the existing import
+    // page. Opening it never invokes importRun; skipping clears the hint.
+    RootedConsumeSetupHandoff();
+    if (action == "skip") RootedSetupHandoffClear();
+    callback->Success("{\"done\":true}");
+    return true;
+  }
   // Installer integration: default-browser row in settings and the one-shot
   // first-run handoff on the import page. User pages only, never the AI.
   if(cmd=="defaultBrowserState"||cmd=="defaultBrowserOpen"||cmd=="setupHandoff"||cmd=="setupHandoffDone"){
@@ -1551,7 +1616,7 @@ void RootedShell::SaveSession() {
   std::string json = "{\"tabs\":[";
   bool first = true;
   for (const Tab& tab : tabs_) {
-    if (tab.url.empty() ||
+    if (tab.url.empty() || RootedUiProfile::IsWelcomeUrl(tab.url) ||
         tab.url.rfind("rooted://app/newtab.html", 0) == 0) {
       continue;  // blank pages are not worth restoring
     }
@@ -1589,7 +1654,7 @@ std::vector<std::string> RootedShell::LoadSavedSession() {
   }
   for (size_t i = 0; i < tabs->GetSize(); ++i) {
     std::string url = tabs->GetString(i);
-    if (!url.empty()) {
+    if (!url.empty() && !RootedUiProfile::IsWelcomeUrl(url)) {
       urls.push_back(url);
     }
   }
@@ -3455,7 +3520,7 @@ void RootedShell::ReinjectModuleObservers(){
 }
 
 void RootedShell::SettingsChanged(){
-  const std::string e="{\"type\":\"settingsChanged\",\"design\":"+RootedDesignJson()+",\"moduleDesignOverrides\":"+RootedModuleV2DesignJson()+"}";
+  const std::string e=std::string("{\"type\":\"settingsChanged\",\"locale\":\"")+RootedUi().locale()+"\",\"design\":"+RootedDesignJson()+",\"moduleDesignOverrides\":"+RootedModuleV2DesignJson()+"}";
   RootedModuleV2SystemChanged();  // system.watch subscribers
   for(const auto& pair:g_shells){auto s=pair.second;if(!s||s->closing_)continue;RootedRefreshTaskbarIcon(s->main_window_);s->SendTabsState();s->PushEventTo(s->ui_browser_,e);s->PushEventTo(s->menu_browser_,e);s->PushEventTo(s->ai_browser_,e);s->PushEventTo(s->error_browser_,e);s->PushEventTo(s->downloads_browser_,e);s->PushEventTo(s->shields_browser_,e);s->PushEventTo(s->session_browser_,e);RootedOmniboxSettingsChanged(s,e);for(const auto& tab:s->tabs_)if(RootedTrustedPage(tab.url))s->PushEventTo(tab.browser,e);else if(tab.browser)RootedApplyAllScrollbars(tab.browser);for(auto b:{s->ui_browser_,s->menu_browser_,s->ai_browser_,s->downloads_browser_,s->shields_browser_,s->session_browser_})if(b&&b->GetMainFrame())RootedModuleV2InjectFrame(b->GetMainFrame());for(const auto& tab:s->tabs_)if(tab.browser&&RootedTrustedPage(tab.url)&&tab.browser->GetMainFrame())RootedModuleV2InjectFrame(tab.browser->GetMainFrame());s->SyncErrorOverlay();s->Layout();RootedRefreshDevTools(s);}
   // E3: «Масштаб интерфейса» applies live: zoom every UI surface, then

@@ -1,5 +1,7 @@
 (() => {
   "use strict";
+  const uiText = (key, fallback, params) => globalThis.RootedI18n?.t("ai." + key, params) ?? fallback;
+  const uiLocale = () => globalThis.RootedI18n?.locale || "ru-RU";
   const $ = (id) => document.getElementById(id),
     C = RootedAI,
     S = RootedAIState,
@@ -74,8 +76,15 @@
       });
     });
   }
+  let localNote;
   function note(text) {
+    localNote = null;
     $("contextNote").textContent = text;
+  }
+  function noteLabel(key, fallback) {
+    const text = uiText(key, fallback);
+    note(text);
+    localNote = { key, fallback, text };
   }
   let omniboxChain=Promise.resolve();
   function renderOmniboxPending(){
@@ -258,6 +267,10 @@
       return {};
     }
   }
+  function contextUsage(used, total) {
+    const counts = {used:Math.round(used).toLocaleString(uiLocale()), total:total.toLocaleString(uiLocale())};
+    return uiText("context", `Контекст: ≈ ${counts.used} / ${counts.total} токенов`, counts);
+  }
   function setContextMeter(used, total, detail) {
     used = Math.max(0, Number(used) || 0); total = Math.max(1, Number(total) || 1);
     const ratio = Math.min(1, used / total), percent = Math.round(ratio * 100);
@@ -271,7 +284,7 @@
     if (pop) {
       let line = pop.querySelector(".context-usage");
       if (!line) { line = document.createElement("p"); line.className = "context-usage"; pop.prepend(line); }
-      const text = `Контекст: ≈ ${Math.round(used).toLocaleString("ru-RU")} / ${total.toLocaleString("ru-RU")} токенов · ${percent}%`;
+      const text = `${contextUsage(used,total)} · ${percent}%`;
       if (line.textContent !== text) line.textContent = text;
     }
   }
@@ -279,7 +292,7 @@
     const meta = selection().meta, total = Number(meta?.context) || 128000;
     let used = 0;
     try { used = S.estimate(A.effective(chat)) + S.estimate(C.SYSTEM) + S.estimate(C.tools) + S.estimate($("prompt").value || ""); } catch {}
-    setContextMeter(used, total, `Контекст: ≈ ${Math.round(used).toLocaleString("ru-RU")} / ${total.toLocaleString("ru-RU")} токенов`);
+    setContextMeter(used, total, contextUsage(used, total));
   }
   // r8955 §22: the last explicitly chosen model is a global default for new
   // chats and restarts; it used to fall back to the first catalog entry.
@@ -294,7 +307,7 @@
           new Option(p.name + " · " + id, JSON.stringify([p.id, id])),
         );
     if (!$("model").options.length)
-      $("model").append(new Option("Подключить модель…", ""));
+      $("model").append(new Option(uiText("connect", "Подключить модель…"), ""));
     const wanted = [chat.preferences.model, lastModel(), old].find(v => v && [...$("model").options].some(o => o.value === v));
     if (wanted) $("model").value = wanted;
     reasoning();
@@ -316,7 +329,7 @@
     $("reasoning").disabled = !meta?.efforts?.length;
     if ([...$("reasoning").options].some((o) => o.value === old))
       $("reasoning").value = old;
-    const nextLabel = meta?.name || id || "Выбрать модель";
+    const nextLabel = meta?.name || id || uiText("choose", "Выбрать модель");
     if ($("modelLabel").textContent !== nextLabel) {
       $("modelLabel").textContent = nextLabel;
       // r8952 §3: смена модели — короткая подсветка чипа (только если видно).
@@ -360,8 +373,10 @@
   function syncPlaceholder(){
     const el = $("prompt");
     if(!el) return;
-    if(chat && chat.waiting){el.placeholder=imageAttachments.length?IMAGE_QUESTION:"Ваш ответ на уточнение…";return;}
-    el.placeholder = imageAttachments.length ? IMAGE_QUESTION : BASE_PLACEHOLDER;
+    // Translate only the hint. IMAGE_QUESTION remains the canonical model input.
+    el.placeholder = imageAttachments.length ? uiText("image", IMAGE_QUESTION)
+      : chat?.waiting ? uiText("reply", "Ваш ответ на уточнение…")
+      : uiText("placeholder", BASE_PLACEHOLDER);
   }
   function showAttachments() {
     const box = $("contextAttachments");
@@ -395,7 +410,36 @@
     syncPlaceholder();
     chat.draftContext=contextAttachments;chat.draftImages=imageAttachments;chat.draftPageContext=pageContextEnabled;persist();
   }
-  function updatePageContextUI(save=false){chat.draftPageContext=pageContextEnabled;const bar=$("pageContextBar"),toggle=$("contextToggle");bar.classList.toggle("detached",!pageContextEnabled);toggle.setAttribute("aria-pressed",String(pageContextEnabled));toggle.textContent=pageContextEnabled?"×":"+";toggle.title=pageContextEnabled?"Открепить страницу":"Прикрепить страницу";toggle.setAttribute("aria-label",pageContextEnabled?"Открепить страницу от следующего сообщения":"Прикрепить текущую страницу к следующему сообщению");if(!active){$("contextTitle").textContent=pageContextEnabled?"Текущая страница":"Страница не прикреплена";note(pageContextEnabled?"Контекст обновится при отправке":"Автоснимок страницы отключён для следующего сообщения")}$("composerHint").textContent=pageContextEnabled?"Страница в контексте":"Без автоматического контекста страницы";if(save)persist()}
+  function contextLabels() {
+    const toggle = $("contextToggle");
+    toggle.title = pageContextEnabled ? uiText("detach", "Открепить страницу") : uiText("attach", "Прикрепить страницу");
+    toggle.setAttribute("aria-label", pageContextEnabled
+      ? uiText("detachNext", "Открепить страницу от следующего сообщения")
+      : uiText("attachNext", "Прикрепить текущую страницу к следующему сообщению"));
+  }
+  // Remember just the labels we wrote, not user data or generated replies.
+  let pageLabels;
+  function pageHints(refresh = false) {
+    const next = {
+      contextTitle: pageContextEnabled ? uiText("page", "Текущая страница") : uiText("noPage", "Страница не прикреплена"),
+      contextNote: pageContextEnabled ? uiText("auto", "Контекст обновится при отправке") : uiText("noAuto", "Автоснимок страницы отключён для следующего сообщения"),
+      composerHint: pageContextEnabled ? uiText("inContext", "Страница в контексте") : uiText("noContext", "Без автоматического контекста страницы"),
+    };
+    for (const [id, label] of Object.entries(next)) {
+      if (active && (refresh || id !== "composerHint")) continue;
+      if (!refresh || $(id).textContent === pageLabels?.[id]) $(id).textContent = label;
+    }
+    pageLabels = next;
+  }
+  function updatePageContextUI(save = false) {
+    chat.draftPageContext = pageContextEnabled;
+    const bar = $("pageContextBar"), toggle = $("contextToggle");
+    bar.classList.toggle("detached", !pageContextEnabled);
+    toggle.setAttribute("aria-pressed", String(pageContextEnabled));
+    toggle.textContent = pageContextEnabled ? "×" : "+";
+    contextLabels(); pageHints();
+    if (save) persist();
+  }
   $("contextToggle").onclick=()=>{pageContextEnabled=!pageContextEnabled;updatePageContextUI(true)};
   function greeting() {
     if ($("aiGreeting"))
@@ -470,8 +514,9 @@
   const usageLabels=["Диалог","Сегодня","Сессия"];
   function renderUsage(){
     const u=usageMode===0?R.chatUsage(chat):(usageMode===1?usageTotals.today:usageTotals.session)||{};
-    $("usageScope").textContent=usageLabels[usageMode]+": "+(u.estimated?"≈ ":"")+Number(u.input||0).toLocaleString("ru-RU")+" in + "+Number(u.output||0).toLocaleString("ru-RU")+" out";
-    $("usageScope").title="Суммарный расход, не заполнение контекста. "+(u.requests||0)+" запросов. ≈ — провайдер не передал полный usage; это оценка, не счёт к оплате. Нажмите для переключения периода.";
+    const label = uiText(["usage.chat","usage.today","usage.session"][usageMode], usageLabels[usageMode]);
+    $("usageScope").textContent=label+": "+(u.estimated?"≈ ":"")+Number(u.input||0).toLocaleString(uiLocale())+" in + "+Number(u.output||0).toLocaleString(uiLocale())+" out";
+    $("usageScope").title=uiText("usage.hint", "Суммарный расход, не заполнение контекста. "+(u.requests||0)+" запросов. ≈ — провайдер не передал полный usage; это оценка, не счёт к оплате. Нажмите для переключения периода.", {requests:u.requests||0});
   }
   $("usageScope").onclick=()=>{usageMode=(usageMode+1)%3;refreshUsage();renderUsage();};
   async function refreshUsage(){try{usageTotals=await rpc({cmd:"aiUsageGet",day:R.dayKey()});renderUsage();}catch{}}
@@ -482,27 +527,27 @@
   }
   function renderRecovery(){
     const x=chat.recovery;$("recovery").hidden=!x||!!active;
-    $("recoveryText").textContent=x?"История и результаты инструментов сохранены. Повторится только незавершённый запрос модели.":"";
+    $("recoveryText").textContent=x?uiText("recovery.text", "История и результаты инструментов сохранены. Повторится только незавершённый запрос модели."):"";
     const selected=selection();
     $("retryModel").disabled=!selected.p;
-    $("retryModel").title=selected.p?"Новый запрос: "+selected.p.name+" / "+selected.id:"Выберите доступную модель";
+    $("retryModel").title=selected.p?uiText("recovery.request", "Новый запрос: ")+selected.p.name+" / "+selected.id:uiText("recovery.select", "Выберите доступную модель");
     const f=config.fallback;$("fallbackModel").disabled=!f || (selected.p?.id===f.providerId&&selected.id===f.model);
-    $("fallbackModel").title=f?"Продолжить с "+f.model:"Выберите запасную модель в настройках подключений";
+    $("fallbackModel").title=f?uiText("recovery.continue", "Продолжить с ")+f.model:uiText("recovery.fallback", "Выберите запасную модель в настройках подключений");
   }
   function recover(fallback){
     if(active||chat.waiting||feedbackMutations.has(chat)||!chat.recovery)return;
     // Recovery preserves completed tools, but NEVER freezes the old failed model.
     // Choosing another provider/model applies to this next request as promised by UI.
     const selected=selection(),choice=fallback?config.fallback:(selected.p?{providerId:selected.p.id,model:selected.id}:null);
-    if(!choice){note("Сначала выберите доступную модель для повтора.");return;}
+    if(!choice){noteLabel("recovery.choose", "Сначала выберите доступную модель для повтора.");return;}
     const q={...chat.recovery,id:crypto.randomUUID(),ready:true,
       providerId:choice.providerId,model:choice.model,
       reasoning:fallback?"default":$("reasoning").value||"default",mode:$("mode").value};
     delete q.error;
     const provider=config.providers.find(p=>p.id===q.providerId),meta=provider&&M.meta(provider,q.model);
     const user=chat.messages.find(m=>m.requestId===q.resumeUser);
-    if(!provider||provider.enabled===false||!provider.models?.includes(q.model)){note("Модель восстановления недоступна. Проверьте подключения.");return;}
-    if(user?.images?.length&&meta.visionStatus==="unsupported"){note("Для восстановления диалога с изображениями нужна Vision-модель.");return;}
+    if(!provider||provider.enabled===false||!provider.models?.includes(q.model)){noteLabel("recovery.unavailable", "Модель восстановления недоступна. Проверьте подключения.");return;}
+    if(user?.images?.length&&meta.visionStatus==="unsupported"){noteLabel("recovery.vision", "Для восстановления диалога с изображениями нужна Vision-модель.");return;}
     if(fallback){chat.preferences.model=JSON.stringify([q.providerId,q.model]);chat.preferences.reasoning="default";models();}
     delete chat.recovery;chat.queue.unshift(q);paused=false;persist();renderQueue();pump();
   }
@@ -560,7 +605,7 @@
     busySignature=signature;
     $("activity").hidden = !active;
     $("activityText").textContent = active?.stage || "";
-    $("send").title = active ? "Добавить в очередь" : "Отправить";
+    $("send").title = active ? uiText("addQueue", "Добавить в очередь") : uiText("send", "Отправить");
     $("send").setAttribute("aria-label", $("send").title);
     $("send").textContent = active ? "＋" : "↑";
     $("stop").disabled = !!active?.stopped;
@@ -2162,15 +2207,15 @@
     box.hidden=!w;$("stopAndSend").hidden=!active||!!w;$("activity").classList.toggle("waiting",!!w);
     // Уточнение принимает вложения так же, как обычное сообщение.
     for(const id of ["attachImage","attachScreenshot","attachSelection"])$(id).disabled=false;
-    if(!w){box.dataset.callId="";syncPlaceholder();$("send").title="Отправить";$("send").setAttribute("aria-label","Отправить");return;}
+    if(!w){box.dataset.callId="";syncPlaceholder();$("send").title=uiText("send", "Отправить");$("send").setAttribute("aria-label",$("send").title);return;}
     $("waitingQuestion").textContent=w.question;
-    $("waitingLabel").textContent=active?"Агент ожидает уточнения":"Задача приостановлена · ответьте для продолжения";
+    $("waitingLabel").textContent=active?uiText("waiting", "Агент ожидает уточнения"):uiText("paused", "Задача приостановлена · ответьте для продолжения");
     if(box.dataset.callId!==w.callId){
       box.dataset.callId=w.callId;const choices=$("waitingChoices");choices.replaceChildren();
       for(const text of w.options||[]){const b=document.createElement("button");b.type="button";b.textContent=text;b.onclick=()=>answerWaiting(text).catch(e=>note(e.message));choices.append(b);}
     }
-    $("send").textContent="↑";$("send").title="Ответить агенту";$("send").setAttribute("aria-label","Ответить агенту");
-    $("prompt").placeholder="Ваш ответ на уточнение…";
+    $("send").textContent="↑";$("send").title=uiText("replyAgent", "Ответить агенту");$("send").setAttribute("aria-label",$("send").title);
+    $("prompt").placeholder=uiText("reply", "Ваш ответ на уточнение…");
   }
   // ---------------------------------------------------------------- 8.9.9.0 agent reliability
   // Confirm mode: one in-chat card (and Telegram/Discord via aiWaiting) per
@@ -2838,28 +2883,71 @@
     renderMessages();
     renderQueue();renderWaiting();renderPlan();busy();
     $("prompt").value = "";
-    note(background?"Новый диалог · прежняя задача продолжает работать в фоне":"Новый диалог");
+    note(background ? uiText("history.background", "Новый диалог · прежняя задача продолжает работать в фоне")
+                    : uiText("history.new", "Новый диалог"));
     return true;
   }
   $("newChat").onclick = () => newChat();
   let historySerial=0,historyTimer;
+  // Relabel the existing history DOM without another storage request,
+  // losing the current selection, or touching user titles and snippets.
+  const historyLabels = [];
+  function historyLabel(render) {
+    historyLabels.push(render);
+    render();
+  }
   async function listHistory(){
     const serial=++historySerial;
     try {
       const result=await rpc({cmd:"aiChatsList",q:$("chatSearch").value.trim()});
       if(serial!==historySerial)return;
       const list=$("chatList");list.replaceChildren();
-      $("historyStatus").textContent=result.chats.length+" · сохранено";
-      if(!result.chats.length){const empty=document.createElement('div');empty.className='history-empty';const title=document.createElement('strong'),hint=document.createElement('p');title.textContent=$('chatSearch').value?'Ничего не найдено':'Здесь будут ваши диалоги';hint.textContent=$('chatSearch').value?'Попробуйте другое слово из переписки.':'Создайте новый диалог — история сохранится автоматически.';empty.append(title,hint);list.append(empty);}
+      historyLabels.length=0;
+      const count=result.chats.length, status=document.createTextNode("");
+      $("historyStatus").replaceChildren(status);
+      historyLabel(()=>{ status.data=uiText("history.saved",count+" · сохранено",{count}); });
+      if(!count) {
+        const empty=document.createElement("div"),title=document.createElement("strong"),hint=document.createElement("p");
+        const search=!!$("chatSearch").value;
+        empty.className="history-empty";
+        historyLabel(()=>{
+          title.textContent=search ? uiText("history.noMatches","Ничего не найдено") : uiText("history.empty","Здесь будут ваши диалоги");
+          hint.textContent=search ? uiText("history.noMatchesHint","Попробуйте другое слово из переписки.")
+            : uiText("history.emptyHint","Создайте новый диалог — история сохранится автоматически.");
+        });
+        empty.append(title,hint);list.append(empty);
+      }
       for(const x of result.chats.sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)))) {
         const row=document.createElement("div");row.className="saved-chat";row.classList.toggle("current",x.id===chat.id);
-        const open=document.createElement("button");open.className="saved-chat-open";open.title=x.title||"Новый диалог";
-        const title=document.createElement("strong"),meta=document.createElement("span");title.textContent=x.title||"Новый диалог";meta.className="saved-chat-meta";
-        const date=new Date(x.updatedAt||'');const liveX=liveChat(x.id);meta.textContent=[x.id===chat.id?"Текущий диалог":"",liveX?(runs.has(liveX)?"Выполняется":"Ждёт ответа"):"",Number.isFinite(+date)?date.toLocaleDateString('ru-RU',{day:'numeric',month:'short'}):"Сохранён локально"].filter(Boolean).join(" · ");open.append(title,meta);
+        const open=document.createElement("button");open.className="saved-chat-open";
+        const title=document.createElement("strong"),meta=document.createElement("span");meta.className="saved-chat-meta";
+        const date=new Date(x.updatedAt||''),liveX=liveChat(x.id);
+        const current=x.id===chat.id, live=!!liveX, running=live && runs.has(liveX);
+        if(x.title)open.title=title.textContent=x.title;
+        historyLabel(()=>{
+          if(!x.title)open.title=title.textContent=uiText("history.new","Новый диалог");
+          meta.textContent=[
+            current ? uiText("history.current","Текущий диалог") : "",
+            live ? (running ? uiText("history.running","Выполняется") : uiText("history.waiting","Ждёт ответа")) : "",
+            Number.isFinite(+date) ? date.toLocaleDateString(uiLocale(),{day:"numeric",month:"short"}) : uiText("history.local","Сохранён локально")
+          ].filter(Boolean).join(" · ");
+        });
+        open.append(title,meta);
         if(x.snippet){const snippet=document.createElement('span');snippet.className='saved-chat-snippet';snippet.textContent=x.snippet.slice(0,160);open.append(snippet);}
         open.onclick=async()=>{try{if(pendingSave||pendingDraft||active||chat.waiting)await persist(true);const live=liveChat(x.id);if(live){showLiveChat(live);$("chatDrawer").hidden=true;return;}const r=await rpc({cmd:"aiChatGet",id:x.id});restoreChat(r.document,x.id,r.revision);$("chatDrawer").hidden=true;}catch(e){$("historyStatus").textContent=e.message;}};
-        const rename=document.createElement("button");rename.innerHTML='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m15 4 5 5-11 11H4v-5ZM13 6l5 5"/></svg>';rename.title="Переименовать";rename.setAttribute("aria-label","Переименовать диалог");rename.onclick=()=>renameSaved(x);
-        const del=document.createElement("button");RootedUI.buttonIcon(del,"trash");del.title="Удалить диалог";del.setAttribute("aria-label","Удалить диалог");del.onclick=async()=>{try{if(liveChat(x.id)){$("historyStatus").textContent="Сначала остановите задачу в этом диалоге.";return;}if(!await confirmDelete("Удалить «"+(x.title||"Диалог")+"»?"))return;await rpc({cmd:"aiChatDelete",id:x.id,revision:x.revision});if(chat.id===x.id){chat=S.fresh();contextAttachments=[];imageAttachments=[];pageContextEnabled=true;showAttachments();updatePageContextUI();$("prompt").value="";renderMessages();renderQueue();}listHistory();}catch(e){$("historyStatus").textContent=e.message;}};
+        const rename=document.createElement("button");rename.innerHTML='<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m15 4 5 5-11 11H4v-5ZM13 6l5 5"/></svg>';rename.onclick=()=>renameSaved(x);
+        const del=document.createElement("button");RootedUI.buttonIcon(del,"trash");
+        historyLabel(()=>{
+          rename.title=uiText("history.rename","Переименовать");
+          rename.setAttribute("aria-label",uiText("history.renameLabel","Переименовать диалог"));
+          del.title=uiText("history.delete","Удалить диалог");
+          del.setAttribute("aria-label",del.title);
+        });
+        del.onclick=async()=>{try{
+          if(liveChat(x.id)){$("historyStatus").textContent=uiText("history.stopFirst","Сначала остановите задачу в этом диалоге.");return;}
+          const label=x.title||uiText("history.untitled","Диалог");
+          if(!await confirmDelete(uiText("history.confirm","Удалить «"+label+"»?",{title:label})))return;
+          await rpc({cmd:"aiChatDelete",id:x.id,revision:x.revision});if(chat.id===x.id){chat=S.fresh();contextAttachments=[];imageAttachments=[];pageContextEnabled=true;showAttachments();updatePageContextUI();$("prompt").value="";renderMessages();renderQueue();}listHistory();}catch(e){$("historyStatus").textContent=e.message;}};
         row.append(open,rename,del);list.append(row);
         if(x.agents>0)historyAgents(row,x);
       }
@@ -2881,7 +2969,7 @@
     paused=!!chat.queue.length;contextAttachments=chat.draftContext||[];imageAttachments=chat.draftImages||[];pageContextEnabled=chat.draftPageContext!==false;showAttachments();updatePageContextUI();
     $("prompt").value=chat.draft||"";$("mode").value=chat.preferences.mode||"full";$("displayMode").value=chat.preferences.display||"smooth";
     syncActive();
-    restoring=true;try{renderMessages();}finally{restoring=false;}renderQueue();renderWaiting();renderPlan();busy();models();note("Диалог восстановлен; очередь продолжится только по нажатию.");
+    restoring=true;try{renderMessages();}finally{restoring=false;}renderQueue();renderWaiting();renderPlan();busy();models();noteLabel("recovery.paused", "Диалог восстановлен; очередь продолжится только по нажатию.");
   }
   $("chatDataOpen").onclick=async()=>{try{await persist(true);await rpc({cmd:"aiChatsOpenFolder"});}catch(e){note("Папка данных чатов: "+e.message);}};
   $("historyOpen").onclick=async()=>{
@@ -3049,11 +3137,11 @@
     const p=uiPrefs();
     const r=await rpc({cmd:"aiVoiceTranscribe",model:p.aiVoiceModel==="base"?"base":"small",lang:["ru","en"].includes(p.aiVoiceLang)?p.aiVoiceLang:"auto",wav:v.wav});
     const text=String(r.text||"").replace(/\s+/g," ").trim();
-    if(!text)throw Error("Речь не распознана — попробуйте ещё раз ближе к микрофону");
+    if(!text)throw Error(uiText("voice.unclear", "Речь не распознана — попробуйте ещё раз ближе к микрофону"));
     const prompt=$("prompt");
     if(p.aiVoiceReview||prompt.value.trim()||chat.waiting){
       prompt.value=(prompt.value.trim()?prompt.value.trim()+" ":"")+text;chat.draft=prompt.value;persistDraft();prompt.focus();
-      note("Расшифровано на этом компьютере · проверьте текст и отправьте");return;
+      noteLabel("voice.review", "Расшифровано на этом компьютере · проверьте текст и отправьте");return;
     }
     prompt.value=text;voiceDraft={dataUrl:v.dataUrl,duration:v.duration,peaks:v.peaks,text};
     await enqueue();
@@ -3064,7 +3152,7 @@
     btn.setAttribute("aria-pressed","false");
     recorder=new RootedCompose.Recorder({bar:$("voiceBar"),time:$("voiceTime"),wave:$("voiceWave"),state:$("voiceState"),onStop:voiceDone});
     btn.onclick=async()=>{if(recorder.active){recorder.finish();return;}try{await recorder.start();btn.classList.add("recording");btn.setAttribute("aria-pressed","true");}catch(e){voiceIdle();note(e.message);}};
-    $("voiceCancel").onclick=()=>{recorder.cancel();voiceIdle();note("Запись отменена");};
+    $("voiceCancel").onclick=()=>{recorder.cancel();voiceIdle();noteLabel("voice.cancelled", "Запись отменена");};
     $("voiceDone").onclick=()=>recorder.finish();
     $("voiceBar").addEventListener("keydown",e=>{if(e.key==="Escape"&&recorder.active){e.preventDefault();recorder.cancel();voiceIdle();}});
   }
@@ -3113,7 +3201,8 @@
   }
   function historyAgents(row,x){
     const box=document.createElement("details");box.className="saved-chat-agents";
-    const s=document.createElement("summary");s.textContent="Агенты · "+x.agents;box.append(s);
+    const s=document.createElement("summary");box.append(s);
+    historyLabel(()=>{s.textContent=uiText("history.agents","Агенты · "+x.agents,{count:x.agents});});
     let loaded=false;
     box.addEventListener("toggle",async()=>{
       if(!box.open||loaded)return;loaded=true;
@@ -3167,8 +3256,8 @@
       for(const x of order){
         let b=rows.get(x.id);
         if(!b){b=document.createElement("button");b.type="button";b.className="studio-chat";b.dataset.id=x.id;b.append(document.createElement("span"));b.onclick=()=>studioOpen(b.dataset.id,b);}
-        const title=x.title||"Новый диалог";if(b.firstChild.textContent!==title)b.firstChild.textContent=title;
-        const agents=x.agents>0?"агентов: "+x.agents:"";let small=b.querySelector("small");
+        const title=x.title||uiText("history.new","Новый диалог");if(b.firstChild.textContent!==title)b.firstChild.textContent=title;
+        const agents=x.agents>0?uiText("history.agentCount","агентов: "+x.agents,{count:x.agents}):"";let small=b.querySelector("small");
         if(agents&&!small){small=document.createElement("small");b.append(small);}
         if(small){if(agents){if(small.textContent!==agents)small.textContent=agents;}else small.remove();}
         b.classList.toggle("current",x.id===chat.id);
@@ -3176,7 +3265,7 @@
         if(want!==b)host.insertBefore(b,want);
         prev=b;
       }
-      if(!host.children.length){const p=document.createElement("p");p.className="studio-empty";p.textContent="Диалоги появятся здесь";host.append(p);}
+      if(!host.children.length){const p=document.createElement("p");p.className="studio-empty";p.textContent=uiText("history.listEmpty","Диалоги появятся здесь");host.append(p);}
     }catch(e){host.textContent=e.message;}
   }
   function studioRender(){
@@ -3225,6 +3314,29 @@
     onTemporary: (on) => setTemporary(on),
   });
   installChatStyles();
+  addEventListener("rooted-locale", () => {
+    view.refreshLabels();
+    renderRecovery();
+    recorder?.refreshLabel();
+    if (localNote && $("contextNote").textContent === localNote.text)
+      noteLabel(localNote.key, localNote.fallback);
+    for (const render of historyLabels) render();
+    greeting(); syncPlaceholder(); contextLabels(); pageHints(true);
+    renderUsage(); renderQuickActions();
+    if (!active) refreshContextMeter();
+    if (!$("model").value) {
+      const option = $("model").options[0];
+      if (option && !option.value) option.text = uiText("connect", "Подключить модель…");
+      $("modelLabel").textContent = uiText("choose", "Выбрать модель");
+    }
+    const send = $("send");
+    send.title = chat.waiting ? uiText("replyAgent", "Ответить агенту")
+      : active ? uiText("addQueue", "Добавить в очередь") : uiText("send", "Отправить");
+    send.setAttribute("aria-label", send.title);
+    if (chat.waiting) $("waitingLabel").textContent = active
+      ? uiText("waiting", "Агент ожидает уточнения")
+      : uiText("paused", "Задача приостановлена · ответьте для продолжения");
+  });
   (async () => {
     try {
       await loadConfig();
@@ -3258,9 +3370,9 @@
           renderMessages();
           renderQueue();
           models();
-          note("Диалог восстановлен. Продолжение очереди — только вручную.");
+          noteLabel("recovery.manual", "Диалог восстановлен. Продолжение очереди — только вручную.");
         } catch (e) {
-          note("Не удалось открыть прошлый диалог: " + e.message);
+          note(uiText("recovery.failed", "Не удалось открыть прошлый диалог: ") + e.message);
         }
       }
       await rpc({ cmd: "aiReady" });

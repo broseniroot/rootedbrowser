@@ -15,6 +15,7 @@ const browser = await chromium.launch({headless:true, ...(process.env.CHROMIUM_P
 
 async function openPreview(name, viewport, suffix) {
   const page = await browser.newPage({viewport:viewport, deviceScaleFactor:1});
+  if (name === "automation") await page.addInitScript(() => localStorage.setItem("rooted.locale.v1", "ru-RU"));
   page.setDefaultTimeout(10000);
   page.on("pageerror", error => runtimeErrors.push(`${name}/${suffix}: ${error.message}`));
   await page.goto(`${base}?page=${name}`, {waitUntil:"load"});

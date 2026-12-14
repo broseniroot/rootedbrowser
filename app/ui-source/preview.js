@@ -1,9 +1,11 @@
 (() => {
   "use strict";
+  const tr = (key, fallback, params) => window.RootedI18n?.t(key, params) ?? fallback;
   const $ = (id) => document.getElementById(id),
     modal = $("previewModal"),
     now = Math.floor(Date.now() / 1000),
     titles = {
+      welcome: "ROOTED",
       newtab: "Новая вкладка",
       settings: "Настройки",
       design: "Дизайн",
@@ -18,6 +20,16 @@
       shields: "Блокировщик",
       providers: "Провайдеры ИИ",
     };
+  const tabTitle = (section) => section === "welcome" || !Object.hasOwn(titles, section)
+    ? titles[section] : tr("preview.tab." + section, titles[section]);
+  addEventListener("rooted-locale", () => {
+    // Never replace a website's title or any sample/user content.
+    for (const tab of tabs || []) {
+      const section = routeFor(tab.url);
+      if (section !== "external" && tabTitle(section)) tab.title = tabTitle(section);
+    }
+    if (tabs) renderChrome();
+  });
   const notionUrl = "https:" + "//www.notion.so/";
   const firstBookmarks = [
     { u: "https://github.com/", t: "GitHub" },
@@ -85,10 +97,18 @@
     clearTimeout(noteTimer);
     noteTimer = setTimeout(() => ($("previewNote").hidden = true), 4400);
   }
-  let previewHash = "";
+  let previewHash = "", welcomePending = true;
+  function previewLocale() {
+    const requested = window.__ROOTED_LOCALE__;
+    if (["ru-RU", "en-US"].includes(requested)) return requested;
+    try {
+      return localStorage.getItem("rooted.locale.v1") === "ru-RU" ? "ru-RU" : "en-US";
+    } catch (_) { return "en-US"; }
+  }
   function prelude(section) {
     return (
-      "<script>window.__ROOTED_AI_TEST__=o=>parent.RootedPreview.aiRequest(o);window.__ROOTED_PREVIEW_RPC__=o=>parent.RootedPreview.request(o,window);window.__ROOTED_PREVIEW_TAB__=" +
+      "<script>window.__ROOTED_LOCALE__=" + JSON.stringify(settings.locale) +
+      ";window.__ROOTED_AI_TEST__=o=>parent.RootedPreview.aiRequest(o);window.__ROOTED_PREVIEW_RPC__=o=>parent.RootedPreview.request(o,window);window.__ROOTED_PREVIEW_TAB__=" +
       JSON.stringify(section) +
       ";window.__ROOTED_PREVIEW_COUNT__=" +
       JSON.stringify(tabs.length) +
@@ -134,7 +154,7 @@
       if (f === "data.html")
         return u.searchParams.get("tab") === "bookmarks" ? "bookmarks" : "history";
       return (
-        { "settings.html": "settings", "design.html": "design", "automation.html": "automation", "modules.html": "modules", "downloads.html": "downloads", "newtab.html": "newtab", "providers.html":"providers" }[
+        { "import.html": "import", "welcome.html": "welcome", "settings.html": "settings", "design.html": "design", "automation.html": "automation", "modules.html": "modules", "downloads.html": "downloads", "newtab.html": "newtab", "providers.html":"providers" }[
           f
         ] || "newtab"
       );
@@ -146,6 +166,7 @@
     route = section;
     renderCount++;
     const file = {
+      welcome: "welcome.html",
       newtab: "newtab.html",
       history: "data.html",
       bookmarks: "data.html",
@@ -164,14 +185,16 @@
       $("contentFrame").srcdoc = doc(file, section);
       return;
     }
-    const text = String(tabs.find((t) => t.id === active)?.url || "Внешняя страница").replace(
+    const hint = tr("preview.externalDescription", "В настоящем ROOTED здесь откроется сайт или результаты поиска. В предпросмотре внешние страницы не загружаются.");
+    const button = tr("preview.goNew", "На новую вкладку");
+    const text = String(tabs.find((t) => t.id === active)?.url || tr("preview.external", "Внешняя страница")).replace(
       /[&<>"']/g,
       (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
     );
     $("contentFrame").srcdoc =
-      '<!doctype html><html lang="ru"><head><meta charset="utf-8"><style>body{margin:0;min-height:100vh;background:#131916;color:#edf1ec;font:16px/1.5 system-ui;display:grid;place-items:center}main{padding:32px;max-width:620px;overflow-wrap:anywhere}h1{font-size:28px;font-weight:500}p{color:#a2ada5}button{min-height:44px;padding:10px 16px;border:0;border-radius:8px;background:#b6e9c7;color:#172d1f;font:14px system-ui;cursor:pointer}</style></head><body><main><p>Внешняя страница · предпросмотр</p><h1>' +
+      '<!doctype html><html lang="' + settings.locale + '"><head><meta charset="utf-8"><style>body{margin:0;min-height:100vh;background:#131916;color:#edf1ec;font:16px/1.5 system-ui;display:grid;place-items:center}main{padding:32px;max-width:620px;overflow-wrap:anywhere}h1{font-size:28px;font-weight:500}p{color:#a2ada5}button{min-height:44px;padding:10px 16px;border:0;border-radius:8px;background:#b6e9c7;color:#172d1f;font:14px system-ui;cursor:pointer}</style></head><body><main><p>Внешняя страница · предпросмотр</p><h1>' +
       text +
-      "</h1><p>В настоящем ROOTED здесь откроется сайт или результаты поиска. В предпросмотре внешние страницы не загружаются.</p><button onclick=\"parent.RootedPreview.navigate('rooted://app/newtab.html')\">На новую вкладку</button></main></body></html>";
+      "</h1><p>" + hint + "</p><button onclick=\"parent.RootedPreview.navigate('rooted://app/newtab.html')\">" + button + "</button></main></body></html>";
   }
   function navigate(url) {
     const t = tabs.find((x) => x.id === active);
@@ -186,7 +209,7 @@
     } catch (_) {
       host = url;
     }
-    t.title = titles[section] || host;
+    t.title = tabTitle(section) || host;
     renderChrome();
     renderContent(section);
   }
@@ -220,9 +243,10 @@
   function reset() {
     bookmarks = firstBookmarks.map((x) => ({ ...x }));
     history = firstHistory.map((x) => ({ ...x }));
-    settings = { search: "ddg", showBar: "1" };
+    settings = { search: "ddg", showBar: "1", locale: previewLocale() };
+    welcomePending = true;
     tabs = [
-      { id: 1, title: "Новая вкладка", url: "rooted://app/newtab.html" },
+      { id: 1, title: tabTitle("newtab"), url: "rooted://app/newtab.html" },
       { id: 2, title: "GitHub", url: "https://github.com/" },
       { id: 3, title: "MDN Web Docs", url: "https://developer.mozilla.org/" },
     ];
@@ -232,11 +256,11 @@
       window.ROOTED_PREVIEW_ROUTE ||
       new URL(location.href).searchParams.get("page") ||
       "newtab";
-    if (!ROOTED_PAGES[({ automation: "automation.html", modules: "modules.html", settings: "settings.html", design: "design.html", history: "data.html", bookmarks: "data.html", downloads: "downloads.html", newtab: "newtab.html", hotkeys: "hotkeys.html", import: "import.html", passwords: "password-manager.html", shields: "shields.html", providers: "providers.html" })[route]])
+    if (!ROOTED_PAGES[({ welcome: "welcome.html", automation: "automation.html", modules: "modules.html", settings: "settings.html", design: "design.html", history: "data.html", bookmarks: "data.html", downloads: "downloads.html", newtab: "newtab.html", hotkeys: "hotkeys.html", import: "import.html", passwords: "password-manager.html", shields: "shields.html", providers: "providers.html" })[route]])
       route = "newtab";
     if (route !== "newtab") {
-      tabs[0].url = "rooted://" + route;
-      tabs[0].title = titles[route];
+      tabs[0].url = route === "welcome" ? "rooted://app/welcome.html" : "rooted://" + route;
+      tabs[0].title = tabTitle(route);
     }
     if (modal.open) modal.close();
     renderChrome();
@@ -249,10 +273,10 @@
     {id:"example.privacy-headers",name:"Privacy Headers",version:"1.0.0",status:"disabled",enabled:false,trusted:true,crashed:false,valid:true,compatible:true,badge:"",manifest:{description:"Добавляет разрешённые privacy-заголовки к web-запросам.",permissions:["interceptor"],settings:[]},values:{}},
     {id:"broken.demo",name:"Broken demo",version:"0.0.0",status:"manifest-error",enabled:false,trusted:false,crashed:false,valid:false,compatible:false,badge:"",error:"manifest.json: поле id имеет недопустимый формат",values:{}}
   ]};
-  async function request(o) {
+  async function request(o, source) {
     if(o.cmd==='notificationsGet')return structuredClone(previewNotifications);
     if(o.cmd==='notificationsSave'){for(const k of ['desktop','always','includeTitle','includeSummary'])previewNotifications[k]=!!o.config?.[k];previewNotifications.revision++;return {};}
-    if(o.cmd==='notificationsTest')return {ok:false,message:'Демо: сообщение не отправлялось. Подключение бота и настоящий тест доступны только в Windows-сборке.'};
+    if(o.cmd==='notificationsTest')return {ok:false,message:tr("preview.notifications", "Демо: сообщение не отправлялось. Подключение бота и настоящий тест доступны только в Windows-сборке.")};
     switch (o.cmd) {
       case "aiToggle": $("aiFrame").hidden=!$("aiFrame").hidden;return {};
       case "downloadsToggle": popup("downloads-popup");return {};
@@ -276,7 +300,7 @@
         previewAutomation.revision++;
         return {...structuredClone(previewAutomation),token:"PREVIEW_TOKEN_ROTATED_NOT_REAL"};
       case "automationRestart":
-        notice("Демо: в Windows-сборке ROOTED перезапустится с сохранёнными портами.");
+        notice(tr("preview.restart", "Демо: в Windows-сборке ROOTED перезапустится с сохранёнными портами."));
         return {};
       case "modulesList":
       case "modulesRescan":
@@ -299,7 +323,7 @@
       }
       case "modulesOpenFolder":
       case "modulesOpenLog":
-        notice("Демо: путь откроется только в Windows-сборке ROOTED.");
+        notice(tr("preview.path", "Демо: путь откроется только в Windows-сборке ROOTED."));
         return {};
       case "newtabData":
         return {
@@ -326,6 +350,20 @@
         return { state: "unregistered", current: "", version: "preview" };
       case "defaultBrowserOpen":
         return { opened: false };
+      case "welcomeStatus":
+        return { pending: welcomePending, locale: settings.locale };
+      case "welcomeTheme": {
+        if (!welcomePending || !["dark", "light", "system"].includes(o.theme)) throw new Error("Invalid theme");
+        const current = source.RootedDesign.get();
+        if (current.revision !== o.expectedRevision) throw new Error("revision-conflict");
+        const appearance = { ...current.appearance, theme: o.theme };
+        updateAppearance(appearance);
+        return { ...current, revision: current.revision + 1, appearance };
+      }
+      case "welcomeDone":
+        if (!welcomePending || !["import", "skip"].includes(o.action)) throw new Error("Invalid choice");
+        welcomePending = false;
+        return { done: true };
       case "setupHandoff":
         return { present: false };
       case "setupHandoffDone":
@@ -333,11 +371,28 @@
       case "aiVoiceStatus":
         return { helper: false, models: { small: { present: false, size: 0 }, base: { present: false, size: 0 } } };
       case "aiVoiceDownload": case "aiVoiceCancel": case "aiVoiceRemove":
-        notice("Загрузка модели распознавания доступна в настоящем ROOTED.");
+        notice(tr("preview.model", "Загрузка модели распознавания доступна в настоящем ROOTED."));
         return {};
+      case "mcpList":
+        // Settings loads the list in the background. Preview has no servers
+        // or presets and cannot determine native runtime availability.
+        return { servers: [], presets: [] };
       case "settingsData":
         return { ...settings };
       case "setSetting":
+        if (o.k === "locale") {
+          if (!["en-US","ru-RU"].includes(o.v)) throw new RangeError("Unsupported locale");
+          settings.locale = o.v;
+          try { localStorage.setItem("rooted.locale.v1", o.v); } catch (_) {}
+          window.RootedI18n?.setLocale(o.v);
+          for (const frame of document.querySelectorAll("iframe")) {
+            const w = frame.contentWindow;
+            if (w?.RootedI18n) w.dispatchEvent(new w.CustomEvent("rooted-native", {
+              detail: { type: "settingsChanged", locale: o.v, design: w.RootedDesign?.get() },
+            }));
+          }
+          return {locale:o.v};
+        }
         settings[o.k] = o.v;
         renderChrome();
         if (o.k === "aiChatStyle") previewAiLayout();
@@ -371,7 +426,7 @@
       case "newTab": {
         const t = {
           id: nextId++,
-          title: "Новая вкладка",
+          title: tabTitle("newtab"),
           url: o.url || "rooted://app/newtab.html",
         };
         tabs.push(t);
@@ -383,7 +438,7 @@
       case "closeTab": {
         tabs = tabs.filter((x) => x.id !== o.id);
         if (!tabs.length)
-          tabs = [{ id: nextId++, title: "Новая вкладка", url: "rooted://app/newtab.html" }];
+          tabs = [{ id: nextId++, title: tabTitle("newtab"), url: "rooted://app/newtab.html" }];
         if (!tabs.some((x) => x.id === active)) active = tabs[tabs.length - 1].id;
         renderChrome();
         renderContent(routeFor(tabs.find((t) => t.id === active).url));
@@ -415,7 +470,7 @@
         return {};
       case "closeYes":
         if (modal.open) modal.close();
-        notice("В настоящем ROOTED браузер закроется. Предпросмотр оставлен открытым.");
+        notice(tr("preview.close", "В настоящем ROOTED браузер закроется. Предпросмотр оставлен открытым."));
         return {};
       case "sessionInfo":
         return { sites: [{ host: "example.com", fav: "" }, { host: "wikipedia.org", fav: "" }] };
@@ -424,8 +479,8 @@
         if (modal.open) modal.close();
         notice(
           o.cmd === "restoreSession"
-            ? "Восстановление сессии: демонстрация действия."
-            : "Новая сессия: демонстрация действия.",
+            ? tr("preview.restoreSession", "Восстановление сессии: демонстрация действия.")
+            : tr("preview.newSession", "Новая сессия: демонстрация действия."),
         );
         return {};
       case "maxOrRestore":
@@ -441,10 +496,10 @@
         console.warn(o.err);
         return {};
       case "openDownload":
-        notice("Это пример файла. В настоящем ROOTED откроется ваш файл.");
+        notice(tr("preview.exampleFile", "Это пример файла. В настоящем ROOTED откроется ваш файл."));
         return {};
       default:
-        notice("Действие «" + o.cmd + "» доступно в настоящем ROOTED.");
+        notice(tr("preview.localOnly", "Действие «" + o.cmd + "» доступно в настоящем ROOTED.", { command: o.cmd }));
         return {};
     }
   }
@@ -542,7 +597,7 @@
   $("demoSession").onclick = () => popup("session");
   $("demoReset").onclick = () => {
     reset();
-    notice("Демонстрационные данные восстановлены.");
+    notice(tr("preview.reset", "Демонстрационные данные восстановлены."));
   };
   function restoreAppearance() {
     let value = {};

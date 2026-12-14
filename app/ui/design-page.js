@@ -1,25 +1,26 @@
 (() => {
   "use strict";
+  const t = (key, fallback, params) => window.RootedI18n?.t(key, params) ?? fallback;
   const D = window.RootedDesign, R = window.RootedUI, $ = (id) => document.getElementById(id);
   if (!D) return;
 
-  const TOKEN_LABELS = [
-    ["bg", "Главный фон", "#131916"], ["surface", "Поверхность", "#1d2521"],
-    ["raised", "Поднятая поверхность", "#29332d"], ["dialog", "Диалоги", "#1c241f"],
-    ["text", "Основной текст", "#edf1ec"], ["muted", "Вторичный текст", "#a2ada5"],
-    ["subtle", "Тихий текст", "#99a59c"], ["line", "Разделители", "#38433c"],
-    ["controlLine", "Границы контролов", "#697b6e"], ["accent", "Акцент", "#b6e9c7"],
-    ["accentInk", "Текст на акценте", "#172d1f"], ["danger", "Опасное действие", "#f4ab9c"],
-    ["dangerFill", "Заливка опасного", "#963b33"], ["glow", "Свечение", "#7baf8715"],
+  const TOKEN_LABELS = () => [
+    ["bg", t("design.token.bg", "Главный фон"), "#131916"], ["surface", t("design.token.surface", "Поверхность"), "#1d2521"],
+    ["raised", t("design.token.raised", "Поднятая поверхность"), "#29332d"], ["dialog", t("design.token.dialog", "Диалоги"), "#1c241f"],
+    ["text", t("design.token.text", "Основной текст"), "#edf1ec"], ["muted", t("design.token.muted", "Вторичный текст"), "#a2ada5"],
+    ["subtle", t("design.token.subtle", "Тихий текст"), "#99a59c"], ["line", t("design.token.line", "Разделители"), "#38433c"],
+    ["controlLine", t("design.token.controls", "Границы контролов"), "#697b6e"], ["accent", t("design.token.accent", "Акцент"), "#b6e9c7"],
+    ["accentInk", t("design.token.accentInk", "Текст на акценте"), "#172d1f"], ["danger", t("design.token.danger", "Опасное действие"), "#f4ab9c"],
+    ["dangerFill", t("design.token.dangerFill", "Заливка опасного"), "#963b33"], ["glow", t("design.token.glow", "Свечение"), "#7baf8715"],
   ];
   // AI-CHAT-STYLES-PLAN §10.4: colours of the «Вид ИИ-чата» views (not «Базовый»).
   // ai-style-<view>.css reads --rooted-ai-<view>-<name>, then --rooted-ai-view-<name>,
   // then the view's own colour, so an empty field keeps the view as designed.
-  const AI_VIEW_TOKENS = [
-    ["aiViewBg", "Фон вида", "#ffffff"], ["aiViewPanel", "Панели и поле ввода", "#ffffff"],
-    ["aiViewText", "Текст", "#111216"], ["aiViewMuted", "Вторичный текст", "#6b6e78"],
-    ["aiViewLine", "Разделители", "#e3e4ea"], ["aiViewAccent", "Акцент", "#7b6cf0"],
-    ["aiViewAccent2", "Второй цвет градиента", "#5ab8ff"], ["aiViewAccentInk", "Текст на акценте", "#ffffff"],
+  const AI_VIEW_TOKENS = () => [
+    ["aiViewBg", t("design.token.viewBackground", "Фон вида"), "#ffffff"], ["aiViewPanel", t("design.token.viewPanel", "Панели и поле ввода"), "#ffffff"],
+    ["aiViewText", t("design.token.viewText", "Текст"), "#111216"], ["aiViewMuted", t("design.token.muted", "Вторичный текст"), "#6b6e78"],
+    ["aiViewLine", t("design.token.line", "Разделители"), "#e3e4ea"], ["aiViewAccent", t("design.token.accent", "Акцент"), "#7b6cf0"],
+    ["aiViewAccent2", t("design.token.gradientEnd", "Второй цвет градиента"), "#5ab8ff"], ["aiViewAccentInk", t("design.token.accentInk", "Текст на акценте"), "#ffffff"],
   ];
   // «Акцент из темы»: the views take the browser theme accent (Design API --accent).
   const AI_VIEW_THEME_ACCENT = Object.freeze({
@@ -29,25 +30,25 @@
     aiViewOrbC: "color-mix(in srgb,var(--accent) 62%,#000000)",
   });
   const AI_VIEW_ACCENT_KEYS = new Set(Object.keys(AI_VIEW_THEME_ACCENT));
-  const METRICS = [
-    ["tabHeight", "Высота вкладки", 26, 64, " px"],
-    ["toolbarHeight", "Высота адресной панели", 28, 72, " px"],
-    ["bookmarksHeight", "Высота закладок", 20, 64, " px"],
-    ["chromeWidth", "Ширина боковой оболочки", 180, 520, " px"],
-    ["tabMinWidth", "Минимальная ширина вкладки", 40, 220, " px"],
-    ["tabMaxWidth", "Максимальная ширина вкладки", 80, 480, " px"],
-    ["iconSize", "Размер иконок", 12, 32, " px"],
-    ["controlHeight", "Высота контролов", 26, 64, " px"],
-    ["sidebarWidth", "Ширина внутреннего меню", 180, 420, " px"],
-    ["pageWidth", "Максимальная ширина страниц", 560, 1800, " px"],
+  const METRICS = () => [
+    ["tabHeight", t("design.metric.tabHeight", "Высота вкладки"), 26, 64, " px"],
+    ["toolbarHeight", t("design.metric.toolbarHeight", "Высота адресной панели"), 28, 72, " px"],
+    ["bookmarksHeight", t("design.metric.bookmarksHeight", "Высота закладок"), 20, 64, " px"],
+    ["chromeWidth", t("design.metric.chromeWidth", "Ширина боковой оболочки"), 180, 520, " px"],
+    ["tabMinWidth", t("design.metric.tabMin", "Минимальная ширина вкладки"), 40, 220, " px"],
+    ["tabMaxWidth", t("design.metric.tabMax", "Максимальная ширина вкладки"), 80, 480, " px"],
+    ["iconSize", t("design.metric.iconSize", "Размер иконок"), 12, 32, " px"],
+    ["controlHeight", t("design.metric.controlHeight", "Высота контролов"), 26, 64, " px"],
+    ["sidebarWidth", t("design.metric.sidebarWidth", "Ширина внутреннего меню"), 180, 420, " px"],
+    ["pageWidth", t("design.metric.pageWidth", "Максимальная ширина страниц"), 560, 1800, " px"],
   ];
-  const PRESETS = [
+  const PRESETS = () => [
     { id: "rooted", name: "ROOTED", swatch: "linear-gradient(135deg,#131916,#29332d 65%,#b6e9c7)", patch: {} },
     // UI v2 (SYSTEM-PAGES-REDESIGN-PLAN §11.2): neutral «Графит» palettes matching the
     // redesign reference; service pages follow any theme, these just look 1:1.
-    { id: "graphite", name: "Графит", tags: ["Тёмная", "Новый дизайн"], swatch: "linear-gradient(135deg,#0c0c0d,#232325 65%,#ececed)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#0c0c0d", surface: "#161617", raised: "#232325", dialog: "#161617", text: "#f5f5f6", muted: "#94969c", subtle: "#85888e", line: "#26272b", controlLine: "#333438", accent: "#ececed", accentInk: "#0c0c0d", accentSoft: "#ffffff12", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
-    { id: "graphite-light", name: "Графит светлая", tags: ["Светлая", "Новый дизайн"], swatch: "linear-gradient(135deg,#ffffff,#f2f4f7 65%,#101828)", patch: { appearance: { theme: "light", accent: "mint" }, tokens: { bg: "#ffffff", surface: "#f9fafb", raised: "#f2f4f7", dialog: "#ffffff", text: "#101828", muted: "#475467", subtle: "#667085", line: "#eaecf0", controlLine: "#d0d5dd", accent: "#101828", accentInk: "#ffffff", accentSoft: "#1018280d", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
-    { id: "graphite-oled", name: "Графит OLED", tags: ["Тёмная", "Новый дизайн"], swatch: "linear-gradient(135deg,#000,#161617 65%,#ececed)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#000000", surface: "#0c0c0d", raised: "#1a1a1c", dialog: "#0c0c0d", text: "#f5f5f6", muted: "#94969c", subtle: "#85888e", line: "#1f2023", controlLine: "#2c2d31", accent: "#ececed", accentInk: "#000000", accentSoft: "#ffffff10", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
+    { id: "graphite", name: "Графит",label: t("design.preset.graphite", "Графит"), tags: [t("design.tag.dark", "Тёмная"), t("design.tag.new", "Новый дизайн")], swatch: "linear-gradient(135deg,#0c0c0d,#232325 65%,#ececed)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#0c0c0d", surface: "#161617", raised: "#232325", dialog: "#161617", text: "#f5f5f6", muted: "#94969c", subtle: "#85888e", line: "#26272b", controlLine: "#333438", accent: "#ececed", accentInk: "#0c0c0d", accentSoft: "#ffffff12", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
+    { id: "graphite-light", name: "Графит светлая",label: t("design.preset.graphiteLight", "Графит светлая"), tags: [t("design.tag.light", "Светлая"), t("design.tag.new", "Новый дизайн")], swatch: "linear-gradient(135deg,#ffffff,#f2f4f7 65%,#101828)", patch: { appearance: { theme: "light", accent: "mint" }, tokens: { bg: "#ffffff", surface: "#f9fafb", raised: "#f2f4f7", dialog: "#ffffff", text: "#101828", muted: "#475467", subtle: "#667085", line: "#eaecf0", controlLine: "#d0d5dd", accent: "#101828", accentInk: "#ffffff", accentSoft: "#1018280d", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
+    { id: "graphite-oled", name: "Графит OLED",label: t("design.preset.graphiteOLED", "Графит OLED"), tags: [t("design.tag.dark", "Тёмная"), t("design.tag.new", "Новый дизайн")], swatch: "linear-gradient(135deg,#000,#161617 65%,#ececed)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#000000", surface: "#0c0c0d", raised: "#1a1a1c", dialog: "#0c0c0d", text: "#f5f5f6", muted: "#94969c", subtle: "#85888e", line: "#1f2023", controlLine: "#2c2d31", accent: "#ececed", accentInk: "#000000", accentSoft: "#ffffff10", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
     { id: "oled", name: "OLED", swatch: "linear-gradient(135deg,#000,#171717 70%,#7df5ae)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#000000", surface: "#0b0b0b", raised: "#171717", dialog: "#0d0d0d", line: "#2b2b2b", accent: "#7df5ae", accentInk: "#07140c" }, shape: { radius: 6, controlRadius: 5, tabRadius: 5, shadow: "none" } } },
     { id: "forest", name: "Forest", swatch: "linear-gradient(135deg,#0a1712,#163c2c 65%,#d8b56a)", patch: { tokens: { bg: "#0a1712", surface: "#11231b", raised: "#193529", dialog: "#0d1e17", text: "#edf6ef", muted: "#a5bdad", line: "#2e5141", accent: "#d8b56a", accentInk: "#2b210c", glow: "#d8b56a18" }, background: { type: "gradient", gradient: "radial-gradient(circle at 70% 10%,#244c38 0,transparent 45%),linear-gradient(150deg,#07110d,#14291f)", overlay: 0 } } },
     { id: "nord", name: "Nord", swatch: "linear-gradient(135deg,#242933,#3b4252 65%,#88c0d0)", patch: { appearance: { theme: "dark", accent: "ice" }, tokens: { bg: "#242933", surface: "#2e3440", raised: "#3b4252", dialog: "#2b303b", text: "#eceff4", muted: "#b7c2d0", line: "#4c566a", accent: "#88c0d0", accentInk: "#172027", danger: "#bf616a" } } },
@@ -64,16 +65,16 @@
     // Hotfix 5: «живые» основы — используют раскладки (сверху/снизу/слева/справа),
     // метрики, порядок частей, движение, scopes, elements, @rooted и встроенные
     // медиа rooted://app/bg-* (SVG-картинки и зацикленные WebM-видео).
-    {id:"studio-left",name:"Studio · слева",tags:["Слева","Фото"],swatch:"url(rooted://app/bg-bloom.svg) center/cover,linear-gradient(135deg,#0a0b1e,#7c5cff 55%,#2ad1ff)",patch:{appearance:{theme:"dark",accent:"ice"},tokens:{bg:"#0b0c1f",surface:"#141634cc",raised:"#ffffff1c",dialog:"#121430ee",text:"#f4f3ff",muted:"#b9b6d8",line:"#ffffff26",accent:"#9d8cff",accentInk:"#100a2e",glow:"#9d8cff33"},background:{type:"image",image:"rooted://app/bg-bloom.svg",fit:"cover",position:"center",blur:0,brightness:90,overlay:30},layout:{tabsPosition:"left",toolbarOrder:["navigation","omnibox","ai","shields","downloads"],tabOrder:["favicon","title","audio","close"]},metrics:{chromeWidth:288,tabHeight:38,toolbarHeight:34,controlHeight:38},shape:{radius:16,controlRadius:12,tabRadius:12,shadow:"strong"},density:"comfortable",motion:{defaultDuration:220,keyframes:{"studio-in":"from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}"}},elements:{"chrome.tab":{animation:"studio-in 260ms var(--rooted-motion-easing) both"},"chrome.tab.active":{style:{"box-shadow":"0 6px 22px var(--glow)","background":"#ffffff22"}}},customCSS:"@rooted chrome.omnibox {\n  border-radius: 14px;\n  background: #00000033;\n}\n"}},
-    {id:"topograph-right",name:"Topograph · справа",tags:["Справа","Фото"],swatch:"url(rooted://app/bg-topo.svg) center/cover,linear-gradient(135deg,#050c09,#173a2b 60%,#9fe0b8)",patch:{appearance:{theme:"dark",accent:"mint"},tokens:{bg:"#07110d",surface:"#0d1d16dd",raised:"#173327",dialog:"#0b1a13f0",text:"#e8f6ee",muted:"#9dbcab",line:"#2b4b3c",accent:"#9fe0b8",accentInk:"#06170e",glow:"#9fe0b826"},background:{type:"image",image:"rooted://app/bg-topo.svg",fit:"cover",position:"center",brightness:100,overlay:10},typography:{family:"mono",scale:96,weight:400,lineHeight:1.5},layout:{tabsPosition:"right",toolbarOrder:["ai","navigation","omnibox","downloads","shields"],tabOrder:["favicon","title","close","audio"]},metrics:{chromeWidth:270,tabHeight:32,toolbarHeight:30},density:"compact",shape:{radius:6,controlRadius:5,tabRadius:4,borderWidth:1,shadow:"none"},elements:{"chrome.tab.active":{style:{"outline":"1px solid var(--accent)","outline-offset":"-1px"}}},customCSS:"@rooted chrome.tab.title {\n  letter-spacing: .02em;\n}\n"}},
-    {id:"dunes-bottom",name:"Dunes · снизу",tags:["Снизу","Фото"],swatch:"url(rooted://app/bg-dunes.svg) center/cover,linear-gradient(160deg,#2b1838,#a24d5c 50%,#f3a46a)",patch:{appearance:{theme:"dark",accent:"sand"},tokens:{bg:"#1f1424",surface:"#2c1c2fd9",raised:"#ffffff1f",dialog:"#2a1a2cf2",text:"#fff3ea",muted:"#e0bfb8",line:"#ffffff2a",accent:"#ffc07a",accentInk:"#3b210b",glow:"#ff9a6a30"},background:{type:"image",image:"rooted://app/bg-dunes.svg",fit:"cover",position:"center bottom",brightness:95,overlay:18},layout:{tabsPosition:"bottom",toolbarOrder:["navigation","omnibox","ai","downloads","shields"]},metrics:{tabHeight:34,toolbarHeight:34,tabMaxWidth:220},shape:{radius:18,controlRadius:999,tabRadius:999,shadow:"strong"},typography:{family:"system",scale:101,weight:500,lineHeight:1.5},elements:{"chrome.tab.active":{style:{"background":"var(--accent)","color":"var(--accent-ink, #3b210b)"}}},scopes:{newtab:{elements:{"newtab.greeting":{style:{"text-shadow":"0 4px 30px #00000066"}}}}}}},
-    {id:"nebula-live",name:"Nebula Live",tags:["Сверху","Видео"],swatch:"radial-gradient(circle at 25% 40%,#3a2a9e,transparent 45%),radial-gradient(circle at 75% 55%,#0e6f8a,transparent 45%),#060a1c",patch:{appearance:{theme:"dark",accent:"ice"},tokens:{bg:"#060a1c",surface:"#ffffff12",raised:"#ffffff20",dialog:"#0d1430e6",text:"#f3f6ff",muted:"#aeb8d8",line:"#ffffff24",accent:"#7fd7ff",accentInk:"#03131d",glow:"#7fd7ff33"},background:{type:"video",video:"rooted://app/bg-nebula.webm",fit:"cover",position:"center",blur:0,brightness:100,overlay:12},layout:{tabsPosition:"top"},metrics:{tabHeight:36,toolbarHeight:34},shape:{radius:20,controlRadius:14,tabRadius:14,shadow:"strong"},motion:{defaultDuration:260,keyframes:{"nebula-glow":"0%,100%{box-shadow:0 0 0 1px var(--line),0 0 14px var(--glow)}50%{box-shadow:0 0 0 1px var(--accent),0 0 26px var(--glow)}"}},elements:{"chrome.omnibox":{style:{"background":"#00000040","backdrop-filter":"blur(18px)"},animation:"nebula-glow 6s ease-in-out infinite"}},scopes:{ai:{background:{type:"video",video:"rooted://app/bg-nebula.webm",overlay:45}}}}},
-    {id:"ember-live",name:"Ember Live · снизу",tags:["Снизу","Видео"],swatch:"radial-gradient(circle at 35% 35%,#7a2a14,transparent 45%),radial-gradient(circle at 75% 60%,#a2501f,transparent 40%),#140507",patch:{appearance:{theme:"dark",accent:"sand"},tokens:{bg:"#140507",surface:"#22090ccc",raised:"#ffffff1a",dialog:"#1d080bee",text:"#fff1e8",muted:"#d4ab9e",line:"#ffffff22",accent:"#ff9a52",accentInk:"#2a0e02",glow:"#ff7a3a33"},background:{type:"video",video:"rooted://app/bg-ember.webm",fit:"cover",position:"center",brightness:105,overlay:8},layout:{tabsPosition:"bottom",toolbarOrder:["navigation","omnibox","downloads","shields","ai"]},metrics:{tabHeight:32,toolbarHeight:32},shape:{radius:12,controlRadius:10,tabRadius:10,shadow:"soft"},typography:{family:"serif",scale:102,weight:400,lineHeight:1.55},motion:{defaultDuration:240},elements:{"chrome.tab.active":{style:{"box-shadow":"inset 0 -2px 0 var(--accent),0 0 18px var(--glow)"}}}}},
-    {id:"aurora-live",name:"Aurora Live · слева",tags:["Слева","Видео"],swatch:"radial-gradient(circle at 30% 60%,#1d6a52,transparent 45%),radial-gradient(circle at 80% 40%,#1b3f8a,transparent 40%),#03100f",patch:{appearance:{theme:"dark",accent:"mint"},tokens:{bg:"#03100f",surface:"#06191799",raised:"#ffffff18",dialog:"#071a18ee",text:"#ecfff7",muted:"#a3c9bb",line:"#ffffff1f",accent:"#5ff0b8",accentInk:"#02180f",glow:"#5ff0b830"},background:{type:"video",video:"rooted://app/bg-aurora.webm",fit:"cover",position:"center",overlay:10},layout:{tabsPosition:"left"},metrics:{chromeWidth:300,tabHeight:40,toolbarHeight:34,controlHeight:40},density:"spacious",shape:{radius:18,controlRadius:14,tabRadius:14,shadow:"soft"},motion:{defaultDuration:280,keyframes:{"aurora-breathe":"0%,100%{opacity:.85}50%{opacity:1}"}},elements:{"chrome.tab.active":{style:{"background":"linear-gradient(90deg,#5ff0b833,#ffffff10)"}},"chrome.newTab":{animation:"aurora-breathe 5s ease-in-out infinite"}}}},
-    {id:"terminal",name:"Terminal",tags:["Сверху","Компакт"],swatch:"repeating-linear-gradient(0deg,#00ff8812 0 1px,transparent 1px 4px),linear-gradient(135deg,#000,#04140a)",patch:{appearance:{theme:"dark",accent:"mint"},tokens:{bg:"#020604",surface:"#06110a",raised:"#0b1d11",dialog:"#04100a",text:"#b8ffcf",muted:"#5fae7c",line:"#12402a",accent:"#33ff99",accentInk:"#001a0b",glow:"#33ff9922"},typography:{family:"mono",scale:94,weight:500,lineHeight:1.4},density:"compact",metrics:{tabHeight:28,toolbarHeight:28,bookmarksHeight:22,tabMinWidth:48,tabMaxWidth:160,controlHeight:30},shape:{radius:0,controlRadius:0,tabRadius:0,borderWidth:1,shadow:"none"},motion:{defaultDuration:90,defaultEasing:"steps(3,end)",keyframes:{"term-blink":"0%,49%{opacity:1}50%,100%{opacity:.35}"}},layout:{tabsPosition:"top",tabOrder:["title","audio","close","favicon"]},elements:{"chrome.security":{animation:"term-blink 1.2s steps(1) infinite"}},customCSS:"@rooted chrome.tab.active {\n  text-decoration: underline;\n  text-underline-offset: 4px;\n}\n"}},
-    {id:"zen-right",name:"Zen · справа",tags:["Справа","Светлая"],swatch:"linear-gradient(135deg,#f6f3ec,#fffdf8 60%,#7a8f6a)",patch:{appearance:{theme:"light",accent:"sand"},tokens:{bg:"#f3efe6",surface:"#fbf9f3",raised:"#ece6d9",dialog:"#fffcf5",text:"#2f3328",muted:"#6f7565",line:"#d8d1c1",accent:"#6f8a5c",accentInk:"#ffffff",glow:"#6f8a5c22"},background:{type:"gradient",gradient:"radial-gradient(circle at 90% 0,#e3ead7 0,transparent 40%),linear-gradient(180deg,#f6f3ec,#efe9dc)",overlay:0},typography:{family:"serif",scale:104,weight:400,lineHeight:1.6},layout:{tabsPosition:"right",toolbarOrder:["navigation","omnibox","ai","downloads","shields"]},metrics:{chromeWidth:250,tabHeight:36,controlHeight:40},density:"spacious",shape:{radius:12,controlRadius:10,tabRadius:10,shadow:"soft"},elements:{"chrome.bookmarksBar":{hidden:true}}}},
+    {id:"studio-left",name:"Studio · слева",label: t("design.preset.studioLeft", "Studio · слева"),tags:[t("design.tag.left", "Слева"),t("design.tag.photo", "Фото")],swatch:"url(rooted://app/bg-bloom.svg) center/cover,linear-gradient(135deg,#0a0b1e,#7c5cff 55%,#2ad1ff)",patch:{appearance:{theme:"dark",accent:"ice"},tokens:{bg:"#0b0c1f",surface:"#141634cc",raised:"#ffffff1c",dialog:"#121430ee",text:"#f4f3ff",muted:"#b9b6d8",line:"#ffffff26",accent:"#9d8cff",accentInk:"#100a2e",glow:"#9d8cff33"},background:{type:"image",image:"rooted://app/bg-bloom.svg",fit:"cover",position:"center",blur:0,brightness:90,overlay:30},layout:{tabsPosition:"left",toolbarOrder:["navigation","omnibox","ai","shields","downloads"],tabOrder:["favicon","title","audio","close"]},metrics:{chromeWidth:288,tabHeight:38,toolbarHeight:34,controlHeight:38},shape:{radius:16,controlRadius:12,tabRadius:12,shadow:"strong"},density:"comfortable",motion:{defaultDuration:220,keyframes:{"studio-in":"from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}"}},elements:{"chrome.tab":{animation:"studio-in 260ms var(--rooted-motion-easing) both"},"chrome.tab.active":{style:{"box-shadow":"0 6px 22px var(--glow)","background":"#ffffff22"}}},customCSS:"@rooted chrome.omnibox {\n  border-radius: 14px;\n  background: #00000033;\n}\n"}},
+    {id:"topograph-right",name:"Topograph · справа",label: t("design.preset.topographRight", "Topograph · справа"),tags:[t("design.tag.right", "Справа"),t("design.tag.photo", "Фото")],swatch:"url(rooted://app/bg-topo.svg) center/cover,linear-gradient(135deg,#050c09,#173a2b 60%,#9fe0b8)",patch:{appearance:{theme:"dark",accent:"mint"},tokens:{bg:"#07110d",surface:"#0d1d16dd",raised:"#173327",dialog:"#0b1a13f0",text:"#e8f6ee",muted:"#9dbcab",line:"#2b4b3c",accent:"#9fe0b8",accentInk:"#06170e",glow:"#9fe0b826"},background:{type:"image",image:"rooted://app/bg-topo.svg",fit:"cover",position:"center",brightness:100,overlay:10},typography:{family:"mono",scale:96,weight:400,lineHeight:1.5},layout:{tabsPosition:"right",toolbarOrder:["ai","navigation","omnibox","downloads","shields"],tabOrder:["favicon","title","close","audio"]},metrics:{chromeWidth:270,tabHeight:32,toolbarHeight:30},density:"compact",shape:{radius:6,controlRadius:5,tabRadius:4,borderWidth:1,shadow:"none"},elements:{"chrome.tab.active":{style:{"outline":"1px solid var(--accent)","outline-offset":"-1px"}}},customCSS:"@rooted chrome.tab.title {\n  letter-spacing: .02em;\n}\n"}},
+    {id:"dunes-bottom",name:"Dunes · снизу",label: t("design.preset.dunesBottom", "Dunes · снизу"),tags:[t("design.tag.bottom", "Снизу"),t("design.tag.photo", "Фото")],swatch:"url(rooted://app/bg-dunes.svg) center/cover,linear-gradient(160deg,#2b1838,#a24d5c 50%,#f3a46a)",patch:{appearance:{theme:"dark",accent:"sand"},tokens:{bg:"#1f1424",surface:"#2c1c2fd9",raised:"#ffffff1f",dialog:"#2a1a2cf2",text:"#fff3ea",muted:"#e0bfb8",line:"#ffffff2a",accent:"#ffc07a",accentInk:"#3b210b",glow:"#ff9a6a30"},background:{type:"image",image:"rooted://app/bg-dunes.svg",fit:"cover",position:"center bottom",brightness:95,overlay:18},layout:{tabsPosition:"bottom",toolbarOrder:["navigation","omnibox","ai","downloads","shields"]},metrics:{tabHeight:34,toolbarHeight:34,tabMaxWidth:220},shape:{radius:18,controlRadius:999,tabRadius:999,shadow:"strong"},typography:{family:"system",scale:101,weight:500,lineHeight:1.5},elements:{"chrome.tab.active":{style:{"background":"var(--accent)","color":"var(--accent-ink, #3b210b)"}}},scopes:{newtab:{elements:{"newtab.greeting":{style:{"text-shadow":"0 4px 30px #00000066"}}}}}}},
+    {id:"nebula-live",name:"Nebula Live",tags:[t("design.tag.top", "Сверху"),t("design.tag.video", "Видео")],swatch:"radial-gradient(circle at 25% 40%,#3a2a9e,transparent 45%),radial-gradient(circle at 75% 55%,#0e6f8a,transparent 45%),#060a1c",patch:{appearance:{theme:"dark",accent:"ice"},tokens:{bg:"#060a1c",surface:"#ffffff12",raised:"#ffffff20",dialog:"#0d1430e6",text:"#f3f6ff",muted:"#aeb8d8",line:"#ffffff24",accent:"#7fd7ff",accentInk:"#03131d",glow:"#7fd7ff33"},background:{type:"video",video:"rooted://app/bg-nebula.webm",fit:"cover",position:"center",blur:0,brightness:100,overlay:12},layout:{tabsPosition:"top"},metrics:{tabHeight:36,toolbarHeight:34},shape:{radius:20,controlRadius:14,tabRadius:14,shadow:"strong"},motion:{defaultDuration:260,keyframes:{"nebula-glow":"0%,100%{box-shadow:0 0 0 1px var(--line),0 0 14px var(--glow)}50%{box-shadow:0 0 0 1px var(--accent),0 0 26px var(--glow)}"}},elements:{"chrome.omnibox":{style:{"background":"#00000040","backdrop-filter":"blur(18px)"},animation:"nebula-glow 6s ease-in-out infinite"}},scopes:{ai:{background:{type:"video",video:"rooted://app/bg-nebula.webm",overlay:45}}}}},
+    {id:"ember-live",name:"Ember Live · снизу",label: t("design.preset.emberBottom", "Ember Live · снизу"),tags:[t("design.tag.bottom", "Снизу"),t("design.tag.video", "Видео")],swatch:"radial-gradient(circle at 35% 35%,#7a2a14,transparent 45%),radial-gradient(circle at 75% 60%,#a2501f,transparent 40%),#140507",patch:{appearance:{theme:"dark",accent:"sand"},tokens:{bg:"#140507",surface:"#22090ccc",raised:"#ffffff1a",dialog:"#1d080bee",text:"#fff1e8",muted:"#d4ab9e",line:"#ffffff22",accent:"#ff9a52",accentInk:"#2a0e02",glow:"#ff7a3a33"},background:{type:"video",video:"rooted://app/bg-ember.webm",fit:"cover",position:"center",brightness:105,overlay:8},layout:{tabsPosition:"bottom",toolbarOrder:["navigation","omnibox","downloads","shields","ai"]},metrics:{tabHeight:32,toolbarHeight:32},shape:{radius:12,controlRadius:10,tabRadius:10,shadow:"soft"},typography:{family:"serif",scale:102,weight:400,lineHeight:1.55},motion:{defaultDuration:240},elements:{"chrome.tab.active":{style:{"box-shadow":"inset 0 -2px 0 var(--accent),0 0 18px var(--glow)"}}}}},
+    {id:"aurora-live",name:"Aurora Live · слева",label: t("design.preset.auroraLeft", "Aurora Live · слева"),tags:[t("design.tag.left", "Слева"),t("design.tag.video", "Видео")],swatch:"radial-gradient(circle at 30% 60%,#1d6a52,transparent 45%),radial-gradient(circle at 80% 40%,#1b3f8a,transparent 40%),#03100f",patch:{appearance:{theme:"dark",accent:"mint"},tokens:{bg:"#03100f",surface:"#06191799",raised:"#ffffff18",dialog:"#071a18ee",text:"#ecfff7",muted:"#a3c9bb",line:"#ffffff1f",accent:"#5ff0b8",accentInk:"#02180f",glow:"#5ff0b830"},background:{type:"video",video:"rooted://app/bg-aurora.webm",fit:"cover",position:"center",overlay:10},layout:{tabsPosition:"left"},metrics:{chromeWidth:300,tabHeight:40,toolbarHeight:34,controlHeight:40},density:"spacious",shape:{radius:18,controlRadius:14,tabRadius:14,shadow:"soft"},motion:{defaultDuration:280,keyframes:{"aurora-breathe":"0%,100%{opacity:.85}50%{opacity:1}"}},elements:{"chrome.tab.active":{style:{"background":"linear-gradient(90deg,#5ff0b833,#ffffff10)"}},"chrome.newTab":{animation:"aurora-breathe 5s ease-in-out infinite"}}}},
+    {id:"terminal",name:"Terminal",tags:[t("design.tag.top", "Сверху"),t("design.tag.compact", "Компакт")],swatch:"repeating-linear-gradient(0deg,#00ff8812 0 1px,transparent 1px 4px),linear-gradient(135deg,#000,#04140a)",patch:{appearance:{theme:"dark",accent:"mint"},tokens:{bg:"#020604",surface:"#06110a",raised:"#0b1d11",dialog:"#04100a",text:"#b8ffcf",muted:"#5fae7c",line:"#12402a",accent:"#33ff99",accentInk:"#001a0b",glow:"#33ff9922"},typography:{family:"mono",scale:94,weight:500,lineHeight:1.4},density:"compact",metrics:{tabHeight:28,toolbarHeight:28,bookmarksHeight:22,tabMinWidth:48,tabMaxWidth:160,controlHeight:30},shape:{radius:0,controlRadius:0,tabRadius:0,borderWidth:1,shadow:"none"},motion:{defaultDuration:90,defaultEasing:"steps(3,end)",keyframes:{"term-blink":"0%,49%{opacity:1}50%,100%{opacity:.35}"}},layout:{tabsPosition:"top",tabOrder:["title","audio","close","favicon"]},elements:{"chrome.security":{animation:"term-blink 1.2s steps(1) infinite"}},customCSS:"@rooted chrome.tab.active {\n  text-decoration: underline;\n  text-underline-offset: 4px;\n}\n"}},
+    {id:"zen-right",name:"Zen · справа",label: t("design.preset.zenRight", "Zen · справа"),tags:[t("design.tag.right", "Справа"),t("design.tag.light", "Светлая")],swatch:"linear-gradient(135deg,#f6f3ec,#fffdf8 60%,#7a8f6a)",patch:{appearance:{theme:"light",accent:"sand"},tokens:{bg:"#f3efe6",surface:"#fbf9f3",raised:"#ece6d9",dialog:"#fffcf5",text:"#2f3328",muted:"#6f7565",line:"#d8d1c1",accent:"#6f8a5c",accentInk:"#ffffff",glow:"#6f8a5c22"},background:{type:"gradient",gradient:"radial-gradient(circle at 90% 0,#e3ead7 0,transparent 40%),linear-gradient(180deg,#f6f3ec,#efe9dc)",overlay:0},typography:{family:"serif",scale:104,weight:400,lineHeight:1.6},layout:{tabsPosition:"right",toolbarOrder:["navigation","omnibox","ai","downloads","shields"]},metrics:{chromeWidth:250,tabHeight:36,controlHeight:40},density:"spacious",shape:{radius:12,controlRadius:10,tabRadius:10,shadow:"soft"},elements:{"chrome.bookmarksBar":{hidden:true}}}},
   ];
-  const PART_NAMES = { navigation: "Навигация", omnibox: "Адрес", shields: "Щит", downloads: "Загрузки", ai: "ИИ", favicon: "Иконка", title: "Заголовок", audio: "Звук", close: "Закрытие" };
+  const partNames = () => ({ navigation: t("design.part.navigation", "Навигация"), omnibox: t("design.part.address", "Адрес"), shields: t("design.part.shield", "Щит"), downloads: t("design.part.downloads", "Загрузки"), ai: t("design.part.ai", "ИИ"), favicon: t("design.part.favicon", "Иконка"), title: t("design.part.title", "Заголовок"), audio: t("design.part.audio", "Звук"), close: t("design.part.close", "Закрытие") });
 
   let draft, profileState = { revision: 0, active: "", profiles: [] };
   let undoStack = [], redoStack = [], dirty = false, saveTimer = 0, saving = false;
@@ -146,15 +147,15 @@
   }
   async function imageData(file) {
     if (!file) return "";
-    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error("Нужен PNG, JPEG, WebP или GIF");
-    if (file.size > 3 * 1024 * 1024) throw new Error("Файл больше 3 МБ");
-    return await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error("Не удалось прочитать файл")); reader.readAsDataURL(file); });
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error(t("design.media.imageType", "Нужен PNG, JPEG, WebP или GIF"));
+    if (file.size > 3 * 1024 * 1024) throw new Error(t("design.media.fileSize", "Файл больше 3 МБ"));
+    return await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error(t("design.media.readFailed", "Не удалось прочитать файл"))); reader.readAsDataURL(file); });
   }
   async function mediaData(file){
     if(!file)return null;const image=/^image\/(png|jpeg|webp|gif)$/.test(file.type),video=/^video\/(mp4|webm)$/.test(file.type);
-    if(!image&&!video)throw new Error("Нужен PNG, JPEG, WebP, GIF, MP4 или WebM");
-    const limit=image?3*1024*1024:4*1024*1024;if(file.size>limit)throw new Error(image?"Изображение больше 3 МБ":"Видео больше 4 МБ — используйте URL");
-    const value=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(new Error("Не удалось прочитать файл"));r.readAsDataURL(file);});
+    if(!image&&!video)throw new Error(t("design.media.supported", "Нужен PNG, JPEG, WebP, GIF, MP4 или WebM"));
+    const limit=image?3*1024*1024:4*1024*1024;if(file.size>limit)throw new Error(image?t("design.media.imageSize", "Изображение больше 3 МБ"):t("design.media.videoSize", "Видео больше 4 МБ — используйте URL"));
+    const value=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(new Error(t("design.media.readFailed", "Не удалось прочитать файл")));r.readAsDataURL(file);});
     return {type:image?"image":"video",value};
   }
   // Ссылки CDN часто без расширения (tenor, giphy, discord, googleusercontent),
@@ -185,13 +186,13 @@
     if(!url){change(key,()=>assign("",""),true);return;}
     if(/^data:(image|video)\//i.test(url)){change(key,()=>assign(mediaKind(url,expected),url),true);return;}
     let parsed=null;try{parsed=new URL(url,location.href);}catch(_){}
-    if(!parsed||!["http:","https:"].includes(parsed.protocol)){status("Нужна ссылка http:// или https:// либо файл с компьютера",true);return;}
+    if(!parsed||!["http:","https:"].includes(parsed.protocol)){status(t("design.media.invalidLink", "Нужна ссылка http:// или https:// либо файл с компьютера"),true);return;}
     const kind=mediaKind(url,expected);
-    status("Проверяем ссылку…");
+    status(t("design.media.check", "Проверяем ссылку…"));
     const reachable=await probeMedia(url,kind);
     change(key,()=>assign(kind,url),true);
-    if(reachable)status(kind==="video"?"Видео по ссылке подключено":"Фото по ссылке подключено",false,1800);
-    else status((kind==="video"?"Видео":"Фото")+" по ссылке сохранено, но проверить его не удалось. Если фон не появился — возьмите прямую ссылку на файл (.mp4, .webm, .gif, .jpg, .png), а не на страницу",true);
+    if(reachable)status(kind==="video"?t("design.media.videoLoaded", "Видео по ссылке подключено"):t("design.media.imageLoaded", "Фото по ссылке подключено"),false,1800);
+    else status((kind==="video"?t("design.tag.video", "Видео"):t("design.tag.photo", "Фото"))+t("design.media.noPreview", " по ссылке сохранено, но проверить его не удалось. Если фон не появился — возьмите прямую ссылку на файл (.mp4, .webm, .gif, .jpg, .png), а не на страницу"),true);
   }
 
   function internalBackgroundMode() { return draft.scopes?.internal?.background?.type === "color" ? "color" : "page"; }
@@ -219,31 +220,31 @@
   // 8.9.10.13: «Анимация окна» offers what the browser really plays for the
   // scope (native OSR catalog, OSR-PLAN §4/§10.5) — the same ids the native
   // side parses; old ids of saved themes are shown as their native synonym.
-  const SURFACE_MOTION={
-    popup:{list:[["genie","Джинн"],["fold","Складка"],["field","Поле"],["fade","Растворение"],["slide","Выезд"]],ms:{genie:520,fold:560,field:540,fade:440,slide:420},legacy:{macos:"genie",softScale:"genie",spring:"genie",elastic:"genie",drift:"genie",lift:"genie"}},
-    confirm:{list:[["lift","Подъём"],["fade","Растворение"],["slide","Выезд"]],ms:{lift:420,fade:440,slide:420},legacy:{genie:"lift",macos:"lift",softScale:"lift",spring:"lift",elastic:"lift",drift:"lift",fold:"lift",field:"lift"}},
-    session:{list:[["genie","Круг → полоса"],["fade","Растворение"],["slide","Выезд"]],ms:{genie:900,fade:440,slide:420},legacy:{macos:"genie",softScale:"genie",spring:"genie",elastic:"genie",drift:"genie",fold:"genie",field:"genie",lift:"genie"}},
-    omnibox:{list:[["standard","Раскрытие (как сейчас)"]],ms:{standard:180},legacy:{}},
-    ai:{list:[["curtain","Шторка"],["genie","Джинн"],["slide","Выезд"],["spring","Пружина"],["jelly","Желе"],["depth","Глубина"],["drift","Дрейф"],["fade","Растворение"]],ms:{curtain:560,genie:580,slide:420,spring:760,jelly:700,depth:480,drift:540,fade:440},legacy:{macos:"genie",softScale:"depth",elastic:"jelly"}},
-  };
+  const motionLabels=()=>({
+    popup:{list:[["genie",t("design.motion.genie", "Джинн")],["fold",t("design.motion.fold", "Складка")],["field",t("design.motion.field", "Поле")],["fade",t("design.motion.fade", "Растворение")],["slide",t("design.motion.slide", "Выезд")]],ms:{genie:520,fold:560,field:540,fade:440,slide:420},legacy:{macos:"genie",softScale:"genie",spring:"genie",elastic:"genie",drift:"genie",lift:"genie"}},
+    confirm:{list:[["lift",t("design.motion.lift", "Подъём")],["fade",t("design.motion.fade", "Растворение")],["slide",t("design.motion.slide", "Выезд")]],ms:{lift:420,fade:440,slide:420},legacy:{genie:"lift",macos:"lift",softScale:"lift",spring:"lift",elastic:"lift",drift:"lift",fold:"lift",field:"lift"}},
+    session:{list:[["genie",t("design.motion.circle", "Круг → полоса")],["fade",t("design.motion.fade", "Растворение")],["slide",t("design.motion.slide", "Выезд")]],ms:{genie:900,fade:440,slide:420},legacy:{macos:"genie",softScale:"genie",spring:"genie",elastic:"genie",drift:"genie",fold:"genie",field:"genie",lift:"genie"}},
+    omnibox:{list:[["standard",t("design.motion.standard", "Раскрытие (как сейчас)")]],ms:{standard:180},legacy:{}},
+    ai:{list:[["curtain",t("design.motion.curtain", "Шторка")],["genie",t("design.motion.genie", "Джинн")],["slide",t("design.motion.slide", "Выезд")],["spring",t("design.motion.spring", "Пружина")],["jelly",t("design.motion.jelly", "Желе")],["depth",t("design.motion.depth", "Глубина")],["drift",t("design.motion.drift", "Дрейф")],["fade",t("design.motion.fade", "Растворение")]],ms:{curtain:560,genie:580,slide:420,spring:760,jelly:700,depth:480,drift:540,fade:440},legacy:{macos:"genie",softScale:"depth",elastic:"jelly"}},
+  });
   const SURFACE_CUSTOM_MS={menu:240,downloadsPopup:220,shieldsPopup:220,session:360,ai:980,confirm:980,omnibox:280};
-  function surfaceMotionCatalog(){return surfaceBackgroundScope==="ai"?SURFACE_MOTION.ai:surfaceBackgroundScope==="session"?SURFACE_MOTION.session:surfaceBackgroundScope==="confirm"?SURFACE_MOTION.confirm:surfaceBackgroundScope==="omnibox"?SURFACE_MOTION.omnibox:SURFACE_MOTION.popup;}
+  function surfaceMotionCatalog(){const SURFACE_MOTION=motionLabels();return surfaceBackgroundScope==="ai"?SURFACE_MOTION.ai:surfaceBackgroundScope==="session"?SURFACE_MOTION.session:surfaceBackgroundScope==="confirm"?SURFACE_MOTION.confirm:surfaceBackgroundScope==="omnibox"?SURFACE_MOTION.omnibox:SURFACE_MOTION.popup;}
   function surfaceMotionMode(mode){const c=surfaceMotionCatalog();if(!mode||mode==="inherit")return "inherit";if(mode==="none"||mode==="custom"||c.ms[mode])return mode;return c.legacy[mode]||c.list[0][0];}
   function surfaceMotionDefaultMs(mode){return mode==="custom"?SURFACE_CUSTOM_MS[surfaceMotionScope()]||980:surfaceMotionCatalog().ms[mode]||surfaceMotionCatalog().ms[surfaceMotionCatalog().list[0][0]];}
   function renderSurfaceMotion(){const supported=["menu","ai","session","downloadsPopup","shieldsPopup","confirm","omnibox"].includes(surfaceMotionScope());$("surfaceMotionEditor").hidden=!supported;if(!supported)return;
     const c=surfaceMotionCatalog(),select=$("surfaceMotionMode"),m=surfaceMotion(false)||{},mode=surfaceMotionMode(m.mode);
-    select.replaceChildren(...[["inherit","Общая настройка"],...c.list,["none","Без анимации"],["custom","Свой CSS keyframes"]].map(([value,label])=>{const o=document.createElement("option");o.value=value;o.textContent=label;return o;}));
+    select.replaceChildren(...[["inherit",t("design.motion.inherit", "Общая настройка")],...c.list,["none",t("design.motion.none", "Без анимации")],["custom",t("design.motion.custom", "Свой CSS keyframes")]].map(([value,label])=>{const o=document.createElement("option");o.value=value;o.textContent=label;return o;}));
     select.value=mode;const custom=Number.isFinite(Number(m.duration))&&m.duration!==""&&m.duration!==null&&m.duration!==undefined,ms=custom?Number(m.duration):surfaceMotionDefaultMs(mode==="inherit"?c.list[0][0]:mode);
-    $("surfaceMotionDuration").value=ms;$("surfaceMotionDurationOutput").textContent=custom?`${ms} мс`:`по умолчанию · ${ms} мс`;$("surfaceMotionDurationReset").hidden=!custom;
+    $("surfaceMotionDuration").value=ms;$("surfaceMotionDurationOutput").textContent=custom?t("design.motion.ms", `${ms} мс`, {ms}):t("design.motion.defaultMs", `по умолчанию · ${ms} мс`, {ms});$("surfaceMotionDurationReset").hidden=!custom;
     $("surfaceMotionEasing").value=m.easing||"cubic-bezier(.22,1,.36,1)";$("surfaceMotionKeyframes").value=m.keyframes||"";$("surfaceMotionCustomRow").hidden=mode!=="custom";
     $("surfaceMotionShader").value=m.shader||"";$("surfaceMotionShaderRow").hidden=$("surfaceMotionMeshRow").hidden=mode!=="custom";
     $("surfaceMotionMesh").value=Number.isFinite(Number(m.mesh))&&m.mesh!==""&&m.mesh!==null&&m.mesh!==undefined?Number(m.mesh):8;$("surfaceMotionOverflow").value=Number(m.overflow)||0;
-    $("surfaceMotionShaderNote").textContent=m.shader&&Number($("surfaceMotionMesh").value)<=1?" по пикселям — может быть тяжело на больших окнах":"";
+    $("surfaceMotionShaderNote").textContent=m.shader&&Number($("surfaceMotionMesh").value)<=1?t("design.motion.perPixel", " по пикселям — может быть тяжело на больших окнах"):"";
     $("surfaceMotionDurationRow").hidden=mode==="inherit"||mode==="none";$("surfaceMotionEasingRow").hidden=mode!=="custom";}
   // 8.9.10.1 (owner notes 8.9.9.9 §3): with «Стандартная страница Chromium»
   // the preview shows what Chromium shows instead of a dimmed ROOTED screen.
-  const CHROMIUM_PREVIEW={error:["Не удаётся получить доступ к сайту","Не удалось загрузить страницу.","ERR_FAILED"],errorOffline:["Нет подключения к интернету","Проверьте сетевые кабели, модем и маршрутизатор.","ERR_INTERNET_DISCONNECTED"],errorDns:["Не удаётся получить доступ к сайту","Не удалось найти IP-адрес сервера.","DNS_PROBE_FINISHED_NXDOMAIN"],errorTimeout:["Не удаётся получить доступ к сайту","Превышено время ожидания ответа от сайта.","ERR_CONNECTION_TIMED_OUT"],errorTls:["Подключение не защищено","Злоумышленники могут пытаться похитить ваши данные.","NET::ERR_CERT_AUTHORITY_INVALID"],errorConnection:["Не удаётся получить доступ к сайту","Сайт не позволяет установить соединение.","ERR_CONNECTION_REFUSED"],errorBlocked:["Страница заблокирована","Доступ к странице заблокирован.","ERR_BLOCKED_BY_CLIENT"],errorHttp:["Страница не работает","Сервер не может обработать этот запрос.","HTTP ERROR 500"],errorOther:["Не удаётся получить доступ к сайту","Не удалось загрузить страницу.","ERR_FAILED"]};
-  const ERROR_PREVIEW={error:["!","Не удалось открыть страницу","Проверьте соединение и повторите попытку."],errorOffline:["↯","Нет подключения к интернету","Проверьте сеть и повторите попытку."],errorDns:["?","Не удалось найти сайт","Проверьте адрес или DNS-сервер."],errorTimeout:["◷","Сайт отвечает слишком долго","Попробуйте ещё раз через несколько секунд."],errorTls:["◇","Соединение не защищено","Сертификат сайта недействителен."],errorConnection:["↻","Не удалось подключиться","Сайт временно недоступен."],errorBlocked:["⊘","Загрузка заблокирована","Запрос остановлен политикой безопасности."],errorHttp:["503","Сервис временно недоступен","Сервер вер��ул HTTP 503."],errorOther:["!","Не удалось открыть страницу","Проверьте соединение и повторите попытку."]};
+  const CHROMIUM_PREVIEW=()=>({error:[t("design.browserError.unreachable", "Не удаётся получить доступ к сайту"),t("design.browserError.load", "Не удалось загрузить страницу."),"ERR_FAILED"],errorOffline:[t("design.browserError.offline", "Нет подключения к интернету"),t("design.browserError.cables", "Проверьте сетевые кабели, модем и маршрутизатор."),"ERR_INTERNET_DISCONNECTED"],errorDns:[t("design.browserError.unreachable", "Не удаётся получить доступ к сайту"),t("design.browserError.dns", "Не удалось найти IP-адрес сервера."),"DNS_PROBE_FINISHED_NXDOMAIN"],errorTimeout:[t("design.browserError.unreachable", "Не удаётся получить доступ к сайту"),t("design.browserError.timeout", "Превышено время ожидания ответа от сайта."),"ERR_CONNECTION_TIMED_OUT"],errorTls:[t("design.browserError.insecure", "Подключение не защищено"),t("design.browserError.warning", "Злоумышленники могут пытаться похитить ваши данные."),"NET::ERR_CERT_AUTHORITY_INVALID"],errorConnection:[t("design.browserError.unreachable", "Не удаётся получить доступ к сайту"),t("design.browserError.refused", "Сайт не позволяет установить соединение."),"ERR_CONNECTION_REFUSED"],errorBlocked:[t("design.browserError.blocked", "Страница заблокирована"),t("design.browserError.denied", "Доступ к странице заблокирован."),"ERR_BLOCKED_BY_CLIENT"],errorHttp:[t("design.browserError.broken", "Страница не работает"),t("design.browserError.server", "Сервер не может обработать этот запрос."),"HTTP ERROR 500"],errorOther:[t("design.browserError.unreachable", "Не удаётся получить доступ к сайту"),t("design.browserError.load", "Не удалось загрузить страницу."),"ERR_FAILED"]});
+  const ERROR_PREVIEW=()=>({error:["!",t("design.error.open", "Не удалось открыть страницу"),t("design.error.connection", "Проверьте соединение и повторите попытку.")],errorOffline:["↯",t("design.browserError.offline", "Нет подключения к интернету"),t("design.error.network", "Проверьте сеть и повторите попытку.")],errorDns:["?",t("design.error.notFound", "Не удалось найти сайт"),t("design.error.dns", "Проверьте адрес или DNS-сервер.")],errorTimeout:["◷",t("design.error.timeout", "Сайт отвечает слишком долго"),t("design.error.retry", "Попробуйте ещё раз через несколько секунд.")],errorTls:["◇",t("design.error.insecure", "Соединение не защищено"),t("design.error.certificate", "Сертификат сайта недействителен.")],errorConnection:["↻",t("design.error.connect", "Не удалось подключиться"),t("design.error.unavailable", "Сайт временно недоступен.")],errorBlocked:["⊘",t("design.error.blocked", "Загрузка заблокирована"),t("design.error.policy", "Запрос остановлен политикой безопасности.")],errorHttp:["503",t("design.error.service", "Сервис временно недоступен"),t("design.error.http", "Сервер вернул HTTP 503.")],errorOther:["!",t("design.error.open", "Не удалось открыть страницу"),t("design.error.connection", "Проверьте соединение и повторите попытку.")]});
   function errorBackground(create=true){draft.scopes||={};if(create)draft.scopes[errorDesignScope]||={};return draft.scopes[errorDesignScope]?.background;}
   function inheritedErrorBackground(){if(errorDesignScope!=="error"&&draft.scopes?.error?.background)return draft.scopes.error.background;return draft.background;}
   function setErrorBackgroundMode(mode){draft.scopes||={};draft.scopes[errorDesignScope]||={};if(mode==="inherit"){delete draft.scopes[errorDesignScope].background;return;}const b=errorBackground(false)||clone(inheritedErrorBackground());b.type=mode;b.opacity??=100;b.brightness??=100;b.overlay??=0;b.fit||="cover";if(mode==="color"){b.image="";b.video="";b.gradient="";}if(mode==="gradient"){b.image="";b.video="";b.gradientMode="stops";b.gradientSpec||={type:"linear",angle:135,position:"center",stops:[{color:b.color||"#131916",position:0},{color:draft.tokens.accent||"#b6e9c7",position:100}]};}if(mode==="image")b.video="";if(mode==="video")b.image="";draft.scopes[errorDesignScope].background=b;}
@@ -260,7 +261,7 @@
     }
     return errorBackground();
   }
-  function renderErrorDesign(){const custom=$("errorPageMode").value!=="chromium",chromiumCopy=CHROMIUM_PREVIEW[errorDesignScope]||CHROMIUM_PREVIEW.error,b=errorBackground(false),effective=b||inheritedErrorBackground(),copy=ERROR_PREVIEW[errorDesignScope]||ERROR_PREVIEW.error;$("errorDesignControls").hidden=!custom;$("errorDesignScope").value=errorDesignScope;$("errorPreviewIcon").textContent=copy[0];$("errorPreviewTitle").textContent=copy[1];$("errorPreviewText").textContent=copy[2];$("errorDesignPreview").classList.remove("disabled");$("errorDesignPreview").classList.toggle("chromium-mode",!custom);$("errorDesignPreview").dataset.mode=custom?"custom":"chromium";$("errorPreviewCard").hidden=!custom;$("errorPreviewChromium").hidden=custom;$("errorPreviewChromiumTitle").textContent=chromiumCopy[0];$("errorPreviewChromiumText").textContent=chromiumCopy[1];$("errorPreviewChromiumCode").textContent=chromiumCopy[2];$("errorBackgroundMode").value=b?.type||"inherit";const color=b?.color||draft.tokens.bg||"#131916";$("errorBackgroundColor").value=color;$("errorBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("errorGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("errorGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("errorGradientAngle").value=b?.gradientSpec?.angle??135;const errorMedia=String((b?.type==="video"?b.video:b?.image)||"");$("errorMediaUrl").value=errorMedia.startsWith("data:")?"":errorMedia;$("errorBackgroundFit").value=effective.fit||"cover";setRangeValue("errorBackgroundBlur",effective.blur||0,`${effective.blur||0} px`);setRangeValue("errorBackgroundOverlay",effective.overlay||0,`${effective.overlay||0}%`);$("errorColorControls").hidden=b?.type!=="color";$("errorGradientControls").hidden=b?.type!=="gradient";$("errorMediaControls").hidden=!['image','video'].includes(b?.type);previewStyle($("errorDesignPreview"),effective);}
+  function renderErrorDesign(){const custom=$("errorPageMode").value!=="chromium",chromium=CHROMIUM_PREVIEW(),chromiumCopy=chromium[errorDesignScope]||chromium.error,b=errorBackground(false),effective=b||inheritedErrorBackground(),copies=ERROR_PREVIEW(),copy=copies[errorDesignScope]||copies.error;$("errorDesignControls").hidden=!custom;$("errorDesignScope").value=errorDesignScope;$("errorPreviewIcon").textContent=copy[0];$("errorPreviewTitle").textContent=copy[1];$("errorPreviewText").textContent=copy[2];$("errorDesignPreview").classList.remove("disabled");$("errorDesignPreview").classList.toggle("chromium-mode",!custom);$("errorDesignPreview").dataset.mode=custom?"custom":"chromium";$("errorPreviewCard").hidden=!custom;$("errorPreviewChromium").hidden=custom;$("errorPreviewChromiumTitle").textContent=chromiumCopy[0];$("errorPreviewChromiumText").textContent=chromiumCopy[1];$("errorPreviewChromiumCode").textContent=chromiumCopy[2];$("errorBackgroundMode").value=b?.type||"inherit";const color=b?.color||draft.tokens.bg||"#131916";$("errorBackgroundColor").value=color;$("errorBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("errorGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("errorGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("errorGradientAngle").value=b?.gradientSpec?.angle??135;const errorMedia=String((b?.type==="video"?b.video:b?.image)||"");$("errorMediaUrl").value=errorMedia.startsWith("data:")?"":errorMedia;$("errorBackgroundFit").value=effective.fit||"cover";setRangeValue("errorBackgroundBlur",effective.blur||0,`${effective.blur||0} px`);setRangeValue("errorBackgroundOverlay",effective.overlay||0,`${effective.overlay||0}%`);$("errorColorControls").hidden=b?.type!=="color";$("errorGradientControls").hidden=b?.type!=="gradient";$("errorMediaControls").hidden=!['image','video'].includes(b?.type);previewStyle($("errorDesignPreview"),effective);}
   function openErrorElements(){selectedScope=errorDesignScope;$("scopeSelect").value=errorDesignScope;buildElementList();selectedElement="error.root";loadElement();document.querySelector(".element-editor")?.scrollIntoView({behavior:"smooth",block:"center"});}
   function openErrorCss(){$("cssScope").value=errorDesignScope;loadCssEditor();$("customCSS")?.scrollIntoView({behavior:"smooth",block:"center"});}
   function renderSurfaceBackground(){const b=surfaceBackground(false),mode=b?.type||"inherit",effective=D.effective(draft,surfaceBackgroundScope).value.background;$("surfaceBackgroundScope").value=surfaceBackgroundScope;$("surfaceBackgroundMode").value=mode;const color=b?.color||draft.tokens.bg||"#131916";$("surfaceBackgroundColor").value=color;$("surfaceBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("surfaceGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("surfaceGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("surfaceGradientAngle").value=b?.gradientSpec?.angle??135;$("surfaceBackgroundOpacity").value=b?.opacity??100;$("surfaceBackgroundOpacityOutput").textContent=`${b?.opacity??100}%`;$("surfaceColorControls").hidden=mode!=="color";$("surfaceGradientControls").hidden=mode!=="gradient";$("surfacePhotoButton").hidden=!["image","video"].includes(mode);$("surfaceMediaRow").hidden=!["image","video"].includes(mode);const surfaceMedia=String((mode==="video"?b?.video:b?.image)||"");$("surfaceMediaUrl").value=surfaceMedia.startsWith("data:")?"":surfaceMedia;$("surfaceOpacityControls").hidden=mode==="inherit";const preview=$("surfaceBackgroundPreview"),ratios={menu:"320 / 404",downloadsPopup:"380 / 430",shieldsPopup:"360 / 470",confirm:"460 / 240",session:"430 / 230"};preview.style.aspectRatio=ratios[surfaceBackgroundScope]||"16 / 9";previewStyle(preview,effective);preview.dataset.previewLabel=`${surfaceBackgroundScope} · blur ${effective.blur||0}px · ${effective.fit||"cover"}`;
@@ -293,19 +294,19 @@
     if (saving) { await new Promise((resolve) => setTimeout(resolve, 140)); return dirty ? saveNow() : draft; }
     if (!dirty) return draft;
     const snapshot = clone(draft), snapshotBody = JSON.stringify({ ...snapshot, revision: 0 });
-    saving = true; $("saveDesign").disabled = true; status("Сохраняем тему…");
+    saving = true; $("saveDesign").disabled = true; status(t("design.save.saving", "Сохраняем тему…"));
     try {
       const saved = await D.save(snapshot, { source: "design-center" });
       const changedWhileSaving = JSON.stringify({ ...draft, revision: 0 }) !== snapshotBody;
       if (changedWhileSaving) {
         draft.revision = saved.revision; D.preview(draft); markDirty(true); scheduleSave();
-        status("Часть изменений сохранена · сохраняю новые…", false, 1400);
+        status(t("design.save.pending", "Часть изменений сохранена · сохраняю новые…"), false, 1400);
       } else {
-        draft = saved; markDirty(false); status("Сохранено", false, 1800); refreshJson();
+        draft = saved; markDirty(false); status(t("design.save.success", "Сохранено"), false, 1800); refreshJson();
       }
       return draft;
     }
-    catch (e) { status(e.message || "Не удалось сохранить тему", true); throw e; }
+    catch (e) { status(e.message || t("design.save.failed", "Не удалось сохранить тему"), true); throw e; }
     finally { saving = false; $("saveDesign").disabled = false; }
   }
 
@@ -315,12 +316,12 @@
   }
   function buildTokens() {
     const grid = $("tokenGrid"); grid.replaceChildren();
-    for (const [key, label, fallback] of TOKEN_LABELS) {
+    for (const [key, label, fallback] of TOKEN_LABELS()) {
       const row = document.createElement("div"); row.className = "token-item";
       const title = document.createElement("label"); title.htmlFor = "token-" + key; title.textContent = label;
       const pair = document.createElement("div"); pair.className = "design-color";
       const picker = document.createElement("input"); picker.type = "color"; picker.title = label;
-      const text = document.createElement("input"); text.type = "text"; text.id = "token-" + key; text.placeholder = "наследовать · " + fallback;
+      const text = document.createElement("input"); text.type = "text"; text.id = "token-" + key; text.placeholder = t("design.token.inherit", "наследовать · ") + fallback;
       setColorPair(text, picker, draft.tokens[key], fallback);
       picker.oninput = () => change("token." + key, () => { draft.tokens[key] = picker.value; text.value = picker.value; });
       text.onchange = () => change("token." + key, () => { const value = text.value.trim(); if (value) draft.tokens[key] = value; else delete draft.tokens[key]; setColorPair(text, picker, value, fallback); });
@@ -334,16 +335,16 @@
     grid.replaceChildren();
     const themed = aiViewThemeAccentOn();
     toggle.checked = themed;
-    for (const [key, label, fallback] of AI_VIEW_TOKENS) {
+    for (const [key, label, fallback] of AI_VIEW_TOKENS()) {
       const row = document.createElement("div"); row.className = "token-item";
       const title = document.createElement("label"); title.htmlFor = "token-" + key; title.textContent = label;
       const pair = document.createElement("div"); pair.className = "design-color";
       const picker = document.createElement("input"); picker.type = "color"; picker.title = label;
-      const text = document.createElement("input"); text.type = "text"; text.id = "token-" + key; text.placeholder = "цвет вида";
+      const text = document.createElement("input"); text.type = "text"; text.id = "token-" + key; text.placeholder = t("design.token.viewColor", "цвет вида");
       setColorPair(text, picker, draft.tokens[key], fallback);
       const locked = themed && AI_VIEW_ACCENT_KEYS.has(key);
       picker.disabled = text.disabled = locked;
-      if (locked) { text.value = ""; text.placeholder = "из темы"; }
+      if (locked) { text.value = ""; text.placeholder = t("design.token.fromTheme", "из темы"); }
       picker.oninput = () => change("token." + key, () => { draft.tokens[key] = picker.value; text.value = picker.value; });
       text.onchange = () => change("token." + key, () => { const value = text.value.trim(); if (value) draft.tokens[key] = value; else delete draft.tokens[key]; setColorPair(text, picker, value, fallback); });
       pair.append(picker, text); row.append(title, pair); grid.append(row);
@@ -356,7 +357,7 @@
       const current = () => String(window.RootedPreferences?.aiChatStyle || document.documentElement.dataset.aiStyle || "base");
       pick.value = current();
       pick.onchange = async () => {
-        try { await R.query({ cmd: "setSetting", k: "aiChatStyle", v: pick.value }); status("Вид ИИ-чата: " + (pick.selectedOptions[0]?.textContent || pick.value), false, 1600); }
+        try { await R.query({ cmd: "setSetting", k: "aiChatStyle", v: pick.value }); status(t("design.ai.view", "Вид ИИ-чата: ") + (pick.selectedOptions[0]?.textContent || pick.value), false, 1600); }
         catch (e) { status(e.message, true); pick.value = current(); }
       };
       addEventListener("rooted-preferences", () => { const v = current(); if (pick.value !== v) pick.value = v; });
@@ -368,7 +369,7 @@
       const currentMotion = () => { const v = String(window.RootedPreferences?.aiMotion || "auto"); return MOTIONS.includes(v) ? v : "auto"; };
       motionPick.value = currentMotion();
       motionPick.onchange = async () => {
-        try { await R.query({ cmd: "setSetting", k: "aiMotion", v: motionPick.value }); await R.refreshPreferences?.(); status("Анимация ИИ-чата: " + (motionPick.selectedOptions[0]?.textContent || motionPick.value), false, 1600); }
+        try { await R.query({ cmd: "setSetting", k: "aiMotion", v: motionPick.value }); await R.refreshPreferences?.(); status(t("design.ai.motion", "Анимация ИИ-чата: ") + (motionPick.selectedOptions[0]?.textContent || motionPick.value), false, 1600); }
         catch (e) { status(e.message, true); motionPick.value = currentMotion(); }
       };
       addEventListener("rooted-preferences", () => { const v = currentMotion(); if (motionPick.value !== v) motionPick.value = v; });
@@ -415,7 +416,7 @@
   document.addEventListener("focusout", (e) => { if (e.target?.matches?.('input[type="range"]')) delete e.target.dataset.pointerFocus; }, true);
   function buildMetrics() {
     const root = $("metrics"); root.replaceChildren();
-    for (const [key, label, min, max, suffix] of METRICS) {
+    for (const [key, label, min, max, suffix] of METRICS()) {
       const row = document.createElement("div"); row.className = "design-row";
       const title = document.createElement("label"); title.htmlFor = "metric-" + key; title.textContent = label;
       const wrap = document.createElement("div"); wrap.className = "design-range";
@@ -430,10 +431,10 @@
     const root = $("gradientStops"), stops = currentBackground().gradientSpec.stops; root.replaceChildren();
     stops.forEach((stop, index) => {
       const row = document.createElement("div"); row.className = "gradient-stop";
-      const picker = document.createElement("input"); picker.type = "color"; picker.value = /^#[0-9a-f]{6}$/i.test(stop.color) ? stop.color : "#000000"; picker.title = "Цвет стопа";
-      const color = document.createElement("input"); color.value = stop.color; color.placeholder = "#b6e9c7 или rgb(...)"; color.setAttribute("aria-label", `Цвет стопа ${index + 1}`);
-      const position = document.createElement("input"); position.type = "number"; position.min = 0; position.max = 100; position.step = 1; position.value = stop.position; position.setAttribute("aria-label", `Позиция стопа ${index + 1}`);
-      const remove = document.createElement("button"); remove.type = "button"; remove.className = "button design-danger"; remove.textContent = "×"; remove.title = "Удалить стоп"; remove.disabled = stops.length <= 2;
+      const picker = document.createElement("input"); picker.type = "color"; picker.value = /^#[0-9a-f]{6}$/i.test(stop.color) ? stop.color : "#000000"; picker.title = t("design.gradient.color", "Цвет стопа");
+      const color = document.createElement("input"); color.value = stop.color; color.placeholder = t("design.gradient.example", "#b6e9c7 или rgb(...)"); color.setAttribute("aria-label", t("design.gradient.stopColor", `Цвет стопа ${index + 1}`, {index:index + 1}));
+      const position = document.createElement("input"); position.type = "number"; position.min = 0; position.max = 100; position.step = 1; position.value = stop.position; position.setAttribute("aria-label", t("design.gradient.stopPosition", `Позиция стопа ${index + 1}`, {index:index + 1}));
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "button design-danger"; remove.textContent = "×"; remove.title = t("design.gradient.remove", "Удалить стоп"); remove.disabled = stops.length <= 2;
       picker.oninput = () => change(`gradient.stop.${index}.color`, () => { stop.color = picker.value; color.value = picker.value; });
       color.onchange = () => change(`gradient.stop.${index}.color`, () => { stop.color = color.value.trim(); if (/^#[0-9a-f]{6}$/i.test(stop.color)) picker.value = stop.color; });
       position.oninput = () => change(`gradient.stop.${index}.position`, () => stop.position = Math.max(0, Math.min(100, Number(position.value))));
@@ -447,8 +448,11 @@
     $("backgroundGradient").disabled = builder;
     $("gradientStops").querySelectorAll("input,button").forEach((el) => el.disabled = !builder || (el.tagName === "BUTTON" && currentBackground().gradientSpec.stops.length <= 2));
   }
+  function refreshProfileHint() {
+    $("profileHint").textContent = profileState.active ? t("design.profile.active", "Активный профиль обновляется при каждом сохранении дизайна.") : t("design.profile.unlinked", "Текущий дизайн пока не привязан к профилю. Сохраните его, чтобы быстро возвращаться к этой версии.");
+  }
   function renderProfiles(selected = profileState.active || "") {
-    const select = $("profileSelect"), current = selected || select.value; select.replaceChildren(new Option("Текущий дизайн · без профиля", ""));
+    const select = $("profileSelect"), current = selected || select.value; select.replaceChildren(new Option(t("design.profile.current", "Текущий дизайн · без профиля"), ""));
     for (const profile of profileState.profiles || []) select.append(new Option((profile.id === profileState.active ? "● " : "") + profile.name, profile.id));
     select.value = [...select.options].some((o) => o.value === current) ? current : (profileState.active || "");
     const profile = (profileState.profiles || []).find((x) => x.id === select.value);
@@ -456,18 +460,20 @@
     $("activateProfile").disabled = !profile || profile.id === profileState.active;
     $("renameProfile").disabled = !profile;
     $("deleteProfile").disabled = !profile;
-    $("profileHint").textContent = profileState.active ? "Активный профиль обновляется при каждом сохранении дизайна." : "Текущий дизайн пока не привязан к профилю. Сохраните его, чтобы быстро возвращаться к этой версии.";
+    refreshProfileHint();
   }
   async function refreshProfiles() {
     try { profileState = await D.profiles(); renderProfiles(); }
-    catch (e) { status("Не удалось загрузить профили: " + e.message, true); }
+    catch (e) { status(t("design.profile.loadFailed", "Не удалось загрузить профили: ") + e.message, true); }
   }
 
   function buildPresets() {
     const root = $("presets"); root.replaceChildren();
-    for (const preset of PRESETS) {
-      const b = document.createElement("button"); b.type = "button"; b.className = "preset"; b.title = "Использовать как основу: " + preset.name;
-      b.style.setProperty("--preset", preset.swatch); b.innerHTML = '<span class="preset-swatch"></span><strong></strong><small class="preset-tags"></small>'; b.querySelector("strong").textContent = preset.name; b.querySelector(".preset-tags").textContent = (preset.tags || []).join(" · "); if (!preset.tags?.length) b.querySelector(".preset-tags").setAttribute("aria-hidden", "true");
+    for (const preset of PRESETS()) {
+      // Localize the displayed caption only. Saved theme names keep the original preset name.
+      const caption = preset.label || preset.name;
+      const b = document.createElement("button"); b.type = "button"; b.className = "preset"; b.title = t("design.preset.use", "Использовать как основу: ") + caption;
+      b.style.setProperty("--preset", preset.swatch); b.innerHTML = '<span class="preset-swatch"></span><strong></strong><small class="preset-tags"></small>'; b.querySelector("strong").textContent = caption; b.querySelector(".preset-tags").textContent = (preset.tags || []).join(" · "); if (!preset.tags?.length) b.querySelector(".preset-tags").setAttribute("aria-hidden", "true");
       b.onclick = () => change("preset", () => { const revision = D.get().revision; draft = D.normalize(merge(D.defaults(), preset.patch)); draft.revision = revision; draft.meta.name = preset.name + " Custom"; }, true);
       root.append(b);
     }
@@ -490,13 +496,15 @@
         current.splice(Math.max(0, Math.min(current.length, to)), 0, moved);
       }, true);
     };
+    const PART_NAMES = partNames();
     list.forEach((part, index) => {
+      const name = PART_NAMES[part] || part;
       const chip = document.createElement("div"); chip.className = "order-chip"; chip.dataset.part = part; chip.setAttribute("role", "listitem");
-      const handle = document.createElement("button"); handle.type = "button"; handle.className = "drag-handle"; handle.textContent = ""; handle.title = `Перетащить «${PART_NAMES[part] || part}»`; handle.draggable = true; handle.setAttribute("aria-label", handle.title);
+      const handle = document.createElement("button"); handle.type = "button"; handle.className = "drag-handle"; handle.textContent = ""; handle.title = t("design.part.drag", `Перетащить «${name}»`, {part:name}); handle.draggable = true; handle.setAttribute("aria-label", handle.title);
       const number = document.createElement("span"); number.className = "order-number"; number.textContent = String(index + 1);
-      const label = document.createElement("span"); label.className = "order-label"; label.textContent = PART_NAMES[part] || part;
+      const label = document.createElement("span"); label.className = "order-label"; label.textContent = name;
       const actions = document.createElement("span"); actions.className = "order-actions";
-      const up = document.createElement("button"), down = document.createElement("button"); up.type = down.type = "button"; up.textContent = "↑"; down.textContent = "↓"; up.title = "Сдвинуть выше"; down.title = "Сдвинуть ниже"; up.setAttribute("aria-label", up.title); down.setAttribute("aria-label", down.title); up.disabled = index === 0; down.disabled = index === list.length - 1;
+      const up = document.createElement("button"), down = document.createElement("button"); up.type = down.type = "button"; up.textContent = "↑"; down.textContent = "↓"; up.title = t("design.part.up", "Сдвинуть выше"); down.title = t("design.part.down", "Сдвинуть ниже"); up.setAttribute("aria-label", up.title); down.setAttribute("aria-label", down.title); up.disabled = index === 0; down.disabled = index === list.length - 1;
       up.onclick = () => { const at = draft.layout[key].indexOf(part); move(part, at - 1); };
       down.onclick = () => { const at = draft.layout[key].indexOf(part); move(part, at + 1); };
       handle.addEventListener("dragstart", (event) => { chip.classList.add("dragging"); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("application/x-rooted-order", part); event.dataTransfer.setData("text/plain", part); });
@@ -562,7 +570,7 @@
     }catch(_){cleanup();return null;}
   }
   let inspectorSerial=0;
-  function refreshCurrentElementCss(){if($("elementCurrentCss").closest('.design-card')?.hidden)return;const output=$("elementCurrentCss"),frame=$("elementInspectorFrame"),serial=++inspectorSerial,selector=elements[selectedElement];output.value="Загружаем фактический CSS…";const file=inspectorPage(),url=location.protocol==="rooted:"?`${location.protocol}//${location.host}/${file}`:file;
+  function refreshCurrentElementCss(){if($("elementCurrentCss").closest('.design-card')?.hidden)return;const output=$("elementCurrentCss"),frame=$("elementInspectorFrame"),serial=++inspectorSerial,selector=elements[selectedElement];output.value=t("design.css.loading", "Загружаем фактический CSS…");const file=inspectorPage(),url=location.protocol==="rooted:"?`${location.protocol}//${location.host}/${file}`:file;
     const read=()=>setTimeout(()=>{if(serial!==inspectorSerial)return;try{const doc=frame.contentDocument,win=frame.contentWindow;win.RootedDesign?.preview?.(draft);let node=null;try{node=doc?.querySelector(selector)}catch(_){}let sample=null;if(!node&&doc){sample=inspectorSample(doc,selector);node=sample?.node||null;}if(!node){output.value=`${selector} {\n  /* Элемент отсутствует на странице ${file} */\n}`;return;}try{const style=win.getComputedStyle(node),lines=COMPUTED_PROPERTIES.map(name=>[name,style.getPropertyValue(name).trim()]).filter(([,v])=>v&&v!=="none"&&v!=="normal"&&v!=="auto").map(([k,v])=>`  ${k}: ${v};`);const note=sample?`  /* Элемент создаётся динамически (вкладки, подсказки, списки), поэтому стиль рассчитан на временном образце внутри ${file} */\n`:"";output.value=`${selector} {\n${note}${lines.join("\n")||"  /* Нет нестандартных computed-значений */"}\n}`;}finally{sample?.cleanup();}}catch(e){output.value=`${selector} {\n  /* Не удалось прочитать стили страницы ${file}: ${e.message} */\n}`;}},140);
     if(frame.getAttribute("src")===url&&frame.contentDocument?.readyState==="complete")read();else{frame.onload=read;frame.src=url;}}
   function loadElement() {
@@ -587,8 +595,8 @@
     // The per-page preview previously stayed stale until a full renderAll().
     renderSurfaceBackground();
     updateSplitBackgroundUI();
-    $("designName").textContent = draft.meta.name || "Без названия";
-    const b = currentBackground(), p = $("backgroundPreview"); previewStyle(p, b); p.style.aspectRatio = "16 / 9"; p.dataset.previewLabel = `Окно 16:9 · blur ${b.blur || 0}px · ${b.fit || "cover"}`;
+    $("designName").textContent = draft.meta.name || t("design.preview.untitled", "Без названия");
+    const b = currentBackground(), p = $("backgroundPreview"); previewStyle(p, b); p.style.aspectRatio = "16 / 9"; p.dataset.previewLabel = t("design.preview.label", `Окно 16:9 · blur ${b.blur || 0}px · ${b.fit || "cover"}`, {blur:b.blur || 0, fit:b.fit || "cover"});
     for (const id of ["backgroundBlur", "backgroundBrightness", "backgroundOverlay", "fontScale", "fontWeight", "radius", "tabRadius", "motionDuration"]) {
       const out = document.querySelector(`[data-output="${id}"]`), input = $(id); if (!out || !input) continue;
       out.textContent = input.value + ({ backgroundBlur: " px", backgroundBrightness: " %", backgroundOverlay: " %", fontScale: " %", fontWeight: "", radius: " px", tabRadius: " px", motionDuration: " ms" }[id] || "");
@@ -626,6 +634,12 @@
   const POPUP_BORDER_TARGETS = ["menu", "downloadsPopup", "shieldsPopup", "confirm"];
   function surfaces() { draft.surfaces ||= { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, popups: null, session: null, blur: false, blurGroups: null, blurRadius: 14 }; return draft.surfaces; }
   function blurGroups(s) { return Array.isArray(s.blurGroups) ? s.blurGroups : s.blur ? [...SURFACE_BLUR_GROUPS] : []; }
+  function refreshSurfaceHint(s = surfaces(), base = Number.isFinite(Number(s.opacity)) ? Number(s.opacity) : 100,
+                              linked = SURFACE_PARTS.every(k => s[k] == null), blurred = blurGroups(s)) {
+    const values = linked ? [base] : SURFACE_PARTS.map((k) => (s[k] === null || s[k] === undefined ? base : Number(s[k])));
+    const low = Math.min(...values), noBg = (currentBackground().type || "default") === "default";
+    $("surfacesHint").textContent = noBg ? t("design.surfaces.system", "Сейчас фон системный — выберите цвет, градиент, фото или видео в карточке «Фон», чтобы увидеть эффект.") : low < 40 && !blurred.length ? t("design.surfaces.contrast", "Ниже 40 % текст на светлом или пёстром фото читается хуже — включите размытие или добавьте затемнение фона.") : "";
+  }
   function renderSurfaces() {
     const s = surfaces(), base = Number.isFinite(Number(s.opacity)) ? Number(s.opacity) : 100;
     const linked = SURFACE_PARTS.every((k) => s[k] === null || s[k] === undefined);
@@ -650,9 +664,7 @@
     // 8.9.10.15: the restore strip has its own value (null = 100 %), not linked.
     const session = s.session === null || s.session === undefined ? 100 : Number(s.session);
     $("surf-session").value = session; const sessionOut = document.querySelector('[data-surface-output="session"]'); if (sessionOut) sessionOut.textContent = session + " %";
-    const values = linked ? [base] : SURFACE_PARTS.map((k) => (s[k] === null || s[k] === undefined ? base : Number(s[k])));
-    const low = Math.min(...values), noBg = (currentBackground().type || "default") === "default";
-    $("surfacesHint").textContent = noBg ? "Сейчас фон системный — выберите цвет, градиент, фото или видео в карточке «Фон», чтобы увидеть эффект." : low < 40 && !blurred.length ? "Ниже 40 % текст на светлом или пёстром фото читается хуже — включите размытие или добавьте затемнение фона." : "";
+    refreshSurfaceHint(s,base,linked,blurred);
     syncRangeFills();
   }
   function bindSurfaces() {
@@ -696,7 +708,7 @@
     $("internalBackgroundColor").onchange = () => change("background.internal.color", () => { setInternalBackgroundMode("color"); draft.scopes.internal.background.color = $("internalBackgroundColor").value.trim() || "#131916"; }, true);
     $("internalBackgroundColorPicker").oninput = () => change("background.internal.color", () => { setInternalBackgroundMode("color"); draft.scopes.internal.background.color = $("internalBackgroundColorPicker").value; }, true);
     $("backgroundRegion").onchange = () => { backgroundRegion = $("backgroundRegion").value; renderAll(false); };
-    $("errorPageMode").onchange=async()=>{try{await R.query({cmd:"setSetting",k:"errorPages",v:$("errorPageMode").value});renderErrorDesign();status($("errorPageMode").value==="custom"?"Включён экран ошибок ROOTED":"Включена стандартная страница Chromium",false,1600);}catch(e){status(e.message,true)}};
+    $("errorPageMode").onchange=async()=>{try{await R.query({cmd:"setSetting",k:"errorPages",v:$("errorPageMode").value});renderErrorDesign();status($("errorPageMode").value==="custom"?t("design.error.rooted", "Включён экран ошибок ROOTED"):t("design.error.chromium", "Включена стандартная страница Chromium"),false,1600);}catch(e){status(e.message,true)}};
     $("errorDesignScope").onchange=()=>{errorDesignScope=$("errorDesignScope").value;renderErrorDesign();};
     $("errorBackgroundMode").onchange=()=>change("background.error.mode",()=>setErrorBackgroundMode($("errorBackgroundMode").value),true);
     $("errorBackgroundColor").onchange=()=>change("background.error.color",()=>{setErrorBackgroundMode("color");errorBackground().color=$("errorBackgroundColor").value.trim()||"#131916";},true);
@@ -724,7 +736,7 @@
     $("surfaceMediaUrl").onchange=()=>useMediaUrl($("surfaceMediaUrl").value,"background.surface.media",(kind,url)=>{if(!url){const b=surfaceBackground(false);if(b){b.image="";b.video="";}return;}setSurfaceBackgroundMode(kind==="video"?"video":"image");surfaceBackground()[kind==="video"?"video":"image"]=url;},surfaceBackground(false)?.type);
     $("clearSurfaceBackground").onclick=()=>change("background.surface.clear",()=>{draft.scopes ||= {};draft.scopes[surfaceBackgroundScope] ||= {};delete draft.scopes[surfaceBackgroundScope].background;},true);
     $("surfaceMotionMode").onchange=()=>change("motion.surface.mode",()=>{const scope=(draft.scopes[surfaceMotionScope()] ||= {}),mode=$("surfaceMotionMode").value;if(mode==="inherit"){delete scope.panelMotion;return;}const m={...(scope.panelMotion||{}),mode};if(mode==="custom"){m.easing=$("surfaceMotionEasing").value.trim()||"cubic-bezier(.22,1,.36,1)";m.keyframes=$("surfaceMotionKeyframes").value;}scope.panelMotion=m;},true);
-    $("surfaceMotionDuration").oninput=()=>{ $("surfaceMotionDurationOutput").textContent=`${$("surfaceMotionDuration").value} мс`;$("surfaceMotionDurationReset").hidden=false;change("motion.surface.duration",()=>{const m=surfaceMotion();m.mode=surfaceMotionMode(m.mode)==="inherit"?surfaceMotionCatalog().list[0][0]:surfaceMotionMode(m.mode);m.duration=Number($("surfaceMotionDuration").value);},false);};
+    $("surfaceMotionDuration").oninput=()=>{ $("surfaceMotionDurationOutput").textContent=t("design.motion.ms", `${$("surfaceMotionDuration").value} мс`, {ms:$("surfaceMotionDuration").value});$("surfaceMotionDurationReset").hidden=false;change("motion.surface.duration",()=>{const m=surfaceMotion();m.mode=surfaceMotionMode(m.mode)==="inherit"?surfaceMotionCatalog().list[0][0]:surfaceMotionMode(m.mode);m.duration=Number($("surfaceMotionDuration").value);},false);};
     $("surfaceMotionDurationReset").onclick=()=>change("motion.surface.duration",()=>{const m=surfaceMotion(false);if(m)delete m.duration;},true);
     $("surfaceMotionEasing").onchange=()=>change("motion.surface.easing",()=>{const m=surfaceMotion();m.mode="custom";m.easing=$("surfaceMotionEasing").value.trim();});
     // 8.9.10.16: RSL shader + mesh / overflow (scopes.<scope>.panelMotion.shader, docs/CUSTOM-EFFECTS-PLAN.md).
@@ -765,7 +777,7 @@
     $("keyframesEditor").onchange = () => {
       try {
         const parsed = JSON.parse($("keyframesEditor").value || "{}");
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Нужен JSON-объект");
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(t("design.json.object", "Нужен JSON-объект"));
         change("motion.keyframes", () => draft.motion.keyframes = parsed);
       } catch (e) { status("Keyframes: " + e.message, true); renderAll(false); }
     };
@@ -793,8 +805,8 @@
     $("fontFile").onchange = async () => {
       const file = $("fontFile").files[0]; if (!file) return;
       const ext = (file.name.split(".").pop() || "").toLowerCase(), formats = { woff2: "woff2", woff: "woff", ttf: "ttf", otf: "otf" };
-      if (!formats[ext]) return status("Нужен WOFF2, WOFF, TTF или OTF", true);
-      if (file.size > 3 * 1024 * 1024) return status("Шрифт больше 3 МБ", true);
+      if (!formats[ext]) return status(t("design.font.format", "Нужен WOFF2, WOFF, TTF или OTF"), true);
+      if (file.size > 3 * 1024 * 1024) return status(t("design.font.size", "Шрифт больше 3 МБ"), true);
       const raw = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.onerror = reject; r.readAsDataURL(file); });
       const data = raw.replace(/^data:[^;,]+;base64,/i, `data:font/${formats[ext]};base64,`);
       change("typography.fontFile", () => { draft.typography.family = "custom"; draft.typography.fontUrl = data; draft.typography.fontFormat = ext === "ttf" ? "truetype" : ext === "otf" ? "opentype" : ext; if (!draft.typography.customFamily) draft.typography.customFamily = file.name.replace(/\.[^.]+$/, ""); }, true);
@@ -825,21 +837,83 @@
   }
   function importFile(file) {
     const reader = new FileReader(); reader.onload = () => {
-      try { const report = D.import(reader.result); change("import", () => { const revision = D.get().revision; draft = report.value; draft.revision = revision; }, true); status(report.warnings.length ? report.warnings.join("\n") : "Тема импортирована", false, 2200); }
+      try { const report = D.import(reader.result); change("import", () => { const revision = D.get().revision; draft = report.value; draft.revision = revision; }, true); status(report.warnings.length ? report.warnings.join("\n") : t("design.import.success", "Тема импортирована"), false, 2200); }
       catch (e) { status(e.message, true); }
     }; reader.readAsText(file, "utf-8");
   }
 
   function setupDesignNavigation(){
     const grid=document.querySelector('.design-grid'),cards=[...grid.children];
-    const nav=document.createElement('nav');nav.className='design-navigation';nav.setAttribute('aria-label','Категории дизайна');
-    const categories=[['basics','Тема и цвета'],['background','Фоны'],['layout','Интерфейс'],['advanced','Для разработчиков']];
-    for(const card of cards){const title=card.querySelector('h2')?.textContent||'';card.dataset.category=/Фон|Экраны ошибок/.test(title)?'background':/Геометрия|Расположение|Типографика|Анимации/.test(title)?'layout':/API|customCSS|JSON/.test(title)?'advanced':'basics';}
+    const nav=document.createElement('nav');nav.className='design-navigation';nav.setAttribute('aria-label',t("design.nav.label", 'Категории дизайна'));
+    const categories=()=>[['basics',t("design.nav.basics", 'Тема и цвета')],['background',t("design.nav.background", 'Фоны')],['layout',t("design.nav.layout", 'Интерфейс')],['advanced',t("design.nav.advanced", 'Для разработчиков')]];
+    // Categories follow stable editor controls, not translated heading text.
+    for (const card of cards) {
+      card.dataset.category = card.querySelector("#backgroundMode,#errorPageMode") ? "background"
+        : card.querySelector("#fontFamily,#motionEnabled,#metrics,#tabsPosition") ? "layout"
+        : card.querySelector("#scopeSelect,#cssScope,#refreshJson,#elementCount") ? "advanced" : "basics";
+    }
     const choose=key=>{cards.forEach(card=>card.hidden=card.dataset.category!==key);nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.category===key)));if(key==='advanced')refreshCurrentElementCss();};
-    for(const [key,label] of categories){const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.category=key;b.onclick=()=>choose(key);nav.append(b);}
+    for(const [key,label] of categories()){const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.category=key;b.onclick=()=>choose(key);nav.append(b);}
+    addEventListener("rooted-locale", () => {
+      nav.setAttribute("aria-label", t("design.nav.label", 'Категории дизайна'));
+      for (const [key,label] of categories()) nav.querySelector('[data-category="'+key+'"]').textContent=label;
+    });
     grid.before(nav);choose('basics');
     for(const id of ['errorEditElements','errorEditCss'])$(id).addEventListener('click',()=>choose('advanced'),true);
   }
+  // Update labels in place. A locale change must not commit or discard a draft,
+  // move an editor's caret, reset the selected profile or trigger a native write.
+  function refreshDesignLabels() {
+    for (const [key,label,color] of [...TOKEN_LABELS(), ...AI_VIEW_TOKENS()]) {
+      const input = $("token-" + key);
+      if (!input) continue;
+      const row = input.closest(".token-item");
+      row.querySelector("label").textContent = label;
+      row.querySelector('input[type="color"]').title = label;
+      input.placeholder = key.startsWith("aiView")
+        ? input.disabled ? t("design.token.fromTheme","из темы") : t("design.token.viewColor","цвет вида")
+        : t("design.token.inherit","наследовать · ") + color;
+    }
+    for (const [key,label] of METRICS())
+      document.querySelector('label[for="metric-' + key + '"]').textContent = label;
+    buildPresets();
+    orderList("toolbarOrder","toolbarOrder");
+    orderList("tabOrder","tabOrder");
+    document.querySelectorAll("#gradientStops .gradient-stop").forEach((row, i) => {
+      const [picker,color,position] = row.querySelectorAll("input");
+      const index = i + 1;
+      picker.title = t("design.gradient.color","Цвет стопа");
+      color.placeholder = t("design.gradient.example","#b6e9c7 или rgb(...)");
+      color.setAttribute("aria-label",t("design.gradient.stopColor","Цвет стопа " + index,{index}));
+      position.setAttribute("aria-label",t("design.gradient.stopPosition","Позиция стопа " + index,{index}));
+      row.querySelector("button").title = t("design.gradient.remove","Удалить стоп");
+    });
+    const first = $("profileSelect").options[0];
+    if (first && !first.value) first.textContent = t("design.profile.current","Текущий дизайн · без профиля");
+    refreshProfileHint();
+    const motion = surfaceMotionCatalog();
+    const labels = new Map([["inherit",t("design.motion.inherit","Общая настройка")],
+      ...motion.list, ["none",t("design.motion.none","Без анимации")],
+      ["custom",t("design.motion.custom","Свой CSS keyframes")]]);
+    for (const option of $("surfaceMotionMode").options)
+      if (labels.has(option.value)) option.textContent = labels.get(option.value);
+    $("surfaceMotionShaderNote").textContent = $("surfaceMotionShader").value && Number($("surfaceMotionMesh").value) <= 1
+      ? t("design.motion.perPixel", " по пикселям — может быть тяжело на больших окнах") : "";
+    const ms = $("surfaceMotionDuration").value;
+    $("surfaceMotionDurationOutput").textContent = $("surfaceMotionDurationReset").hidden
+      ? t("design.motion.defaultMs","по умолчанию · " + ms + " мс",{ms})
+      : t("design.motion.ms",ms + " мс",{ms});
+    const chromium = CHROMIUM_PREVIEW(), custom = ERROR_PREVIEW();
+    const copy = custom[errorDesignScope] || custom.error;
+    const standard = chromium[errorDesignScope] || chromium.error;
+    $("errorPreviewTitle").textContent = copy[1];
+    $("errorPreviewText").textContent = copy[2];
+    $("errorPreviewChromiumTitle").textContent = standard[0];
+    $("errorPreviewChromiumText").textContent = standard[1];
+    updatePreview();
+    refreshSurfaceHint();
+  }
+
   async function init() {
     setupDesignNavigation();
     R.hydrate(); R.sectionActive("design"); await D.load(); draft = D.get(); await refreshProfiles();
@@ -849,39 +923,40 @@
     document.addEventListener("visibilitychange",async()=>{if(document.hidden)return;try{const settings=await R.json({cmd:"settingsData"}),mode=settings.errorPages==="chromium"?"chromium":"custom";if($("errorPageMode").value!==mode){$("errorPageMode").value=mode;renderErrorDesign();}}catch(_){}});
     $("elementCount").textContent = Object.keys(elements).length;
     buildPresets(); bindControls(); renderAll(); markDirty(false);
+    addEventListener("rooted-locale", refreshDesignLabels);
     $("saveDesign").onclick = () => saveNow().catch(() => {});
     $("profileSelect").onchange = () => renderProfiles($("profileSelect").value);
     $("saveProfile").onclick = async () => {
       clearTimeout(saveTimer); saveTimer = 0;
       const name = $("profileName").value.trim() || draft.meta.name || "Новый профиль";
-      try { profileState = await D.saveProfile(name); draft = D.get(); markDirty(false); renderProfiles(profileState.active); refreshJson(); status("Профиль сохранён и активирован", false, 1800); }
+      try { profileState = await D.saveProfile(name); draft = D.get(); markDirty(false); renderProfiles(profileState.active); refreshJson(); status(t("design.profile.saved", "Профиль сохранён и активирован"), false, 1800); }
       catch (e) { status(e.message, true); }
     };
     $("activateProfile").onclick = async () => {
       const id = $("profileSelect").value; if (!id) return;
-      try { clearTimeout(saveTimer); const result = await D.activateProfile(id); profileState = result.profiles; draft = result.design; undoStack = []; redoStack = []; markDirty(false); renderAll(); renderProfiles(id); status("Профиль активирован", false, 1800); }
+      try { clearTimeout(saveTimer); const result = await D.activateProfile(id); profileState = result.profiles; draft = result.design; undoStack = []; redoStack = []; markDirty(false); renderAll(); renderProfiles(id); status(t("design.profile.activated", "Профиль активирован"), false, 1800); }
       catch (e) { status(e.message, true); }
     };
     $("renameProfile").onclick = async () => {
-      const id = $("profileSelect").value, name = $("profileName").value.trim(); if (!id || !name) return status("Введите название профиля", true);
-      try { profileState = await D.renameProfile(id, name); renderProfiles(id); status("Профиль переименован", false, 1600); } catch (e) { status(e.message, true); }
+      const id = $("profileSelect").value, name = $("profileName").value.trim(); if (!id || !name) return status(t("design.profile.requireName", "Введите название профиля"), true);
+      try { profileState = await D.renameProfile(id, name); renderProfiles(id); status(t("design.profile.renamed", "Профиль переименован"), false, 1600); } catch (e) { status(e.message, true); }
     };
     $("deleteProfile").onclick = async () => {
       const id = $("profileSelect").value, profile = profileState.profiles.find((x) => x.id === id); if (!profile) return;
-      if (!(await R.confirm({ title: "Удалить профиль?", text: `Профиль «${profile.name}» будет удалён. Текущий дизайн останется применённым.`, accept: "Удалить" }))) return;
-      try { profileState = await D.deleteProfile(id); renderProfiles(); status("Профиль удалён", false, 1600); } catch (e) { status(e.message, true); }
+      if (!(await R.confirm({ title: t("design.profile.confirmTitle", "Удалить профиль?"), text: t("design.profile.confirmBody", `Профиль «${profile.name}» будет удалён. Текущий дизайн останется применённым.`, {name:profile.name}), accept: t("design.profile.delete", "Удалить") }))) return;
+      try { profileState = await D.deleteProfile(id); renderProfiles(); status(t("design.profile.deleted", "Профиль удалён"), false, 1600); } catch (e) { status(e.message, true); }
     };
     $("undo").onclick = () => { if (!undoStack.length) return; redoStack.push(clone(draft)); const revision = D.get().revision; draft = undoStack.pop(); draft.revision = revision; D.preview(draft); markDirty(); renderAll(); scheduleSave(); };
     $("redo").onclick = () => { if (!redoStack.length) return; undoStack.push(clone(draft)); const revision = D.get().revision; draft = redoStack.pop(); draft.revision = revision; D.preview(draft); markDirty(); renderAll(); scheduleSave(); };
     $("refreshJson").onclick = refreshJson;
-    $("applyJson").onclick = () => { try { const report = D.import($("jsonEditor").value); change("json", () => { const revision = D.get().revision; draft = report.value; draft.revision = revision; }, true); status(report.warnings.length ? report.warnings.join("\n") : "JSON применён", false, 1800); } catch (e) { status(e.message, true); } };
-    $("copyJson").onclick = async () => { refreshJson(); await copyText($("jsonEditor").value); status("JSON скопирован", false, 1400); };
+    $("applyJson").onclick = () => { try { const report = D.import($("jsonEditor").value); change("json", () => { const revision = D.get().revision; draft = report.value; draft.revision = revision; }, true); status(report.warnings.length ? report.warnings.join("\n") : t("design.json.applied", "JSON применён"), false, 1800); } catch (e) { status(e.message, true); } };
+    $("copyJson").onclick = async () => { refreshJson(); await copyText($("jsonEditor").value); status(t("design.json.copied", "JSON скопирован"), false, 1400); };
     $("importTheme").onchange = () => { const f = $("importTheme").files[0]; if (f) importFile(f); };
     $("exportTheme").onclick = async () => { await saveNow(); D.download(draft.meta.name); };
-    $("validateDesign").onclick = () => { const report = D.validate(draft); status(report.valid ? (report.warnings.length ? "Корректно, предупреждения:\n" + report.warnings.join("\n") : "Тема корректна") : report.errors.join("\n"), !report.valid); };
+    $("validateDesign").onclick = () => { const report = D.validate(draft); status(report.valid ? (report.warnings.length ? t("design.json.warnings", "Корректно, предупреждения:\n") + report.warnings.join("\n") : t("design.json.valid", "Тема корректна")) : report.errors.join("\n"), !report.valid); };
     $("resetDesign").onclick = async () => {
-      if (!(await R.confirm({ title: "Сбросить весь дизайн?", text: "Будут удалены палитра, фон, размеры, element overrides и customCSS.", accept: "Сбросить" }))) return;
-      try { draft = await D.reset(); undoStack = []; redoStack = []; markDirty(false); renderAll(); status("Дизайн сброшен", false, 1800); } catch (e) { status(e.message, true); }
+      if (!(await R.confirm({ title: t("design.reset.title", "Сбросить весь дизайн?"), text: t("design.reset.body", "Будут удалены палитра, фон, размеры, element overrides и customCSS."), accept: t("design.reset.action", "Сбросить") }))) return;
+      try { draft = await D.reset(); undoStack = []; redoStack = []; markDirty(false); renderAll(); status(t("design.reset.done", "Дизайн сброшен"), false, 1800); } catch (e) { status(e.message, true); }
     };
     D.subscribe((e) => { if (!dirty && ["native", "storage"].includes(e.source)) { draft = e.design; renderAll(); } });
   }

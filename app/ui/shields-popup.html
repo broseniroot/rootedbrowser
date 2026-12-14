@@ -1,9 +1,94 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Блокировщик</title><link rel="stylesheet" href="app.css"><script src="common.js"></script><style>/* BUGS-r8955 §1: no window region; html paints the themed surface behind the rounded card. */html{background:var(--bg)}html,body{height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:var(--dialog);border:1px solid var(--line);border-radius:10px;padding:14px 16px 12px;font-size:14px}header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--line)}header .eyebrow{font-size:10px;letter-spacing:.13em;color:var(--muted);margin:0 0 4px}h1{font-size:17px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}header button{background:transparent;color:var(--muted);width:30px;height:30px;font-size:20px;flex:none;border-radius:7px}header button:hover{background:var(--raised);color:var(--text)}#body{flex:1;overflow:auto;min-height:0;padding-top:12px}.hero{display:flex;align-items:baseline;gap:10px}.hero b{font-size:34px;line-height:1;font-weight:600;color:var(--accent);letter-spacing:-.03em}.hero span{font-size:12px;color:var(--muted);line-height:1.4}.scale{font-size:11px;color:var(--muted);margin:6px 0 0}.chips{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 0}.chip{font-size:11px;padding:3px 8px;border-radius:20px;background:var(--accent-chip);color:var(--accent)}.chip.quiet{background:var(--surface);color:var(--muted)}.master{display:flex;align-items:center;gap:12px;margin:14px 0 0;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}.master-copy{flex:1;min-width:0}.master-copy strong{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.master-copy p{margin:3px 0 0;font-size:12px;color:var(--muted)}details{margin:12px 0 0;border-top:1px solid var(--line);padding-top:8px}summary{cursor:pointer;min-height:34px;display:flex;align-items:center;font-size:13px;color:var(--text);list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:'›';margin-left:auto;color:var(--muted);font-size:17px;transition:transform .18s}details[open] summary:after{transform:rotate(90deg)}.row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}.row-copy{flex:1;min-width:0}.row-copy span{display:block;font-size:13px;overflow-wrap:anywhere}.row-copy small{color:var(--muted);font-size:11px}.switch:disabled{opacity:.45;cursor:default}#status{margin:12px 0 0;font-size:12px;color:var(--accent);line-height:1.5;overflow-wrap:anywhere}#status.error{color:var(--danger)}#reload{margin:10px 0 0;width:100%;min-height:38px;border:1px solid var(--control-line);background:var(--surface);color:var(--text);border-radius:8px;font-size:13px}#reload:hover{border-color:var(--accent)}footer{padding-top:10px;margin-top:10px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px}footer button{flex:1;min-width:0;min-height:34px;background:transparent;color:var(--muted);border-radius:7px;font-size:12px;padding:6px 8px}footer button:hover{background:var(--raised);color:var(--text)}footer #all{flex:0 0 100%;border:1px solid var(--line);background:var(--surface);color:var(--text);min-height:38px;font-size:13px}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}</style></head><body data-page="shieldsPopup"><header><div><p class="eyebrow">БЛОКИРОВЩИК</p><h1 id="host">—</h1></div><button type="button" id="close" aria-label="Закрыть">×</button></header><div id="body"><section id="unavailable" hidden><span data-icon="shield" aria-hidden="true"></span><h2>На этой странице блокировщик недоступен</h2><p>Системные страницы и новая вкладка не требуют фильтрации. Откройте сайт, чтобы управлять его защитой.</p></section><div id="siteControls" hidden><div class="hero"><b id="count">0</b><span id="countLabel">заблокировано на этом сайте</span></div><p class="scale" id="scale"></p><div class="chips" id="chips"></div><div class="master"><div class="master-copy"><strong id="masterLabel">Защита включена</strong><p id="masterNote">Настройка действует на этот сайт</p></div><button type="button" class="switch" id="master" role="switch" aria-checked="true" aria-labelledby="masterLabel"><span class="switch-track"></span></button></div><details id="adv"><summary>Расширенное управление</summary><div id="advRows"></div></details></div><p id="status" role="status" hidden></p><button type="button" id="reload" hidden>Обновить страницу</button></div><footer><button type="button" id="resetSite" hidden>Сбросить настройки сайта</button><button type="button" id="resetCounters" hidden>Обнулить счётчики</button><button type="button" id="all">Все настройки блокировщика ↗</button></footer><script>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><link rel="expect" href="#rooted-translated" blocking="render"><script>// The build passes only this document's catalog. No network or late translation scan.
+((messages) => {
+  "use strict";
+  const root = document.documentElement;
+  const storageKey = "rooted.locale.v1";
+  const native = typeof window.cefQuery === "function" && !window.__ROOTED_PREVIEW_RPC__;
+  const supported = value => value === "en-US" || value === "ru-RU";
+  function initial() {
+    if (supported(root.dataset.locale)) return root.dataset.locale;
+    if (supported(window.__ROOTED_LOCALE__)) return window.__ROOTED_LOCALE__;
+    if (!native) {
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (supported(saved)) return saved;
+      } catch (_) {}
+    }
+    return "en-US";
+  }
+  let locale = initial(), plural;
+  root.lang = root.dataset.locale = locale;
+  const bindings = [];
+  const token = /\{([A-Za-z][\w]*)\}/g;
+  function t(key, params = {}) {
+    const entry = messages[locale][key];
+    if (entry === undefined) return '[' + key + ']';
+    const value = typeof entry === "string" ? entry : entry[(plural ??= new Intl.PluralRules(locale)).select(params.count)] ?? entry.other;
+    return value.replace(token, (placeholder, name) =>
+      Object.hasOwn(params, name) ? String(params[name]) : placeholder);
+  }
+  function refresh() {
+    for (const binding of bindings) {
+      const {node, attr, key} = binding;
+      if (!node.isConnected) continue;
+      const current = attr ? node.getAttribute(attr) : node.data;
+      // A component that replaced a static label now owns it. Never translate
+      // user input, page titles, third-party text or other mutable content.
+      if (current !== binding.last) continue;
+      const next = binding.before + t(key) + binding.after;
+      if (current === next) continue;
+      if (attr) node.setAttribute(attr, next);
+      else node.data = next;
+      binding.last = next;
+    }
+  }
+  function mount() {
+    // Called once, by the parser, before the page's interactive scripts.
+    for (const el of document.querySelectorAll("[data-rl]")) {
+      for (const slot of el.dataset.rl.split(" ")) {
+        const [part,key] = slot.split(":");
+        const attr = part.startsWith("@") ? part.slice(1) : "";
+        const node = attr ? el : el.childNodes[Number(part)];
+        if (!node || (!attr && node.nodeType !== Node.TEXT_NODE)) continue;
+        const last = attr ? node.getAttribute(attr) : node.data;
+        const value = last?.trim();
+        if (!value || (value !== messages["ru-RU"][key] && value !== messages["en-US"][key])) continue;
+        if (el.tagName === "OPTION" && !el.hasAttribute("value")) el.setAttribute("value", el.value);
+        bindings.push({attr,node,key,last,before:last.slice(0,last.indexOf(value)),after:last.slice(last.indexOf(value)+value.length)});
+      }
+    }
+    refresh();
+  }
+  function setLocale(next) {
+    if (!supported(next)) throw new RangeError("Unsupported locale");
+    if (!native) {
+      try {localStorage.setItem(storageKey,next);} catch (_) {}
+    }
+    if (next === locale) return;
+    locale = next;
+    plural = null;
+    root.lang = root.dataset.locale = locale;
+    refresh();
+    dispatchEvent(new CustomEvent("rooted-locale",{detail:{locale}}));
+  }
+  window.RootedI18n = Object.freeze({get locale(){return locale;},t,setLocale,mount,
+    sourceMatches(key,value){return Object.hasOwn(messages["ru-RU"],key) && messages["ru-RU"][key] === value;}});
+  addEventListener("rooted-native",({detail})=>{
+    if (detail?.type === "settingsChanged" && supported(detail.locale)) setLocale(detail.locale);
+  });
+  if (!native) addEventListener("storage", e=>{
+    if (e.key === storageKey && supported(e.newValue)) setLocale(e.newValue);
+  });
+})({"en-US":{"common.anyDay":"Any day","common.anyDayButton":"Any day","common.backToTop":"Back to top","common.bookmarks":"Bookmarks","common.cancel":"Cancel","common.cancelLabel":"Cancel","common.couldnTCompleteTheAction":"Couldn’t complete the action.","common.couldnTConnectToTheBrowser":"Couldn’t connect to the browser.","common.date":"Date","common.delete":"Delete","common.goodAfternoon":"Good afternoon","common.goodEvening":"Good evening","common.goodMorning":"Good morning","common.goodNight":"Good night","common.history":"History","common.nextMonthButton":"Next month","common.noDate":"No date","common.noResults":"No results","common.openThisPageInRooted":"Open this page in ROOTED.","common.previousMonthButton":"Previous month","common.reset":"Reset","common.retry":"Retry","common.search":"Search","common.searchList":"Search list","common.site":"Site","common.theBrowserCouldnTCompleteTheCommand":"The browser couldn’t complete the command. Restart ROOTED if the problem continues. Code: ","common.theBrowserDidnTRespondTryAgain":"The browser didn’t respond. Try again.","common.theBrowserReturnedInvalidData":"The browser returned invalid data.","common.thisActionIsAvailableInTheRooted":"This action is available in the ROOTED browser.","common.thisAddressCanTBeOpenedFrom":"This address can’t be opened from the list.","common.today":"Today · ","common.todayButton":"Today","common.tryAgain":"Try again","common.yesterday":"Yesterday · ","labels.index.close":"Close","labels.settings.shields":"Shields","labels.shields-popup.advancedControls":"Advanced controls","labels.shields-popup.allShieldsSettings":"All Shields settings ↗","labels.shields-popup.appliesToThisSite":"Applies to this site","labels.shields-popup.blockedOnThisSite":"blocked on this site","labels.shields-popup.browserPagesAndNewTabsDon":"Browser pages and new tabs don’t need filtering. Open a website to manage its protection.","labels.shields-popup.protectionIsOn":"Protection is on","labels.shields-popup.reloadPage":"Reload page","labels.shields-popup.resetCounters":"Reset counters","labels.shields-popup.shields":"SHIELDS","labels.shields-popup.shieldsIsnTAvailableOnThis":"Shields isn’t available on this page","labels.shields.resetSiteSettings":"Reset site settings","shields.allDefaults":"No exceptions. Default settings apply everywhere.","shields.allEnabled":"All Shields rules enabled","shields.counter.ads":"ads","shields.counter.params":"tags","shields.counter.telemetry":"telemetry","shields.counter.trackers":"trackers","shields.counter.upgrades":"HTTPS","shields.defaultScope":"By default: ","shields.disabled":"Disabled: ","shields.domain":"Settings apply to {domain}","shields.done":"Done.","shields.exception":" · exception set","shields.fileCounts":"{name}: {network} network, {cosmetic} cosmetic","shields.hint.ads":"Ad networks and banners from the ad lists.","shields.hint.cosmetic":"Cosmetic filters hide empty ad containers.","shields.hint.https":"Try HTTPS first. Fall back to HTTP if the site does not respond.","shields.hint.params":"utm_*, fbclid, yclid, gclid and other tracking parameters.","shields.hint.referrer":"Third parties receive just the domain, not the path or query.","shields.hint.shields":"When this switch is off, no other rules apply.","shields.hint.trackers":"Third-party analytics, pixels and telemetry.","shields.listTotals":"Rules: {network} network · {cosmetic} cosmetic","shields.listsReloaded":"Lists reloaded.","shields.needRooted":"Open this page in ROOTED.","shields.noSite":"No site selected","shields.notLoaded":"No lists loaded","shields.nothing":"Nothing blocked yet","shields.off":"off","shields.on":"on","shields.open":"Open a site and click the shield in the browser toolbar.","shields.openBefore":"Open a site first. Exceptions apply to a domain.","shields.popup.countersReset":"Session counters reset.","shields.popup.custom":"An exception is set for this site","shields.popup.default":"Default settings apply","shields.popup.disabled":"Disabled for this site.","shields.popup.enabled":"Enabled for this site.","shields.popup.hint.ads":"Ad networks and banners","shields.popup.hint.cosmetic":"Hide empty ad containers","shields.popup.hint.https":"Upgrade HTTP to HTTPS","shields.popup.hint.params":"utm_*, fbclid, gclid, yclid","shields.popup.hint.referrer":"Only the domain is shared with other sites","shields.popup.hint.trackers":"Analytics, pixels and telemetry","shields.popup.internal":"Site settings are unavailable on internal pages","shields.popup.needRooted":"Open Shields from the ROOTED toolbar.","shields.popup.noData":"No data","shields.popup.off":"Protection is off for {host}","shields.popup.on":"Protection is on for {host}","shields.popup.open":"open a website to manage Shields","shields.popup.request.few":"requests blocked here","shields.popup.request.many":"requests blocked here","shields.popup.request.one":"request blocked here","shields.popup.reset":"Site settings reset.","shields.popup.rule.ads":"Block ads","shields.popup.rule.cosmetic":"Hide empty spaces","shields.popup.rule.https":"Use HTTPS","shields.popup.rule.params":"Remove tracking tags from links","shields.popup.rule.referrer":"Trim referrers","shields.popup.rule.trackers":"Block trackers","shields.popup.system":"Internal page","shields.popup.totals":"This session: {session} · All time: {lifetime}","shields.reload":". Reload the page to see the change.","shields.request.few":"requests on this site","shields.request.many":"requests on this site","shields.request.one":"request on this site","shields.reset":"Reset","shields.rule.ads":"Block ads","shields.rule.cosmetic":"Hide empty spaces","shields.rule.https":"HTTPS only","shields.rule.params":"Remove tracking tags from links","shields.rule.referrer":"Trim referrers","shields.rule.shields":"Shields enabled","shields.rule.trackers":"Block trackers","shields.siteScope":"For this site: ","shields.skipped":", skipped: {skipped}"},"ru-RU":{"common.anyDay":"Любой день","common.anyDayButton":"Любой день","common.backToTop":"Наверх","common.bookmarks":"Закладки","common.cancel":"Отмена","common.cancelLabel":"Отменить","common.couldnTCompleteTheAction":"Не удалось выполнить действие.","common.couldnTConnectToTheBrowser":"Не удалось связаться с браузером.","common.date":"Дата","common.delete":"Удалить","common.goodAfternoon":"Добрый день","common.goodEvening":"Добрый вечер","common.goodMorning":"Доброе утро","common.goodNight":"Доброй ночи","common.history":"История","common.nextMonthButton":"Следующий месяц","common.noDate":"Без даты","common.noResults":"Ничего не найдено","common.openThisPageInRooted":"Откройте эту страницу в браузере ROOTED.","common.previousMonthButton":"Предыдущий месяц","common.reset":"Сбросить","common.retry":"Повторить","common.search":"Поиск","common.searchList":"Поиск по списку","common.site":"Сайт","common.theBrowserCouldnTCompleteTheCommand":"Браузер не выполнил команду. Перезапустите ROOTED, если ошибка повторяется. Код: ","common.theBrowserDidnTRespondTryAgain":"Браузер не ответил. Попробуйте ещё раз.","common.theBrowserReturnedInvalidData":"Браузер вернул некорректные данные.","common.thisActionIsAvailableInTheRooted":"Это действие доступно в браузере ROOTED.","common.thisAddressCanTBeOpenedFrom":"Этот адрес нельзя открыть из списка.","common.today":"Сегодня · ","common.todayButton":"Сегодня","common.tryAgain":"Попробовать снова","common.yesterday":"Вчера · ","labels.index.close":"Закрыть","labels.settings.shields":"Блокировщик","labels.shields-popup.advancedControls":"Расширенное управление","labels.shields-popup.allShieldsSettings":"Все настройки блокировщика ↗","labels.shields-popup.appliesToThisSite":"Настройка действует на этот сайт","labels.shields-popup.blockedOnThisSite":"заблокировано на этом сайте","labels.shields-popup.browserPagesAndNewTabsDon":"Системные страницы и новая вкладка не требуют фильтрации. Откройте сайт, чтобы управлять его защитой.","labels.shields-popup.protectionIsOn":"Защита включена","labels.shields-popup.reloadPage":"Обновить страницу","labels.shields-popup.resetCounters":"Обнулить счётчики","labels.shields-popup.shields":"БЛОКИРОВЩИК","labels.shields-popup.shieldsIsnTAvailableOnThis":"На этой странице блокировщик недоступен","labels.shields.resetSiteSettings":"Сбросить настройки сайта","shields.allDefaults":"Исключений нет — везде действуют настройки по умолчанию.","shields.allEnabled":"Все правила блокировщика включены","shields.counter.ads":"реклама","shields.counter.params":"метки","shields.counter.telemetry":"телеметрия","shields.counter.trackers":"трекеры","shields.counter.upgrades":"HTTPS","shields.defaultScope":"По умолчанию: ","shields.disabled":"Выключено: ","shields.domain":"Настройки действуют на домен {domain}","shields.done":"Готово.","shields.exception":" · есть исключение","shields.fileCounts":"{name} — {network} сетевых, {cosmetic} косметических","shields.hint.ads":"Рекламные сети и баннеры из списков ads.","shields.hint.cosmetic":"Косметические фильтры прячут контейнеры, оставшиеся от рекламы.","shields.hint.https":"Переходы по http поднимаются до https. Если сайт не отвечает — откат.","shields.hint.params":"utm_*, fbclid, yclid, gclid и другие параметры отслеживания.","shields.hint.referrer":"Стороннему сайту уходит только домен, без пути и параметров.","shields.hint.shields":"Главный выключатель. Когда выключен, остальные правила не применяются.","shields.hint.trackers":"Аналитика, пиксели и телеметрия сторонних сайтов.","shields.listTotals":"Правил: {network} сетевых · {cosmetic} косметических","shields.listsReloaded":"Списки перечитаны.","shields.needRooted":"Откройте эту страницу в браузере ROOTED.","shields.noSite":"Сайт не выбран","shields.notLoaded":"Списки не загружены","shields.nothing":"Пока ничего не заблокировано","shields.off":"выключено","shields.on":"включено","shields.open":"Откройте сайт и нажмите значок блокировщика в панели браузера.","shields.openBefore":"Сначала откройте сайт: исключение привязывается к домену.","shields.popup.countersReset":"Счётчики сессии обнулены.","shields.popup.custom":"Для этого сайта задано исключение","shields.popup.default":"Действуют настройки по умолчанию","shields.popup.disabled":"Выключено для этого сайта.","shields.popup.enabled":"Включено для этого сайта.","shields.popup.hint.ads":"Рекламные сети и баннеры","shields.popup.hint.cosmetic":"Прячет контейнеры от рекламы","shields.popup.hint.https":"http поднимается до https","shields.popup.hint.params":"utm_*, fbclid, gclid, yclid","shields.popup.hint.referrer":"Стороннему сайту уходит только домен","shields.popup.hint.trackers":"Аналитика, пиксели, телеметрия","shields.popup.internal":"Настройки сайта недоступны на внутренних страницах","shields.popup.needRooted":"Откройте меню блокировщика из панели браузера ROOTED.","shields.popup.noData":"Нет данных","shields.popup.off":"Защита выключена для {host}","shields.popup.on":"Защита включена для {host}","shields.popup.open":"откройте сайт, чтобы управлять блокировщиком","shields.popup.request.few":"запроса заблокировано здесь","shields.popup.request.many":"запросов заблокировано здесь","shields.popup.request.one":"запрос заблокирован здесь","shields.popup.reset":"Настройки сайта сброшены.","shields.popup.rule.ads":"Блокировать рекламу","shields.popup.rule.cosmetic":"Убирать пустые места","shields.popup.rule.https":"Подключаться по HTTPS","shields.popup.rule.params":"Чистить метки в ссылках","shields.popup.rule.referrer":"Обрезать referrer","shields.popup.rule.trackers":"Блокировать трекеры","shields.popup.system":"Системная страница","shields.popup.totals":"За сессию: {session} · за всё время: {lifetime}","shields.reload":". Обновите страницу, чтобы увидеть результат.","shields.request.few":"запроса на этом сайте","shields.request.many":"запросов на этом сайте","shields.request.one":"запрос на этом сайте","shields.reset":"Сбросить","shields.rule.ads":"Блокировать рекламу","shields.rule.cosmetic":"Убирать пустые места","shields.rule.https":"Только HTTPS","shields.rule.params":"Чистить метки в ссылках","shields.rule.referrer":"Обрезать referrer","shields.rule.shields":"Блокировщик включён","shields.rule.trackers":"Блокировать трекеры","shields.siteScope":"Для сайта: ","shields.skipped":", пропущено {skipped}"}});
+</script><meta name="viewport" content="width=device-width,initial-scale=1"><title data-rl="0:labels.settings.shields">Блокировщик</title><link rel="stylesheet" href="app.css"><script src="common.js"></script><style>/* BUGS-r8955 §1: no window region; html paints the themed surface behind the rounded card. */html{background:var(--bg)}html,body{height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:var(--dialog);border:1px solid var(--line);border-radius:10px;padding:14px 16px 12px;font-size:14px}header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--line)}header .eyebrow{font-size:10px;letter-spacing:.13em;color:var(--muted);margin:0 0 4px}h1{font-size:17px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}header button{background:transparent;color:var(--muted);width:30px;height:30px;font-size:20px;flex:none;border-radius:7px}header button:hover{background:var(--raised);color:var(--text)}#body{flex:1;overflow:auto;min-height:0;padding-top:12px}.hero{display:flex;align-items:baseline;gap:10px}.hero b{font-size:34px;line-height:1;font-weight:600;color:var(--accent);letter-spacing:-.03em}.hero span{font-size:12px;color:var(--muted);line-height:1.4}.scale{font-size:11px;color:var(--muted);margin:6px 0 0}.chips{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 0}.chip{font-size:11px;padding:3px 8px;border-radius:20px;background:var(--accent-chip);color:var(--accent)}.chip.quiet{background:var(--surface);color:var(--muted)}.master{display:flex;align-items:center;gap:12px;margin:14px 0 0;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}.master-copy{flex:1;min-width:0}.master-copy strong{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.master-copy p{margin:3px 0 0;font-size:12px;color:var(--muted)}details{margin:12px 0 0;border-top:1px solid var(--line);padding-top:8px}summary{cursor:pointer;min-height:34px;display:flex;align-items:center;font-size:13px;color:var(--text);list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:'›';margin-left:auto;color:var(--muted);font-size:17px;transition:transform .18s}details[open] summary:after{transform:rotate(90deg)}.row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}.row-copy{flex:1;min-width:0}.row-copy span{display:block;font-size:13px;overflow-wrap:anywhere}.row-copy small{color:var(--muted);font-size:11px}.switch:disabled{opacity:.45;cursor:default}#status{margin:12px 0 0;font-size:12px;color:var(--accent);line-height:1.5;overflow-wrap:anywhere}#status.error{color:var(--danger)}#reload{margin:10px 0 0;width:100%;min-height:38px;border:1px solid var(--control-line);background:var(--surface);color:var(--text);border-radius:8px;font-size:13px}#reload:hover{border-color:var(--accent)}footer{padding-top:10px;margin-top:10px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px}footer button{flex:1;min-width:0;min-height:34px;background:transparent;color:var(--muted);border-radius:7px;font-size:12px;padding:6px 8px}footer button:hover{background:var(--raised);color:var(--text)}footer #all{flex:0 0 100%;border:1px solid var(--line);background:var(--surface);color:var(--text);min-height:38px;font-size:13px}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}</style></head><body data-page="shieldsPopup"><header><div><p data-rl="0:labels.shields-popup.shields" class="eyebrow">БЛОКИРОВЩИК</p><h1 id="host">—</h1></div><button data-rl="@aria-label:labels.index.close" type="button" id="close" aria-label="Закрыть">×</button></header><div id="body"><section id="unavailable" hidden><span data-icon="shield" aria-hidden="true"></span><h2 data-rl="0:labels.shields-popup.shieldsIsnTAvailableOnThis">На этой странице блокировщик недоступен</h2><p data-rl="0:labels.shields-popup.browserPagesAndNewTabsDon">Системные страницы и новая вкладка не требуют фильтрации. Откройте сайт, чтобы управлять его защитой.</p></section><div id="siteControls" hidden><div class="hero"><b id="count">0</b><span data-rl="0:labels.shields-popup.blockedOnThisSite" id="countLabel">заблокировано на этом сайте</span></div><p class="scale" id="scale"></p><div class="chips" id="chips"></div><div class="master"><div class="master-copy"><strong data-rl="0:labels.shields-popup.protectionIsOn" id="masterLabel">Защита включена</strong><p data-rl="0:labels.shields-popup.appliesToThisSite" id="masterNote">Настройка действует на этот сайт</p></div><button type="button" class="switch" id="master" role="switch" aria-checked="true" aria-labelledby="masterLabel"><span class="switch-track"></span></button></div><details id="adv"><summary data-rl="0:labels.shields-popup.advancedControls">Расширенное управление</summary><div id="advRows"></div></details></div><p id="status" role="status" hidden></p><button data-rl="0:labels.shields-popup.reloadPage" type="button" id="reload" hidden>Обновить страницу</button></div><footer><button data-rl="0:labels.shields.resetSiteSettings" type="button" id="resetSite" hidden>Сбросить настройки сайта</button><button data-rl="0:labels.shields-popup.resetCounters" type="button" id="resetCounters" hidden>Обнулить счётчики</button><button data-rl="0:labels.shields-popup.allShieldsSettings" type="button" id="all">Все настройки блокировщика ↗</button></footer><script>RootedI18n.mount()</script><i id="rooted-translated" hidden></i><script>
 (() => {
   "use strict";
   const R = window.RootedUI, $ = (id) => document.getElementById(id);
   // Ключи и подписи совпадают со страницей rooted://shields, чтобы меню и
   // полная страница не расходились в формулировках.
+  const tr = (key, fallback, params) => window.RootedI18n?.t(key, params) ??
+    (params ? fallback.replace(/\{(\w+)\}/g, (_, name) => params[name]) : fallback);
+  // Keep the literal KEYS table available to the palette compiler.
   const KEYS = [
     ["ads", "Блокировать рекламу", "Рекламные сети и баннеры"],
     ["trackers", "Блокировать трекеры", "Аналитика, пиксели, телеметрия"],
@@ -22,6 +107,7 @@
   let state = null, busy = false;
 
   function plural(n, one, few, many) {
+    if (window.RootedI18n?.locale === "en-US") return Number(n) === 1 ? one : many;
     const a = Math.abs(n) % 100, b = a % 10;
     if (a > 10 && a < 20) return many;
     if (b > 1 && b < 5) return few;
@@ -70,7 +156,7 @@
     if (!state) return;
     const host = state.host || "";
     const known = !!host;
-    $("host").textContent = known ? host : "Системная страница";
+    $("host").textContent = known ? host : tr("shields.popup.system", "Системная страница");
     $("host").title = known ? host : "";
     $("siteControls").hidden = !known;
     $("unavailable").hidden = known;
@@ -87,24 +173,25 @@
     const blocked = Number(state.counters.blocked) || 0;
     $("count").textContent = blocked;
     $("countLabel").textContent = known
-      ? plural(blocked, "запрос заблокирован здесь", "запроса заблокировано здесь", "запросов заблокировано здесь")
-      : "откройте сайт, чтобы управлять блокировщиком";
+      ? plural(blocked, tr("shields.popup.request.one", "запрос заблокирован здесь"), tr("shields.popup.request.few", "запроса заблокировано здесь"), tr("shields.popup.request.many", "запросов заблокировано здесь"))
+      : tr("shields.popup.open", "откройте сайт, чтобы управлять блокировщиком");
     $("scale").textContent = known
-      ? "За сессию: " + state.session.blocked + " · за всё время: " + state.lifetime.blocked
+      ? tr("shields.popup.totals", "За сессию: {session} · за всё время: {lifetime}", {session: state.session.blocked, lifetime: state.lifetime.blocked})
       : "";
     const chips = $("chips");
     chips.replaceChildren();
     const parts = COUNTS.filter(([key]) => Number(state.counters[key]) > 0);
-    if (!parts.length) chips.append(chip(known ? "Пока ничего не заблокировано" : "Нет данных", true));
-    for (const [key, label] of parts) chips.append(chip(label + " · " + state.counters[key]));
+    if (!parts.length) chips.append(chip(known ? tr("shields.nothing", "Пока ничего не заблокировано") : tr("shields.popup.noData", "Нет данных"), true));
+    for (const [key, label] of parts) chips.append(chip(tr("shields.counter." + key, label) + " · " + state.counters[key]));
     $("masterLabel").textContent = on
-      ? "Защита включена" + (known ? " для " + host : "")
-      : "Защита выключена" + (known ? " для " + host : "");
+
+      ? tr("shields.popup.on", "Защита включена для {host}", {host})
+      : tr("shields.popup.off", "Защита выключена для {host}", {host});
     $("masterNote").textContent = !known
-      ? "Настройки сайта недоступны на внутренних страницах"
+      ? tr("shields.popup.internal", "Настройки сайта недоступны на внутренних страницах")
       : state.siteOverride
-        ? "Для этого сайта задано исключение"
-        : "Действуют настройки по умолчанию";
+        ? tr("shields.popup.custom", "Для этого сайта задано исключение")
+        : tr("shields.popup.default", "Действуют настройки по умолчанию");
     const master = $("master");
     master.setAttribute("aria-checked", String(on));
     master.disabled = !known;
@@ -113,19 +200,36 @@
     rows.replaceChildren();
     for (const [key, label, note] of KEYS) {
       const counted = COUNTS.some(([c]) => c === key) ? Number(state.counters[key]) || 0 : 0;
-      rows.append(row(key, label, note, state.site[key] !== false, !known || !on, counted));
+      rows.append(row(key, tr("shields.popup.rule." + key, label), tr("shields.popup.hint." + key, note), state.site[key] !== false, !known || !on, counted));
     }
     $("resetSite").hidden = !known || !state.siteOverride;
+  }
+
+  // A partial bridge reply must never become the next locale change's render input.
+  let unavailable = false;
+  function showUnavailable() {
+    state = null;
+    unavailable = true;
+    status(tr("shields.popup.needRooted", "Откройте меню блокировщика из панели браузера ROOTED."), true);
   }
 
   async function call(payload) {
     if (busy) return null;
     busy = true;
     try {
-      state = await R.json(payload);
+      const next = await R.json(payload);
+      if (!next || (next.host && (!next.site || !next.counters || !next.session || !next.lifetime))) {
+        showUnavailable();
+        return null;
+      }
+      state = next;
       render();
+      if (unavailable) status("");
+      unavailable = false;
       return state;
     } catch (e) {
+      state = null;
+      unavailable = false;
       status(e.message, true);
       return null;
     } finally {
@@ -137,7 +241,7 @@
     if (!state?.host) return;
     const done = await call({ cmd: "shieldsSet", key, value, scope: "site" });
     if (!done) return;
-    status((value ? "Включено" : "Выключено") + " для этого сайта.");
+    status(value ? tr("shields.popup.enabled", "Включено для этого сайта.") : tr("shields.popup.disabled", "Выключено для этого сайта."));
     $("reload").hidden = false;
     R.send({ cmd: "shieldsChanged" });
   }
@@ -148,13 +252,13 @@
   $("resetSite").onclick = async () => {
     const done = await call({ cmd: "shieldsResetSite" });
     if (!done) return;
-    status("Настройки сайта сброшены.");
+    status(tr("shields.popup.reset", "Настройки сайта сброшены."));
     $("reload").hidden = false;
     R.send({ cmd: "shieldsChanged" });
   };
   $("resetCounters").onclick = async () => {
     const done = await call({ cmd: "shieldsResetCounters" });
-    if (done) { status("Счётчики сессии обнулены."); R.send({ cmd: "shieldsChanged" }); }
+    if (done) { status(tr("shields.popup.countersReset", "Счётчики сессии обнулены.")); R.send({ cmd: "shieldsChanged" }); }
   };
   $("all").onclick = () => {
     const site = state && state.host ? "?site=" + encodeURIComponent("https://" + state.host) : "";
@@ -166,8 +270,12 @@
     if (typeof e === "string") e = JSON.parse(e);
     if (e && e.type === "shieldsRefresh") { $("reload").hidden = true; status(""); call({ cmd: "shieldsState" }); }
   };
+  addEventListener("rooted-locale", () => {
+    if (unavailable) showUnavailable();
+    else if (state) render();
+  });
   call({ cmd: "shieldsState" }).then((ok) => {
-    if (!ok) status("Откройте меню блокировщика из панели браузера ROOTED.", true);
+    if (!ok && !unavailable) showUnavailable();
   });
   setInterval(() => { if (!busy && !document.hidden) call({ cmd: "shieldsState" }); }, 4000);
 })();

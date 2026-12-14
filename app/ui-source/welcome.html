@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" data-ui="v2">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ROOTED</title>
+  <!--ROOTED_HEAD-->
+</head>
+<body class="welcome-page" data-page="welcome">
+  <main id="welcomeWizard" data-step="loading" aria-labelledby="welcomeTitle">
+    <header class="w-top">
+      <div class="brand"><span class="brand-word" translate="no">Rooted</span></div>
+      <ol id="welcomeProgress" hidden>
+        <li data-stage="language"></li><li data-stage="theme"></li><li data-stage="import"></li>
+      </ol>
+    </header>
+    <form id="welcomeForm">
+      <h1 id="welcomeTitle" tabindex="-1"></h1>
+      <p id="welcomeHint"></p>
+      <fieldset id="welcomeChoices" class="w-options" aria-labelledby="welcomeTitle" aria-describedby="welcomeHint" hidden>
+        <label class="w-choice w-lang" translate="no"><input type="radio" value="en-US" name="locale" checked><span lang="en">English</span></label>
+        <label class="w-choice w-lang" translate="no"><input type="radio" value="ru-RU" name="locale"><span lang="ru">Русский</span></label>
+      </fieldset>
+      <fieldset id="welcomeThemes" class="w-options" aria-labelledby="welcomeTitle" aria-describedby="welcomeHint" hidden>
+        <label class="w-choice"><span class="w-mini w-dark" aria-hidden="true"></span><input type="radio" value="dark" name="theme"><span data-w="dark"></span></label>
+        <label class="w-choice"><span class="w-mini w-light" aria-hidden="true"></span><input type="radio" value="light" name="theme"><span data-w="light"></span></label>
+        <label class="w-choice"><span class="w-mini w-system" aria-hidden="true"></span><input type="radio" value="system" name="theme"><span data-w="system"></span></label>
+      </fieldset>
+      <p id="welcomeLater" data-w="later" hidden></p>
+      <p id="welcomeError" role="alert" hidden></p>
+      <div class="w-actions">
+        <button type="button" class="quiet-button" id="welcomeBack" data-w="back" hidden></button>
+        <button type="button" class="button" id="welcomeSkip" data-w="skip" hidden></button>
+        <button type="button" class="button primary" id="welcomeImport" data-w="importButton" hidden></button>
+        <button type="submit" class="button primary" id="welcomeNext" data-w="next" hidden></button>
+        <button type="button" class="button primary" id="welcomeStart" data-w="start" hidden></button>
+        <button type="button" class="button primary" id="welcomeRetry" data-w="retry" hidden></button>
+      </div>
+    </form>
+  </main>
+  <!--ROOTED_WELCOME-->
+</body>
+</html>

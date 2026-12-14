@@ -32,16 +32,25 @@
       R.go("settings");
       return;
     }
-    const history = section !== "bookmarks",
-      title = history ? "История" : "Закладки";
+    const history = section !== "bookmarks";
+    function setDataLabels() {
+      const title = history ? (globalThis.RootedI18n?.t('common.history') ?? "История") : (globalThis.RootedI18n?.t('common.bookmarks') ?? "Закладки");
+      document.title = title + " — Rooted";
+      $("pageTitle").textContent = title;
+      $("pageSubtitle").textContent = history
+        ? (globalThis.RootedI18n?.t('data.returnToPagesYouVeVisited') ?? "Вернуться к тому, что было важным.")
+        : (globalThis.RootedI18n?.t('data.yourFavoritePagesInOnePlace') ?? "Ваше важное — в одном месте.");
+      $("q").placeholder = history ? (globalThis.RootedI18n?.t('data.searchHistory') ?? "Поиск по истории") : (globalThis.RootedI18n?.t('data.searchBookmarks') ?? "Поиск по закладкам");
+      $("q").setAttribute("aria-label", $("q").placeholder);
+    }
     R.sectionActive(history ? "history" : "bookmarks");
-    document.title = title + " — Rooted";
-    $("pageTitle").textContent = title;
-    $("pageSubtitle").textContent = history
-      ? "Вернуться к тому, что было важным."
-      : "Ваше важное — в одном месте.";
-    $("q").placeholder = history ? "Поиск по истории" : "Поиск по закладкам";
-    $("q").setAttribute("aria-label", $("q").placeholder);
+    setDataLabels();
+    addEventListener("rooted-locale", () => {
+      setDataLabels();
+      // Render the same filters with localized counts, dates and action buttons.
+      clearTimeout(timer);
+      refresh();
+    });
     $("clearbtn").hidden = !history;
     // r8952-history-filter-start: чистая проверка даты/часа визита.
     // dateStr "YYYY-MM-DD" — тот же календарный день (локальное время);
@@ -82,7 +91,7 @@
         ]);
         if (request !== sequence) return;
         let items = data[history ? "v" : "b"];
-        if (!Array.isArray(items)) throw new Error("Браузер вернул некорректный список.");
+        if (!Array.isArray(items)) throw new Error((globalThis.RootedI18n?.t('data.theBrowserReturnedAnInvalidList') ?? "Браузер вернул некорректный список."));
         items = items.filter((x) => x && typeof x.u === "string");
         if (history) {
           items.sort((a, b) => Number(b.at || 0) - Number(a.at || 0));
@@ -95,20 +104,20 @@
         list.replaceChildren();
         const totalItems = items.length;
         const renderItems = items.slice(0, pageSize);
-        $("listCount").textContent = "Показано: " + renderItems.length + (totalItems > renderItems.length ? " из " + totalItems : "");
+        $("listCount").textContent = (globalThis.RootedI18n?.t('data.showing') ?? "Показано: ") + renderItems.length + (totalItems > renderItems.length ? (globalThis.RootedI18n?.t('data.of') ?? " из ") + totalItems : "");
         if (!items.length) {
           list.className = "";
           const dated = history && !term && dateActive();
           R.empty(
             list,
-            term ? "Ничего не найдено" : dated ? "За этот период ничего нет" : history ? "История пока пуста" : "Закладок пока нет",
+            term ? (globalThis.RootedI18n?.t('data.noResults') ?? "Ничего не найдено") : dated ? (globalThis.RootedI18n?.t('data.noVisitsInThisPeriod') ?? "За этот период ничего нет") : history ? (globalThis.RootedI18n?.t('data.yourHistoryIsEmpty') ?? "История пока пуста") : (globalThis.RootedI18n?.t('data.noBookmarksYet') ?? "Закладок пока нет"),
             term
-              ? "Попробуйте другой запрос."
+              ? (globalThis.RootedI18n?.t('data.tryAnotherSearch') ?? "Попробуйте другой запрос.")
               : dated
-                ? "Измените день или час либо сбросьте фильтр крестиком."
+                ? (globalThis.RootedI18n?.t('data.chooseADifferentDayOrHourOr') ?? "Измените день или час либо сбросьте фильтр крестиком.")
                 : history
-                  ? "Посещённые сайты появятся здесь."
-                  : "Сохраните страницу с помощью звезды в адресной строке.",
+                  ? (globalThis.RootedI18n?.t('data.sitesYouVisitWillAppearHere') ?? "Посещённые сайты появятся здесь.")
+                  : (globalThis.RootedI18n?.t('data.useTheStarInTheAddressBar') ?? "Сохраните страницу с помощью звезды в адресной строке."),
             history ? "history" : "bookmark",
           );
           return;
@@ -165,7 +174,7 @@
           if (history) {
             const star = action(
               "star",
-              stars.has(it.u) ? "Убрать из закладок" : "Добавить в закладки",
+              stars.has(it.u) ? (globalThis.RootedI18n?.t('data.removeBookmark') ?? "Убрать из закладок") : (globalThis.RootedI18n?.t('data.addBookmark') ?? "Добавить в закладки"),
               async () => {
                 await R.query({ cmd: "bookmarkToggle", url: it.u, title: it.t || "" });
                 await refresh();
@@ -178,16 +187,16 @@
           actions.appendChild(
             action(
               "trash",
-              history ? "Удалить из истории" : "Удалить закладку",
+              history ? (globalThis.RootedI18n?.t('data.removeFromHistory') ?? "Удалить из истории") : (globalThis.RootedI18n?.t('data.deleteBookmark') ?? "Удалить закладку"),
               async () => {
                 if (
                   history &&
                   !(await R.confirm({
-                    title: "Удалить из истории?",
+                    title: (globalThis.RootedI18n?.t('data.removeFromHistoryLabel') ?? "Удалить из истории?"),
                     text:
-                      "Записи об этой странице будут удалены из истории. " +
+                      (globalThis.RootedI18n?.t('data.allVisitsToThisPageWillBe') ?? "Записи об этой странице будут удалены из истории. ") +
                       (it.t || R.hostOf(it.u)),
-                    accept: "Удалить",
+                    accept: (globalThis.RootedI18n?.t('common.delete') ?? "Удалить"),
                   }))
                 )
                   return;
@@ -205,13 +214,13 @@
           list.appendChild(row);
         }
         if (totalItems > renderItems.length) {
-          const more=document.createElement("button");more.type="button";more.className="button history-more";more.textContent="Показать ещё";more.onclick=()=>{pageSize+=200;refresh();};list.appendChild(more);
+          const more=document.createElement("button");more.type="button";more.className="button history-more";more.textContent=(globalThis.RootedI18n?.t('data.showMore') ?? "Показать ещё");more.onclick=()=>{pageSize+=200;refresh();};list.appendChild(more);
         }
       } catch (e) {
         if (request !== sequence) return;
         list.className = "";
         $("listCount").textContent = "";
-        R.empty(list, "Не удалось загрузить данные", e.message, "warning", refresh);
+        R.empty(list, (globalThis.RootedI18n?.t('data.couldnTLoadData') ?? "Не удалось загрузить данные"), e.message, "warning", refresh);
       } finally {
         if (request === sequence) list.setAttribute("aria-busy", "false");
       }
@@ -243,15 +252,15 @@
       try {
         if (
           !(await R.confirm({
-            title: "Очистить историю?",
-            text: "Все записи о посещённых сайтах будут удалены. Это действие нельзя отменить.",
-            accept: "Очистить",
+            title: (globalThis.RootedI18n?.t('data.clearBrowsingHistory') ?? "Очистить историю?"),
+            text: (globalThis.RootedI18n?.t('data.thisWillPermanentlyRemoveAllRecordsOf') ?? "Все записи о посещённых сайтах будут удалены. Это действие нельзя отменить."),
+            accept: (globalThis.RootedI18n?.t('data.clear') ?? "Очистить"),
           }))
         )
           return;
         await R.query({ cmd: "historyClear" });
         await refresh();
-        R.toast("История очищена.");
+        R.toast((globalThis.RootedI18n?.t('data.browsingHistoryCleared') ?? "История очищена."));
       } catch (e) {
         R.toast(e.message);
       } finally {
@@ -276,14 +285,14 @@
       // «Скругление» only for «Полоски» / «Столбики».
       const vizRoundShow=()=>{if(!vizRoundRow||!vizStyle)return;const show=["bars","columns"].includes(vizStyle.value);vizRoundRow.hidden=!show;vizRoundRow.style.display=show?"":"none";};
       const vizSync=(on)=>{for(const el of [vizStyle,vizScope,vizOrder,vizFade,vizStrength,vizRound,vizVolume])if(el)el.disabled=!on;};
-      const vizApply=(s)=>{const on=s.audioVisualizer!=="0";audioViz.setAttribute("aria-checked",String(on));if(vizStyle){let extra=[];try{extra=JSON.parse(localStorage.getItem("rooted.audioViz.styles")||"[]");}catch{}const want=s.audioVizStyle||"bars";for(const st of Array.isArray(extra)?extra:[]){if(!st||!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(st.id)||[...vizStyle.options].some(o=>o.value===st.id))continue;const o=document.createElement("option");o.value=st.id;o.textContent=String(st.label||st.id).slice(0,48);vizStyle.append(o);}if(![...vizStyle.options].some(o=>o.value===want)){const o=document.createElement("option");o.value=want;o.textContent=want+" (модуль не загружен)";vizStyle.append(o);}vizStyle.value=want;}if(vizScope)vizScope.value=s.audioVizScope||"browser";if(vizOrder)vizOrder.value=s.audioVizOrder||"inner";if(vizFade)vizFade.value=s.audioVizFade||"out";if(vizStrength){const n=Number(s.audioVizFadeStrength);vizStrength.value=String(Number.isFinite(n)&&s.audioVizFadeStrength!==""&&s.audioVizFadeStrength!=null?Math.max(0,Math.min(100,n)):70);if(vizStrengthOut)vizStrengthOut.textContent=vizStrength.value+"%";}if(vizRound)vizRound.value=["none","top","both"].includes(s.audioVizRound)?s.audioVizRound:"none";if(vizVolume)vizVolume.setAttribute("aria-checked",String(s.audioVizVolume!=="0"));vizRoundShow();vizSync(on);};
+      const vizApply=(s)=>{const on=s.audioVisualizer!=="0";audioViz.setAttribute("aria-checked",String(on));if(vizStyle){let extra=[];try{extra=JSON.parse(localStorage.getItem("rooted.audioViz.styles")||"[]");}catch{}const want=s.audioVizStyle||"bars";for(const st of Array.isArray(extra)?extra:[]){if(!st||!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(st.id)||[...vizStyle.options].some(o=>o.value===st.id))continue;const o=document.createElement("option");o.value=st.id;o.textContent=String(st.label||st.id).slice(0,48);vizStyle.append(o);}if(![...vizStyle.options].some(o=>o.value===want)){const o=document.createElement("option");o.value=want;o.textContent=want+(globalThis.RootedI18n?.t('settings.moduleNotLoaded') ?? " (модуль не загружен)");vizStyle.append(o);}vizStyle.value=want;}if(vizScope)vizScope.value=s.audioVizScope||"browser";if(vizOrder)vizOrder.value=s.audioVizOrder||"inner";if(vizFade)vizFade.value=s.audioVizFade||"out";if(vizStrength){const n=Number(s.audioVizFadeStrength);vizStrength.value=String(Number.isFinite(n)&&s.audioVizFadeStrength!==""&&s.audioVizFadeStrength!=null?Math.max(0,Math.min(100,n)):70);if(vizStrengthOut)vizStrengthOut.textContent=vizStrength.value+"%";}if(vizRound)vizRound.value=["none","top","both"].includes(s.audioVizRound)?s.audioVizRound:"none";if(vizVolume)vizVolume.setAttribute("aria-checked",String(s.audioVizVolume!=="0"));vizRoundShow();vizSync(on);};
       R.json({cmd:"settingsData"}).then(vizApply).catch(()=>{});
       for(const [el,key] of [[vizStyle,"audioVizStyle"],[vizScope,"audioVizScope"],[vizOrder,"audioVizOrder"],[vizFade,"audioVizFade"],[vizStrength,"audioVizFadeStrength"],[vizRound,"audioVizRound"]])if(el)el.onchange=async()=>{if(el===vizStyle)vizRoundShow();try{await R.query({cmd:"setSetting",k:key,v:el.value});}catch(e){R.toast(e.message);}};
       if(vizStrength)vizStrength.oninput=()=>{if(vizStrengthOut)vizStrengthOut.textContent=vizStrength.value+"%";};
       audioViz.onclick=async()=>{if(audioViz.disabled)return;audioViz.disabled=true;const next=audioViz.getAttribute("aria-checked")==="true"?"0":"1";try{await R.query({cmd:"setSetting",k:"audioVisualizer",v:next});audioViz.setAttribute("aria-checked",String(next==="1"));vizSync(next==="1");}catch(e){R.toast(e.message);}finally{audioViz.disabled=false;}};
       // 8.9.10.9 · owner notes 2026-10-08 #10: «Учитывать громкость» (audioVizVolume, default on).
       if(vizVolume)vizVolume.onclick=async()=>{if(vizVolume.disabled)return;vizVolume.disabled=true;const next=vizVolume.getAttribute("aria-checked")==="true"?"0":"1";try{await R.query({cmd:"setSetting",k:"audioVizVolume",v:next});vizVolume.setAttribute("aria-checked",String(next==="1"));}catch(e){R.toast(e.message);}finally{vizVolume.disabled=audioViz.getAttribute("aria-checked")!=="true";}};
-      if(vizReset)vizReset.onclick=async()=>{if(vizReset.disabled)return;vizReset.disabled=true;try{for(const [k,v] of VIZ_DEFAULTS)await R.query({cmd:"setSetting",k,v});vizApply(Object.fromEntries(VIZ_DEFAULTS));R.toast("Визуализация сброшена");}catch(e){R.toast(e.message);}finally{vizReset.disabled=false;}};
+      if(vizReset)vizReset.onclick=async()=>{if(vizReset.disabled)return;vizReset.disabled=true;try{for(const [k,v] of VIZ_DEFAULTS)await R.query({cmd:"setSetting",k,v});vizApply(Object.fromEntries(VIZ_DEFAULTS));R.toast((globalThis.RootedI18n?.t('settings.visualizerReset') ?? "Визуализация сброшена"));}catch(e){R.toast(e.message);}finally{vizReset.disabled=false;}};
     }
     const lastTabClose=$("lastTabClose");
     if(lastTabClose){
@@ -295,7 +304,7 @@
       $("theme").value = custom ? "custom" : pref.theme; $("theme").disabled = custom; $("customAppearanceNote").hidden = !custom;
       let customAccent=$("customAccentIndicator");if(custom&&!customAccent){customAccent=document.createElement("button");customAccent.id="customAccentIndicator";customAccent.type="button";customAccent.className="accent-option";customAccent.disabled=true;customAccent.innerHTML='<span class="accent-dot">'+R.icon("check")+'</span>';document.querySelector(".accent-options").append(customAccent)}
       document.querySelectorAll("[data-accent-choice]").forEach((b) => {b.hidden=custom;b.disabled=custom;b.setAttribute("aria-pressed", String(!custom && b.dataset.accentChoice === pref.accent));});
-      if(customAccent){customAccent.hidden=!custom;customAccent.setAttribute("aria-pressed",String(custom));customAccent.title=`Кастомный акцент: ${design.tokens.accent||"наследуется"}`;customAccent.querySelector(".accent-dot").style.setProperty("--swatch",design.tokens.accent||"var(--accent)")}
+      if(customAccent){customAccent.hidden=!custom;customAccent.setAttribute("aria-pressed",String(custom));customAccent.title=`${(globalThis.RootedI18n?.t('settings.accentLabel') ?? "Кастомный акцент: ")}${design.tokens.accent||(globalThis.RootedI18n?.t('settings.inherited') ?? "наследуется")}`;customAccent.querySelector(".accent-dot").style.setProperty("--swatch",design.tokens.accent||"var(--accent)")}
     }
     renderAppearance();
     addEventListener("rooted-appearance", renderAppearance); window.RootedDesign?.subscribe?.(renderAppearance);
@@ -305,7 +314,7 @@
       .forEach((b) => (b.onclick = () => R.setAppearance({ accent: b.dataset.accentChoice })));
     $("resetAppearance").onclick = () => {
       R.setAppearance({ theme: "dark", accent: "mint" });
-      R.toast("Оформление сброшено.");
+      R.toast((globalThis.RootedI18n?.t('settings.appearanceReset') ?? "Оформление сброшено."));
     };
     async function load() {
       try {
@@ -338,29 +347,32 @@
       voiceStatus();
     }
     const aiSet=async(k,v,label)=>{try{await R.query({cmd:"setSetting",k,v});await R.refreshPreferences?.();if(label)R.toast(label);}catch(e){R.toast(e.message);}};
-    if($("aiChatStyle"))$("aiChatStyle").onchange=()=>{const o=$("aiChatStyle").selectedOptions[0];aiSet("aiChatStyle",$("aiChatStyle").value,"Вид ИИ-чата: "+(o?o.textContent:""));};
+    if($("aiChatStyle"))$("aiChatStyle").onchange=()=>{const o=$("aiChatStyle").selectedOptions[0];aiSet("aiChatStyle",$("aiChatStyle").value,(globalThis.RootedI18n?.t('settings.aiChatStyle') ?? "Вид ИИ-чата: ")+(o?o.textContent:""));};
     for(const id of ["aiSmoothText","aiFollowups","aiVoiceReview"]){const sw=$(id);if(!sw)continue;sw.onclick=async()=>{if(sw.disabled)return;sw.disabled=true;const next=sw.getAttribute("aria-checked")==="true"?"0":"1";try{await R.query({cmd:"setSetting",k:id,v:next});sw.setAttribute("aria-checked",String(next==="1"));await R.refreshPreferences?.();}catch(e){R.toast(e.message);}finally{sw.disabled=false;}};}
     document.querySelectorAll("#aiQuickActions [data-quick]").forEach(c=>c.addEventListener("change",()=>{const v=[...document.querySelectorAll("#aiQuickActions [data-quick]")].filter(x=>x.checked).map(x=>x.dataset.quick);aiSet("aiQuickActions",v.length?v.join(","):"none");}));
     if($("aiVoiceLang"))$("aiVoiceLang").onchange=()=>aiSet("aiVoiceLang",$("aiVoiceLang").value);
     // §5.13 voice model: download on request into <профиль>\stt, progress is polled.
     let voiceTimer=0;
     const mb=n=>Math.round((Number(n)||0)/1048576);
+    addEventListener("rooted-locale", voiceStatus);
     async function voiceStatus(){
       const status=$("aiVoiceStatus"),dl=$("aiVoiceDownload"),rm=$("aiVoiceRemove"),pick=$("aiVoiceModel");if(!status||!dl)return;
       clearTimeout(voiceTimer);
-      let v;try{v=await R.json({cmd:"aiVoiceStatus"});}catch(e){status.textContent="Голосовой ввод доступен в настоящем ROOTED: "+e.message;dl.disabled=true;return;}
+      let v;try{v=await R.json({cmd:"aiVoiceStatus"});}catch(e){status.textContent=(globalThis.RootedI18n?.t('settings.voiceInputIsAvailableInRooted') ?? "Голосовой ввод доступен в настоящем ROOTED: ")+e.message;dl.disabled=true;return;}
       const model=pick.value,info=v.models?.[model]||{},d=v.download;
-      if(!v.helper){status.textContent="В этой сборке нет модуля распознавания rooted_stt.exe. Голосовой ввод недоступен.";dl.disabled=true;rm.hidden=true;return;}
-      if(d?.active){const pct=d.total?Math.floor(d.received*100/d.total):0;status.textContent="Скачиваю модель "+d.model+": "+mb(d.received)+(d.total?" из "+mb(d.total)+" МБ · "+pct+" %":" МБ");dl.textContent="Отменить";dl.disabled=false;dl.dataset.mode="cancel";rm.hidden=true;voiceTimer=setTimeout(voiceStatus,700);return;}
-      dl.dataset.mode=info.present?"ready":"download";dl.textContent=info.present?"Модель готова":"Скачать модель";dl.disabled=!!info.present;rm.hidden=!info.present;
-      status.textContent=(d?.error&&d.model===model?d.error+". ":"")+(info.present?"Модель "+model+" скачана ("+mb(info.size)+" МБ). Распознавание идёт на этом компьютере, аудио никуда не отправляется.":"Расшифровка идёт на этом компьютере, аудио никуда не отправляется. Модель скачивается один раз с huggingface.co.");
+      if(!v.helper){status.textContent=(globalThis.RootedI18n?.t('settings.thisBuildDoesnTIncludeRootedStt') ?? "В этой сборке нет модуля распознавания rooted_stt.exe. Голосовой ввод недоступен.");dl.disabled=true;rm.hidden=true;return;}
+      if(d?.active){const pct=d.total?Math.floor(d.received*100/d.total):0;status.textContent=(globalThis.RootedI18n?.t('settings.downloadingModel') ?? "Скачиваю модель ")+d.model+": "+mb(d.received)+(d.total?(globalThis.RootedI18n?.t('data.of') ?? " из ")+mb(d.total)+(globalThis.RootedI18n?.t('settings.mb') ?? " МБ · ")+pct+" %":(globalThis.RootedI18n?.t('settings.mbLabel') ?? " МБ"));dl.textContent=(globalThis.RootedI18n?.t('common.cancelLabel') ?? "Отменить");dl.disabled=false;dl.dataset.mode="cancel";rm.hidden=true;voiceTimer=setTimeout(voiceStatus,700);return;}
+      dl.dataset.mode=info.present?"ready":"download";dl.textContent=info.present?(globalThis.RootedI18n?.t('settings.modelReady') ?? "Модель готова"):(globalThis.RootedI18n?.t('settings.downloadModel') ?? "Скачать модель");dl.disabled=!!info.present;rm.hidden=!info.present;
+      status.textContent=(d?.error&&d.model===model?d.error+". ":"")+(info.present
+        ? (globalThis.RootedI18n?.t("settings.voiceModelReady",{model,size:mb(info.size)}) ?? "Модель "+model+" скачана ("+mb(info.size)+" МБ). Распознавание идёт на этом компьютере, аудио никуда не отправляется.")
+        : (globalThis.RootedI18n?.t('settings.voiceModelMissing') ?? "Расшифровка идёт на этом компьютере, аудио никуда не отправляется. Модель скачивается один раз с huggingface.co."));
     }
     if($("aiVoiceModel"))$("aiVoiceModel").onchange=()=>{aiSet("aiVoiceModel",$("aiVoiceModel").value);voiceStatus();};
     if($("aiVoiceDownload"))$("aiVoiceDownload").onclick=async()=>{const b=$("aiVoiceDownload");try{if(b.dataset.mode==="cancel")await R.json({cmd:"aiVoiceCancel"});else await R.json({cmd:"aiVoiceDownload",model:$("aiVoiceModel").value});}catch(e){R.toast(e.message);}voiceStatus();};
-    if($("aiVoiceRemove"))$("aiVoiceRemove").onclick=async()=>{if(!(await R.confirm({title:"Удалить модель распознавания?",text:"Её можно скачать снова в любой момент.",accept:"Удалить"})))return;try{await R.json({cmd:"aiVoiceRemove",model:$("aiVoiceModel").value});}catch(e){R.toast(e.message);}voiceStatus();};
-    if($("uiScale"))$("uiScale").onchange=()=>R.query({cmd:"setSetting",k:"uiScale",v:$("uiScale").value}).then(()=>R.toast("Масштаб интерфейса: "+($("uiScale").value==="auto"?"как в Windows":$("uiScale").value+" %"))).catch(e=>R.toast(e.message));
+    if($("aiVoiceRemove"))$("aiVoiceRemove").onclick=async()=>{if(!(await R.confirm({title:(globalThis.RootedI18n?.t('settings.removeTheSpeechModel') ?? "Удалить модель распознавания?"),text:(globalThis.RootedI18n?.t('settings.youCanDownloadItAgainAtAny') ?? "Её можно скачать снова в любой момент."),accept:(globalThis.RootedI18n?.t('common.delete') ?? "Удалить")})))return;try{await R.json({cmd:"aiVoiceRemove",model:$("aiVoiceModel").value});}catch(e){R.toast(e.message);}voiceStatus();};
+    if($("uiScale"))$("uiScale").onchange=()=>R.query({cmd:"setSetting",k:"uiScale",v:$("uiScale").value}).then(()=>R.toast((globalThis.RootedI18n?.t('settings.interfaceScale') ?? "Масштаб интерфейса: ")+($("uiScale").value==="auto"?(globalThis.RootedI18n?.t('settings.matchWindows') ?? "как в Windows"):$("uiScale").value+" %"))).catch(e=>R.toast(e.message));
     errorPages.onchange=()=>R.query({cmd:"setSetting",k:"errorPages",v:errorPages.value}).catch(e=>R.toast(e.message));
-    for(const key of ['displayName','motion']) $(key).onchange=async()=>{try{await R.query({cmd:'setSetting',k:key,v:$(key).value.trim()});await R.refreshPreferences();const ps=$('personalStatus');ps.textContent='Сохранено';clearTimeout(ps._t);ps._t=setTimeout(()=>{ps.textContent='';},1800);}catch(e){$('personalStatus').textContent=e.message;}};
+    for(const key of ['displayName','motion']) $(key).onchange=async()=>{try{await R.query({cmd:'setSetting',k:key,v:$(key).value.trim()});await R.refreshPreferences();const ps=$('personalStatus');ps.textContent=(globalThis.RootedI18n?.t('settings.saved') ?? "Сохранено");clearTimeout(ps._t);ps._t=setTimeout(()=>{ps.textContent='';},1800);}catch(e){$('personalStatus').textContent=e.message;}};
     search.onchange = async () => {
       const next = search.value,
         old = model.search;
@@ -399,18 +411,18 @@
         try {
           if (
             !(await R.confirm({
-              title: marks ? "Удалить все закладки?" : "Очистить историю?",
+              title: marks ? (globalThis.RootedI18n?.t('settings.deleteAllBookmarks') ?? "Удалить все закладки?") : (globalThis.RootedI18n?.t('data.clearBrowsingHistory') ?? "Очистить историю?"),
               text: marks
-                ? "Все сохранённые закладки будут удалены. Это действие нельзя отменить."
-                : "Все записи о посещённых сайтах будут удалены. Это действие нельзя отменить.",
-              accept: marks ? "Удалить всё" : "Очистить",
+                ? (globalThis.RootedI18n?.t('settings.allSavedBookmarksWillBePermanentlyDeleted') ?? "Все сохранённые закладки будут удалены. Это действие нельзя отменить.")
+                : (globalThis.RootedI18n?.t('data.thisWillPermanentlyRemoveAllRecordsOf') ?? "Все записи о посещённых сайтах будут удалены. Это действие нельзя отменить."),
+              accept: marks ? (globalThis.RootedI18n?.t('settings.deleteAll') ?? "Удалить всё") : (globalThis.RootedI18n?.t('data.clear') ?? "Очистить"),
             }))
           )
             return;
           $(id).disabled = true;
           if (marks) {
             const data = await R.json({ cmd: "bookmarksList", q: "" });
-            if (!Array.isArray(data.b)) throw new Error("Не удалось получить закладки.");
+            if (!Array.isArray(data.b)) throw new Error((globalThis.RootedI18n?.t('settings.couldnTLoadBookmarks') ?? "Не удалось получить закладки."));
             const seen = new Set();
             for (const b of data.b) {
               if (!b || typeof b.u !== "string" || seen.has(b.u)) continue;
@@ -419,11 +431,11 @@
               partial = true;
             }
           } else await R.query({ cmd: "historyClear" });
-          R.toast(marks ? "Закладки удалены." : "История очищена.");
+          R.toast(marks ? (globalThis.RootedI18n?.t('settings.bookmarksDeleted') ?? "Закладки удалены.") : (globalThis.RootedI18n?.t('data.browsingHistoryCleared') ?? "История очищена."));
         } catch (e) {
           R.toast(
             partial
-              ? "Очистка завершилась с ошибкой. Некоторые закладки могли остаться."
+              ? (globalThis.RootedI18n?.t('settings.couldnTDeleteAllBookmarksSomeMay') ?? "Очистка завершилась с ошибкой. Некоторые закладки могли остаться.")
               : e.message,
           );
         } finally {
@@ -432,11 +444,13 @@
         }
       };
     }
-    $("ver").textContent = R.preview
-      ? "Автономный предпросмотр"
+    const localizeVersion = () => $("ver").textContent = R.preview
+      ? (globalThis.RootedI18n?.t('settings.offlinePreview') ?? "Автономный предпросмотр")
       : R.native
         ? "Chromium " + (navigator.userAgent.match(/(?:Chrome|Chromium)\/([\d.]+)/)?.[1] || "")
-        : "Для браузера ROOTED";
+        : (globalThis.RootedI18n?.t('settings.forTheRootedBrowser') ?? "Для браузера ROOTED");
+    localizeVersion();
+    addEventListener("rooted-locale", localizeVersion);
     load();
     // Variant C: под-сайдбар (scrollspy + поиск) и табы каналов уведомлений.
     // Только навигация/фильтр: значения настроек этот код не меняет.
@@ -449,10 +463,16 @@
         const groups = [...new Set(links.map((a) => a.dataset.snav))]
           .map((id) => document.getElementById(id))
           .filter(Boolean);
+        function updateCrumb() {
+          const active = links.find(a => a.getAttribute("aria-current") === "true");
+          const crumb = $("settingsCrumb");
+          if (crumb && active) crumb.textContent = active.textContent.trim();
+        }
+        // Updating a category name must not trigger navigation or reset filters.
+        addEventListener("rooted-locale", updateCrumb);
         const mark = (id) => {
           links.forEach(a=>a.setAttribute("aria-current",String(a.dataset.snav===id)));
-          const crumb = $("settingsCrumb"), named = links.find((a) => a.dataset.snav === id);
-          if (crumb && named) crumb.textContent = named.textContent.trim();
+          updateCrumb();
           // Category navigation is a single pane; search temporarily shows matches across all panes.
           if(!$("settingsSearch")?.value.trim())groups.forEach(g=>g.hidden=g.id!==id);
         };
@@ -670,9 +690,9 @@
       busy = true;
       if (action === "clearhistory") {
         const ok = await R.confirm({
-          title: "Очистить историю?",
-          text: "Все записи о посещённых сайтах будут удалены. Это действие нельзя отменить.",
-          accept: "Очистить",
+          title: (globalThis.RootedI18n?.t('data.clearBrowsingHistory') ?? "Очистить историю?"),
+          text: (globalThis.RootedI18n?.t('data.thisWillPermanentlyRemoveAllRecordsOf') ?? "Все записи о посещённых сайтах будут удалены. Это действие нельзя отменить."),
+          accept: (globalThis.RootedI18n?.t('data.clear') ?? "Очистить"),
         });
         if (!ok) {
           busy = false;
@@ -715,12 +735,12 @@
       // r8955 restore bar: plural form, a short host list and letter avatars.
       const n = Number($("count").textContent);
       const word = !Number.isFinite(n) ? "вкладок" : n % 100 >= 11 && n % 100 <= 14 ? "вкладок" : n % 10 === 1 ? "вкладка" : n % 10 >= 2 && n % 10 <= 4 ? "вкладки" : "вкладок";
-      $("countWord").textContent = word;
+      $("countWord").textContent = globalThis.RootedI18n?.locale==="en-US" ? (n===1?"tab":"tabs") : word;
       const raw = String(window.__ROOTED_PREVIEW_HOSTS__ ?? new URLSearchParams(location.search).get("hosts") ?? "");
       const hosts = raw.split(",").map((h) => h.trim()).filter((h) => h !== "app" && /^[\p{L}\p{N}.-]{1,80}$/u.test(h)).slice(0, 4);
       if (hosts.length) {
         const rest = Number.isFinite(n) ? Math.max(0, n - hosts.length) : 0;
-        $("sessionHosts").textContent = " · " + hosts.slice(0, 2).join(", ") + (rest + Math.max(0, hosts.length - 2) > 0 ? " и ещё " + (rest + Math.max(0, hosts.length - 2)) : "");
+        $("sessionHosts").textContent = " · " + hosts.slice(0, 2).join(", ") + (rest + Math.max(0, hosts.length - 2) > 0 ? (globalThis.RootedI18n?.t('session.and') ?? " и ещё ") + (rest + Math.max(0, hosts.length - 2)) : "");
         for (const host of hosts) {
           const dot = document.createElement("span");
           let hash = 0;
@@ -740,7 +760,7 @@
       for (const site of info.sites.slice(0, 4)) {
         const dot = document.createElement("span");
         dot.className = "session-site";
-        dot.title = site.host || "Сайт";
+        dot.title = site.host || (globalThis.RootedI18n?.t('common.site') ?? "Сайт");
         const fallback = () => { dot.innerHTML = R.icon("globe"); };
         fallback();
         // Only native cached raster icons: reopening the browser must not
@@ -808,20 +828,20 @@ if(page==="import"){
   const stage=progress.querySelector("progress + span");
   const disabledTypes=new WeakMap([...document.querySelectorAll("[data-import-type]")].map(input=>[input,input.disabled]));
   const cancel=document.createElement("button"), status=document.createElement("button");
-  cancel.id="importCancel"; cancel.type="button"; cancel.textContent="Отменить импорт"; cancel.hidden=true;
-  status.id="importStatus"; status.type="button"; status.textContent="Проверить статус импорта"; status.hidden=true;
+  cancel.id="importCancel"; cancel.type="button"; cancel.textContent=(globalThis.RootedI18n?.t('import.cancelImport') ?? "Отменить импорт"); cancel.hidden=true;
+  status.id="importStatus"; status.type="button"; status.textContent=(globalThis.RootedI18n?.t('import.checkImportStatus') ?? "Проверить статус импорта"); status.hidden=true;
   $("importStart").parentNode.append(cancel,status);
   const known=n=>typeof n==="number"&&Number.isFinite(n)&&n>=0;
-  const count=n=>known(n)?n.toLocaleString("ru-RU"):"Недоступно";
-  const reasons={source_missing:"Файл ещё не создан — записей нет",source_access_failed:"Нет доступа к файлу профиля",sqlite_unavailable:"Системный компонент SQLite недоступен",database_open_failed:"База не открывается: закройте исходный браузер и повторите",wal_snapshot_init_failed:"Не удалось прочитать снимок базы",wal_snapshot_failed_close_source_browser:"База занята или WAL недоступен: закройте исходный браузер",database_prepare_failed:"Таблица отсутствует или формат базы не поддерживается",database_step_failed:"Ошибка чтения базы",bookmarks_read_failed:"Не удалось прочитать файл закладок",firefox_nss_unsupported:"Прямой импорт паролей Firefox не поддерживается — используйте CSV",
-    unsupported_transfer_format:"Файл переноса создан другой версией расширения или повреждён",invalid_transfer_file:"Это не файл переноса ROOTED: структура не распознана",invalid_transfer_encoding:"Не удалось декодировать поля файла переноса",transfer_read_failed:"Файл переноса не читается",transfer_file_too_large:"Файл переноса слишком большой",wrong_transfer_password_or_damaged_file:"Неверный пароль файла переноса или файл повреждён",invalid_transfer_payload:"Содержимое файла переноса повреждено",explicit_transfer_consent_required:"Не подтверждено согласие на перенос",transfer_path_unavailable:"Путь к выбранному файлу недоступен",file_dialog_unavailable:"Системный выбор файла недоступен",worker_unavailable:"Фоновый поток импорта недоступен",import_already_running:"Дождитесь завершения текущего импорта",password_csv_read_failed:"CSV не читается",expected_browser_password_csv:"Это не CSV-экспорт паролей браузера: нет нужных колонок",empty_password_csv:"CSV пустой",truncated_password_csv:"CSV оборван в середине записи",password_csv_too_large:"CSV слишком большой",invalid_csv_encoding:"CSV содержит недопустимые символы",v20_key_unavailable:"App-Bound v20: ключ браузера недоступен — используйте перенос через расширение",v20_elevator_failed:"App-Bound v20: сервис браузера отказал в ключе — используйте перенос через расширение"};
-  const reason=code=>reasons[code]||(code?"Ошибка: "+code:"");
-  const phases={selecting:"выбор файла",reading:"чтение источников",applying:"импорт записей",flushing:"сохранение cookies"};
+  const count=n=>known(n)?n.toLocaleString(globalThis.RootedI18n?.locale||"ru-RU"):(globalThis.RootedI18n?.t('import.unavailable') ?? "Недоступно");
+  const reasons={source_missing:(globalThis.RootedI18n?.t('import.noEntriesYetTheFileHasnT') ?? "Файл ещё не создан — записей нет"),source_access_failed:(globalThis.RootedI18n?.t('import.canTAccessTheProfileFile') ?? "Нет доступа к файлу профиля"),sqlite_unavailable:(globalThis.RootedI18n?.t('import.sqliteIsUnavailable') ?? "Системный компонент SQLite недоступен"),database_open_failed:(globalThis.RootedI18n?.t('import.canTOpenTheDatabaseCloseThe') ?? "База не открывается: закройте исходный браузер и повторите"),wal_snapshot_init_failed:(globalThis.RootedI18n?.t('import.canTReadTheDatabaseSnapshot') ?? "Не удалось прочитать снимок базы"),wal_snapshot_failed_close_source_browser:(globalThis.RootedI18n?.t('import.databaseBusyOrWalUnavailableCloseThe') ?? "База занята или WAL недоступен: закройте исходный браузер"),database_prepare_failed:(globalThis.RootedI18n?.t('import.tableMissingOrUnsupportedDatabaseFormat') ?? "Таблица отсутствует или формат базы не поддерживается"),database_step_failed:(globalThis.RootedI18n?.t('import.databaseReadError') ?? "Ошибка чтения базы"),bookmarks_read_failed:(globalThis.RootedI18n?.t('import.canTReadTheBookmarksFile') ?? "Не удалось прочитать файл закладок"),firefox_nss_unsupported:(globalThis.RootedI18n?.t('import.directImportOfFirefoxPasswordsIsnT') ?? "Прямой импорт паролей Firefox не поддерживается — используйте CSV"),
+    unsupported_transfer_format:(globalThis.RootedI18n?.t('import.theTransferFileWasCreatedByA') ?? "Файл переноса создан другой версией расширения или повреждён"),invalid_transfer_file:(globalThis.RootedI18n?.t('import.unrecognizedRootedTransferFileFormat') ?? "Это не файл переноса ROOTED: структура не распознана"),invalid_transfer_encoding:(globalThis.RootedI18n?.t('import.canTDecodeTransferFileFields') ?? "Не удалось декодировать поля файла переноса"),transfer_read_failed:(globalThis.RootedI18n?.t('import.canTReadTheTransferFile') ?? "Файл переноса не читается"),transfer_file_too_large:(globalThis.RootedI18n?.t('import.theTransferFileIsTooLarge') ?? "Файл переноса слишком большой"),wrong_transfer_password_or_damaged_file:(globalThis.RootedI18n?.t('import.theTransferPasswordIsIncorrectOrThe') ?? "Неверный пароль файла переноса или файл повреждён"),invalid_transfer_payload:(globalThis.RootedI18n?.t('import.theTransferFileIsDamaged') ?? "Содержимое файла переноса повреждено"),explicit_transfer_consent_required:(globalThis.RootedI18n?.t('import.transferConsentNotConfirmed') ?? "Не подтверждено согласие на перенос"),transfer_path_unavailable:(globalThis.RootedI18n?.t('import.theSelectedFilePathIsUnavailable') ?? "Путь к выбранному файлу недоступен"),file_dialog_unavailable:(globalThis.RootedI18n?.t('import.theSystemFilePickerIsUnavailable') ?? "Системный выбор файла недоступен"),worker_unavailable:(globalThis.RootedI18n?.t('import.theBackgroundImportThreadIsUnavailable') ?? "Фоновый поток импорта недоступен"),import_already_running:(globalThis.RootedI18n?.t('import.waitForTheCurrentImportToFinish') ?? "Дождитесь завершения текущего импорта"),password_csv_read_failed:(globalThis.RootedI18n?.t('import.canTReadTheCsv') ?? "CSV не читается"),expected_browser_password_csv:(globalThis.RootedI18n?.t('import.theCsvIsnTABrowserPassword') ?? "Это не CSV-экспорт паролей браузера: нет нужных колонок"),empty_password_csv:(globalThis.RootedI18n?.t('import.theCsvIsEmpty') ?? "CSV пустой"),truncated_password_csv:(globalThis.RootedI18n?.t('import.theCsvEndsPartwayThroughARecord') ?? "CSV оборван в середине записи"),password_csv_too_large:(globalThis.RootedI18n?.t('import.theCsvIsTooLarge') ?? "CSV слишком большой"),invalid_csv_encoding:(globalThis.RootedI18n?.t('import.theCsvContainsInvalidCharacters') ?? "CSV содержит недопустимые символы"),v20_key_unavailable:(globalThis.RootedI18n?.t('import.appBoundV20BrowserKeyUnavailable') ?? "App-Bound v20: ключ браузера недоступен — используйте перенос через расширение"),v20_elevator_failed:(globalThis.RootedI18n?.t('import.appBoundV20BrowserServiceDeniedAccess') ?? "App-Bound v20: сервис браузера отказал в ключе — используйте перенос через расширение")};
+  const reason=code=>reasons[code]||(code?(globalThis.RootedI18n?.t('import.error') ?? "Ошибка: ")+code:"");
+  const phases={selecting:(globalThis.RootedI18n?.t('import.choosingAFile') ?? "выбор файла"),reading:(globalThis.RootedI18n?.t('import.readingSources') ?? "чтение источников"),applying:(globalThis.RootedI18n?.t('import.importingRecords') ?? "импорт записей"),flushing:(globalThis.RootedI18n?.t('import.savingCookies') ?? "сохранение cookies")};
   const bridgeErrors={
-    "No owned import operation.":"В этой вкладке нет активного импорта.",
-    "Unknown import command.":"Неизвестная команда импорта.",
-    "Wait for the current import or scan to finish.":"Дождитесь завершения импорта или поиска профилей.",
-    "Could not start import.":"Не удалось начать импорт."
+    "No owned import operation.":(globalThis.RootedI18n?.t('import.noImportIsRunningInThisTab') ?? "В этой вкладке нет активного импорта."),
+    "Unknown import command.":(globalThis.RootedI18n?.t('import.unknownImportCommand') ?? "Неизвестная команда импорта."),
+    "Wait for the current import or scan to finish.":(globalThis.RootedI18n?.t('import.waitForTheImportOrProfileScan') ?? "Дождитесь завершения импорта или поиска профилей."),
+    "Could not start import.":(globalThis.RootedI18n?.t('import.couldnTStartTheImport') ?? "Не удалось начать импорт.")
   };
   const errorText=e=>{const text=e?.message||String(e);return bridgeErrors[text]||reasons[text]||text};
   function message(text){result.hidden=false;result.textContent=text}
@@ -835,22 +855,30 @@ if(page==="import"){
     if(!value)progress.hidden=true;
   }
   function showReport(d){
-    if(!d||d.completed!==true)throw new Error("Нативное завершение не подтверждено. Проверьте статус импорта; не запускайте новый.");
-    const heading=d.cancelled?(d.phase==="selecting"?"Импорт отменён: файл не выбран. Принятые ранее изменения не откатываются.":"Импорт отменён. Принятые ранее изменения не откатываются."):d.ok&&!d.partial?"Импорт завершён":"Импорт завершён с пропусками или ошибками";
+    if(!d||d.completed!==true)throw new Error((globalThis.RootedI18n?.t('import.theBrowserHasnTConfirmedCompletionCheck') ?? "Нативное завершение не подтверждено. Проверьте статус импорта; не запускайте новый."));
+    const heading=d.cancelled?(d.phase==="selecting"?(globalThis.RootedI18n?.t('import.importCanceledNoFileSelectedEarlierChanges') ?? "Импорт отменён: файл не выбран. Принятые ранее изменения не откатываются."):(globalThis.RootedI18n?.t('import.importCanceledEarlierChangesRemain') ?? "Импорт отменён. Принятые ранее изменения не откатываются.")):d.ok&&!d.partial?(globalThis.RootedI18n?.t('import.importComplete') ?? "Импорт завершён"):(globalThis.RootedI18n?.t('import.importCompletedWithSkippedItemsOrErrors') ?? "Импорт завершён с пропусками или ошибками");
     const lines=[heading,
-      `Принято закладок: ${count(d.bookmarks)}; истории: ${count(d.history)}; cookies: ${count(d.cookies)}; паролей: ${count(d.passwords)} (включая уже сохранённые точные совпадения).`,
-      `Пропущено из-за App-Bound v20 (прямой импорт не поддерживается): cookies ${count(d.unsupportedCookies)}, паролей ${count(d.unsupportedPasswords)}. Используйте перенос cookies через расширение исходного браузера / CSV для паролей. Другие ошибки расшифровки: cookies ${count(d.decryptErrorsCookies)}, паролей ${count(d.decryptErrorsPasswords)}; ошибки проверки домена: ${count(d.hostDigestErrors)}.`,
-      `Пропущено изолированных cookies: ${count(d.skippedIsolationCookies)}; с истёкшим сроком: ${count(d.expiredCookies)}; некорректных: ${count(d.invalidCookies)}; отклонено CEF: ${count(d.rejectedCookies)}.`,
-      `Ошибки базы: ${count(d.dbErrors)}; ошибки чтения: ${count(d.readErrors)}; сбои хранилища паролей: ${count(d.passwordStoreErrors)}; отклонено хранилищем паролей: ${count(d.rejectedPasswords)}; неподдерживаемые источники: ${count(d.unsupportedSources)}.`];
-    if(d.flushFailed)lines.push("Сохранение cookies не подтверждено: сброс хранилища не запланирован. Счётчик принятых cookies не гарантирует запись на диск.");
-    else if(d.cookiesFlushed)lines.push("Хранилище cookies сохранено. Сеансовые cookies действуют только до конца текущего сеанса.");
-    else if(d.cookiesQueued>0)lines.push("Сохранение cookies на диск ещё не подтверждено.");
-    for(const issue of Array.isArray(d.errors)?d.errors:[])lines.push(`${issue.type==="cookies"||issue.type==="passwords"||issue.type==="bookmarks"||issue.type==="history"?"Импорт":"Перенос"}: ${reason(issue.code)||"Неизвестная ошибка"}`);
+      globalThis.RootedI18n?.t('import.acceptedSummary', {
+        bookmarks:count(d.bookmarks), history:count(d.history), cookies:count(d.cookies), passwords:count(d.passwords)
+      }) ?? `Принято закладок: ${count(d.bookmarks)}; истории: ${count(d.history)}; cookies: ${count(d.cookies)}; паролей: ${count(d.passwords)} (включая уже сохранённые точные совпадения).`,
+      globalThis.RootedI18n?.t('import.unsupportedSummary', {
+        unsupportedCookies:count(d.unsupportedCookies), unsupportedPasswords:count(d.unsupportedPasswords), decryptErrorsCookies:count(d.decryptErrorsCookies), decryptErrorsPasswords:count(d.decryptErrorsPasswords), hostDigestErrors:count(d.hostDigestErrors)
+      }) ?? `Пропущено из-за App-Bound v20 (прямой импорт не поддерживается): cookies ${count(d.unsupportedCookies)}, паролей ${count(d.unsupportedPasswords)}. Используйте перенос cookies через расширение исходного браузера / CSV для паролей. Другие ошибки расшифровки: cookies ${count(d.decryptErrorsCookies)}, паролей ${count(d.decryptErrorsPasswords)}; ошибки проверки домена: ${count(d.hostDigestErrors)}.`,
+      globalThis.RootedI18n?.t('import.skippedSummary', {
+        skippedIsolationCookies:count(d.skippedIsolationCookies), expiredCookies:count(d.expiredCookies), invalidCookies:count(d.invalidCookies), rejectedCookies:count(d.rejectedCookies)
+      }) ?? `Пропущено изолированных cookies: ${count(d.skippedIsolationCookies)}; с истёкшим сроком: ${count(d.expiredCookies)}; некорректных: ${count(d.invalidCookies)}; отклонено CEF: ${count(d.rejectedCookies)}.`,
+      globalThis.RootedI18n?.t('import.errorSummary', {
+        dbErrors:count(d.dbErrors), readErrors:count(d.readErrors), passwordStoreErrors:count(d.passwordStoreErrors), rejectedPasswords:count(d.rejectedPasswords), unsupportedSources:count(d.unsupportedSources)
+      }) ?? `Ошибки базы: ${count(d.dbErrors)}; ошибки чтения: ${count(d.readErrors)}; сбои хранилища паролей: ${count(d.passwordStoreErrors)}; отклонено хранилищем паролей: ${count(d.rejectedPasswords)}; неподдерживаемые источники: ${count(d.unsupportedSources)}.`];
+    if(d.flushFailed)lines.push((globalThis.RootedI18n?.t('import.cookieStorageHasnTBeenFlushedTo') ?? "Сохранение cookies не подтверждено: сброс хранилища не запланирован. Счётчик принятых cookies не гарантирует запись на диск."));
+    else if(d.cookiesFlushed)lines.push((globalThis.RootedI18n?.t('import.cookiesSavedSessionCookiesLastOnlyFor') ?? "Хранилище cookies сохранено. Сеансовые cookies действуют только до конца текущего сеанса."));
+    else if(d.cookiesQueued>0)lines.push((globalThis.RootedI18n?.t('import.savingCookiesToDiskHasnTBeen') ?? "Сохранение cookies на диск ещё не подтверждено."));
+    for(const issue of Array.isArray(d.errors)?d.errors:[])lines.push(`${issue.type==="cookies"||issue.type==="passwords"||issue.type==="bookmarks"||issue.type==="history"?(globalThis.RootedI18n?.t('import.import') ?? "Импорт"):(globalThis.RootedI18n?.t('import.transfer') ?? "Перенос")}: ${reason(issue.code)||(globalThis.RootedI18n?.t('import.unknownError') ?? "Неизвестная ошибка")}`);
     message(lines.join("\n"));
   }
   function unknown(e){
-    message(`Неизвестное состояние завершения: ${errorText(e)}. Часть данных могла уже быть принята. Управление заблокировано: проверьте статус или отмените импорт. Таймаут не означает «ноль импортировано» и не означает отмену.`);
-    stage.textContent="Ждём подтверждения от браузера";
+    message(globalThis.RootedI18n?.t('import.notConfirmed',{error:errorText(e)}) ?? `Неизвестное состояние завершения: ${errorText(e)}. Часть данных могла уже быть принята. Управление заблокировано: проверьте статус или отмените импорт. Таймаут не означает «ноль импортировано» и не означает отмену.`);
+    stage.textContent=(globalThis.RootedI18n?.t('import.waitingForBrowserConfirmation') ?? "Ждём подтверждения от браузера");
   }
   let scanOk=false;
   async function load(){
@@ -858,19 +886,19 @@ if(page==="import"){
     setBusy(true,"scan");
     try{
       const scan=await R.json("importScan",{}, {timeout:120000});
-      if(scan.cancelled||scan.readErrors||scan.error)throw new Error(scan.error||"Сканирование профилей не завершилось. Обновите список.");
+      if(scan.cancelled||scan.readErrors||scan.error)throw new Error(scan.error||(globalThis.RootedI18n?.t('import.couldnTFinishScanningProfilesRefreshThe') ?? "Сканирование профилей не завершилось. Обновите список."));
       const browsers=Array.isArray(scan.browsers)?scan.browsers:[];
       $("importNotice").hidden=!scan.cookieNotice; $("importNotice").textContent=scan.cookieNotice||"";
-      $("importSummary").textContent=`Найдено профилей: ${browsers.length}${scan.dbErrors?"; часть данных недоступна — причины указаны в карточках":""}`;
+      $("importSummary").textContent=`${(globalThis.RootedI18n?.t('import.found') ?? "Найдено профилей: ")}${browsers.length}${scan.dbErrors?(globalThis.RootedI18n?.t('import.someDataIsUnavailableSeeTheProfile') ?? "; часть данных недоступна — причины указаны в карточках"):""}`;
       box.innerHTML=browsers.map((x,i)=>{
-        const fields=[["Закладки","bookmarks"],["История","history"],["Cookies","cookies"],["Пароли","passwords"]];
+        const fields=[[(globalThis.RootedI18n?.t('common.bookmarks') ?? "Закладки"),"bookmarks"],[(globalThis.RootedI18n?.t('common.history') ?? "История"),"history"],["Cookies","cookies"],[(globalThis.RootedI18n?.t('import.passwords') ?? "Пароли"),"passwords"]];
         const total=fields.every(([,key])=>known(x[key]))?fields.reduce((sum,[,key])=>sum+x[key],0):null;
-        const short=n=>known(n)?n.toLocaleString("ru-RU"):"—";
+        const short=n=>known(n)?n.toLocaleString(globalThis.RootedI18n?.locale||"ru-RU"):"—";
         const notes=[];
         const cells=fields.map(([label,key])=>{const why=reason(x[key+"Error"]||x[key+"Status"]);if(why)notes.push(`<span><strong>${label}:</strong> ${esc(why)}</span>`);return `<div class="import-count${why?" has-issue":""}"${why?` title="${esc(why)}"`:""}><strong>${short(x[key])}</strong><small>${label}</small>${why?'<i class="import-count-dot" aria-hidden="true"></i>':""}</div>`}).join("");
         const mark=x.icon?`<img class="import-browser-icon" alt="" width="38" height="38" data-icon="${esc(x.icon)}">`:`<span class="import-browser-mark">${esc((x.name||"?").slice(0,1))}</span>`;
-        return `<article class="import-card"><header><label class="import-profile-head"><input class="import-profile" type="checkbox" data-id="${esc(x.id)}" ${i===0?"checked":""} disabled>${mark}<span><strong>${esc(x.name)}</strong><small>${esc((x.kind==="firefox"?"Профиль Firefox":"Профиль Chromium")+(x.version?" · "+x.version:""))}</small></span></label><span class="p6-chip">${known(total)?count(total)+" записей":"Часть данных недоступна"}</span></header><div class="import-counts">${cells}</div>${notes.length?`<div class="import-count-notes">${notes.join("")}</div>`:""}<footer title="${esc(x.profile)}"><span>${esc(x.profile)}</span><em>Только чтение файлов профиля</em></footer></article>`;
-      }).join("")||'<div class="import-result">Поддерживаемые профили не найдены. Можно импортировать закладки из HTML.</div>';
+        return `<article class="import-card"><header><label class="import-profile-head"><input class="import-profile" type="checkbox" data-id="${esc(x.id)}" ${i===0?"checked":""} disabled>${mark}<span><strong>${esc(x.name)}</strong><small>${esc((x.kind==="firefox"?(globalThis.RootedI18n?.t('import.firefoxProfile') ?? "Профиль Firefox"):(globalThis.RootedI18n?.t('import.chromiumProfile') ?? "Профиль Chromium"))+(x.version?" · "+x.version:""))}</small></span></label><span class="p6-chip">${known(total)?(globalThis.RootedI18n?.t("import.entryCount",{count:total}) ?? count(total)+" записей"):(globalThis.RootedI18n?.t('import.unavailableCount') ?? "Часть данных недоступна")}</span></header><div class="import-counts">${cells}</div>${notes.length?`<div class="import-count-notes">${notes.join("")}</div>`:""}<footer title="${esc(x.profile)}"><span>${esc(x.profile)}</span><em>${(globalThis.RootedI18n?.t('import.readOnly') ?? "Только чтение файлов профиля")}</em></footer></article>`;
+      }).join("")||'<div class="import-result">' + (globalThis.RootedI18n?.t('import.noProfiles') ?? "Поддерживаемые профили не найдены. Можно импортировать закладки из HTML.") + '</div>';
       // The brand icon is a runtime data URI from the native scan, not a static
       // rooted:// file reference; assign it after render so the URL whitelist
       // scanner only ever sees real file references.
@@ -891,7 +919,7 @@ if(page==="import"){
     if(from&&names[from]){
       let hit=false;
       for(const article of box.querySelectorAll(".import-card")){const input=article.querySelector(".import-profile"),name=(article.querySelector("strong")?.textContent||"").toLowerCase();if(!input)continue;const match=name.includes(names[from]);input.checked=match&&!hit;hit=hit||match;}
-      parts.push(hit?"Установщик: выбран профиль для импорта — проверьте и нажмите «Начать импорт».":"Установщик: выбранный браузер не найден на этом компьютере.");
+      parts.push(hit?(globalThis.RootedI18n?.t('import.theInstallerSelectedAProfileReviewIt') ?? "Установщик: выбран профиль для импорта — проверьте и нажмите «Начать импорт»."):(globalThis.RootedI18n?.t('import.theBrowserSelectedInTheInstallerWasn') ?? "Установщик: выбранный браузер не найден на этом компьютере."));
     }
     if(h.transferExtension)parts.push("Расширение переноса cookies: chrome://extensions → «Режим разработчика» → «Загрузить распакованное» → "+(h.extensionDir||"папка transfer-extension рядом с rooted.exe")+".");
     if(parts.length){const note=document.createElement("p");note.className="import-result import-setup-note";note.setAttribute("role","status");note.textContent=parts.join(" ");box.before(note)}
@@ -903,7 +931,7 @@ if(page==="import"){
     const current=++generation;
     setBusy(true,"run"); result.hidden=true; progress.hidden=false;
     progress.querySelector("progress").removeAttribute("value");
-    stage.textContent="Выберите файл HTML-закладок; чтение и импорт можно отменить";
+    stage.textContent=(globalThis.RootedI18n?.t('import.chooseABookmarksHtmlFileYouCan') ?? "Выберите файл HTML-закладок; чтение и импорт можно отменить");
     try{
       const d=await R.json("importBookmarksHtml",{}, {timeout:600000});
       if(current!==generation)return;
@@ -914,15 +942,15 @@ if(page==="import"){
     if(busy)return;
     const dialog=document.createElement("dialog"); dialog.className="rooted-transfer-dialog";
     const form=document.createElement("form"), title=document.createElement("h2"), note=document.createElement("p");
-    title.textContent=cookies?"Импорт зашифрованных cookies":"Импорт паролей из CSV";
-    note.textContent=cookies?"Cookies могут открыть доступ к аккаунтам. Выберите только свой файл, созданный расширением ROOTED. Существующие cookies с тем же именем, доменом и путём могут быть заменены.":"CSV содержит открытые пароли. Импортируйте только свой штатный экспорт браузера; затем удалите CSV. Существующие пароли не перезаписываются.";
+    title.textContent=cookies?(globalThis.RootedI18n?.t('import.importEncryptedCookies') ?? "Импорт зашифрованных cookies"):(globalThis.RootedI18n?.t('import.importPasswordsFromACsv') ?? "Импорт паролей из CSV");
+    note.textContent=cookies?(globalThis.RootedI18n?.t('import.cookiesCanGrantAccessToAccountsUse') ?? "Cookies могут открыть доступ к аккаунтам. Выберите только свой файл, созданный расширением ROOTED. Существующие cookies с тем же именем, доменом и путём могут быть заменены."):(globalThis.RootedI18n?.t('import.thisCsvContainsUnencryptedPasswordsOnlyUse') ?? "CSV содержит открытые пароли. Импортируйте только свой штатный экспорт браузера; затем удалите CSV. Существующие пароли не перезаписываются.");
     const label=document.createElement("label"), consent=document.createElement("input");consent.type="checkbox";consent.required=true;
-    label.append(consent,document.createTextNode(" Разрешаю перенос этих данных в мой локальный профиль ROOTED."));
+    label.append(consent,document.createTextNode((globalThis.RootedI18n?.t('import.iAgreeToTransferThisDataTo') ?? " Разрешаю перенос этих данных в мой локальный профиль ROOTED.")));
     const pass=document.createElement("input"); pass.type="password";pass.autocomplete="off";pass.maxLength=1024;pass.required=cookies;pass.hidden=!cookies;
-    pass.placeholder="Пароль файла переноса (не пароль Windows)";pass.setAttribute("aria-label","Пароль зашифрованного файла переноса");
+    pass.placeholder=(globalThis.RootedI18n?.t('import.transferFilePasswordNotYourWindowsPassword') ?? "Пароль файла переноса (не пароль Windows)");pass.setAttribute("aria-label",(globalThis.RootedI18n?.t('import.encryptedTransferFilePassword') ?? "Пароль зашифрованного файла переноса"));
     const actions=document.createElement("div"), yes=document.createElement("button"), no=document.createElement("button");actions.className="p7-toolbar";
-    yes.type="submit";yes.className="button primary";yes.textContent="Выбрать файл и импортировать";
-    no.type="button";no.className="button";no.textContent="Отмена";no.onclick=()=>dialog.close();actions.append(no,yes);
+    yes.type="submit";yes.className="button primary";yes.textContent=(globalThis.RootedI18n?.t('import.chooseAFileAndImport') ?? "Выбрать файл и импортировать");
+    no.type="button";no.className="button";no.textContent=(globalThis.RootedI18n?.t('common.cancel') ?? "Отмена");no.onclick=()=>dialog.close();actions.append(no,yes);
     form.append(title,note,label,pass,actions);dialog.append(form);document.body.append(dialog);
     dialog.addEventListener("close",()=>{pass.value="";dialog.remove()});
     form.addEventListener("submit",async event=>{
@@ -931,13 +959,13 @@ if(page==="import"){
       const fields={cmd:cookies?"importCookieTransfer":"importPasswordsCsv",consent:true,passphrase:cookies?pass.value:""};
       pass.value="";dialog.close(); const current=++generation;
       setBusy(true,"run");result.hidden=true;progress.hidden=false;progress.querySelector("progress").removeAttribute("value");
-      stage.textContent="Выберите файл. Дождитесь чтения, импорта и сохранения cookies.";
+      stage.textContent=(globalThis.RootedI18n?.t('import.chooseAFileWaitUntilTheBrowser') ?? "Выберите файл. Дождитесь чтения, импорта и сохранения cookies.");
       try{
         // Private native request: do not route a transfer password through preview,
         // modules, logging wrappers or any generic automation interface.
         const pending=new Promise((resolve,reject)=>window.cefQuery({request:JSON.stringify(fields),persistent:false,
-          onSuccess:value=>{try{resolve(JSON.parse(value||"{}"))}catch(_){reject(new Error("Браузер вернул некорректный ответ на запрос импорта."))}},
-          onFailure:(_,message)=>reject(new Error(message||"Ошибка импорта."))}));
+          onSuccess:value=>{try{resolve(JSON.parse(value||"{}"))}catch(_){reject(new Error((globalThis.RootedI18n?.t('import.theBrowserReturnedAnInvalidImportResponse') ?? "Браузер вернул некорректный ответ на запрос импорта.")))}},
+          onFailure:(_,message)=>reject(new Error(message||(globalThis.RootedI18n?.t('import.importFailed') ?? "Ошибка импорта.")))}));
         fields.passphrase="";
         const response=await pending;if(current!==generation)return;showReport(response);setBusy(false);
       }catch(error){if(current===generation)unknown(error)}finally{fields.passphrase=""}
@@ -950,12 +978,12 @@ if(page==="import"){
     if(busy)return;
     const profiles=Object.freeze([...document.querySelectorAll(".import-profile:checked")].map(x=>x.dataset.id));
     const types=Object.freeze([...document.querySelectorAll("[data-import-type]:checked")].map(x=>x.dataset.importType));
-    if(!types.length)return R.toast("Выберите хотя бы один тип данных.");
-    if(!profiles.length)return R.toast("Выберите хотя бы один профиль.");
+    if(!types.length)return R.toast((globalThis.RootedI18n?.t('import.chooseAtLeastOneDataType') ?? "Выберите хотя бы один тип данных."));
+    if(!profiles.length)return R.toast((globalThis.RootedI18n?.t('import.chooseAtLeastOneProfile') ?? "Выберите хотя бы один профиль."));
     const current=++generation;
     setBusy(true,"run"); result.hidden=true; progress.hidden=false;
     progress.querySelector("progress").removeAttribute("value");
-    stage.textContent="Читаем источники, переносим записи и ждём сохранения cookies.";
+    stage.textContent=(globalThis.RootedI18n?.t('import.readingSourcesTransferringRecordsAndWaitingFor') ?? "Читаем источники, переносим записи и ждём сохранения cookies.");
     try{
       const d=await R.json("importRun",{profiles,types}, {timeout:600000});
       if(current!==generation)return;
@@ -967,8 +995,8 @@ if(page==="import"){
     const current=generation; cancel.disabled=true;
     try{
       const d=await R.json("importCancel",{}, {timeout:10000});
-      if(d.cancelRequested!==true)throw new Error(d.error||"Браузер не подтвердил отмену импорта.");
-      if(current===generation&&busy)message("Отмена запрошена. Ожидание сохранений cookies и финального сброса; принятые изменения не откатываются.");
+      if(d.cancelRequested!==true)throw new Error(d.error||(globalThis.RootedI18n?.t('import.theBrowserDidnTConfirmCancellation') ?? "Браузер не подтвердил отмену импорта."));
+      if(current===generation&&busy)message((globalThis.RootedI18n?.t('import.cancellationRequestedWaitingForPendingSavesEarlier') ?? "Отмена запрошена. Ожидание сохранений cookies и финального сброса; принятые изменения не откатываются."));
     }catch(e){if(current===generation&&busy){unknown(e);cancel.disabled=false}}
   };
   status.onclick=async()=>{
@@ -977,9 +1005,9 @@ if(page==="import"){
     try{
       const d=await R.json("importStatus",{}, {timeout:10000});
       if(current!==generation||!busy)return;
-      if(d.error||(!d.completed&&!d.phase))throw new Error(d.error||"Не удалось узнать статус импорта.");
+      if(d.error||(!d.completed&&!d.phase))throw new Error(d.error||(globalThis.RootedI18n?.t('import.couldnTCheckImportStatus') ?? "Не удалось узнать статус импорта."));
       if(d.completed){showReport(d);++generation;setBusy(false)}
-      else message(`Импорт продолжается: ${phases[d.phase]||"обработка данных"}. Пока принято cookies: ${count(d.cookies)}. Это не итоговый результат.`);
+      else message(globalThis.RootedI18n?.t('import.stillRunning',{phase:phases[d.phase]||(globalThis.RootedI18n?.t('import.processingData') ?? "обработка данных"),cookies:count(d.cookies)}) ?? `Импорт продолжается: ${phases[d.phase]||(globalThis.RootedI18n?.t('import.processingData') ?? "обработка данных")}. Пока принято cookies: ${count(d.cookies)}. Это не итоговый результат.`);
     }catch(e){if(current===generation&&busy)unknown(e)}
     finally{if(current===generation)status.disabled=false}
   };
@@ -1028,7 +1056,7 @@ if(page==="hotkeys"){
     button.onclick=()=>{
       cancelCapture();
       capture={button,label:button.textContent};
-      button.classList.add("recording");button.textContent="Нажмите сочетание…";button.focus();
+      button.classList.add("recording");button.textContent=(globalThis.RootedI18n?.t('hotkeys.pressAKeyCombination') ?? "Нажмите сочетание…");button.focus();
     };
     button.onblur=()=>{if(capture?.button===button)cancelCapture()};
     button.onkeydown=async e=>{
@@ -1046,6 +1074,13 @@ if(page==="hotkeys"){
     };
   }
   window.addEventListener("blur",cancelCapture);
+  // Only built-in labels from the native defaults table. Custom names are data.
+  function labelOf(b) {
+    const key = "hotkeys.builtin." + (b.id || b.action);
+    return !b.custom && globalThis.RootedI18n?.sourceMatches(key,b.label)
+      ? globalThis.RootedI18n.t(key) : b.label;
+  }
+  window.addEventListener("rooted-locale", render);
   function populateActions(){
     const seen=new Set(),current=addAction.value;
     addAction.replaceChildren();
@@ -1053,7 +1088,7 @@ if(page==="hotkeys"){
       if(seen.has(b.action)||b.custom)continue;
       seen.add(b.action);
       const o=document.createElement("option");
-      o.value=b.action;o.textContent=b.label.replace(/ · .*/,"");addAction.append(o);
+      o.value=b.action;o.textContent=labelOf(b).replace(/ · .*/,"");addAction.append(o);
     }
     if([...addAction.options].some(o=>o.value===current))addAction.value=current;
   }
@@ -1061,20 +1096,20 @@ if(page==="hotkeys"){
     cancelCapture();populateActions();
     const q=$("hotkeySearch").value.toLocaleLowerCase("ru-RU");
     table.replaceChildren();
-    for(const b of bindings.filter(x=>(x.label+" "+x.keys).toLocaleLowerCase("ru-RU").includes(q))){
+    for(const b of bindings.filter(x=>(labelOf(x)+" "+x.keys).toLocaleLowerCase("ru-RU").includes(q))){
       const row=document.createElement("div");row.className="hotkey-row";
       const label=document.createElement("div");
-      label.innerHTML=`<strong>${esc(b.label)}</strong><br><small>${b.custom?"Пользовательское сочетание":esc(b.action)}</small>`;
+      label.innerHTML=`<strong>${esc(labelOf(b))}</strong><br><small>${b.custom?(globalThis.RootedI18n?.t('hotkeys.customShortcut') ?? "Пользовательское сочетание"):esc(b.action)}</small>`;
       const key=document.createElement("button");
       key.className="hotkey-capture";key.textContent=b.keys;
       captureOn(key,()=>({cmd:"hotkeysRebind",action:b.id||b.action}));
       const reset=document.createElement("button");
-      reset.className="quiet-button";reset.textContent="Сбросить";reset.hidden=!!b.custom;
+      reset.className="quiet-button";reset.textContent=(globalThis.RootedI18n?.t('common.reset') ?? "Сбросить");reset.hidden=!!b.custom;
       reset.onclick=async()=>{
         try{const d=await R.json({cmd:"hotkeysReset",action:b.id||b.action});bindings=d.bindings||[];render()}catch(e){showError(e)}
       };
       const remove=document.createElement("button");
-      remove.className="quiet-button danger";remove.textContent=b.enabled?"Удалить":"Вернуть";
+      remove.className="quiet-button danger";remove.textContent=b.enabled?(globalThis.RootedI18n?.t('common.delete') ?? "Удалить"):(globalThis.RootedI18n?.t('hotkeys.restore') ?? "Вернуть");
       remove.onclick=async()=>{
         try{
           const d=await R.json(b.enabled?{cmd:"hotkeysRemove",action:b.id||b.action}:{cmd:"hotkeysReset",action:b.id||b.action});
@@ -1089,17 +1124,17 @@ if(page==="hotkeys"){
   captureOn(addCapture,()=>({cmd:"hotkeysAdd",action:addAction.value}));
   $("hotkeySearch").oninput=render;
   $("hotkeyResetAll").onclick=async()=>{
-    const d=await R.json({cmd:"hotkeysReset",action:""});bindings=d.bindings||[];render();R.toast("Горячие клавиши сброшены.");
+    const d=await R.json({cmd:"hotkeysReset",action:""});bindings=d.bindings||[];render();R.toast((globalThis.RootedI18n?.t('hotkeys.resetDone') ?? "Горячие клавиши сброшены."));
   };
   load();
 }
-if(page==="settings"){const collision=$("downloadCollision"),ask=$("downloadAsk"),mode=$("logoMode"),fg=$("logoForeground"),bg=$("logoBackground"),colorRow=$("logoColorRow");const set=(k,v)=>R.query({cmd:"setSetting",k,v});const visibility=()=>{if(colorRow)colorRow.hidden=mode.value!=="custom"};R.json({cmd:"settingsData"}).then(x=>{collision.value=x.downloadCollision||"rename";ask.setAttribute("aria-checked",String(x.downloadAsk==="1"));mode.value=x.logoMode||"theme";fg.value=x.logoForeground||"#b6e9c7";bg.value=x.logoBackground||"#131916";visibility()});collision.onchange=()=>set("downloadCollision",collision.value);mode.onchange=async()=>{await set("logoMode",mode.value);visibility()};ask.onclick=async()=>{const n=ask.getAttribute("aria-checked")!=="true";await set("downloadAsk",n?"1":"0");ask.setAttribute("aria-checked",String(n))};fg.oninput=()=>set("logoForeground",fg.value);bg.oninput=()=>set("logoBackground",bg.value);const codecSwitch=$("codecCompat"),codecSites=$("codecSites"),codecText=$("codecCompatText"),codecAuto=$("codecAuto"),codecExclude=$("codecExclude");if(codecSwitch&&codecSites){const codecDefault=codecSites.placeholder;const codecModeRows=()=>{const auto=!codecAuto||codecAuto.getAttribute("aria-checked")==="true",sitesRow=$("codecSitesRow"),excludeRow=$("codecExcludeRow");if(sitesRow)sitesRow.hidden=auto;if(excludeRow)excludeRow.hidden=!auto};R.json({cmd:"settingsData"}).then(x=>{const gpuSwitch=$("codecGpu");if(gpuSwitch)gpuSwitch.setAttribute("aria-checked",String(x.codecGpu!=="0"));if(!x.codecAvailable){codecSwitch.disabled=codecSites.disabled=true;if(gpuSwitch)gpuSwitch.disabled=true;if(codecAuto)codecAuto.disabled=true;if(codecExclude)codecExclude.disabled=true;codecText.textContent="В этой сборке нет rooted_codec_host — H.264/AAC недоступны";return}codecSwitch.setAttribute("aria-checked",String(x.codecCompat!=="0"));codecSites.value=x.codecSites||codecDefault;if(codecAuto){codecAuto.setAttribute("aria-checked",String(x.codecAuto!=="0"));codecModeRows()}if(codecExclude)codecExclude.value=x.codecExclude||"";if(x.codecCaps==="none")codecText.textContent="Windows не предоставила декодер H.264/AAC (Media Foundation). Установите «Расширения для видео HEVC/H.264» или пакет Media Feature Pack"});codecSwitch.onclick=async()=>{const n=codecSwitch.getAttribute("aria-checked")!=="true";try{await set("codecCompat",n?"1":"0");codecSwitch.setAttribute("aria-checked",String(n))}catch(e){R.toast(e.message)}};{const gpuSwitch=$("codecGpu");if(gpuSwitch)gpuSwitch.onclick=async()=>{const n=gpuSwitch.getAttribute("aria-checked")!=="true";try{await set("codecGpu",n?"1":"0");gpuSwitch.setAttribute("aria-checked",String(n))}catch(e){R.toast(e.message)}}}if(codecAuto)codecAuto.onclick=async()=>{const n=codecAuto.getAttribute("aria-checked")!=="true";try{await set("codecAuto",n?"1":"0");codecAuto.setAttribute("aria-checked",String(n));codecModeRows()}catch(e){R.toast(e.message)}};if(codecExclude)codecExclude.onchange=async()=>{const v=codecExclude.value.toLowerCase().replace(/\s+/g,"").replace(/,+/g,",").replace(/^,|,$/g,"");try{await set("codecExclude",v||"none");const x=await R.json({cmd:"settingsData"});codecExclude.value=x.codecExclude||"";if((x.codecExclude||"")!==v)R.toast("Список не сохранён: только домены через запятую")}catch(e){R.toast(e.message)}};codecSites.onchange=async()=>{const v=codecSites.value.toLowerCase().replace(/\s+/g,"").replace(/,+/g,",").replace(/^,|,$/g,"")||codecDefault;try{await set("codecSites",v);const x=await R.json({cmd:"settingsData"});codecSites.value=x.codecSites||codecDefault;if(x.codecSites!==v)R.toast("Список не сохранён: только домены через запятую")}catch(e){R.toast(e.message)}}}
+if(page==="settings"){const collision=$("downloadCollision"),ask=$("downloadAsk"),mode=$("logoMode"),fg=$("logoForeground"),bg=$("logoBackground"),colorRow=$("logoColorRow");const set=(k,v)=>R.query({cmd:"setSetting",k,v});const visibility=()=>{if(colorRow)colorRow.hidden=mode.value!=="custom"};R.json({cmd:"settingsData"}).then(x=>{collision.value=x.downloadCollision||"rename";ask.setAttribute("aria-checked",String(x.downloadAsk==="1"));mode.value=x.logoMode||"theme";fg.value=x.logoForeground||"#b6e9c7";bg.value=x.logoBackground||"#131916";visibility()});collision.onchange=()=>set("downloadCollision",collision.value);mode.onchange=async()=>{await set("logoMode",mode.value);visibility()};ask.onclick=async()=>{const n=ask.getAttribute("aria-checked")!=="true";await set("downloadAsk",n?"1":"0");ask.setAttribute("aria-checked",String(n))};fg.oninput=()=>set("logoForeground",fg.value);bg.oninput=()=>set("logoBackground",bg.value);const codecSwitch=$("codecCompat"),codecSites=$("codecSites"),codecText=$("codecCompatText"),codecAuto=$("codecAuto"),codecExclude=$("codecExclude");if(codecSwitch&&codecSites){const codecDefault=codecSites.placeholder;const codecModeRows=()=>{const auto=!codecAuto||codecAuto.getAttribute("aria-checked")==="true",sitesRow=$("codecSitesRow"),excludeRow=$("codecExcludeRow");if(sitesRow)sitesRow.hidden=auto;if(excludeRow)excludeRow.hidden=!auto};R.json({cmd:"settingsData"}).then(x=>{const gpuSwitch=$("codecGpu");if(gpuSwitch)gpuSwitch.setAttribute("aria-checked",String(x.codecGpu!=="0"));if(!x.codecAvailable){codecSwitch.disabled=codecSites.disabled=true;if(gpuSwitch)gpuSwitch.disabled=true;if(codecAuto)codecAuto.disabled=true;if(codecExclude)codecExclude.disabled=true;codecText.textContent=(globalThis.RootedI18n?.t('settings.thisBuildDoesnTIncludeRootedCodec') ?? "В этой сборке нет rooted_codec_host — H.264/AAC недоступны");return}codecSwitch.setAttribute("aria-checked",String(x.codecCompat!=="0"));codecSites.value=x.codecSites||codecDefault;if(codecAuto){codecAuto.setAttribute("aria-checked",String(x.codecAuto!=="0"));codecModeRows()}if(codecExclude)codecExclude.value=x.codecExclude||"";if(x.codecCaps==="none")codecText.textContent=(globalThis.RootedI18n?.t('settings.noSystemDecoder') ?? "Windows не предоставила декодер H.264/AAC (Media Foundation). Установите «Расширения для видео HEVC/H.264» или пакет Media Feature Pack")});codecSwitch.onclick=async()=>{const n=codecSwitch.getAttribute("aria-checked")!=="true";try{await set("codecCompat",n?"1":"0");codecSwitch.setAttribute("aria-checked",String(n))}catch(e){R.toast(e.message)}};{const gpuSwitch=$("codecGpu");if(gpuSwitch)gpuSwitch.onclick=async()=>{const n=gpuSwitch.getAttribute("aria-checked")!=="true";try{await set("codecGpu",n?"1":"0");gpuSwitch.setAttribute("aria-checked",String(n))}catch(e){R.toast(e.message)}}}if(codecAuto)codecAuto.onclick=async()=>{const n=codecAuto.getAttribute("aria-checked")!=="true";try{await set("codecAuto",n?"1":"0");codecAuto.setAttribute("aria-checked",String(n));codecModeRows()}catch(e){R.toast(e.message)}};if(codecExclude)codecExclude.onchange=async()=>{const v=codecExclude.value.toLowerCase().replace(/\s+/g,"").replace(/,+/g,",").replace(/^,|,$/g,"");try{await set("codecExclude",v||"none");const x=await R.json({cmd:"settingsData"});codecExclude.value=x.codecExclude||"";if((x.codecExclude||"")!==v)R.toast((globalThis.RootedI18n?.t('settings.domainListFormat') ?? "Список не сохранён: только домены через запятую"))}catch(e){R.toast(e.message)}};codecSites.onchange=async()=>{const v=codecSites.value.toLowerCase().replace(/\s+/g,"").replace(/,+/g,",").replace(/^,|,$/g,"")||codecDefault;try{await set("codecSites",v);const x=await R.json({cmd:"settingsData"});codecSites.value=x.codecSites||codecDefault;if(x.codecSites!==v)R.toast((globalThis.RootedI18n?.t('settings.domainListFormat') ?? "Список не сохранён: только домены через запятую"))}catch(e){R.toast(e.message)}}}
   // Installer: default browser. Windows only lets the user switch it in
   // «Приложения по умолчанию», so the button opens that page for ROOTED.
   const dbText=$("defaultBrowserText"),dbOpen=$("defaultBrowserOpen");
-  const dbLabels={default:"ROOTED — браузер по умолчанию",registered:"Сейчас основной другой браузер. Windows откроет «Приложения по умолчанию» для ROOTED",unregistered:"Портативная сборка: чтобы назначить ROOTED основным, установите его установщиком"};
-  const dbLoad=()=>R.json({cmd:"defaultBrowserState"}).then(x=>{const st=dbLabels[x.state]?x.state:"unregistered";dbText.textContent=dbLabels[st]+(x.version?" · версия "+x.version:"");dbOpen.hidden=st==="default";dbOpen.disabled=st==="unregistered"}).catch(()=>{dbText.textContent="Состояние недоступно";dbOpen.disabled=true});
-  if(dbText&&dbOpen){dbLoad();dbOpen.onclick=async()=>{try{await R.json({cmd:"defaultBrowserOpen"})}catch{}};addEventListener("focus",dbLoad)}}
+  const defaultLabels = () => ({default:(globalThis.RootedI18n?.t('settings.rootedIsYourDefaultBrowser') ?? "ROOTED — браузер по умолчанию"),registered:(globalThis.RootedI18n?.t('settings.anotherBrowserIsCurrentlyTheDefaultWindows') ?? "Сейчас основной другой браузер. Windows откроет «Приложения по умолчанию» для ROOTED"),unregistered:(globalThis.RootedI18n?.t('settings.portableBuildInstallRootedToMakeIt') ?? "Портативная сборка: чтобы назначить ROOTED основным, установите его установщиком")});
+  const dbLoad=()=>R.json({cmd:"defaultBrowserState"}).then(x=>{const dbLabels=defaultLabels();const st=dbLabels[x.state]?x.state:"unregistered";dbText.textContent=dbLabels[st]+(x.version?(globalThis.RootedI18n?.t('settings.version') ?? " · версия ")+x.version:"");dbOpen.hidden=st==="default";dbOpen.disabled=st==="unregistered"}).catch(()=>{dbText.textContent=(globalThis.RootedI18n?.t('settings.stateUnavailable') ?? "Состояние недоступно");dbOpen.disabled=true});
+  if(dbText&&dbOpen){dbLoad();addEventListener("rooted-locale",dbLoad);dbOpen.onclick=async()=>{try{await R.json({cmd:"defaultBrowserOpen"})}catch{}};addEventListener("focus",dbLoad)}}
 
 async function logo(){let mode="static";try{mode=(await R.json({cmd:"settingsData"})).logoMode||"static"}catch{}document.documentElement.classList.remove("logo-dawn","logo-day","logo-sunset","logo-night");if(mode==="timeOfDay"){const h=new Date().getHours();document.documentElement.classList.add(h<7?"logo-night":h<11?"logo-dawn":h<18?"logo-day":h<22?"logo-sunset":"logo-night")}}logo();addEventListener("rooted-native",e=>{if(e.detail?.type==="download")document.documentElement.classList.toggle("logo-loading",["start","progress"].includes(e.detail.state))});
 })();

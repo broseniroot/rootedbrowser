@@ -1,5 +1,17 @@
 (() => {
   "use strict";
+  const tr = (key, fallback, params) => window.RootedI18n?.t(key, params) ??
+    (params ? fallback.replace(/\{(\w+)\}/g, (_, name) => params[name]) : fallback);
+  // Keep the current inputs and expanded model cards intact on a live language change.
+  const modelLabels = [];
+  function modelText(node, label, property = "textContent") {
+    if (typeof label === "function") {
+      const update = () => { node[property] = label(); };
+      modelLabels.push(update);
+      update();
+    } else node[property] = label;
+    return node;
+  }
   const $ = (id) => document.getElementById(id),
     M = RootedModels;
   let config = { version: 3, providers: [] },
@@ -18,7 +30,7 @@
         return;
       }
       if (!window.cefQuery) {
-        reject(Error("Настройки сохраняются внутри ROOTED."));
+        reject(Error(tr("providers.native", "Настройки сохраняются внутри ROOTED.")));
         return;
       }
       cefQuery({
@@ -27,7 +39,7 @@
           try {
             resolve(JSON.parse(s || "{}"));
           } catch {
-            reject(Error("Некорректный ответ"));
+            reject(Error(tr("providers.invalidReply", "Некорректный ответ")));
           }
         },
         onFailure: (c, m) => reject(Error(m)),
@@ -41,7 +53,7 @@
   function changed() {
     dirty = true;
     $("globalSave").hidden = false;
-    $("dirtyState").textContent = "Есть несохранённые изменения";
+    $("dirtyState").textContent = tr("providers.dirty", "Есть несохранённые изменения");
     $("providerStatus").textContent = "";
   }
   const current = () => config.providers.find((p) => p.id === selected);
@@ -62,7 +74,7 @@
   function button(text, fn, cls = "") {
     const b = document.createElement("button");
     b.type = "button";
-    b.textContent = text;
+    modelText(b, text);
     b.className = cls;
     b.onclick = fn;
     return b;
@@ -86,7 +98,7 @@
       icon.textContent = "◇";
       const label = document.createElement("span");
       label.className = "provider-label";
-      label.textContent = p.name || "Новое подключение";
+      label.textContent = p.name || tr("providers.new", "Новое подключение");
       const dot = document.createElement("span");
       dot.className = "provider-dot" + (p.enabled ? " on" : "");
       b.append(icon, label, dot);
@@ -96,12 +108,12 @@
   function tokenState(p) {
     $("tokenState").textContent =
       p.token === ""
-        ? "Ключ будет удалён"
+        ? tr("providers.key.remove", "Ключ будет удалён")
         : p.token
-          ? "Новый ключ · сохранится в защищённом хранилище Windows"
+          ? tr("providers.key.new", "Новый ключ · сохранится в защищённом хранилище Windows")
           : p.hasToken
-            ? "Ключ сохранён · нажмите глаз, чтобы посмотреть"
-            : "Сохранённого ключа нет";
+            ? tr("providers.key.saved", "Ключ сохранён · нажмите глаз, чтобы посмотреть")
+            : tr("providers.key.missing", "Сохранённого ключа нет");
     $("clearToken").hidden = !p.hasToken && !p.token;
   }
   function hideKey() {
@@ -109,10 +121,10 @@
     $("pToken").type = "password";
     $("pToken").value = p?.token || "";
     $("showToken").setAttribute("aria-pressed", "false");
-    $("showToken").title = "Показать API-ключ";
+    $("showToken").title = tr("providers.key.show", "Показать API-ключ");
   }
   function renderFallback() {
-    const el=$("fallbackChoice");el.replaceChildren(new Option("Не выбрана", ""));
+    const el=$("fallbackChoice");el.replaceChildren(new Option(tr("providers.noFallback", "Не выбрана"), ""));
     for(const p of config.providers.filter(p=>p.enabled!==false))for(const id of p.models||[]) el.append(new Option(p.name+" · "+id,JSON.stringify([p.id,id])));
     el.value=config.fallback?JSON.stringify([config.fallback.providerId,config.fallback.model]):"";
   }
@@ -137,14 +149,14 @@
           : "/chat/completions";
     hideKey();
     $("pEnabled").setAttribute("aria-checked", String(p.enabled));
-    $("pEnabled").textContent = p.enabled ? "Включено" : "Отключено";
+    $("pEnabled").textContent = p.enabled ? tr("providers.enabled", "Включено") : tr("providers.disabled", "Отключено");
     tokenState(p);
     renderModels();
   }
   function field(label, type, value) {
     const l = document.createElement("label");
     l.className = "field";
-    l.append(document.createTextNode(label));
+    l.append(modelText(document.createTextNode(""), label));
     const input = document.createElement("input");
     input.type = type;
     input.value = value ?? "";
@@ -154,9 +166,9 @@
   function selectField(label, value, options, onchange) {
     const l = document.createElement("label");
     l.className = "field";
-    l.append(document.createTextNode(label));
+    l.append(modelText(document.createTextNode(""), label));
     const input = document.createElement("select");
-    for (const [v, text] of options) input.append(new Option(text, v));
+    for (const [v, text] of options) input.append(modelText(new Option("", v), text));
     input.value = value;
     input.onchange = () => {
       onchange(input.value);
@@ -166,6 +178,7 @@
     return l;
   }
   function renderModels(openIndex = -1) {
+    modelLabels.length = 0;
     const p = current(),
       container = $("modelList");
     container.replaceChildren();
@@ -183,7 +196,7 @@
       const summary = document.createElement("summary"),
         name = document.createElement("span");
       name.className = "model-id";
-      name.textContent = id || "Новая модель";
+      modelText(name, id || (() => tr("providers.model.new", "Новая модель")));
       const caps = document.createElement("span");
       caps.className = "cap-badge";
       caps.textContent =
@@ -205,7 +218,7 @@
       idInput.onchange = () => {
         const next = idInput.value.trim();
         if (!next || p.models.some((m, i) => i !== index && m === next)) {
-          status("Model ID должен быть непустым и уникальным");
+          status(tr("providers.model.unique", "Model ID должен быть непустым и уникальным"));
           idInput.value = original;
           return;
         }
@@ -220,8 +233,8 @@
       const pair = document.createElement("div");
       pair.className = "fields-pair";
       for (const [key, label, fallback, min, max] of [
-        ["context", "Размер контекста, токенов · context", 262144, 1024, 10000000],
-        ["maxOutput", "Максимум модели, токенов", 128000, 1, 2000000],
+        ["context", () => tr("providers.model.context", "Размер контекста, токенов · context"), 262144, 1024, 10000000],
+        ["maxOutput", () => tr("providers.model.maximum", "Максимум модели, токенов"), 128000, 1, 2000000],
       ]) {
         const [l, input] = field(label, "number", stored[key] || fallback);
         input.min = min;
@@ -236,11 +249,11 @@
       }
       body.append(pair);
       const [limitLabel, limit] = field(
-        "Желаемый выход · Auto = до 128 000",
+        () => tr("providers.model.output", "Желаемый выход · Auto = до 128 000"),
         "number",
         stored.outputOverride || "",
       );
-      limit.placeholder = "Auto · с учётом лимита модели";
+      modelText(limit, () => tr("providers.model.auto", "Auto · с учётом лимита модели"), "placeholder");
       limit.min = 1;
       limit.max = 2000000;
       limit.oninput = () => {
@@ -272,7 +285,7 @@
       body.append(toggles);
       body.append(
         selectField(
-          "Поле лимита ответа · Chat Completions",
+          () => tr("providers.model.limitField", "Поле лимита ответа · Chat Completions"),
           stored.maxTokenField || "max_tokens",
           [
             ["max_tokens", "max_tokens"],
@@ -286,15 +299,15 @@
       );
       body.append(
         selectField(
-          "API мышления",
+          () => tr("providers.model.reasoning", "API мышления"),
           stored.reasoningMode || "none",
           [
-            ["none", "Provider default · без параметра"],
+            ["none", () => tr("providers.model.default", "Provider default · без параметра")],
             ["effort", "reasoning_effort · OpenAI / Gemini"],
-            ["toggle", "Способ включения мышления · thinking.type · GLM / совместимый"],
+            ["toggle", () => tr("providers.model.toggle", "Способ включения мышления · thinking.type · GLM / совместимый")],
             ["deepseek", "thinking + reasoning_effort · DeepSeek V4"],
             ["adaptive", "Adaptive + effort · Anthropic"],
-            ["budget", "Бюджет мышления · thinking budget · older Anthropic"],
+            ["budget", () => tr("providers.model.anthropic", "Бюджет мышления · thinking budget · older Anthropic")],
             ["zai-forced", "GLM 5.3 · enabled + effort"],
             ["openrouter", "OpenRouter · reasoning.effort"],
           ],
@@ -305,7 +318,7 @@
         ),
       );
       const [levelsLabel, levels] = field(
-        "Доступные уровни усилия · Effort через запятую",
+        () => tr("providers.model.efforts", "Доступные уровни усилия · Effort через запятую"),
         "text",
         (stored.efforts || []).join(", "),
       );
@@ -324,7 +337,7 @@
       };
       body.append(levelsLabel);
       const [budgetLabel, budget] = field(
-        "Бюджет мышления · thinking budget API",
+        () => tr("providers.model.budget", "Бюджет мышления · thinking budget API"),
         "number",
         stored.thinkingBudget || 10000,
       );
@@ -338,12 +351,12 @@
       body.append(budgetLabel);
       body.append(
         button(
-          "Сбросить к данным каталога",
+          () => tr("providers.model.reset", "Сбросить к данным каталога"),
           () => {
             const m = M.lookup(p, id);
             if (!m) {
               status(
-                "В каталоге нет точного соответствия. Параметры сохранены.",
+                tr("providers.model.noMatch", "В каталоге нет точного соответствия. Параметры сохранены."),
               );
               return;
             }
@@ -354,7 +367,7 @@
           "add-model",
         ),
         button(
-          "Удалить модель",
+          () => tr("providers.model.delete", "Удалить модель"),
           () => {
             delete p.modelOptions[p.models[index]];
             p.models.splice(index, 1);
@@ -370,12 +383,12 @@
   }
   function addProvider(preset = {}) {
     if (config.providers.length >= 64) {
-      status("Максимум 64 подключения");
+      status(tr("providers.limit", "Максимум 64 подключения"));
       return;
     }
     const p = {
       id: crypto.randomUUID(),
-      name: "Новое подключение",
+      name: tr("providers.new", "Новое подключение"),
       baseURL: "",
       kind: "openai",
       auth: "bearer",
@@ -455,7 +468,7 @@
       $("pToken").value = value || "";
       $("pToken").type = "text";
       $("showToken").setAttribute("aria-pressed", "true");
-      $("showToken").title = "Скрыть API-ключ";
+      $("showToken").title = tr("providers.key.hide", "Скрыть API-ключ");
     } catch (e) {
       status(e.message);
     }
@@ -523,8 +536,8 @@
       list.append(l);
     }
     $("catalogCount").textContent =
-      `${filtered.length} моделей` +
-      (filtered.length > 250 ? " · показаны первые 250, уточните поиск" : "");
+      tr("providers.catalog.count", "{count} моделей", {count: filtered.length}) +
+      (filtered.length > 250 ? tr("providers.catalog.limited", " · показаны первые 250, уточните поиск") : "");
   }
   function showCatalog(items) {
     candidates = items.map((m) => ({ ...m, selected: false }));
@@ -539,13 +552,13 @@
     const b = $("refreshCatalog");
     b.disabled = true;
     try {
-      status("Загружаем каталог моделей…");
+      status(tr("providers.catalog.loading", "Загружаем каталог моделей…"));
       const raw = await rpc({ cmd: "aiCatalogFetch" });
       const items = M.fromModelsDev(raw);
       M.merge(items);
       showOrRefresh();
       status(
-        "Каталог обновлён. Выберите модели для импорта. Streaming/effort, не указанные источником, настраиваются вручную.",
+        tr("providers.catalog.ready", "Каталог обновлён. Выберите модели для импорта. Streaming/effort, не указанные источником, настраиваются вручную."),
       );
     } catch (e) {
       status(e.message);
@@ -561,7 +574,7 @@
   $("fetchModels").onclick = async () => {
     if (dirty) {
       status(
-        "Сначала сохраните провайдера — /models использует сохранённый URL и ключ.",
+        tr("providers.catalog.saveFirst", "Сначала сохраните провайдера — /models использует сохранённый URL и ключ."),
       );
       return;
     }
@@ -572,7 +585,7 @@
       const raw = await rpc({ cmd: "aiModelsList", providerId: p.id });
       if (current()?.id !== p.id) return;
       const rows = raw.data || raw.models;
-      if (!Array.isArray(rows)) throw Error("Каталог ответил в неожиданном формате. Попробуйте обновить позже");
+      if (!Array.isArray(rows)) throw Error(tr("providers.catalog.format", "Каталог ответил в неожиданном формате. Попробуйте обновить позже"));
       const items = rows
         .slice(0, 4096)
         .map((m) => {
@@ -597,8 +610,8 @@
       showCatalog(items);
       status(
         raw.has_more
-          ? "Показана первая страница /models; остальные ID можно добавить вручную."
-          : "Модели доступны для импорта. /models не всегда сообщает возможности.",
+          ? tr("providers.catalog.page", "Показана первая страница /models; остальные ID можно добавить вручную.")
+          : tr("providers.catalog.available", "Модели доступны для импорта. /models не всегда сообщает возможности."),
       );
     } catch (e) {
       status(e.message);
@@ -622,7 +635,7 @@
     $("catalogDialog").close();
     renderModels();
     status(
-      "Добавлено моделей: " + n + ". Custom ID и ручные параметры доступны.",
+      tr("providers.catalog.imported", "Добавлено моделей: {count}. Custom ID и ручные параметры доступны.", {count:n}),
     );
   };
   async function save(e) {
@@ -633,7 +646,7 @@
       try {
         u = new URL(p.baseURL);
       } catch {
-        status("Укажите Base URL для " + p.name);
+        status(tr("providers.validation.url", "Укажите Base URL для {name}", {name:p.name}));
         return;
       }
       if (
@@ -646,7 +659,7 @@
           !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname))
       ) {
         status(
-          "Внешний API должен использовать HTTPS, без query и учётных данных в URL.",
+          tr("providers.validation.external", "Внешний API должен использовать HTTPS, без query и учётных данных в URL."),
         );
         return;
       }
@@ -654,7 +667,7 @@
         new Set(p.models).size !== p.models.length ||
         p.models.some((m) => !m)
       ) {
-        status("Model ID должны быть непустыми и уникальными");
+        status(tr("providers.validation.ids", "Model ID должны быть непустыми и уникальными"));
         return;
       }
       for (const id of p.models) {
@@ -667,7 +680,7 @@
           m.maxOutput < 1 ||
           m.maxOutput > 2000000
         ) {
-          status("Проверьте контекст (8 192–10M) и выход (1–2M).");
+          status(tr("providers.validation.limits", "Проверьте контекст (8 192–10M) и выход (1–2M)."));
           return;
         }
         if (
@@ -676,11 +689,11 @@
             m.outputOverride < 1 ||
             m.outputOverride > 2000000)
         ) {
-          status("Желаемый выход: 1–2 000 000.");
+          status(tr("providers.validation.output", "Желаемый выход: 1–2 000 000."));
           return;
         }
         if (m.efforts?.some((v) => !/^[-a-z0-9_]{1,24}$/.test(v))) {
-          status("Effort: используйте английские API-значения через запятую.");
+          status(tr("providers.validation.effort", "Effort: используйте английские API-значения через запятую."));
           return;
         }
       }
@@ -699,10 +712,10 @@
       dirty = false;
       revealed.clear();
       $("globalSave").hidden = true;
-      $("dirtyState").textContent = "Все изменения сохранены";
+      $("dirtyState").textContent = tr("providers.saved", "Все изменения сохранены");
       render();
       status(
-        "Сохранено без перезапуска. Начатый ответ завершается; следующий шаг после смены настроек потребует продолжения.",
+        tr("providers.savedHint", "Сохранено без перезапуска. Начатый ответ завершается; следующий шаг после смены настроек потребует продолжения."),
       );
     } catch (e) {
       status(e.message);
@@ -714,6 +727,20 @@
   }
   $("providerForm").onsubmit = save;
   $("globalSave").onclick = save;
+  addEventListener("rooted-locale", () => {
+    const p = current();
+    renderFallback();
+    list();
+    if (p) {
+      $("pEnabled").textContent = p.enabled ? tr("providers.enabled", "Включено") : tr("providers.disabled", "Отключено");
+      tokenState(p);
+      $("showToken").title = $("showToken").getAttribute("aria-pressed") === "true"
+        ? tr("providers.key.hide", "Скрыть API-ключ") : tr("providers.key.show", "Показать API-ключ");
+      for (const update of modelLabels) update();
+    }
+    if (dirty) $("dirtyState").textContent = tr("providers.dirty", "Есть несохранённые изменения");
+    if ($("catalogDialog").open) catalogRows();
+  });
   rpc({ cmd: "aiConfigGet" })
     .then((c) => {
       config = normalize(c);

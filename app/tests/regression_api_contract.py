@@ -3,6 +3,7 @@
 from pathlib import Path
 import copy
 import json
+import os
 import re
 import sys
 import tempfile
@@ -219,7 +220,19 @@ class ContractTests(unittest.TestCase):
         self.assertIn("nativeRevision !== contract.apiRevision",text("ui-source/ai-core.js"))
 
     def test_shipped_ai_resources_match_sources(self):
-        for name in ("ai.html", "ai.js", "ai-core.js", "api-contract.generated.js"):
+        # The served HTML now carries a compiled catalog. Compare every byte,
+        # not just a few translated labels, and preserve the original scripts.
+        from i18n_build import catalogs, compile_page
+        source = text("ui-source/ai.html")
+        messages = catalogs(ROOT / "ui-source" / "locales")
+        expected = compile_page("ai", source, messages, text("ui-source/i18n.js"))
+        shipped = text("ui/ai.html")
+        self.assertEqual((ROOT / "ui/ai.html").read_bytes(),
+                         expected.replace("\n", os.linesep).encode("utf-8"))
+        scripts = r'<script\s+src="[^"]+"'
+        self.assertEqual(re.findall(scripts, shipped), re.findall(scripts, source))
+        self.assertLess(shipped.index("window.RootedI18n"), shipped.index("<body"))
+        for name in ("ai.js", "ai-core.js", "api-contract.generated.js"):
             self.assertEqual((ROOT/"ui"/name).read_bytes(), (ROOT/"ui-source"/name).read_bytes(), name)
 
     def test_shipped_pages_include_current_scoped_runtime(self):

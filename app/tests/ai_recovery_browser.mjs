@@ -12,6 +12,7 @@ async function fixture({withTool=false,toolName="openTab",toolsEnabled=true}={})
  const context=await browser.newContext({viewport:{width:480,height:850}});
  await context.route('**/*',async route=>{try{const f=new URL(route.request().url()).pathname.slice(1);await route.fulfill({body:await fs.readFile(path.join(app,'ui',f)),contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':'text/html'})}catch{await route.fulfill({status:404,body:''})}});
  await context.addInitScript(({withTool,toolName,toolsEnabled})=>{
+  window.__ROOTED_LOCALE__='ru-RU';
   window.calls=[];window.saves=[];let revision=1,count=0;
   window.__ROOTED_AI_TEST__=async d=>{
    calls.push(structuredClone(d));

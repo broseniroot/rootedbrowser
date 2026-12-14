@@ -52,6 +52,7 @@ def function_source(text: str, signature: str) -> str:
 
 scheme = (ROOT / "src/scheme.cc").read_text(encoding="utf-8")
 FIXTURE = r'''
+#include "ui_profile.h"
 #include <cstdio>
 #include <iostream>
 #include <string>
@@ -65,8 +66,9 @@ namespace {
 static int failures = 0;
 static void expect(bool ok, const char* what) { if (!ok) { ++failures; std::cout << "FAIL " << what << "\n"; } }
 int main() {
+  RootedUi().Open(std::filesystem::current_path(), false);
   g_design = "{\"revision\":7,\"customCSS\":\"</script><img src=x onerror=alert(1)>&\"}";
-  std::string page = "<!doctype html>\n<html lang=\"ru\" data-theme=\"light\"><head><meta charset=\"utf-8\"><style>a{}</style><script>x()</script></head><body data-page=\"settings\"><main></main><script>y()</script></body></html>";
+  std::string page = "<!doctype html>\n<html lang=\"ru\" data-locale=\"ru-RU\" data-theme=\"light\"><head><meta charset=\"utf-8\"><style>a{}</style><script>x()</script></head><body data-page=\"settings\"><main></main><script>y()</script></body></html>";
   expect(InjectThemeBoot(&page, "settings"), "inject returns true");
   const size_t head = page.find("<head>") + 6;
   expect(page.compare(head, 1, "\n") == 0 && page.find("<style id=\"rooted-boot\">") == head + 1, "boot style is the first element of <head>");
@@ -76,8 +78,14 @@ int main() {
   expect(page.find("<link rel=\"expect\" href=\"#rooted-ready\" blocking=\"render\">") < page.find("<meta"), "render-blocking expect link sits in <head>");
   expect(page.find("<i id=\"rooted-ready\" hidden></i></body>") != std::string::npos, "ready marker is the last element of <body>");
   expect(page.find("data-rooted-scope=\"settings\"") != std::string::npos && page.find("data-theme=\"light\"") == std::string::npos, "html tag gets live theme + scope label");
+  expect(page.find("data-locale=\"en-US\"") < head &&
+         page.find("data-locale=") == page.rfind("data-locale="),
+         "first paint uses the fresh profile locale exactly once");
+  expect(RootedUi().SetLocale("ru-RU"), "test profile accepts locale");
   std::string bare = "<html><head></head><body><p>no end tag";
   InjectThemeBoot(&bare, "chrome");
+  expect(bare.find("data-locale=\"ru-RU\"") < bare.find("<head>"),
+         "browser chrome receives the saved locale before its first script");
   expect(bare.find("blocking=\"render\"") == std::string::npos, "no expect link without a marker (would block until EOF)");
   std::string odd = "<html><head></head><body></body></html>";
   InjectThemeBoot(&odd, "bad\"scope");
@@ -101,12 +109,12 @@ else:
         src, exe = Path(temp) / "fixture.cc", Path(temp) / ("fixture.exe" if sys.platform == "win32" else "fixture")
         src.write_text(FIXTURE.replace("@@FUNCTIONS@@", functions), encoding="utf-8")
         msvc = Path(compiler).stem.lower() == "cl"
-        args = ([compiler, '/nologo', '/std:c++17', '/EHsc', '/utf-8', '/W4', '/WX', str(src), '/Fe:'+str(exe)] if msvc else
-                [compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", str(src), "-o", str(exe)])
+        args = ([compiler, '/nologo', '/std:c++17', '/EHsc', '/utf-8', '/W4', '/WX', '/I'+str(ROOT/'src'), str(src), '/Fe:'+str(exe)] if msvc else
+                [compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I"+str(ROOT/"src"), str(src), "-o", str(exe)])
         build = subprocess.run(args, cwd=temp, capture_output=True, text=True, timeout=120)
         check("scheme.cc boot injection compiles (warnings are errors)", build.returncode == 0, (build.stdout+build.stderr)[-1500:])
         if build.returncode == 0:
-            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+            run = subprocess.run([str(exe)], cwd=temp, capture_output=True, text=True, timeout=30)
             check("scheme.cc boot injection behaves", run.returncode == 0, run.stdout[-1500:])
 
 check("Create() still routes every HTML page through InjectThemeBoot",

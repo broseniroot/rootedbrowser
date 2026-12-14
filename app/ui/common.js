@@ -262,7 +262,7 @@
       };
       const timer = setTimeout(
         () =>
-          finish(reject, new Error("Браузер не ответил. Попробуйте ещё раз.")),
+          finish(reject, new Error((globalThis.RootedI18n?.t('common.theBrowserDidnTRespondTryAgain') ?? "Браузер не ответил. Попробуйте ещё раз."))),
         timeout,
       );
       try {
@@ -273,7 +273,7 @@
                 resolve,
                 typeof v === "string" ? v : JSON.stringify(v ?? {}),
               ),
-            () => finish(reject, new Error("Не удалось выполнить действие.")),
+            () => finish(reject, new Error((globalThis.RootedI18n?.t('common.couldnTCompleteTheAction') ?? "Не удалось выполнить действие."))),
           );
         } else if (native) {
           window.cefQuery({
@@ -282,13 +282,13 @@
             onFailure: (code,message) =>
               finish(
                 reject,
-                new Error(message || "Браузер не выполнил команду. Перезапустите ROOTED, если ошибка повторяется. Код: "+code+"."),
+                new Error(message || (globalThis.RootedI18n?.t('common.theBrowserCouldnTCompleteTheCommand') ?? "Браузер не выполнил команду. Перезапустите ROOTED, если ошибка повторяется. Код: ")+code+"."),
               ),
           });
         } else
-          finish(reject, new Error("Откройте эту страницу в браузере ROOTED."));
+          finish(reject, new Error((globalThis.RootedI18n?.t('common.openThisPageInRooted') ?? "Откройте эту страницу в браузере ROOTED.")));
       } catch (_) {
-        finish(reject, new Error("Не удалось связаться с браузером."));
+        finish(reject, new Error((globalThis.RootedI18n?.t('common.couldnTConnectToTheBrowser') ?? "Не удалось связаться с браузером.")));
       }
     });
   }
@@ -305,14 +305,14 @@
         throw 0;
       return result;
     } catch (_) {
-      throw new Error("Браузер вернул некорректные данные.");
+      throw new Error((globalThis.RootedI18n?.t('common.theBrowserReturnedInvalidData') ?? "Браузер вернул некорректные данные."));
     }
   }
   function send(payload) {
     try {
       if (preview) {
         Promise.resolve(window.__ROOTED_PREVIEW_RPC__(payload)).catch(() =>
-          toast("Не удалось выполнить действие."),
+          toast((globalThis.RootedI18n?.t('common.couldnTCompleteTheAction') ?? "Не удалось выполнить действие.")),
         );
         return true;
       }
@@ -320,13 +320,13 @@
         window.cefQuery({
           request: JSON.stringify(payload),
           onSuccess: () => {},
-          onFailure: () => toast("Не удалось выполнить действие."),
+          onFailure: () => toast((globalThis.RootedI18n?.t('common.couldnTCompleteTheAction') ?? "Не удалось выполнить действие.")),
         });
         return true;
       }
-      toast("Это действие доступно в браузере ROOTED.");
+      toast((globalThis.RootedI18n?.t('common.thisActionIsAvailableInTheRooted') ?? "Это действие доступно в браузере ROOTED."));
     } catch (_) {
-      toast("Не удалось связаться с браузером.");
+      toast((globalThis.RootedI18n?.t('common.couldnTConnectToTheBrowser') ?? "Не удалось связаться с браузером."));
     }
     return false;
   }
@@ -372,7 +372,7 @@
       typeof url !== "string" ||
       !/^(https?:\/\/|rooted:\/\/|file:\/\/|about:)/i.test(url)
     ) {
-      toast("Этот адрес нельзя открыть из списка.");
+      toast((globalThis.RootedI18n?.t('common.thisAddressCanTBeOpenedFrom') ?? "Этот адрес нельзя открыть из списка."));
       return;
     }
     if (preview || native) send({ cmd: "navigate", url });
@@ -429,7 +429,7 @@
       const b = document.createElement("button");
       b.type = "button";
       b.className = "button";
-      b.textContent = "Попробовать снова";
+      b.textContent = (globalThis.RootedI18n?.t('common.tryAgain') ?? "Попробовать снова");
       b.onclick = retry;
       box.appendChild(b);
     }
@@ -446,13 +446,13 @@
       const b = document.createElement("button");
       b.type = "button";
       b.className = "button";
-      b.textContent = "Повторить";
+      b.textContent = (globalThis.RootedI18n?.t('common.retry') ?? "Повторить");
       b.onclick = retry;
       container.appendChild(b);
     }
   }
   let dialogOpen = false;
-  function confirm({ title, text, accept = "Удалить", danger = true }) {
+  function confirm({ title, text, accept = (globalThis.RootedI18n?.t('common.delete') ?? "Удалить"), danger = true }) {
     if (dialogOpen) return Promise.resolve(false);
     dialogOpen = true;
     return new Promise((resolve) => {
@@ -474,7 +474,7 @@
       no.className = "button";
       yes.className = "button " + (danger ? "danger" : "primary");
       no.type = yes.type = "button";
-      no.textContent = "Отмена";
+      no.textContent = (globalThis.RootedI18n?.t('common.cancel') ?? "Отмена");
       yes.textContent = accept;
       no.autofocus = true;
       let done = false;
@@ -517,7 +517,7 @@
   }
   function time(ts) {
     return (
-      date(ts)?.toLocaleTimeString("ru-RU", {
+      date(ts)?.toLocaleTimeString(globalThis.RootedI18n?.locale || "ru-RU", {
         hour: "2-digit",
         minute: "2-digit",
       }) || "—"
@@ -525,14 +525,14 @@
   }
   function day(ts) {
     const d = date(ts);
-    if (!d) return "Без даты";
+    if (!d) return (globalThis.RootedI18n?.t('common.noDate') ?? "Без даты");
     const now = new Date(),
       a = new Date(now.getFullYear(), now.getMonth(), now.getDate()),
       b = new Date(d.getFullYear(), d.getMonth(), d.getDate()),
       diff = Math.round((a - b) / 86400000);
     return (
-      (diff === 0 ? "Сегодня · " : diff === 1 ? "Вчера · " : "") +
-      d.toLocaleDateString("ru-RU", {
+      (diff === 0 ? (globalThis.RootedI18n?.t('common.today') ?? "Сегодня · ") : diff === 1 ? (globalThis.RootedI18n?.t('common.yesterday') ?? "Вчера · ") : "") +
+      d.toLocaleDateString(globalThis.RootedI18n?.locale || "ru-RU", {
         day: "numeric",
         month: "long",
         ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
@@ -542,7 +542,7 @@
   function stamp(ts) {
     const d = date(ts);
     return d
-      ? d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }) +
+      ? d.toLocaleDateString(globalThis.RootedI18n?.locale || "ru-RU", { day: "numeric", month: "short" }) +
           " · " +
           time(ts)
       : "—";
@@ -726,7 +726,7 @@
     if (document.querySelector(".page-main")) {
       // Scroll-to-top pill for long sections.
       const up = document.createElement("button");
-      up.type = "button"; up.className = "scroll-top"; up.title = "Наверх"; up.setAttribute("aria-label", "Наверх"); up.tabIndex = -1;
+      up.type = "button"; up.className = "scroll-top"; up.title = (globalThis.RootedI18n?.t('common.backToTop') ?? "Наверх"); up.setAttribute("aria-label", (globalThis.RootedI18n?.t('common.backToTop') ?? "Наверх")); up.tabIndex = -1;
       up.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
       up.onclick = () => scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "none" ? "auto" : "smooth" });
       document.body.append(up);
@@ -1099,13 +1099,24 @@
     }
     return "segment";
   }
+  function nameSelect(select, target) {
+    let name = select.getAttribute("aria-label");
+    const owner = select.labels?.[0] || select.closest("label");
+    if (!name && owner) {
+      // The label can wrap the control. Never use its entire textContent:
+      // that would read every option, including user-defined names.
+      name = owner.querySelector("strong")?.textContent || [...owner.childNodes]
+        .filter(node => node.nodeType === Node.TEXT_NODE ||
+          (node.nodeType === Node.ELEMENT_NODE && node.matches("span,b") && !node.contains(select)))
+        .map(node => node.textContent).join(" ");
+    }
+    if (name?.trim()) target.setAttribute("aria-label", name.replace(/\s+/g, " ").trim());
+    if (select.title) target.title = select.title;
+  }
   function choice(select, kind) {
     const cards = kind === "cards", rows = kind === "list";
     const wrap = span(cards ? "rooted-choice" : rows ? "rooted-list" : "rooted-segment");
     wrap.setAttribute("role", "radiogroup");
-    const owner = select.id ? document.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(select.id) : select.id) + '"]') : null;
-    const named = select.getAttribute("aria-label") || (owner ? (owner.querySelector("strong") || owner).textContent.replace(/\s+/g, " ").trim() : "");
-    if (named) wrap.setAttribute("aria-label", named);
     select.replaceWith(wrap);
     wrap.append(select);
     select.classList.add("rooted-select-native");
@@ -1113,6 +1124,7 @@
     select.tabIndex = -1;
     const buttons = () => [...wrap.querySelectorAll(":scope > button")];
     function render() {
+      nameSelect(select, wrap);
       buttons().forEach((b) => b.remove());
       for (const option of select.options) {
         if (cards && option.disabled && option.index !== select.selectedIndex) continue;
@@ -1224,12 +1236,16 @@
     const finder = document.createElement("input");
     finder.type = "search";
     finder.className = "rooted-select-search";
-    finder.placeholder = "Поиск";
     finder.autocomplete = "off";
     finder.spellcheck = false;
-    finder.setAttribute("aria-label", "Поиск по списку");
     finder.hidden = true;
-    const nothing = span("rooted-select-empty", "Ничего не найдено");
+    const nothing = span("rooted-select-empty");
+    function updateNames() {
+      nameSelect(select, trigger);
+      finder.placeholder = globalThis.RootedI18n?.t("common.search") ?? "Поиск";
+      finder.setAttribute("aria-label", globalThis.RootedI18n?.t("common.searchList") ?? "Поиск по списку");
+      nothing.textContent = globalThis.RootedI18n?.t("common.noResults") ?? "Ничего не найдено";
+    }
     nothing.hidden = true;
     pop.append(finder, list, nothing);
     const searchable = () => select.dataset.search !== "off" && (select.options.length >= 8 || select.dataset.search === "on");
@@ -1255,22 +1271,6 @@
       else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); }
       else if (event.key === "Tab") close(false);
     });
-
-    const named =
-      select.getAttribute("aria-label") ||
-      (() => {
-        const byFor = select.id
-          ? document.querySelector(
-              'label[for="' +
-                (window.CSS && CSS.escape ? CSS.escape(select.id) : select.id) +
-                '"]',
-            )
-          : null;
-        const owner = byFor || select.closest("label");
-        return owner ? owner.textContent.replace(/\s+/g, " ").trim() : "";
-      })();
-    if (named) trigger.setAttribute("aria-label", named);
-    if (select.title) trigger.title = select.title;
 
     select.replaceWith(wrap);
     wrap.append(select, trigger);
@@ -1587,12 +1587,14 @@
       open,
       close,
       refresh() {
+        updateNames();
         render();
         sync();
         measure();
       },
     };
     registry.set(select, instance);
+    updateNames();
     render();
     sync();
     measure();
@@ -1639,6 +1641,10 @@
   };
   if (window.RootedUI) window.RootedUI.select = api;
   window.RootedSelect = api;
+  addEventListener("rooted-locale", () => {
+    api.closeAll();
+    document.querySelectorAll("select").forEach(api.refresh);
+  });
   if (document.readyState === "loading")
     addEventListener("DOMContentLoaded", start);
   else start();
@@ -1650,17 +1656,28 @@
   const proto = HTMLInputElement.prototype;
   const hook = Object.getOwnPropertyDescriptor(proto, "value");
   if (!hook?.set) return;
-  const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
-  const MONTHS_OF = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
-  const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+  // Date controls live on only a few pages. Build their labels on demand.
+  let calendar;
+  function calendarForLocale() {
+    const locale = globalThis.RootedI18n?.locale || "ru-RU";
+    if (calendar?.locale === locale) return calendar;
+    const month = new Intl.DateTimeFormat(locale, {month:"long"});
+    const weekday = new Intl.DateTimeFormat(locale, {weekday:"short"});
+    return calendar = {
+      locale,
+      MONTHS: Array.from({length:12}, (_,m)=>month.format(new Date(2024,m,1))),
+      DAYS: Array.from({length:7}, (_,i)=>weekday.format(new Date(2024,0,1+i))),
+      fullDate: new Intl.DateTimeFormat(locale,{day:"numeric",month:"long",year:"numeric"})
+    };
+  }
   const pad = (n) => String(n).padStart(2, "0");
   const iso = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   const parse = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || "")); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
-  const done = new WeakSet();
+  const done = new WeakMap();
   let current = null;
   function upgrade(input) {
     if (done.has(input) || !(input instanceof HTMLInputElement) || input.type !== "date" || input.dataset.rootedDate === "off") return;
-    done.add(input);
+    done.set(input, sync);
     const wrap = document.createElement("span");
     wrap.className = "rooted-date";
     const trigger = document.createElement("button");
@@ -1668,10 +1685,7 @@
     trigger.className = "rooted-date-trigger";
     trigger.setAttribute("aria-haspopup", "dialog");
     trigger.setAttribute("aria-expanded", "false");
-    const owner = input.closest("label");
-    const name = input.getAttribute("aria-label") || owner?.querySelector("span")?.textContent.trim() || "Дата";
-    trigger.setAttribute("aria-label", name);
-    if (input.title) trigger.title = input.title;
+    const owner = input.closest("label")?.querySelector("span");
     const text = document.createElement("span");
     text.className = "rooted-date-text";
     trigger.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
@@ -1684,12 +1698,15 @@
     const pop = document.createElement("div");
     pop.className = "rooted-date-pop";
     pop.setAttribute("role", "dialog");
-    pop.setAttribute("aria-label", name);
     pop.hidden = true;
     let view = null;
     function sync() {
+      const name = input.getAttribute("aria-label") || owner?.textContent.trim() || (globalThis.RootedI18n?.t("common.date") ?? "Дата");
+      trigger.setAttribute("aria-label", name);
+      pop.setAttribute("aria-label", name);
+      if (input.title) trigger.title = input.title;
       const d = parse(hook.get.call(input));
-      text.textContent = d ? d.getDate() + " " + MONTHS_OF[d.getMonth()] + " " + d.getFullYear() : "Любой день";
+      text.textContent = d ? calendarForLocale().fullDate.format(d) : (globalThis.RootedI18n?.t('common.anyDay') ?? "Любой день");
       wrap.dataset.empty = String(!d);
     }
     function set(value) {
@@ -1700,6 +1717,7 @@
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
     function draw(focusIso) {
+      const {fullDate, MONTHS, DAYS} = calendarForLocale();
       const sel = hook.get.call(input), today = iso(new Date());
       const first = new Date(view.getFullYear(), view.getMonth(), 1);
       const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
@@ -1707,9 +1725,9 @@
       for (let i = 0; i < 42; i++) {
         const d = new Date(start); d.setDate(start.getDate() + i);
         const v = iso(d);
-        grid += '<button type="button" class="rooted-date-day' + (d.getMonth() !== view.getMonth() ? " is-out" : "") + (v === today ? " is-today" : "") + '" data-date="' + v + '" aria-pressed="' + (v === sel) + '" tabindex="-1" aria-label="' + d.getDate() + " " + MONTHS_OF[d.getMonth()] + " " + d.getFullYear() + '">' + d.getDate() + "</button>";
+        grid += '<button type="button" class="rooted-date-day' + (d.getMonth() !== view.getMonth() ? " is-out" : "") + (v === today ? " is-today" : "") + '" data-date="' + v + '" aria-pressed="' + (v === sel) + '" tabindex="-1" aria-label="' + fullDate.format(d) + '">' + d.getDate() + "</button>";
       }
-      pop.innerHTML = '<div class="rooted-date-head"><button type="button" class="rooted-date-nav" data-step="-1" aria-label="Предыдущий месяц">‹</button><strong>' + MONTHS[view.getMonth()].replace(/^./, (c) => c.toUpperCase()) + " " + view.getFullYear() + '</strong><button type="button" class="rooted-date-nav" data-step="1" aria-label="Следующий месяц">›</button></div><div class="rooted-date-week">' + DAYS.map((x) => "<span>" + x + "</span>").join("") + '</div><div class="rooted-date-grid" role="grid">' + grid + '</div><div class="rooted-date-foot"><button type="button" class="quiet-button" data-act="today">Сегодня</button><button type="button" class="quiet-button" data-act="clear">Любой день</button></div>';
+      pop.innerHTML = '<div class="rooted-date-head"><button type="button" class="rooted-date-nav" data-step="-1" aria-label="' + (globalThis.RootedI18n?.t('common.previousMonthButton') ?? "Предыдущий месяц") + '">‹</button><strong>' + MONTHS[view.getMonth()].replace(/^./, (c) => c.toUpperCase()) + " " + view.getFullYear() + '</strong><button type="button" class="rooted-date-nav" data-step="1" aria-label="' + (globalThis.RootedI18n?.t('common.nextMonthButton') ?? "Следующий месяц") + '">›</button></div><div class="rooted-date-week">' + DAYS.map((x) => "<span>" + x + "</span>").join("") + '</div><div class="rooted-date-grid" role="grid">' + grid + '</div><div class="rooted-date-foot"><button type="button" class="quiet-button" data-act="today">' + (globalThis.RootedI18n?.t('common.todayButton') ?? "Сегодня") + '</button><button type="button" class="quiet-button" data-act="clear">' + (globalThis.RootedI18n?.t('common.anyDayButton') ?? "Любой день") + '</button></div>';
       const target = pop.querySelector('[data-date="' + (focusIso || sel || today) + '"]') || pop.querySelector(".rooted-date-day:not(.is-out)");
       if (target) { target.tabIndex = 0; target.focus({ preventScroll: true }); }
     }
@@ -1785,6 +1803,10 @@
   }
   const all = (root) => root.querySelectorAll && root.querySelectorAll('.page-main input[type="date"]').forEach(upgrade);
   window.RootedDate = { upgrade };
+  addEventListener("rooted-locale", () => {
+    current?.(false);
+    document.querySelectorAll('input[type="date"]').forEach(input => done.get(input)?.());
+  });
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", () => all(document));
   else all(document);
 })();

@@ -1,1 +1,83 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>bookmarks</title><script>location.replace(location.protocol==='rooted:'?'rooted://app/data.html?tab=bookmarks':'data.html?tab=bookmarks');</script></head><body></body></html>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><link rel="expect" href="#rooted-translated" blocking="render"><script>// The build passes only this document's catalog. No network or late translation scan.
+((messages) => {
+  "use strict";
+  const root = document.documentElement;
+  const storageKey = "rooted.locale.v1";
+  const native = typeof window.cefQuery === "function" && !window.__ROOTED_PREVIEW_RPC__;
+  const supported = value => value === "en-US" || value === "ru-RU";
+  function initial() {
+    if (supported(root.dataset.locale)) return root.dataset.locale;
+    if (supported(window.__ROOTED_LOCALE__)) return window.__ROOTED_LOCALE__;
+    if (!native) {
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (supported(saved)) return saved;
+      } catch (_) {}
+    }
+    return "en-US";
+  }
+  let locale = initial(), plural;
+  root.lang = root.dataset.locale = locale;
+  const bindings = [];
+  const token = /\{([A-Za-z][\w]*)\}/g;
+  function t(key, params = {}) {
+    const entry = messages[locale][key];
+    if (entry === undefined) return '[' + key + ']';
+    const value = typeof entry === "string" ? entry : entry[(plural ??= new Intl.PluralRules(locale)).select(params.count)] ?? entry.other;
+    return value.replace(token, (placeholder, name) =>
+      Object.hasOwn(params, name) ? String(params[name]) : placeholder);
+  }
+  function refresh() {
+    for (const binding of bindings) {
+      const {node, attr, key} = binding;
+      if (!node.isConnected) continue;
+      const current = attr ? node.getAttribute(attr) : node.data;
+      // A component that replaced a static label now owns it. Never translate
+      // user input, page titles, third-party text or other mutable content.
+      if (current !== binding.last) continue;
+      const next = binding.before + t(key) + binding.after;
+      if (current === next) continue;
+      if (attr) node.setAttribute(attr, next);
+      else node.data = next;
+      binding.last = next;
+    }
+  }
+  function mount() {
+    // Called once, by the parser, before the page's interactive scripts.
+    for (const el of document.querySelectorAll("[data-rl]")) {
+      for (const slot of el.dataset.rl.split(" ")) {
+        const [part,key] = slot.split(":");
+        const attr = part.startsWith("@") ? part.slice(1) : "";
+        const node = attr ? el : el.childNodes[Number(part)];
+        if (!node || (!attr && node.nodeType !== Node.TEXT_NODE)) continue;
+        const last = attr ? node.getAttribute(attr) : node.data;
+        const value = last?.trim();
+        if (!value || (value !== messages["ru-RU"][key] && value !== messages["en-US"][key])) continue;
+        if (el.tagName === "OPTION" && !el.hasAttribute("value")) el.setAttribute("value", el.value);
+        bindings.push({attr,node,key,last,before:last.slice(0,last.indexOf(value)),after:last.slice(last.indexOf(value)+value.length)});
+      }
+    }
+    refresh();
+  }
+  function setLocale(next) {
+    if (!supported(next)) throw new RangeError("Unsupported locale");
+    if (!native) {
+      try {localStorage.setItem(storageKey,next);} catch (_) {}
+    }
+    if (next === locale) return;
+    locale = next;
+    plural = null;
+    root.lang = root.dataset.locale = locale;
+    refresh();
+    dispatchEvent(new CustomEvent("rooted-locale",{detail:{locale}}));
+  }
+  window.RootedI18n = Object.freeze({get locale(){return locale;},t,setLocale,mount,
+    sourceMatches(key,value){return Object.hasOwn(messages["ru-RU"],key) && messages["ru-RU"][key] === value;}});
+  addEventListener("rooted-native",({detail})=>{
+    if (detail?.type === "settingsChanged" && supported(detail.locale)) setLocale(detail.locale);
+  });
+  if (!native) addEventListener("storage", e=>{
+    if (e.key === storageKey && supported(e.newValue)) setLocale(e.newValue);
+  });
+})({"en-US":{"common.anyDay":"Any day","common.anyDayButton":"Any day","common.backToTop":"Back to top","common.bookmarks":"Bookmarks","common.cancel":"Cancel","common.cancelLabel":"Cancel","common.couldnTCompleteTheAction":"Couldn’t complete the action.","common.couldnTConnectToTheBrowser":"Couldn’t connect to the browser.","common.date":"Date","common.delete":"Delete","common.goodAfternoon":"Good afternoon","common.goodEvening":"Good evening","common.goodMorning":"Good morning","common.goodNight":"Good night","common.history":"History","common.nextMonthButton":"Next month","common.noDate":"No date","common.noResults":"No results","common.openThisPageInRooted":"Open this page in ROOTED.","common.previousMonthButton":"Previous month","common.reset":"Reset","common.retry":"Retry","common.search":"Search","common.searchList":"Search list","common.site":"Site","common.theBrowserCouldnTCompleteTheCommand":"The browser couldn’t complete the command. Restart ROOTED if the problem continues. Code: ","common.theBrowserDidnTRespondTryAgain":"The browser didn’t respond. Try again.","common.theBrowserReturnedInvalidData":"The browser returned invalid data.","common.thisActionIsAvailableInTheRooted":"This action is available in the ROOTED browser.","common.thisAddressCanTBeOpenedFrom":"This address can’t be opened from the list.","common.today":"Today · ","common.todayButton":"Today","common.tryAgain":"Try again","common.yesterday":"Yesterday · "},"ru-RU":{"common.anyDay":"Любой день","common.anyDayButton":"Любой день","common.backToTop":"Наверх","common.bookmarks":"Закладки","common.cancel":"Отмена","common.cancelLabel":"Отменить","common.couldnTCompleteTheAction":"Не удалось выполнить действие.","common.couldnTConnectToTheBrowser":"Не удалось связаться с браузером.","common.date":"Дата","common.delete":"Удалить","common.goodAfternoon":"Добрый день","common.goodEvening":"Добрый вечер","common.goodMorning":"Доброе утро","common.goodNight":"Доброй ночи","common.history":"История","common.nextMonthButton":"Следующий месяц","common.noDate":"Без даты","common.noResults":"Ничего не найдено","common.openThisPageInRooted":"Откройте эту страницу в браузере ROOTED.","common.previousMonthButton":"Предыдущий месяц","common.reset":"Сбросить","common.retry":"Повторить","common.search":"Поиск","common.searchList":"Поиск по списку","common.site":"Сайт","common.theBrowserCouldnTCompleteTheCommand":"Браузер не выполнил команду. Перезапустите ROOTED, если ошибка повторяется. Код: ","common.theBrowserDidnTRespondTryAgain":"Браузер не ответил. Попробуйте ещё раз.","common.theBrowserReturnedInvalidData":"Браузер вернул некорректные данные.","common.thisActionIsAvailableInTheRooted":"Это действие доступно в браузере ROOTED.","common.thisAddressCanTBeOpenedFrom":"Этот адрес нельзя открыть из списка.","common.today":"Сегодня · ","common.todayButton":"Сегодня","common.tryAgain":"Попробовать снова","common.yesterday":"Вчера · "}});
+</script><title>bookmarks</title><script>location.replace(location.protocol==='rooted:'?'rooted://app/data.html?tab=bookmarks':'data.html?tab=bookmarks');</script></head><body><script>RootedI18n.mount()</script><i id="rooted-translated" hidden></i></body></html>

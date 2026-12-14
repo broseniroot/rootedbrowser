@@ -20,6 +20,7 @@ def script(s):return '<script>'+s.replace('</script','<\\/script')+'</script>'
 def ic(name):return '<span data-icon="'+name+'" aria-hidden="true"></span>'
 def button(id,icon,label,hidden=False):return '<button type="button" id="'+id+'" title="'+html.escape(label,quote=True)+'" aria-label="'+html.escape(label,quote=True)+'"'+(' hidden' if hidden else '')+'>'+ic(icon)+'</button>'
 def brand():return '<div class="brand"><span class="brand-word">Rooted</span></div>'
+from i18n_build import catalogs, compile_page
 # UI v2: version badge next to the wordmark, read from the single version source.
 VERSION=re.search(r'#define ROOTED_VERSION_STRING "([^"]+)"',(WORK.parent/'src'/'version.h').read_text(encoding='utf-8')).group(1)
 def sidebar_brand():return '<div class="brand"><span class="brand-text"><span class="brand-word">Rooted</span><span class="brand-version" title="Версия ROOTED">'+VERSION+'</span></span></div>'
@@ -278,17 +279,24 @@ shutil.copy(docs/'rooted-module-manifest.schema.json',UI/'rooted-module-manifest
 
 if (WORK.parent/'ui'/'automation-openapi.json').resolve() != (UI/'automation-openapi.json').resolve():
  shutil.copy(WORK.parent/'ui'/'automation-openapi.json',UI/'automation-openapi.json')
+# Do not leak checkout mtimes or platform-specific file attributes into the archives.
+def add_doc(archive,source,name):
+ info=zipfile.ZipInfo(name,date_time=(2026,1,1,0,0,0))
+ info.create_system=3
+ info.external_attr=0o100644 << 16
+ info.compress_type=zipfile.ZIP_DEFLATED
+ archive.writestr(info,source.read_bytes())
 with zipfile.ZipFile(UI/'phase6-docs.zip','w',zipfile.ZIP_DEFLATED) as archive:
  for source,name in [(docs/'AUTOMATION-API.md','docs/AUTOMATION-API.md'),(docs/'MODULE-API.md','docs/MODULE-API.md'),(docs/'rooted-module-manifest.schema.json','docs/rooted-module-manifest.schema.json'),(UI/'automation-openapi.json','automation-openapi.json'),(WORK.parent/'examples'/'README.md','examples/README.md')]:
-  archive.write(source,name)
+  add_doc(archive,source,name)
  for source in sorted((WORK.parent/'examples'/'automation').glob('*')):
-  if source.is_file() and source.suffix not in {'.pyc'}:archive.write(source,'examples/automation/'+source.name)
+  if source.is_file() and source.suffix not in {'.pyc'}:add_doc(archive,source,'examples/automation/'+source.name)
  for source in sorted((WORK.parent/'examples'/'modules').rglob('*')):
-  if source.is_file() and '__pycache__' not in source.parts:archive.write(source,'examples/modules/'+source.relative_to(WORK.parent/'examples'/'modules').as_posix())
+  if source.is_file() and '__pycache__' not in source.parts:add_doc(archive,source,'examples/modules/'+source.relative_to(WORK.parent/'examples'/'modules').as_posix())
 with zipfile.ZipFile(UI/'rooted-design-docs.zip','w',zipfile.ZIP_DEFLATED) as archive:
- for source,name in [(docs/'ROOTED-DESIGN-API.md','ROOTED-DESIGN-API.md'),(docs/'rooted-design-theme.schema.json','rooted-design-theme.schema.json')]:archive.write(source,name)
+ for source,name in [(docs/'ROOTED-DESIGN-API.md','ROOTED-DESIGN-API.md'),(docs/'rooted-design-theme.schema.json','rooted-design-theme.schema.json')]:add_doc(archive,source,name)
  for source in sorted((docs/'examples').iterdir()):
-  if source.is_file():archive.write(source,'examples/'+source.name)
+  if source.is_file():add_doc(archive,source,'examples/'+source.name)
 shutil.copy(WORK/'vendor'/'markdown-it.min.js',UI/'markdown-it.min.js')
 shutil.copy(WORK/'markdown-worker.js',UI/'markdown-worker.js')
 # UI v2 Ctrl K: one index over every service page. Rows are read from the
@@ -356,6 +364,14 @@ palette_pages=[('settings','Настройки','Небольшие детали
  ('bookmarks','Закладки','Сохранённые страницы','rooted://bookmarks','bookmark',[]),
  ('downloads','Загрузки','Скачанные файлы','rooted://downloads','downloads',[]),
  ('shields','Блокировщик','Реклама, трекеры и списки фильтров','rooted://shields','shield',[])]
+if (WORK/'settings-locale.html').exists():
+ page=UI/'settings.html'
+ text=page.read_text(encoding='utf-8')
+ marker='<div class="setting-row"><label class="setting-label" for="displayName">'
+ assert text.count(marker)==1
+ text=text.replace(marker,(WORK/'settings-locale.html').read_text(encoding='utf-8')+marker)
+ text=text.replace('</body>',script((WORK/'settings-locale.js').read_text(encoding='utf-8'))+'</body>')
+ page.write_text(text,encoding='utf-8')
 palette_items=[]
 for name,key in [('settings.html','settings'),('import.html','import'),('password-manager.html','passwords'),('design.html','design'),('providers.html','providers'),('automation.html','automation'),('modules.html','modules'),('shields.html','shields')]:
  palette_items+=palette_rows(name,key)
@@ -374,11 +390,36 @@ for key,group,title,note in [('import','Импорт','Что импортиро
  ('downloads','Загрузки','Поиск по загрузкам','Имя файла или адрес'),('history','История','Поиск по истории','По названию, адресу, дню и часу'),('bookmarks','Закладки','Поиск по закладкам','По названию и адресу')]:
  palette_items.append({'k':key,'c':'','g':group,'t':title,'d':note,'x':1})
 assert len(palette_items)>120,'palette index looks empty: '+str(len(palette_items))
-palette_json=json.dumps({'pages':[{'k':k,'t':t,'d':d,'u':u,'i':i,'sub':sub} for k,t,d,u,i,sub in palette_pages],'items':[{x:v for x,v in it.items() if v} for it in palette_items]},ensure_ascii=False,separators=(',',':')).replace('</','<\\/')
+messages=catalogs(WORK/'locales')
+# Only rows extracted from our build templates. Never look up user or live DOM text.
+palette_labels={ru:messages['en-US'][key] for key,ru in messages['ru-RU'].items()
+                if isinstance(ru,str) and isinstance(messages['en-US'][key],str)}
+def palette_entry(row):
+ item={k:v for k,v in row.items() if v or k=='sub'}
+ en={k:palette_labels[v] for k,v in item.items() if k in ('t','g','d') and
+     v in palette_labels and v!=palette_labels[v]}
+ if en:item['en']=en
+ return item
+palette_index={
+ 'pages':[palette_entry(dict(k=k,t=t,d=d,u=u,i=i,sub=[palette_entry(x) for x in sub]))
+          for k,t,d,u,i,sub in palette_pages],
+ 'items':[palette_entry(x) for x in palette_items]}
+palette_json=json.dumps(palette_index,ensure_ascii=False,separators=(',',':')).replace('</','<\\/')
 for page in UI.glob('*.html'):
  text=page.read_text(encoding='utf-8')
  if '/*ROOTED_PALETTE_INDEX*/null' in text:page.write_text(text.replace('/*ROOTED_PALETTE_INDEX*/null',palette_json),encoding='utf-8')
 print('Palette index:',len(palette_items),'rows over',len(palette_pages),'pages')
+# First-run UI is embedded like other trusted resources: no new script URLs.
+if (WORK/'welcome.html').exists():
+ welcome=(WORK/'welcome.html').read_text(encoding='utf-8')
+ assert welcome.count('<!--ROOTED_HEAD-->')==1 and welcome.count('<!--ROOTED_WELCOME-->')==1
+ welcome=welcome.replace('<!--ROOTED_HEAD-->','<style>'+css+'\n'+(WORK/'welcome.css').read_text(encoding='utf-8')+'</style>'+script(common))
+ welcome=welcome.replace('<!--ROOTED_WELCOME-->',script((WORK/'welcome.js').read_text(encoding='utf-8')))
+ (UI/'welcome.html').write_text(welcome,encoding='utf-8')
+runtime=(WORK/'i18n.js').read_text(encoding='utf-8')
+for page in sorted(UI.glob('*.html')):
+ text=page.read_text(encoding='utf-8')
+ page.write_text(compile_page(page.stem,text,messages,runtime),encoding='utf-8')
 # Self-contained and explicitly isolated preview; no fake cefQuery in the production files.
 embedded={p.name:p.read_text(encoding='utf-8') for p in sorted(UI.glob('*.html'))}
 embedded['index.html']=embedded['index.html'].replace('<link rel="stylesheet" href="app.css">','<style>'+(UI/'app.css').read_text(encoding='utf-8')+'</style>').replace('<script src="app.js"></script>',script((UI/'app.js').read_text(encoding='utf-8')))
@@ -399,7 +440,7 @@ preview_css+='''#previewModal.session{margin:138px 0 0 0;max-width:100vw;border-
 phase6_catalog=json.loads((WORK.parent/'api'/'rooted-api.catalog.json').read_text(encoding='utf-8'))
 payload='const ROOTED_LOGO='+json.dumps(logo)+';const ROOTED_PAGES='+json.dumps(embedded,ensure_ascii=False).replace('</script','<\\/script')+';const ROOTED_PHASE6_CATALOG='+json.dumps(phase6_catalog,ensure_ascii=False,separators=(',',':')).replace('</script','<\\/script')+';\n'+(WORK/'preview.js').read_text(encoding='utf-8')
 preview='<!doctype html><html lang="ru" data-theme="dark" data-accent="mint"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rooted · Предпросмотр интерфейса</title><style>'+css+preview_css+'</style></head><body><header class="preview-bar"><span class="preview-label">Предпросмотр<span class="preview-long"> · примеры данных, не ваш браузер</span></span><button id="demoMenu">Меню</button><button id="demoSession">Восстановление сессии</button><button id="demoReset">Сбросить</button></header><iframe id="chromeFrame" title="Панель браузера"></iframe><div id="preview-workspace"><iframe id="contentFrame" title="Содержимое вкладки"></iframe><iframe id="aiFrame" title="ИИ-помощник"></iframe></div><dialog id="previewModal"><iframe id="popupFrame" title="Диалог браузера"></iframe></dialog><div id="previewNote" role="status" hidden></div>'+script(payload)+'</body></html>'
-(OUT/'preview.html').write_text(preview,encoding='utf-8')
+(OUT/'preview.html').write_text(compile_page('preview',preview,messages,runtime),encoding='utf-8')
 # One generator owns all API outputs, including MSVC-safe string chunks.
 (OUT/'src').mkdir(exist_ok=True)
 for name in ['browser_help.generated.h','api_contract.generated.h','automation_catalog.generated.h']:
