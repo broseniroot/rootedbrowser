@@ -238,3 +238,19 @@ test('K2: distinct keypad/main keys, rebind and add, EN/RU events, reload simula
   assert.deepEqual(await buttons.allTextContents(),keys);
   assert.equal(await p.isVisible('#hotkeyConflict'),false);
 });
+
+test('O1: UTF-8 query with a short row still fits the original native Present limit',async t=>{
+  const bar=await fixture(t,'index');
+  await bar.fill('#omnibox','? Ж');
+  await bar.waitForFunction(()=>calls.findLast(c=>c.cmd==='omniboxPresent')?.query==='? Ж');
+  const base=await bar.evaluate(()=>calls.findLast(c=>c.cmd==='omniboxPresent'));
+  const {cursor,...old}=base;
+  assert.ok(cursor);
+  assert.equal(old.rows.length,1);
+  old.rows[0].key='ai:Ж';
+  const query='? Я'+' '.repeat(65520-Buffer.byteLength(JSON.stringify(old)));
+  await bar.fill('#omnibox',query);
+  await bar.waitForFunction(n=>calls.findLast(c=>c.cmd==='omniboxPresent')?.query.length===n,query.length);
+  const size=await bar.evaluate(()=>new TextEncoder().encode(JSON.stringify(calls.findLast(c=>c.cmd==='omniboxPresent'))).length);
+  assert.ok(size>65400&&size<=65536,'Present used '+size+' UTF-8 bytes');
+});
