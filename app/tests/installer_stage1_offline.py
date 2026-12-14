@@ -246,6 +246,13 @@ class Staging(unittest.TestCase):
             self.assertIn(r"transfer-extension\manifest.json", names)
             self.assertIn(r"locales\de.pak", names)
             self.assertIn(r"licenses\node-LICENSE.txt", names)
+            for name, source in [
+                ("rooted-LICENSE.txt", REPO / "LICENSE"),
+                ("markdown-it-LICENSE.txt", APP / "ui-source/vendor/markdown-it.LICENSE"),
+                ("Inter-LICENSE.txt", APP / "ui-source/assets/Inter-LICENSE.txt"),
+            ]:
+                self.assertIn("licenses\\" + name, names)
+                self.assertEqual((out / "licenses" / name).read_bytes(), source.read_bytes())
             self.assertIn("rooted-logo.ico", names)
             self.assertNotIn("rooted.pdb", names)
             self.assertNotIn("debug.log", names)
