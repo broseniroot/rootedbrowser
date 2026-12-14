@@ -141,6 +141,23 @@ def stage_head(head, kept, extra_labels=()):
     return head
 
 
+def verify_card_head(head, title):
+    # Reject new preload destinations, event handlers or opaque styles.
+    # Reuse exactly the Windows shared sheets, not the extra browser chrome.
+    styles = "\n".join((SOURCE / (name + ".css")).read_text(encoding="utf-8")
+                       for name in ("common", "notifications", "design", "phase6", "workspace", "ui-v2"))
+    expected = (
+        '<!doctype html>\n<html lang="ru" data-ui="v2"><head><meta charset="utf-8">'
+        '<link rel="expect" href="#rooted-translated" blocking="render"><script></script>'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+        title +
+        '<link rel="preload" href="rooted://app/inter-rooted.woff2" as="font" type="font/woff2" crossorigin>'
+        '<style>' + styles + '</style><script src="common.js"></script></head>')
+    # stage_head and the package receipt separately verify the i18n runtime.
+    if re.sub(r'<script>.*?</script>', '<script></script>', head, count=1, flags=re.S) != expected:
+        raise ValueError("unexpected card head, stylesheet or resource links")
+
+
 def scale_row(body):
     # Keep the Windows scale choices, not its Windows-only label or claims
     # about panels absent in this build. The session hint is set by browse.js.

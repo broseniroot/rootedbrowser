@@ -57,6 +57,14 @@ size_t BrowseDownloads::Active() const {
                        [](const auto& pair) { return !pair.second.terminal; });
 }
 
+std::vector<int> BrowseDownloads::ActiveFor(const std::vector<TabId>& sources) const {
+  std::vector<int> result;
+  for (const auto& [id, entry] : records_)
+    if (!entry.terminal && std::find(sources.begin(), sources.end(), entry.source) != sources.end())
+      result.push_back(id);
+  return result;
+}
+
 bool BrowseDownloads::Offer(TabId source, const std::string& url, const std::string& method,
                             Clock::time_point now) {
   Trim();

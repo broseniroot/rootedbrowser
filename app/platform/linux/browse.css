@@ -148,3 +148,25 @@ html[data-rooted-browse] body[data-rooted-settings] .appearance-control {
   html[data-rooted-browse] body.menu .menu-head { padding: 0 4px 4px; }
   html[data-rooted-browse] body.menu .popup-body { padding: 6px; }
 }
+
+/* Keep the two controls reachable in the fixed-size, scaled overlay even
+   when the window manager leaves less space than the shared template needs. */
+body[data-rooted-confirm] .popup-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+body[data-rooted-confirm] .popup-head { flex: none; }
+body[data-rooted-confirm] .popup-copy { overflow-wrap: anywhere; }
+body[data-rooted-confirm] #downloadsNote[hidden] { display: none !important; }
+body[data-rooted-confirm] .dialog-actions .button {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@media (max-width: 340px), (max-height: 175px) {
+  body[data-rooted-confirm] .popup-symbol { display: none; }
+  body[data-rooted-confirm] .popup-body { padding: 10px; }
+  body[data-rooted-confirm] .popup-copy h1 { font-size: 17px; margin-bottom: 5px; }
+  body[data-rooted-confirm] .dialog-actions { padding-top: 8px; }
+}

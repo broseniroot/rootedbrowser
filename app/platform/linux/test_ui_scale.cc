@@ -37,6 +37,11 @@ bool Inputs() {
   CHECK_UI(UiScale("auto").StripHeight(true) == 90);
   CHECK_UI(UiScale().StripHeight(false) == 64);
   CHECK_UI(UiScale().Menu(1080, 740) == CefRect(750, 38, 322, 422));
+  CHECK_UI(UiScale().Confirm(1080, 740, false) == CefRect(310, 250, 460, 240));
+  CHECK_UI(UiScale().Confirm(1080, 740, true) == CefRect(310, 236, 460, 268));
+  CHECK_UI(UiScale("125").Confirm(1081, 741, true) == CefRect(253, 203, 575, 335));
+  CHECK_UI(UiScale("200").Confirm(640, 360, true) == CefRect(0, 0, 640, 360));
+  CHECK_UI(UiScale("80").Confirm(1, 1, false) == CefRect(0, 0, 1, 1));
   CHECK_UI(UiScale().Downloads(1080, 740, true) == CefRect(666, 94, 406, 450));
   CHECK_UI(UiScale().Downloads(1080, 740, false) == CefRect(666, 68, 406, 450));
   CHECK_UI(UiScale().Suggestions(1080, 740, 118, 60, 395, 3, 0) == CefRect(118, 64, 395, 180));
@@ -54,6 +59,8 @@ bool Inputs() {
     CHECK_UI(UiScale().Suggestions(1080, 740, 20, 60, invalid, 3, 0).IsEmpty());
   }
   for (int bad : {-2147483647, -1, 0}) {
+    CHECK_UI(UiScale().Confirm(bad, 420, true).IsEmpty());
+    CHECK_UI(UiScale().Confirm(1080, bad, false).IsEmpty());
     CHECK_UI(UiScale().Menu(bad, 420).IsEmpty());
     CHECK_UI(UiScale().Downloads(1080, bad, true).IsEmpty());
     CHECK_UI(UiScale().Suggestions(bad, 740, 20, 60, 395, 3, 0).IsEmpty());
@@ -74,6 +81,14 @@ bool Window(const Mode& mode, const CefSize& view, double dpr) {
   const auto menu = scale.Menu(w, h);
   CHECK_UI(Inside(menu, w, h));
   CHECK_UI(menu.x + menu.width == w - margin && menu.y == std::lround(38 * ratio));
+  for (bool downloads : {false, true}) {
+    const auto confirm = scale.Confirm(w, h, downloads);
+    CHECK_UI(Inside(confirm, w, h));
+    CHECK_UI(confirm.width == std::min(w, static_cast<int>(std::lround(460 * ratio))));
+    CHECK_UI(confirm.height == std::min(h, static_cast<int>(std::lround((downloads ? 268 : 240) * ratio))));
+    CHECK_UI(std::abs(w - confirm.width - 2 * confirm.x) <= 1);
+    CHECK_UI(std::abs(h - confirm.height - 2 * confirm.y) <= 1);
+  }
   for (bool bar : {true, false}) {
     const int strip = scale.StripHeight(bar);
     const double painted = (bar ? 90 : 64) * ratio * dpr;

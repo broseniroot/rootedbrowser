@@ -43,6 +43,9 @@ class BrowseDownloads final : public std::enable_shared_from_this<BrowseDownload
   void Detach(TabId source);  // source tab closed
   std::optional<std::string> Query(Dict command);
   size_t Active() const;
+  // Native close checks need the identities that would be interrupted
+  // by this window's Detach calls, not a workspace-wide transfer total.
+  std::vector<int> ActiveFor(const std::vector<TabId>& sources) const;
 
  private:
   struct Permit {

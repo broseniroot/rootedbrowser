@@ -3,7 +3,6 @@ from html import escape
 import importlib.util
 import json
 from pathlib import Path
-import re
 
 # CMake invokes isolated Python. Load this sibling, never a module from cwd.
 spec = importlib.util.spec_from_file_location("stage_settings", Path(__file__).with_name("stage_settings.py"))
@@ -44,20 +43,7 @@ class Controls:
 
 
 def verify_head(head):
-    # Reject new preload destinations, event handlers or opaque styles.
-    # Reuse exactly the Windows shared sheets, not the extra browser chrome.
-    styles = "\n".join((forms.SOURCE / (name + ".css")).read_text(encoding="utf-8")
-                       for name in ("common", "notifications", "design", "phase6", "workspace", "ui-v2"))
-    expected = (
-        '<!doctype html>\n<html lang="ru" data-ui="v2"><head><meta charset="utf-8">'
-        '<link rel="expect" href="#rooted-translated" blocking="render"><script></script>'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-        label("title", "pageLoadErrorRooted") +
-        '<link rel="preload" href="rooted://app/inter-rooted.woff2" as="font" type="font/woff2" crossorigin>'
-        '<style>' + styles + '</style><script src="common.js"></script></head>')
-    # stage_head and the package receipt separately verify the i18n runtime.
-    if re.sub(r'<script>.*?</script>', '<script></script>', head, count=1, flags=re.S) != expected:
-        raise ValueError("unexpected error head, stylesheet or resource links")
+    forms.verify_card_head(head, label("title", "pageLoadErrorRooted"))
 
 
 def stage(source):

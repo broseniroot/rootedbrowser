@@ -24,7 +24,7 @@ def invoke(binary, *args, code, contains=b""):
 
 for option in ("--setup", "--tabs", "--print-setup", "--print-newtab", "--version",
                "--smoke-test", "--expect-dpr=1", "--locale=de-DE", "--ozone-platform=auto",
-               "--browse=https://example.test/", "https://example.test/", "--page-error", "--no-sandbox"):
+               "--browse=https://example.test/", "https://example.test/", "--page-error", "--confirm-close", "--confirm-wm-close", "--no-sandbox"):
     invoke(pilot, "--browse", option, code=2)
 
 for mode in ([], ["--tabs"], ["--smoke-test"], ["--setup"], ["--print-setup"],
@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     if not panel or not re.search(r"overflow-y\s*:\s*auto\s*!important\s*;", panel.group(1)):
         raise SystemExit("Short downloads popup must scroll over the shared overflow lock")
     for name in ("app.js", "common.js", "app.css", "data.html", "greeting.js", "browse.js",
-                 "browse.css", "menu.html", "settings.html", "design.html", "error.html", "downloads.js", "downloads.html", "downloads-popup.html",
+                 "browse.css", "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "downloads.js", "downloads.html", "downloads-popup.html",
                  "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
                  "omnibox-popup.js", "omnibox.css", "omnibox.js", "inter-rooted.woff2"):
         path = ui / name
@@ -123,6 +123,13 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("error.html", b'<body data-rooted-error="1" class="error-page" data-page="error">'),
                          ("error.html", b'id="errorRetry" type="button" disabled>'),
                          ("error.html", b'id="errorCode"'),
+                         ("confirm.html", b'<body data-rooted-confirm="1" class="popup" data-page="confirm">'),
+                         ("confirm.html", b'id="count"'),
+                         ("confirm.html", b'id="downloadsNote" hidden>'),
+                         ("confirm.html", b'id="downloads"'),
+                         ("confirm.html", b'id="no" type="button" disabled>'),
+                         ("confirm.html", b'id="yes" type="button" disabled>'),
+                         ("confirm.html", b'<script src="common.js"></script>'),
                          ("error.html", b'<script src="common.js"></script>'),
                          ("menu.html", b'cmd:"popupReady",page:"menu"'),
                          ("menu.html", b'<button class="menu-item" type="button" data-act="newtab">'),
@@ -143,6 +150,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     (ui / "settings.html").unlink()
     (ui / "design.html").unlink()
     (ui / "error.html").unlink()
+    (ui / "confirm.html").unlink()
     invoke(copy, "--tabs", code=3)
     for flag in ("--print-newtab", "--print-setup"):
         for locale in ("en-US", "ru-RU"):
@@ -155,13 +163,24 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
 policy = pilot.with_name("test_browse_policy")
 if policy.exists():
     # The test binary, not the browser, exposes the prepared templates.
+    common = invoke(policy, pilot.parent / "ui", "en-US", "common.js", code=0).stdout
+    if b'if (!["menu", "shieldsPopup", "session"].includes(page)) return;' not in common:
+        raise SystemExit("Unexpected diagnostic handler in the close or downloads popup")
     for lang in ("en-US", "ru-RU"):
         for name in ("index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "error.html"):
+                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "error.html", "confirm.html"):
             page = invoke(policy, pilot.parent / "ui", lang, name, code=0).stdout.decode()
             if (f'data-locale="{lang}" data-rooted-browse="1"' not in page or
                     "local-tabs.js" in page or "local-page.js" in page):
                 raise SystemExit(f"Unexpected browsing template {lang}/{name}")
+            if name == "confirm.html":
+                body = page.split('<body data-rooted-confirm="1"', 1)[1]
+                if (body.count("<button ") != 2 or
+                        re.findall(r'id="(no|yes)" type="button" disabled>', body) != ["no", "yes"] or
+                        'id="count"' not in body or 'id="downloadsNote" hidden>' not in body or
+                        'id="downloads"' not in body or "rooted://" in body or "cmd:" in body or
+                        re.findall(r'<script src="([^"]+)"', page) != ["common.js", "browse.js"]):
+                    raise SystemExit("Unexpected privileges in close UI")
             if name == "error.html":
                 body = page.split('<body data-rooted-error="1"', 1)[1]
                 if (body.count("<button ") != 1 or 'id="errorRetry" type="button" disabled>' not in body or

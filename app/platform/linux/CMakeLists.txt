@@ -59,7 +59,7 @@ list(TRANSFORM staged_ui PREPEND "${CMAKE_CURRENT_BINARY_DIR}/ui/")
 list(TRANSFORM shared_ui PREPEND "${ui_build}/ui/")
 list(TRANSFORM linux_ui PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 set(pilot_assets ${shared_ui} ${linux_ui})
-# Complete Windows forms and the error page are inputs only. Never install them or put them
+# Complete Windows forms and cards are inputs only. Never install them or put them
 # in the runtime directory: only the reviewed Linux selections are shipped.
 set(settings_input "${ui_build}/ui/settings.html")
 set(settings_output "${CMAKE_CURRENT_BINARY_DIR}/ui/settings.html")
@@ -70,6 +70,9 @@ set(design_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_design.py")
 set(error_input "${ui_build}/ui/error.html")
 set(error_output "${CMAKE_CURRENT_BINARY_DIR}/ui/error.html")
 set(error_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_error.py")
+set(confirm_input "${ui_build}/ui/confirm.html")
+set(confirm_output "${CMAKE_CURRENT_BINARY_DIR}/ui/confirm.html")
+set(confirm_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_confirm.py")
 add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" --check-api
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
@@ -78,15 +81,17 @@ add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -I -B "${settings_tool}" "${settings_input}" "${settings_output}"
   COMMAND "${Python3_EXECUTABLE}" -I -B "${design_tool}" "${design_input}" "${design_output}"
   COMMAND "${Python3_EXECUTABLE}" -I -B "${error_tool}" "${error_input}" "${error_output}"
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${confirm_tool}" "${confirm_input}" "${confirm_output}"
   BYPRODUCTS ${shared_ui} ${staged_ui} "${settings_input}" "${settings_output}"
     "${design_input}" "${design_output}" "${error_input}" "${error_output}"
+    "${confirm_input}" "${confirm_output}"
   VERBATIM)
 add_dependencies(rooted-linux-pilot rooted_linux_assets)
 
 set(pilot_dir lib/rooted-linux-pilot)
 install(TARGETS rooted-linux-pilot RUNTIME DESTINATION "${pilot_dir}")
 install(FILES ${pilot_assets} "${settings_output}" "${design_output}" "${error_output}"
-  DESTINATION "${pilot_dir}/ui")
+  "${confirm_output}" DESTINATION "${pilot_dir}/ui")
 add_test(NAME linux_settings_stage
   COMMAND "${Python3_EXECUTABLE}" -I -B "${settings_tool}" --test "${settings_input}")
 add_test(NAME linux_settings_readback
@@ -102,9 +107,14 @@ add_test(NAME linux_error_stage
 add_test(NAME linux_error_readback
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_error_package.py"
     "${error_input}" "${error_output}")
+add_test(NAME linux_confirm_stage
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${confirm_tool}" --test "${confirm_input}")
+add_test(NAME linux_confirm_readback
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_confirm_package.py"
+    "${confirm_input}" "${confirm_output}")
 set_tests_properties(linux_settings_stage linux_settings_readback
   linux_design_stage linux_design_readback linux_error_stage linux_error_readback
-  PROPERTIES TIMEOUT 30)
+  linux_confirm_stage linux_confirm_readback PROPERTIES TIMEOUT 30)
 foreach(binary IN LISTS CEF_BINARY_FILES)
   if(binary STREQUAL "chrome-sandbox")
     # No privileged helper installation or setuid bit. This build depends on
@@ -233,6 +243,14 @@ add_test(NAME linux_browse_cli
     "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_browse_cli.py"
     "$<TARGET_FILE:rooted-linux-pilot>")
 set_tests_properties(linux_browse_policy linux_browse_cli PROPERTIES TIMEOUT 45)
+
+add_test(NAME linux_confirm_wm_policy
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_confirm_wm.py")
+set_tests_properties(linux_confirm_wm_policy PROPERTIES TIMEOUT 10)
+
+add_executable(test_browse_close test_browse_close.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_close)
+add_test(NAME linux_browse_close COMMAND test_browse_close)
 
 add_executable(test_browse_find test_browse_find.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_find)

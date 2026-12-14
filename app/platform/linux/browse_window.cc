@@ -15,6 +15,7 @@
 #include <set>
 #include <utility>
 
+#include "browse_close.h"
 #include "browse_context_menu.h"
 #include "browse_downloads.h"
 #include "browse_error.h"
@@ -63,7 +64,10 @@ constexpr TabId kMenu = kPopup + 2;
 // A single hidden local child replaces the failed web view visually. It is
 // not a tab, does not navigate the web browser and is never an opener.
 constexpr TabId kError = kPopup + 3;
-bool Overlay(TabId slot) { return slot == kPopup || slot == kCard || slot == kMenu; }
+constexpr TabId kConfirm = kPopup + 4;
+bool Overlay(TabId slot) {
+  return slot == kPopup || slot == kCard || slot == kMenu || slot == kConfirm;
+}
 class BrowseWindow;
 
 struct Workspace {
@@ -148,6 +152,7 @@ class BrowseWindow final : public CefWindowDelegate {
     if (!find_.visible() || key == Key::Pass || key == Key::Stop) return false;
     return Action(key, event.windows_key_code);
   }
+  bool CanClose(Window window) override;
   void OnWindowClosing(Window) override { Stop(); }
   void OnWindowDestroyed(Window) override;
   void OnWindowActivationChanged(Window, bool active) override {
@@ -187,6 +192,14 @@ class BrowseWindow final : public CefWindowDelegate {
     const auto active = ActiveSlot();
     return errors_.Visible(active) ? kError : active;
   }
+  CloseContents ClosingContents() const;
+  void ReviewClose();
+  void ScheduleConfirm();
+  void SyncConfirm();
+  bool PositionConfirm();
+  void CancelConfirm();
+  void ConfirmUnavailable();
+  std::optional<std::string> ConfirmCommand(Dict request);
   void RefreshError();
   void ErrorUnavailable();
   bool RetryError(TabId id, int ticket);
@@ -230,6 +243,13 @@ class BrowseWindow final : public CefWindowDelegate {
   FindBar find_;
   TabModel model_;
   StripContext tab_context_;
+  CloseGate close_gate_;
+  CefRefPtr<CefOverlayController> confirm_;
+  std::set<TabId> disabled_views_;
+  bool confirm_ready_ = false;
+  bool confirm_failed_ = false;
+  bool confirm_posted_ = false;
+  bool confirm_downloads_ = false;
   PageErrors errors_;
   bool error_ready_ = false;
   bool error_disabled_ = false;
@@ -266,6 +286,7 @@ void Workspace::DownloadEvent(TabId source, const std::string& json, bool reveal
   // Only windows in this workspace see these events, never another profile.
   for (auto* window : windows) {
     if (!window->ready_ || window->model_.stopping()) continue;
+    window->ReviewClose();
     window->Send(kStrip, json);
     if (window->card_) window->Send(kCard, json);
     for (const auto& [id, page] : window->pages_)
@@ -322,7 +343,8 @@ class CommonClient : public CefClient, public CefLifeSpanHandler,
         owner_->Owns(slot_, browser)) owner_->ShowMenu(false);
   }
   bool OnSetFocus(Browser, FocusSource source) override {
-    return slot_ == kPopup || source == FOCUS_SOURCE_NAVIGATION;
+    return slot_ == kPopup || source == FOCUS_SOURCE_NAVIGATION ||
+           (slot_ != kConfirm && owner_->close_gate_.visible());
   }
   bool OnPreKeyEvent(Browser browser, const CefKeyEvent& event, CefEventHandle, bool*) override {
     return owner_->Shortcut(slot_, browser, event);
@@ -489,6 +511,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
     if (slot_ == kPopup) owner_->popup_ready_ = false;
     if (slot_ == kCard) owner_->card_ready_ = false;
     if (slot_ == kMenu) owner_->menu_ready_ = false;
+    if (slot_ == kConfirm) owner_->confirm_ready_ = false;
     if (slot_ == kError) {
       owner_->error_ready_ = false;
       owner_->errors_.Dismiss();
@@ -552,6 +575,10 @@ class LocalClient final : public CommonClient, public Router::Handler {
     if (frame && frame->IsMain() && frame->GetURL() == document_ && owner_->Owns(slot_, browser)) {
       owner_->SyncSettings(slot_);
       owner_->SyncLibrary(slot_);
+      if (slot_ == kConfirm) {
+        owner_->confirm_ready_ = true;
+        owner_->ScheduleConfirm();
+      }
       if (slot_ == kError) {
         owner_->error_ready_ = true;
         owner_->RefreshError();
@@ -560,18 +587,21 @@ class LocalClient final : public CommonClient, public Router::Handler {
   }
   void OnLoadError(Browser, Frame frame, ErrorCode error, const CefString&, const CefString&) override {
     if (!frame || !frame->IsMain() || error == ERR_ABORTED) return;
-    if (slot_ == kError) owner_->ErrorUnavailable();
+    if (slot_ == kConfirm) owner_->ConfirmUnavailable();
+    else if (slot_ == kError) owner_->ErrorUnavailable();
     else owner_->Fail("bundled document unavailable");
   }
   void OnRenderProcessTerminated(Browser browser, TerminationStatus, int, const CefString&) override {
     router_->OnRenderProcessTerminated(browser);
-    if (slot_ == kError) owner_->ErrorUnavailable();
+    if (slot_ == kConfirm) owner_->ConfirmUnavailable();
+    else if (slot_ == kError) owner_->ErrorUnavailable();
     else owner_->Fail("bundled renderer terminated");
   }
 
  private:
   bool StripFrame(Browser browser, Frame frame) const {
-    if (slot_ != kStrip || page_ != S::Chrome || !owner_->ready_ || !owner_->Owns(slot_, browser) ||
+    if (slot_ != kStrip || page_ != S::Chrome || !owner_->ready_ || owner_->close_gate_.pending() ||
+        !owner_->Owns(slot_, browser) ||
         !frame || !frame->IsValid() || !frame->IsMain() || frame->GetURL() != document_)
       return false;
     const auto main = browser->GetMainFrame();
@@ -611,14 +641,15 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
   bool CanDownload(Browser browser, const CefString& url, const CefString& method) override {
     // A download has its own save/cancel path, never a page retry.
     if (owner_->Page(slot_, browser)) owner_->errors_.Finish(slot_, url);
-    return owner_->ready_ && owner_->window_ && owner_->window_->IsActive() &&
+    return owner_->ready_ && !owner_->close_gate_.pending() &&
+           owner_->window_ && owner_->window_->IsActive() &&
            slot_ == owner_->ShownSlot() && owner_->Page(slot_, browser) &&
            owner_->shared_->downloads->Offer(slot_, url, method);
   }
   bool OnBeforeDownload(Browser browser, BrowseDownloads::Item item, const CefString& suggested,
                         BrowseDownloads::Decision decision) override {
     const auto strip = owner_->Get(kStrip);
-    if (!strip || !owner_->ready_ || !owner_->window_->IsActive() ||
+    if (!strip || !owner_->ready_ || owner_->close_gate_.pending() || !owner_->window_->IsActive() ||
         slot_ != owner_->ShownSlot() || !owner_->Page(slot_, browser)) return false;
     if (item) owner_->errors_.Finish(slot_, item->GetURL());
     const bool ru = owner_->shared_->session->locale() == "ru-RU";
@@ -724,7 +755,8 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
  private:
   WebContextMenu context_;
   bool MenuActive(Browser browser) const {
-    return owner_->ready_ && owner_->window_ && !owner_->model_.stopping() &&
+    return owner_->ready_ && !owner_->close_gate_.pending() &&
+           owner_->window_ && !owner_->model_.stopping() &&
            slot_ == owner_->ShownSlot() && owner_->Page(slot_, browser);
   }
   void Error(Browser browser) {
@@ -771,11 +803,157 @@ void BrowseWindow::OnWindowCreated(Window window) {
   Refresh(true);
 }
 
+CloseContents BrowseWindow::ClosingContents() const {
+  CloseContents out;
+  for (const auto& tab : model_.tabs()) out.tabs.push_back(tab.id);
+  out.transfers = shared_->downloads->ActiveFor(out.tabs);
+  return out;
+}
+
+bool BrowseWindow::CanClose(Window window) {
+  if (model_.stopping()) return true;  // teardown of a failed or closing window
+  if (!window_ || !window || !window_->IsSame(window)) return false;
+  const auto action = close_gate_.Request(ClosingContents());
+  if (action == CloseGate::Action::Allow) return true;
+  // Do not construct or destroy a child view inside a window-manager
+  // callback. Repeated close requests are not affirmative answers.
+  if (action != CloseGate::Action::Wait) ScheduleConfirm();
+  return false;
+}
+
+void BrowseWindow::ReviewClose() {
+  if (!window_ || model_.stopping() || !close_gate_.pending()) return;
+  if (close_gate_.Review(ClosingContents()) != CloseGate::Action::Wait)
+    ScheduleConfirm();
+}
+
+void BrowseWindow::ScheduleConfirm() {
+  if (confirm_posted_ || !window_ || model_.stopping()) return;
+  confirm_posted_ = Post([self = CefRefPtr<BrowseWindow>(this)] {
+    self->confirm_posted_ = false;
+    self->SyncConfirm();
+  });
+}
+
+bool BrowseWindow::PositionConfirm() {
+  if (!window_ || !confirm_ || !confirm_->IsValid()) return false;
+  const auto area = window_->GetClientAreaBoundsInScreen();
+  const auto bounds = scale_.Confirm(area.width, area.height, confirm_downloads_);
+  if (bounds.IsEmpty()) return false;
+  if (confirm_->GetBounds() != bounds) confirm_->SetBounds(bounds);
+  return true;
+}
+
+void BrowseWindow::CancelConfirm() {
+  close_gate_.Cancel();
+  if (confirm_ && confirm_->IsValid()) confirm_->SetVisible(false);
+  const bool restore = !disabled_views_.empty();
+  for (auto slot : disabled_views_) {
+    auto it = views_.find(slot);
+    if (it != views_.end() && it->second->IsValid()) it->second->SetEnabled(true);
+  }
+  disabled_views_.clear();
+  const auto active = ShownSlot();
+  if (restore && Get(active)) views_.at(active)->RequestFocus();
+}
+
+void BrowseWindow::ConfirmUnavailable() {
+  confirm_failed_ = true;
+  confirm_ready_ = false;
+  close_gate_.Cancel();
+  ScheduleConfirm();
+}
+
+void BrowseWindow::SyncConfirm() {
+  if (!window_ || model_.stopping()) return;
+  if (confirm_failed_ || !close_gate_.pending()) {
+    CancelConfirm();
+    if (confirm_failed_) Send(kStrip, R"({"type":"closeUnavailable"})");
+    return;
+  }
+  HideSuggestions(false);
+  ShowMenu(false);
+  ShowDownloads(false);
+  find_.Close();
+  if (!confirm_ && !Attach(kConfirm, S::CloseConfirm, Document(S::CloseConfirm))) {
+    ConfirmUnavailable();
+    return;
+  }
+  if (!confirm_ready_ || !Get(kConfirm)) return;
+  if (!confirm_ || !confirm_->IsValid()) {
+    ConfirmUnavailable();
+    return;
+  }
+  if (const auto prompt = close_gate_.Present()) {
+    // Keep an earlier question hidden until the correct counters have
+    // actually reached the trusted document.
+    confirm_->SetVisible(false);
+    confirm_downloads_ = prompt->downloads > 0;
+    auto data = CefDictionaryValue::Create();
+    data->SetString("type", "confirmClose");
+    data->SetInt("ticket", prompt->ticket);
+    data->SetInt("count", prompt->count);
+    data->SetInt("downloads", prompt->downloads);
+    Send(kConfirm, Json(data));
+  }
+  if (!close_gate_.visible()) return;
+  if (!PositionConfirm()) {
+    CancelConfirm();
+    return;
+  }
+  for (const auto& [slot, view] : views_) {
+    if (Overlay(slot) || !view->IsValid() || !view->IsEnabled()) continue;
+    disabled_views_.insert(slot);
+    view->SetEnabled(false);
+  }
+  confirm_->SetVisible(true);
+  views_.at(kConfirm)->RequestFocus();
+}
+
+std::optional<std::string> BrowseWindow::ConfirmCommand(Dict request) {
+  const auto cmd = request->GetString("cmd");
+  if (cmd == "designGet" || cmd == "settingsData") {
+    bool unchanged;
+    return shared_->session->Query(request, unchanged);
+  }
+  if (!close_gate_.pending() || !confirm_ready_ || confirm_failed_ ||
+      !confirm_ || !confirm_->IsValid()) return std::nullopt;
+  ReviewClose();
+  const int ticket = request->GetInt("ticket");
+  if (cmd == "confirmPresented") {
+    if (!close_gate_.Presented(ticket)) return std::nullopt;
+    SyncConfirm();
+    if (!close_gate_.visible()) return std::nullopt;
+    return "{}";
+  }
+  const bool yes = cmd == "closeYes";
+  if ((!yes && cmd != "closeNo") || !confirm_->IsVisible() ||
+      (yes && !window_->IsActive()) || !close_gate_.Answer(ticket, yes, ClosingContents()))
+    return std::nullopt;
+  if (!yes) {
+    CancelConfirm();
+    return "{}";
+  }
+  // Acknowledge IPC first. CanClose compares the actual affected set again
+  // and consumes this approval exactly once. A delayed task never closes
+  // a window whose question has since been canceled or replaced.
+  if (!Post([self = CefRefPtr<BrowseWindow>(this), ticket] {
+        if (self->window_ && !self->model_.stopping() && self->close_gate_.approved(ticket))
+          self->window_->Close();
+      })) {
+    CancelConfirm();
+    return std::nullopt;
+  }
+  return "{}";
+}
+
 void BrowseWindow::Stop() {
   if (model_.stopping()) return;
   find_.Close();
   ready_ = popup_ready_ = card_ready_ = card_wanted_ = false;
   menu_ready_ = menu_wanted_ = false;
+  close_gate_.Cancel();
+  disabled_views_.clear();
   errors_ = PageErrors();
   for (const auto& [id, page] : pages_) shared_->downloads->Detach(id);
   ledger_.Stop();
@@ -799,6 +977,7 @@ void BrowseWindow::OnWindowDestroyed(Window) {
   popup_ = nullptr;
   card_ = nullptr;
   menu_ = nullptr;
+  confirm_ = nullptr;
   strip_ = nullptr;
   auto releasing = std::move(views_);
   releasing.clear();
@@ -834,7 +1013,8 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
     // AddedToWidget may call OnAfterCreated synchronously.
     views_.emplace(slot, view);
     if (Overlay(slot)) {
-      auto& overlay = slot == kPopup ? popup_ : (slot == kCard ? card_ : menu_);
+      auto& overlay = slot == kPopup ? popup_ : slot == kCard ? card_ :
+                      slot == kConfirm ? confirm_ : menu_;
       overlay = window_->AddOverlayView(view, CEF_DOCKING_MODE_CUSTOM, slot != kPopup);
       if (overlay && overlay->IsValid()) {
         // Hidden initial bounds, replaced with a client-clamped rectangle before showing.
@@ -848,7 +1028,14 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
       view->SetVisible(slot == ActiveSlot());
       content_->AddChildView(view);
     }
-    if (!Overlay(slot) && view->IsAttached()) return true;
+    if (!Overlay(slot) && view->IsAttached()) {
+      // A late network error can attach its own view behind the prompt.
+      if (close_gate_.visible() && view->IsEnabled()) {
+        disabled_views_.insert(slot);
+        view->SetEnabled(false);
+      }
+      return true;
+    }
     views_.erase(slot);
   }
   if (slot >= 0) ledger_.Release(slot);
@@ -900,6 +1087,9 @@ void BrowseWindow::Closed(TabId slot) {
       });
       if (!posted && out.create) model_.Failed(out.create);
     }
+  } else if (slot == kConfirm) {
+    confirm_ = nullptr;
+    if (!model_.stopping()) ConfirmUnavailable();
   } else if (slot == kError) {
     if (!model_.stopping()) ErrorUnavailable();
   } else if (slot == kMenu) {
@@ -965,10 +1155,12 @@ bool BrowseWindow::Apply(const Effects& out, const std::string& url) {
 }
 
 bool BrowseWindow::Open(const std::string& target, bool foreground, TabId opener, TabId after) {
-  if (model_.stopping() || model_.tabs().size() >= kTabLimit || !ledger_.CanCreate()) return false;
+  if (model_.stopping() || close_gate_.pending() ||
+      model_.tabs().size() >= kTabLimit || !ledger_.CanCreate()) return false;
   const auto page = LocalDocument(target);
   if (page == S::Chrome || page == S::Suggestions || page == S::DownloadCard || page == S::MainMenu ||
-      page == S::PageError || (page == S::Web && !target.empty() && !HttpURL(target))) return false;
+      page == S::PageError || page == S::CloseConfirm ||
+      (page == S::Web && !target.empty() && !HttpURL(target))) return false;
   const auto out = after ? model_.OpenAfter(after) : model_.Open(foreground, opener);
   const bool ok = out.create && Apply(out, target);
   Refresh(ok && foreground);
@@ -1018,6 +1210,7 @@ void BrowseWindow::Send(TabId slot, const std::string& json) {
   else if (slot == kCard) page = S::DownloadCard;
   else if (slot == kMenu) page = S::MainMenu;
   else if (slot == kError) page = S::PageError;
+  else if (slot == kConfirm) page = S::CloseConfirm;
   else if (slot < 0 && pages_.count(-slot) && pages_.at(-slot).surface == S::Downloads)
     page = S::Downloads;
   else return;  // a positive web view is never an event recipient
@@ -1047,6 +1240,7 @@ void BrowseWindow::SyncSettings(TabId slot) {
   else if (slot == kCard) page = S::DownloadCard;
   else if (slot == kMenu) page = S::MainMenu;
   else if (slot == kError) page = S::PageError;
+  else if (slot == kConfirm) page = S::CloseConfirm;
   else if (pages_.count(-slot)) page = pages_.at(-slot).surface;
   else return;
   if (page == S::Web) return;
@@ -1093,6 +1287,7 @@ void BrowseWindow::SyncLibrary(TabId slot) {
 }
 
 void BrowseWindow::Publish() {
+  ReviewClose();
   if (publish_pending_ || !ready_ || model_.stopping()) return;
   // Coalesce the address, title and loading callbacks into one fresh event.
   publish_pending_ = Post([self = CefRefPtr<BrowseWindow>(this)] {
@@ -1194,7 +1389,7 @@ void BrowseWindow::Refresh(bool focus) {
   }
   window_->Layout();
   SyncLibrary(active);
-  if (focus && active && Get(active)) views_.at(active)->RequestFocus();
+  if (focus && active && !close_gate_.pending() && Get(active)) views_.at(active)->RequestFocus();
   Publish();
 }
 
@@ -1253,6 +1448,7 @@ bool BrowseWindow::ToggleAudio(TabId id) {
 }
 
 void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action) {
+  if (close_gate_.pending()) return;
   if (!window_ || !ready_ || !selection.Matches(model_)) return;
   const auto id = selection.target;
   const auto it = pages_.find(id);
@@ -1295,6 +1491,17 @@ void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action)
 }
 
 bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& event) {
+  if (close_gate_.pending()) {
+    if (!Owns(slot, browser)) return true;
+    if (event.type == KEYEVENT_RAWKEYDOWN && event.windows_key_code == 0x1b) {
+      CancelConfirm();
+      return true;
+    }
+    // Only the trusted card receives Tab/Enter/Space. Ctrl+Shift+W and
+    // other application accelerators cannot accept or bypass the question.
+    return slot != kConfirm || BrowseShortcut(event) != Key::Pass;
+  }
+  if (slot == kConfirm) return true;
   if (!ready_ || !Owns(slot, browser) ||
       (slot != kStrip && slot != ShownSlot() && !(slot == kCard && WithDownloads()) &&
        !(slot == kMenu && WithMenu()))) return false;
@@ -1334,7 +1541,7 @@ bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& even
 }
 
 bool BrowseWindow::Action(Key key, int code) {
-  if (!window_ || model_.stopping()) return false;
+  if (!window_ || model_.stopping() || close_gate_.pending()) return false;
   const auto id = model_.active();
   const auto slot = ActiveSlot();
   auto browser = Get(slot);
@@ -1471,7 +1678,8 @@ bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
     }
     return true;
   }
-  if (!ready_ || !window_ || model_.stopping() || !window_->IsActive()) return false;
+  if (!ready_ || !window_ || model_.stopping() || close_gate_.pending() ||
+      !window_->IsActive()) return false;
   HideSuggestions(false);
   ShowDownloads(false);
   find_.Close();
@@ -1513,6 +1721,10 @@ bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
 }
 
 void BrowseWindow::LayoutOverlays() {
+  if (close_gate_.visible() && !PositionConfirm()) {
+    close_gate_.Cancel();
+    ScheduleConfirm();
+  }
   if (menu_wanted_ && !PositionMenu()) ShowMenu(false);
   if (card_wanted_ && !PositionDownloads()) ShowDownloads(false);
   if (suggestions_ && !PositionSuggestions()) {
@@ -1531,6 +1743,7 @@ bool BrowseWindow::PositionMenu() {
 }
 
 bool BrowseWindow::ShowDownloads(bool visible) {
+  if (visible && close_gate_.pending()) return false;
   if (!visible) {
     card_wanted_ = false;
     if (WithDownloads()) card_->SetVisible(false);
@@ -1666,6 +1879,12 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   const auto request = BrowseCommand(page, raw);
   if (!request) return std::nullopt;
   const auto cmd = request->GetString("cmd").ToString();
+  if (slot == kConfirm && page == S::CloseConfirm) return ConfirmCommand(request);
+  if (close_gate_.pending() && cmd != "ready" && cmd != "settingsData" &&
+      cmd != "designGet" && cmd != "popupReady" && cmd != "omniboxReady" &&
+      cmd != "omniboxHide" && cmd != "historyList" && cmd != "bookmarksList" &&
+      cmd != "downloadsList" && cmd != "newtabData" && cmd != "sidebarState" &&
+      cmd != "errorPresented") return std::nullopt;
   if (slot == kError && page == S::PageError) {
     if (cmd == "designGet" || cmd == "settingsData") {
       bool unchanged;

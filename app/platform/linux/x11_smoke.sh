@@ -67,3 +67,15 @@ echo "Native X11 UI scale: two windows, independent page zoom and private isolat
 marked_scenario 185s --ui-scale 'ROOTED_UI_SCALE_PASS en-US two-windows/zoom/private/return'
 echo "Native X11 error card: switch tabs, explicitly retry a failed loopback GET and recover"
 marked_scenario 170s --page-error 'ROOTED_PAGE_ERROR_PASS en-US fail/switch/retry/recover'
+echo "Native X11 close: keyboard, cancel, repeat, accept"
+marked_scenario 200s --confirm-close 'ROOTED_CONFIRM_CLOSE_PASS en-US cancel/repeat/window/accept'
+if [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then
+    for tool in openbox xprop; do
+        command -v "$tool" >/dev/null || { echo "Missing manual WM dependency: $tool" >&2; exit 3; }
+    done
+    echo "Manual X11 close: fresh Xvfb, isolated Openbox and Alt+F4"
+    ROOTED_CI_WM=xvfb-openbox marked_scenario 200s --confirm-wm-close \
+        'ROOTED_CONFIRM_WM_CLOSE_PASS en-US cancel/repeat/window/accept'
+else
+    echo "Alt+F4 window-manager coverage not tested: requires a manual CI run."
+fi

@@ -25,7 +25,7 @@ jobs:
       (github.event_name == 'push' && github.run_attempt == '1' &&
       contains(github.event.head_commit.message, '[linux-pilot-once]'))
     runs-on: ${{ inputs.runner == 'ubuntu-22.04' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
-    timeout-minutes: 35
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 45 || 35 }}
     defaults:
       run:
         shell: bash
@@ -45,6 +45,10 @@ jobs:
                          libatspi2.0-0t64 libcups2t64 libglib2.0-0t64) ;;
             *) exit 2 ;;
           esac
+          # Openbox is only for the dedicated manual Alt+F4 run.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            libs+=(openbox x11-utils)
+          fi
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends "${libs[@]}" \
             build-essential cmake ninja-build python3 bzip2 zstd ca-certificates curl \

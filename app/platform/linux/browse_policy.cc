@@ -24,6 +24,7 @@ constexpr char kDesign[] = "rooted://app/design.html";
 constexpr char kSettings[] = "rooted://app/settings.html";
 constexpr char kMainMenu[] = "rooted://app/menu.html";
 constexpr char kPageError[] = "rooted://app/error.html";
+constexpr char kCloseConfirm[] = "rooted://app/confirm.html";
 constexpr char kPopup[] = "rooted://app/omnibox-popup.html";
 constexpr size_t kMaxURL = 8192;
 constexpr size_t kHistoryLimit = 500;
@@ -265,10 +266,11 @@ bool BindMainMenu(std::string& html) {
 // drift rather than presenting open/copy/delete/retry commands we do not own.
 bool BindDownloads(std::string& js, std::string& common) {
   // The Windows OSR diagnostic logger has no counterpart in CEF Views.
+  // Both the transfer popup and close prompt use this external common.js.
   const std::string pages = R"(["menu", "confirm", "downloadsPopup", "shieldsPopup", "session"])";
   if (!Once(common, pages)) return false;
   common.replace(common.find(pages), pages.size(),
-                 R"(["menu", "confirm", "shieldsPopup", "session"])");
+                 R"(["menu", "shieldsPopup", "session"])");
   for (const auto* marker : {"if(done&&!gone)controls.push(", "if(retry)controls.push(",
                              "if(!popup&&!gone&&(done||active))controls.push("}) {
     if (!Once(js, marker)) return false;
@@ -405,6 +407,7 @@ const char* Document(Surface page, bool private_window) {
     case Surface::DownloadCard: return kDownloadCard;
     case Surface::MainMenu: return kMainMenu;
     case Surface::PageError: return kPageError;
+    case Surface::CloseConfirm: return kCloseConfirm;
     case Surface::Design: return kDesign;
     case Surface::Settings: return kSettings;
     case Surface::NewTab: return SetupSession::kHome;
@@ -419,7 +422,7 @@ Surface LocalDocument(const std::string& url) {
   if (url == kPrivateStrip) return Surface::Chrome;
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
                     Surface::Bookmarks, Surface::Suggestions, Surface::Downloads,
-                    Surface::DownloadCard, Surface::MainMenu, Surface::PageError,
+                    Surface::DownloadCard, Surface::MainMenu, Surface::PageError, Surface::CloseConfirm,
                     Surface::Settings, Surface::Design})
     if (url == Document(page)) return page;
   return Surface::Web;
@@ -431,7 +434,7 @@ const std::vector<std::string>& BrowseFiles() {
       "inter-rooted.woff2", "omnibox-core.js", "omnibox-worker.js", "omnibox.js",
       "omnibox.css", "omnibox-popup.html", "omnibox-popup.js", "common.js",
       "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js",
-      "menu.html", "settings.html", "design.html", "error.html"};
+      "menu.html", "settings.html", "design.html", "error.html", "confirm.html"};
   return files;
 }
 
@@ -440,7 +443,8 @@ const char* AssetMime(Surface page, const std::string& file) {
   if (file == "inter-rooted.woff2") return "font/woff2";
   if (file == "browse.css" && page != Surface::Suggestions) return "text/css";
   if (file == "browse.js" && page != Surface::Suggestions) return "text/javascript";
-  if ((page == Surface::Settings || page == Surface::Design || page == Surface::PageError) &&
+  if ((page == Surface::Settings || page == Surface::Design || page == Surface::PageError ||
+       page == Surface::CloseConfirm) &&
       file == "common.js") return "text/javascript";
   if (page == Surface::NewTab && file == "greeting.js") return "text/javascript";
   if (page == Surface::Downloads || page == Surface::DownloadCard) {
@@ -487,6 +491,13 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("error.html"), R"(<script src="common.js"></script>)") ||
       files.at("error.html").find(R"(id="errorUrl")") != std::string::npos ||
       files.at("error.html").find(R"(id="errorText")") != std::string::npos ||
+      !Once(files.at("confirm.html"), R"(<body data-rooted-confirm="1" class="popup" data-page="confirm">)") ||
+      !Once(files.at("confirm.html"), R"(id="count")") ||
+      !Once(files.at("confirm.html"), R"(id="downloadsNote" hidden>)") ||
+      !Once(files.at("confirm.html"), R"(id="downloads")") ||
+      !Once(files.at("confirm.html"), R"(id="no" type="button" disabled>)") ||
+      !Once(files.at("confirm.html"), R"(id="yes" type="button" disabled>)") ||
+      !Once(files.at("confirm.html"), R"(<script src="common.js"></script>)") ||
       !BindMainMenu(files.at("menu.html")) ||
       !Once(files.at("design.html"), R"(<body data-rooted-design-page="1" class="design-page" data-page="design">)") ||
       !Once(files.at("design.html"), R"(<script src="common.js"></script>)") ||
@@ -506,7 +517,8 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("omnibox-worker.js"), "importScripts('omnibox-core.js');"))
     return false;
   for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                           "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "error.html"}) {
+                           "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html",
+                           "error.html", "confirm.html"}) {
     auto& html = files.at(name);
     const std::string tag = R"(<html lang="ru")";
     const auto pos = html.find(tag);
@@ -630,6 +642,11 @@ Dict BrowseCommand(Surface page, const CefString& request) {
     return d->GetType(key) == VTYPE_INT || d->GetType(key) == VTYPE_DOUBLE;
   };
   if (n == 1 && (cmd == "designGet" || cmd == "settingsData")) return d;
+  if (page == Surface::CloseConfirm) {
+    if ((cmd == "confirmPresented" || cmd == "closeYes" || cmd == "closeNo") && n == 2 &&
+        d->GetType("ticket") == VTYPE_INT && d->GetInt("ticket") > 0) return d;
+    return nullptr;
+  }
   if (page == Surface::PageError) {
     if ((cmd == "errorPresented" || cmd == "errorRetry") && n == 2 &&
         d->GetType("ticket") == VTYPE_INT && d->GetInt("ticket") > 0) return d;

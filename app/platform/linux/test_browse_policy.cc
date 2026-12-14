@@ -2,6 +2,7 @@
 // real user profile, HTTP listener or external connection is used by this test.
 #include "browse_policy.h"
 #include "browse_downloads.h"
+#include "browse_close.h"
 #include "browse_error.h"
 #include "browse_tab_menu.h"
 
@@ -327,6 +328,41 @@ void Routes() {
   REQUIRE(!BrowseTarget(std::string("bad\0input", 9), "ddg"));
 }
 
+void Confirmation() {
+  constexpr auto page = S::CloseConfirm;
+  REQUIRE(std::string(Document(page)) == "rooted://app/confirm.html");
+  REQUIRE(!BrowseTarget("rooted://confirm", "ddg"));
+  REQUIRE(!BrowseTarget(Document(page), "ddg"));
+  REQUIRE(!BrowseTarget(std::string(Document(page)) + "?ticket=1", "ddg"));
+  REQUIRE(CanQuery(page, true, true, false, Document(page), 64, true));
+  for (const auto& file : BrowseFiles()) {
+    const bool expected = file == "browse.js" || file == "browse.css" ||
+                          file == "common.js" || file == "inter-rooted.woff2";
+    REQUIRE(bool(AssetMime(page, file)) == expected);
+  }
+  for (const auto* name : {"confirmPresented", "closeNo", "closeYes"}) {
+    const std::string prefix = std::string(R"({"cmd":")") + name + R"(","ticket":)";
+    REQUIRE(BrowseCommand(page, prefix + "1}"));
+    REQUIRE(BrowseCommand(page, prefix + "2147483647}"));
+    for (const auto* bad : {"0}", "-1}", "1.5}", "true}", "null}", "2147483648}",
+                            R"("1"})", R"(1,"ticket":1})", R"(1,"id":2})", R"(1,"count":1})",
+                            R"(1,"downloads":0})", R"(1,"url":"https://other.test/"})"})
+      REQUIRE(!BrowseCommand(page, prefix + bad));
+    for (const auto other : {S::Web, S::Chrome, S::NewTab, S::History, S::Bookmarks,
+                             S::Suggestions, S::Downloads, S::DownloadCard, S::MainMenu,
+                             S::Settings, S::Design, S::PageError}) {
+      REQUIRE(!BrowseCommand(other, prefix + "1}"));
+      REQUIRE(!CanQuery(other, true, true, false, Document(page), 8));
+    }
+  }
+  for (const auto* cmd : {R"({"cmd":"closeYes"})", R"({"cmd":"closeNo"})",
+                          R"({"cmd":"confirmPresented"})", R"({"cmd":"closeWindow"})",
+                          R"({"cmd":"errorRetry","ticket":1})", R"({"cmd":"downloadsList"})",
+                          R"({"cmd":"closeTab","id":1})", R"({"cmd":"historyList","q":""})",
+                          R"({"cmd":"navigate","url":"https://example.test/"})"})
+    REQUIRE(!BrowseCommand(page, cmd));
+}
+
 void NetworkErrors() {
   using Result = PageErrors::Result;
   constexpr auto page = S::PageError;
@@ -506,7 +542,8 @@ void Isolation() {
   REQUIRE(!HasOfflineViewInfo(nullptr));
   REQUIRE(!HasOfflineViewInfo(CefDictionaryValue::Create()));
   REQUIRE(HasOfflineViewInfo(OfflineViewInfo()));
-  for (const auto page : {S::Chrome, S::NewTab, S::Suggestions, S::History, S::Bookmarks, S::Settings, S::PageError}) {
+  for (const auto page : {S::Chrome, S::NewTab, S::Suggestions, S::History, S::Bookmarks, S::Settings,
+                          S::PageError, S::CloseConfirm}) {
     REQUIRE(LocalDocument(Document(page)) == page);
     REQUIRE(CanQuery(page, true, true, false, Document(page), 64));
     REQUIRE(!CanQuery(page, false, true, false, Document(page), 64));
@@ -1528,6 +1565,14 @@ void Downloads() {
   picker->OnFileDialogDismissed({chosen});
   REQUIRE(!answer->count && ctl->cancel == 1 && fs::is_empty(base));
   int id = next();
+  REQUIRE(list->ActiveFor({17}) == std::vector<int>{id});  // still in the chooser
+  REQUIRE(list->ActiveFor({18}).empty() && list->ActiveFor({}).empty());
+  CloseGate close;
+  const auto affected = [&] { return CloseContents{{17}, list->ActiveFor({17})}; };
+  REQUIRE(close.Request(affected()) == CloseGate::Action::Show);
+  const auto question = close.Present();
+  REQUIRE(question && question->count == 1 && question->downloads == 1);
+  REQUIRE(close.Presented(question->ticket));
   picker->OnFileDialogDismissed({chosen});
   REQUIRE(answer->count == 1 && !answer->path.empty() && answer->path != chosen);
   REQUIRE(!fs::exists(chosen) && fs::is_directory(fs::path(answer->path).parent_path()));
@@ -1543,6 +1588,8 @@ void Downloads() {
   item->paused = true;
   list->Updated(17, item, ctl);
   REQUIRE(Parse(events.back())->GetString("state") == "paused");
+  REQUIRE(list->ActiveFor({18, 17, 17}) == std::vector<int>{id});
+  REQUIRE(close.Review(affected()) == CloseGate::Action::Wait && close.visible());
   REQUIRE(!control(id, "pause") && control(id, "resume") && ctl->resume == 1);
   item->paused = false;
   write(answer->path, bytes);
@@ -1552,6 +1599,10 @@ void Downloads() {
   REQUIRE(!fs::exists(chosen) && list->Active() == 1);  // wrong source cannot complete it
   list->Updated(17, item, ctl);
   REQUIRE(list->Active() == 0 && read(chosen) == bytes && !fs::exists(answer->path));
+  REQUIRE(affected().transfers.empty());
+  REQUIRE(!close.Answer(question->ticket, true, affected()));
+  REQUIRE(close.Review(affected()) == CloseGate::Action::Cancel);
+  REQUIRE(!close.pending());
   REQUIRE(Parse(events.back())->GetString("state") == "complete");
   REQUIRE(!control(id, "cancel") && ctl->cancel == 0);
   REQUIRE(Parse(*separate->Query(list_request))->GetList("d")->GetSize() == 0);
@@ -1590,14 +1641,23 @@ void Downloads() {
   const auto clear = BrowseCommand(S::Downloads, R"({"cmd":"downloadsClear","deleteFiles":false})");
   REQUIRE(list->Query(clear));
   REQUIRE(snapshot()->GetList("d")->GetSize() == 0 && read(chosen) == bytes && read(other) == "existing");
+  std::vector<int> first, second;
   for (int i = 1; i <= 4; ++i) {
-    next(i);
+    (i % 2 == 0 ? second : first).push_back(next(i));
     picker->OnFileDialogDismissed({std::string(base) + "/file-" + std::to_string(i) + ".txt"});
     REQUIRE(answer->count && list->Active() == static_cast<size_t>(i));
   }
   REQUIRE(!list->Offer(5, item->url, "GET"));
   REQUIRE(list->Query(clear) && list->Active() == 4);
-  for (int i = 1; i <= 4; ++i) list->Detach(i);
+  REQUIRE(list->ActiveFor({1, 3}) == first);
+  REQUIRE(list->ActiveFor({4, 2}) == second);
+  REQUIRE(list->ActiveFor({17}).empty());
+  list->Detach(1);
+  list->Detach(3);
+  REQUIRE(list->ActiveFor({1, 3}).empty() && list->ActiveFor({4, 2}) == second);
+  list->Detach(2);
+  list->Detach(4);
+  REQUIRE(list->ActiveFor({4, 2}).empty());
   REQUIRE(list->Active() == 0);
   for (int i = 0; i < 26; ++i) {
     next();
@@ -1636,6 +1696,7 @@ int main(int argc, char** argv) {
   Settings();
   InterfaceScale();
   NetworkErrors();
+  Confirmation();
   Appearance();
   Isolation();
   Session("en-US");

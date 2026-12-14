@@ -5,12 +5,14 @@ originates in normal UI actions; the native product has no automation switch.
 """
 import argparse
 from collections import Counter
+from contextlib import nullcontext
 from hashlib import sha256
 from http.client import HTTPConnection, RemoteDisconnected
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import socket
@@ -216,6 +218,14 @@ def scale_matches(base, colors, width, percent, page_smaller=False):
     return abs(area(base) - area(colors) - width * (strip - 90)) <= width * 2
 
 
+def supports_wm_close(protocols):
+    # Openbox may forcibly end a client that does not advertise a graceful
+    # close protocol. Require the atom itself on one unambiguous property.
+    match = re.fullmatch(r"WM_PROTOCOLS\(ATOM\)(?:\s*=\s*|:\s*protocols\s+)"
+                         r"([A-Za-z0-9_]+(?:,\s*[A-Za-z0-9_]+)*)", protocols.strip())
+    return bool(match and "WM_DELETE_WINDOW" in [v.strip() for v in match[1].split(",")])
+
+
 def xwd_test():
     for msb in (0, 1):
         # XWD metadata is always network-order, pixels use server byte order.
@@ -249,6 +259,17 @@ def xwd_test():
 
 def fixture_test(server):
     xwd_test()
+    for protocols, expected in (
+            ("WM_PROTOCOLS(ATOM): protocols  WM_DELETE_WINDOW, WM_TAKE_FOCUS", True),
+            ("WM_PROTOCOLS(ATOM) = WM_TAKE_FOCUS, WM_DELETE_WINDOW", True),
+            ("WM_PROTOCOLS(ATOM): protocols  WM_TAKE_FOCUS", False),
+            ("WM_PROTOCOLS(ATOM): protocols  _WM_DELETE_WINDOW", False),
+            ("WM_PROTOCOLS(ATOM) = WM_DELETE_WINDOW_EXTRA", False),
+            ("WM_PROTOCOLS: not found.", False), ("WM_DELETE_WINDOW", False), ("", False),
+            ("WM_PROTOCOLS(STRING) = WM_DELETE_WINDOW", False),
+            ("WM_PROTOCOLS(ATOM) = WM_DELETE_WINDOW\nWM_PROTOCOLS(ATOM) = OTHER", False)):
+        if supports_wm_close(protocols) != expected:
+            raise RuntimeError("Ambiguous window close protocol handling")
 
     def sample(height, pixels=7200):
         return Counter({0xd9edf4: 1080 * (740 - height) - pixels, 0xac3674: pixels, 0: 1080 * height})
@@ -314,7 +335,8 @@ def fixture_test(server):
 
 def run(pilot, locale, server, home, local_profile=False, private_window=False,
         web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
-        live_data=False, ui_scale=False, page_error=False):
+        live_data=False, ui_scale=False, page_error=False,
+        confirm_close=False, confirm_wm_close=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -422,6 +444,12 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         focus(original)
         expect("two", lambda: key("ctrl+r"), "ordinary window after F10 menu")
 
+    def close_extra_tab():
+        # Scenarios that opened a single auxiliary tab should leave only
+        # the initial one before requesting ordinary, unprompted shutdown.
+        key("ctrl+w")
+        time.sleep(.35)
+
     def open_settings():
         key("F10")
         time.sleep(.8)
@@ -455,6 +483,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("Tab")
         key("space")  # Show again (a stale switch would hide it)
         time.sleep(.45)
+        close_extra_tab()
         key("ctrl+shift+w")
         wait(lambda: window() == original, "second ordinary window closed")
         focus(original)
@@ -474,6 +503,64 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
                               capture_output=True, check=True, timeout=4).stdout
         return xwd_colors(data, content)
+
+    def check_confirm_close():
+        original = wid
+        key("ctrl+n")
+        child = wait(lambda: window(exclude=original), "window for close prompt", 15)
+        front(child)
+        key("ctrl+t")
+        time.sleep(.45)
+        expect("three", lambda: navigate("three"), "second tab in target window")
+        send("mousemove", "--window", wid, "6", "6")
+
+        def request():
+            if not confirm_wm_close:
+                key("ctrl+shift+w")
+                return
+            # Only an explicit, protocol-aware request in the manual CI
+            # fixture. Never use a destructive xdotool window command.
+            def owned_active():
+                return (proc.poll() is None and wid == child and
+                        tool("getwindowpid", wid) == str(proc.pid) and
+                        tool("getwindowfocus", "-f") == wid and tool("getactivewindow") == wid)
+            if not owned_active():
+                raise RuntimeError("Not the active test window")
+            protocols = subprocess.check_output(["xprop", "-id", wid, "WM_PROTOCOLS"],
+                                                env=dict(os.environ, LC_ALL="C"),
+                                                text=True, timeout=3)
+            if not supports_wm_close(protocols) or not owned_active():
+                raise RuntimeError("Refusing close without WM_DELETE_WINDOW and verified ownership")
+            key("alt+F4")
+
+        def prompt():
+            # The fixed danger fill is not used on the loopback fixture.
+            return window_colors()[0x963b33] > 640
+
+        def show():
+            request()
+            wait(prompt, "confirmation controls", 12)
+            time.sleep(.3)  # allow deferred focus assignment after the receipt
+            if not prompt():
+                raise RuntimeError("Confirmation vanished before a decision")
+
+        if prompt():
+            raise RuntimeError("Confirmation already present before close")
+        show()
+        key("Return")  # default is Cancel
+        wait(lambda: not prompt(), "default cancel")
+        expect("three", lambda: key("ctrl+r"), "active tab after default cancel")
+        show()
+        show()  # requesting close again must not count as accepting
+        key("Escape")
+        wait(lambda: not prompt(), "cancel repeated request")
+        expect("three", lambda: key("ctrl+r"), "active tab after Escape")
+        show()
+        key("Tab")
+        key("Return")
+        wait(lambda: window() == original, "only the confirmed window closed")
+        front(original)
+        expect("two", lambda: key("ctrl+r"), "original window after confirmation")
 
     def check_page_error():
         # Read only the test window's content. The shared mint primary
@@ -561,6 +648,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             front(original)
             check(percent)
         front(other)
+        close_extra_tab()
         key("ctrl+shift+w")
         wait(lambda: window() == original, "second scaling window closed")
         front(original)
@@ -664,10 +752,12 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         if design_profile:
             key("Right")  # a different private selection must not be saved
             palette(True, False)
+        close_extra_tab()
         key("ctrl+shift+w")
         wait(lambda: not window(True), "private design window closed")
         front(other)
         palette(True, True)
+        close_extra_tab()
         key("ctrl+shift+w")
         wait(lambda: window() == original, "second design window closed")
         front(original)
@@ -690,6 +780,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         focus(original)
         expect("two", lambda: key("ctrl+r"), "ordinary storage after private navigation")
         focus(first)
+        close_extra_tab()
         key("ctrl+shift+w")
         wait(lambda: not window(True), "private window closed before ordinary")
         focus(original)
@@ -728,6 +819,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")
+        if confirm_close or confirm_wm_close:
+            check_confirm_close()
         if page_error:
             check_page_error()
         if ui_scale:
@@ -778,6 +871,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             focus(wid)
             if design_profile:
                 check_design("saved")
+                close_extra_tab()
             key("ctrl+shift+b")
             key("ctrl+shift+w")
             if proc.wait(timeout=10) != 0:
@@ -797,6 +891,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 wid = wait(window, "unsupported appearance with a valid main profile", 15)
                 focus(wid)
                 check_design("unsupported")
+                close_extra_tab()
                 key("ctrl+shift+w")
                 if (proc.wait(timeout=10) != 0 or appearance.read_bytes() != unsupported or
                         json.loads(state.read_text(encoding="utf-8")) != saved or server.seen != seen):
@@ -812,6 +907,10 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
         elif state.exists() or appearance.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
+        if confirm_close:
+            print(f"ROOTED_CONFIRM_CLOSE_PASS {locale} cancel/repeat/window/accept")
+        if confirm_wm_close:
+            print(f"ROOTED_CONFIRM_WM_CLOSE_PASS {locale} cancel/repeat/window/accept")
         if page_error:
             print(f"ROOTED_PAGE_ERROR_PASS {locale} fail/switch/retry/recover")
         if ui_scale:
@@ -853,6 +952,10 @@ def main():
                         help="test two ordinary windows in a dedicated --local-profile run")
     mode.add_argument("--design", action="store_true",
                       help="check two ordinary windows and a private palette on isolated Xvfb")
+    mode.add_argument("--confirm-close", action="store_true",
+                      help="check Ctrl+Shift+W in dedicated Xvfb windows")
+    mode.add_argument("--confirm-wm-close", action="store_true",
+                      help="check Alt+F4 in a separate manual CI Xvfb/Openbox session")
     mode.add_argument("--page-error", action="store_true",
                       help="exercise a dropped local GET and one user retry under Xvfb")
     mode.add_argument("--ui-scale", action="store_true",
@@ -865,6 +968,12 @@ def main():
     if args.design_profile and (not args.local_profile or args.private_window or args.web_menu or
                                 args.main_menu or args.settings):
         parser.error("--design-profile requires a dedicated --local-profile run")
+    confirm = args.confirm_close or args.confirm_wm_close
+    if confirm and (args.private_window or args.web_menu or args.main_menu or args.settings):
+        parser.error("close checks require a dedicated run")
+    if args.confirm_wm_close and os.environ.get("ROOTED_CI_WM") != "xvfb-openbox":
+        print("Window-manager check requires the dedicated manual CI fixture", file=sys.stderr)
+        return 3
     if args.page_error and (args.private_window or args.web_menu or args.main_menu or args.settings):
         parser.error("--page-error requires a dedicated run")
     if args.ui_scale and (args.private_window or args.web_menu or args.main_menu or args.settings):
@@ -886,7 +995,10 @@ def main():
         except OSError as error:
             print("No desktop IPC:", error, file=sys.stderr)
             return 3
-        if ((args.design or args.design_profile or args.live_data or args.ui_scale or args.page_error)
+        if args.confirm_wm_close and not shutil.which("xprop"):
+            print("Window-manager check requires xprop", file=sys.stderr)
+            return 3
+        if ((args.design or args.design_profile or args.live_data or args.ui_scale or args.page_error or confirm)
                 and not shutil.which("xwd")):
             print("Window palette test requires xwd", file=sys.stderr)
             return 3
@@ -914,9 +1026,20 @@ def main():
                     pass
             else:
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
-                    run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
-                        args.private_window, args.web_menu, args.main_menu, args.settings,
-                        args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error)
+                    manager = nullcontext()
+                    if args.confirm_wm_close:
+                        # Load only the matching test helper, never a module
+                        # from the caller's current directory or PYTHONPATH.
+                        from importlib.util import module_from_spec, spec_from_file_location
+                        spec = spec_from_file_location("confirm_wm", Path(__file__).resolve().with_name("confirm_wm.py"))
+                        helper = module_from_spec(spec)
+                        spec.loader.exec_module(helper)
+                        manager = helper.window_manager(home)
+                    with manager:
+                        run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
+                            args.private_window, args.web_menu, args.main_menu, args.settings,
+                            args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
+                            args.confirm_close, args.confirm_wm_close)
         finally:
             server.shutdown()
             thread.join()

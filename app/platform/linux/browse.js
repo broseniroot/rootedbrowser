@@ -30,6 +30,72 @@
   const byId = id => document.getElementById(id);
   const input = byId("omnibox");
   const warn = () => tr("Use a web address or a search phrase", "Введите адрес сайта или поисковый запрос");
+  if (document.body.dataset.rootedConfirm === "1") {
+    const card = document.querySelector(".popup-body");
+    const title = document.querySelector(".popup-copy h1");
+    const copy = document.querySelector(".popup-copy p");
+    const no = byId("no"), yes = byId("yes");
+    let ticket = 0;
+    card.setAttribute("role", "alertdialog");
+    card.setAttribute("aria-modal", "true");
+    card.setAttribute("aria-labelledby", title.id = "closeTitle");
+    card.setAttribute("aria-describedby", copy.id = "closeDescription");
+    function heading() {
+      // This question only affects the current window, not its siblings.
+      title.textContent = tr("Close this window?", "Закрыть это окно?");
+    }
+    heading();
+    addEventListener("rooted-locale", heading);
+    function enable() {
+      yes.disabled = no.disabled = false;
+      no.focus();
+    }
+    addEventListener("focus", () => {
+      if (!no.disabled && document.activeElement === document.body) no.focus();
+    });
+    addEventListener("rooted-native", async ({detail}) => {
+      if (detail?.type !== "confirmClose" ||
+          !Number.isInteger(detail.ticket) || detail.ticket <= ticket ||
+          !Number.isInteger(detail.count) || detail.count < 1 ||
+          detail.count > Number(document.documentElement.dataset.rootedTabLimit) ||
+          !Number.isInteger(detail.downloads) || detail.downloads < 0 ||
+          (detail.count < 2 && !detail.downloads)) return;
+      const serial = ticket = detail.ticket;
+      yes.disabled = no.disabled = true;
+      byId("count").textContent = String(detail.count);
+      byId("downloads").textContent = String(detail.downloads);
+      byId("downloadsNote").hidden = !detail.downloads;
+      card.scrollTop = 0;
+      try {
+        await R.query({cmd: "confirmPresented", ticket: serial});
+        if (ticket === serial) enable();
+      } catch {}  // the request was withdrawn or superseded
+    });
+    async function choose(event, accept) {
+      if (!event.isTrusted || !ticket || no.disabled || yes.disabled) return;
+      const serial = ticket;
+      yes.disabled = no.disabled = true;
+      try {
+        await R.query({cmd: accept ? "closeYes" : "closeNo", ticket: serial});
+      } catch {
+        if (ticket === serial) enable();
+      }
+    }
+    no.addEventListener("click", e => choose(e, false));
+    yes.addEventListener("click", e => choose(e, true));
+    addEventListener("keydown", e => {
+      if (!e.isTrusted) return;
+      if (e.key === "Tab") {
+        e.preventDefault();
+        if (!no.disabled) (document.activeElement === no ? yes : no).focus();
+      } else if (["Enter", " ", "Escape"].includes(e.key)) {
+        e.preventDefault();
+        if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey)
+          choose(e, e.key !== "Escape" && document.activeElement === yes);
+      }
+    });
+    return;
+  }
   if (document.body.dataset.rootedError === "1") {
     // This role only receives a fixed category, numeric error and revocable
     // ticket. Never use the page title, request URL, headers or network text.
@@ -440,6 +506,12 @@
         status.textContent = tr("Choose a new file in Home", "Укажите новое имя в домашней папке");
         status.title = status.textContent;
       }
+      return;
+    }
+    if (detail?.type === "closeUnavailable") {
+      status.textContent = tr("Close extra tabs and stop any transfers first.",
+                              "Сначала закройте лишние вкладки и остановите загрузки.");
+      status.title = status.textContent;
       return;
     }
     if (detail?.type === "windowFailed") {

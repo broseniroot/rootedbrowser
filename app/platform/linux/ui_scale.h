@@ -41,6 +41,15 @@ class UiScale final {
     return Card(width, height, Dip(34 + 4), 322, 422);
   }
 
+  CefRect Confirm(int width, int height, bool downloads) const {
+    // Same centered card as Windows ShowCloseConfirm. Clamp to the actual
+    // client area; do not scale its DIP dimensions a second time.
+    if (width <= 0 || height <= 0) return {};
+    const int w = std::min(width, Dip(460));
+    const int h = std::min(height, Dip(downloads ? 268 : 240));
+    return CefRect((width - w) / 2, (height - h) / 2, w, h);
+  }
+
   CefRect Downloads(int width, int height, bool show_bar) const {
     return Card(width, height, StripHeight(show_bar) + Dip(4), 406, 450);
   }

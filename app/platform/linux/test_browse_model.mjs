@@ -40,7 +40,7 @@ for (const id of ["ddg","google","bing","brave"]) {
   assert.equal(query("два слова", id)[0].url, engine.engines[id][1] + encodeURIComponent("два слова"));
 }
 for (const text of ["file:///local", "rooted://app/index.html", "data:text/plain,local",
-                    "chrome://settings", "rooted://app/error.html", "rooted://settings#s-main", "rooted://design?file", "https://user:pass@example.test", "? private"]) {
+                    "chrome://settings", "rooted://app/error.html", "rooted://app/confirm.html", "rooted://settings#s-main", "rooted://design?file", "https://user:pass@example.test", "? private"]) {
   assert.equal(query(text).length, 0);
 }
 assert.equal(query("two words", "").length, 0);
@@ -365,6 +365,111 @@ for (const reason of ["escape","blur","pointercancel","lostpointercapture","outs
   assert.deepEqual(g.state.tabs.map(t => t.id), [1,2,3]);
 }
 console.log("PASS shared strip click/target, both directions, skipped slots and six drag cancellation paths");
+
+// The close prompt starts inert. A delayed acknowledgment for the previous
+// snapshot must never activate a question with different consequences.
+for (const locale of ["en-US", "ru-RU"]) {
+  const listeners = {}, pending = [], calls = [];
+  const nodes = Object.fromEntries(["no", "yes", "downloadsNote", "downloads", "count",
+    ".popup-body", ".popup-copy h1", ".popup-copy p"].map(id => [id, {
+      disabled:true, setAttribute(name,value) { this[name] = value; },
+      focus() { if (!this.disabled) document.activeElement = this; },
+      addEventListener(type,handler) { this[type] = handler; }
+    }]));
+  const document = {
+    documentElement:{dataset:{rootedBrowse:"1",rootedTabLimit:"12"},lang:locale},
+    body:{dataset:{rootedConfirm:"1"}},
+    getElementById:key=>nodes[key],querySelector:key=>nodes[key]
+  };
+  document.activeElement = document.body;
+  const R = {query:message => {
+    calls.push(JSON.parse(JSON.stringify(message)));
+    return new Promise((resolve,reject) => pending.push({resolve,reject}));
+  }};
+  vm.runInContext(files["browse.js"], vm.createContext({document,window:{RootedUI:R},
+    addEventListener:(type,f)=>listeners[type]=f}));
+  const {no,yes} = nodes;
+  const key = (key,repeat=false,isTrusted=true) =>
+    listeners.keydown({key,repeat,isTrusted,preventDefault(){}});
+  const show = (ticket,count=2,downloads=0) => listeners["rooted-native"]({
+    detail:{type:"confirmClose",ticket,count,downloads,url:"https://ignored.test/",path:"secret-name"}});
+  const visible = async (...args) => {
+    const shown = show(...args);
+    pending.at(-1).resolve("{}");
+    await shown;
+    assert.equal(no.disabled || yes.disabled, false);
+    assert.equal(document.activeElement, no);
+  };
+  assert.equal(nodes[".popup-body"].role,"alertdialog");
+  assert.equal(nodes[".popup-copy h1"].textContent,locale === "en-US" ? "Close this window?" : "Закрыть это окно?");
+  await yes.click({isTrusted:true});
+  for (const data of [[0],[1,1],[1,0,1],[1,13],[1,2,-1],[1,2,"3"],[1,2.5],[true]])
+    await show(...data);
+  assert.equal(calls.length,0);
+  const obsolete = show(1,2);
+  const current = show(2,1,2);
+  pending[0].resolve("{}");
+  await obsolete;
+  assert.equal(yes.disabled && no.disabled,true);
+  key("Enter");
+  assert.equal(calls.length,2);
+  pending[1].resolve("{}");
+  await current;
+  assert.equal(document.activeElement,no);
+  assert.equal(nodes.downloadsNote.hidden,false);
+  assert.equal(nodes.downloads.textContent,"2");
+  assert.equal(nodes.count.textContent,"1");
+  await yes.click({isTrusted:false});
+  key("Enter",false,false);
+  key("Enter",true);
+  assert.equal(calls.length,2);
+  key("Enter");
+  await yes.click({isTrusted:true});
+  assert.deepEqual(calls.at(-1),{cmd:"closeNo",ticket:2});
+  assert.equal(calls.length,3);
+  await visible(3,3);
+  assert.equal(nodes.downloadsNote.hidden,true);
+  await show(2,2,2);
+  assert.equal(nodes.count.textContent,"3");
+  key("Tab"); assert.equal(document.activeElement,yes);
+  key("Escape");
+  assert.deepEqual(calls.at(-1),{cmd:"closeNo",ticket:3});
+  await visible(4);
+  key("Tab"); key("Tab");
+  assert.equal(document.activeElement,no);
+  key("Tab"); key("Enter",true);
+  for (const modifier of ["ctrlKey", "altKey", "metaKey"])
+    listeners.keydown({key:"Enter", isTrusted:true, [modifier]:true, preventDefault(){}});
+  assert.deepEqual(calls.at(-1),{cmd:"confirmPresented",ticket:4});
+  key("Enter");
+  assert.deepEqual(calls.at(-1),{cmd:"closeYes",ticket:4});
+  const next = show(5,4,1);
+  pending.at(-2).reject(new Error("stale"));
+  await Promise.resolve();
+  assert.equal(yes.disabled,true);
+  pending.at(-1).resolve("{}");
+  await next;
+  assert.equal(document.activeElement,no);
+  const once = yes.click({isTrusted:true});
+  await no.click({isTrusted:true});
+  assert.deepEqual(calls.at(-1),{cmd:"closeYes",ticket:5});
+  pending.at(-1).reject(new Error("inactive"));
+  await once;
+  assert.equal(document.activeElement,no);
+  await Promise.resolve();
+  document.documentElement.lang = locale === "en-US" ? "ru-RU" : "en-US";
+  listeners["rooted-locale"]();
+  assert.equal(nodes[".popup-copy h1"].textContent,locale === "ru-RU" ? "Close this window?" : "Закрыть это окно?");
+  const cancel = no.click({isTrusted:true});
+  pending.at(-1).resolve("{}");
+  await cancel;
+  assert.deepEqual(calls.at(-1),{cmd:"closeNo",ticket:5});
+  assert.equal(yes.disabled && no.disabled,true);
+  for (const node of Object.values(nodes))
+    assert.doesNotMatch(node.textContent || "",/secret-name|ignored|https:/);
+  for (const call of calls) assert.deepEqual(Object.keys(call).sort(),["cmd","ticket"]);
+}
+console.log("PASS close prompt: EN/RU, default cancel, focus loop, repeat, stale replies, no private data");
 
 // A reused card must never arm an older retry after the visible tab has
 // changed. Exercise the actual Linux controller with deferred native replies.
