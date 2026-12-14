@@ -186,6 +186,7 @@
     // ---- virtual SourceBuffer ----------------------------------------------
     const msAdd = MS.prototype.addSourceBuffer, msRemove = MS.prototype.removeSourceBuffer;
     const msEndOfStream = MS.prototype.endOfStream, msReadyState = describe(MS.prototype, 'readyState').get;
+    const msBuffers = describe(MS.prototype, 'sourceBuffers')?.get;
     const SBP = SB.prototype, sbAppend = SBP.appendBuffer, sbAbort = SBP.abort, sbRemove = SBP.remove;
     const sbGet = (name) => describe(SBP, name) && describe(SBP, name).get, sbSet = (name) => describe(SBP, name) && describe(SBP, name).set;
     const sbUpdating = sbGet('updating'), sbBuffered = sbGet('buffered');
@@ -335,6 +336,25 @@
       throw new TypeError("Failed to execute 'appendBuffer' on 'SourceBuffer': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.");
     }
 
+    function onSourceClose() {
+      // A player may keep and reattach its MediaSource. Do not let the
+      // per-source set pin old buffers, listeners and init segments. A queued
+      // sourceclose can arrive after the next attachment is already live.
+      const list = byMediaSource.get(this);
+      if (!list) return;
+      const attached = readyState(this) !== 'closed' && msBuffers
+        ? Array.from(apply(msBuffers, this, [])) : null;
+      for (const st of list) {
+        if (attached && reals(st).some(sb => attached.includes(sb))) continue;
+        st.epoch++;
+        dropSession(st);
+        st.init = null;
+        st.removed = true;
+        st.updating = false;
+        list.delete(st);
+      }
+    }
+
     function createVirtual(ms, p) {
       const st = { ms, video: null, audio: null, sid: null, init: null, updating: false, removed: false, epoch: 0,
         needReset: false, offset: 0, offsetDirty: false, reopened: false, handlers: Object.create(null), target: null };
@@ -356,7 +376,7 @@
       if (!list) {
         list = new Set();
         byMediaSource.set(ms, list);
-        apply(addListener, ms, ['sourceclose', () => { for (const s of list) { s.epoch++; dropSession(s); } }]);
+        apply(addListener, ms, ['sourceclose', onSourceClose]);
       }
       list.add(st);
       return target;
@@ -375,6 +395,7 @@
       st.epoch++;
       for (const real of reals(st)) { try { apply(original, this, [real]); } catch (_) { /* already gone */ } }
       dropSession(st);
+      st.init = null;
       st.removed = true;
       const list = byMediaSource.get(this);
       if (list) list.delete(st);

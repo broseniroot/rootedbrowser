@@ -39,6 +39,7 @@ class SourceBuffer extends EventTarget {
 class MediaSource extends EventTarget {
   constructor() { super(); this._state = 'open'; this.list = []; }
   get readyState() { return this._state; }
+  get sourceBuffers() { return this.list; }
   addSourceBuffer(type) { if (this._state !== 'open') throw new DOMException('closed', 'InvalidStateError'); const sb = new SourceBuffer(type); this.list.push(sb); return sb; }
   removeSourceBuffer(sb) { this.list = this.list.filter((x) => x !== sb); }
   endOfStream(error) { this._state = 'ended'; this.eos = error || 'ok'; }
@@ -270,6 +271,36 @@ for (const action of ['remove', 'sourceclose', 'abort and reappend']) {
     } finally { pendingOpens = null; }
   });
 }
+
+await test('sourceclose releases detached buffers but not a new attachment', async () => {
+  const source = new MediaSource();
+  const type = 'video/mp4; codecs="avc1.64001f"';
+  const old = source.addSourceBuffer(type);
+  old.appendBuffer(new Uint8Array(3));
+  await tick();
+  const oldId = nextId;
+  // Detach, then reattach before the queued sourceclose reaches the shim.
+  source.list = [];
+  const current = source.addSourceBuffer(type);
+  current.appendBuffer(new Uint8Array(4));
+  await tick();
+  const liveId = nextId, from = log.length;
+  source.dispatchEvent(new Event('sourceclose'));
+  assert.deepEqual(log.slice(from), ['close:' + oldId]);
+  assert.throws(() => old.appendBuffer(new Uint8Array(1)), { name: 'InvalidStateError' });
+  assert.throws(() => source.removeSourceBuffer(old), { name: 'NotFoundError' });
+  current.appendBuffer(new Uint8Array(6));
+  await tick();
+  assert.equal(log.at(-1), 'append:' + liveId + ':6');
+  source._state = 'closed';
+  source.list = [];
+  source.dispatchEvent(new Event('sourceclose'));
+  assert.equal(log.at(-1), 'close:' + liveId);
+  assert.throws(() => current.buffered, { name: 'InvalidStateError' });
+  source._state = 'open';
+  assert.throws(() => current.appendBuffer(new Uint8Array(1)), { name: 'InvalidStateError' });
+  assert.doesNotThrow(() => source.endOfStream());
+});
 
 await test('slow host lowers the smooth limit', async () => {
   const hd = {type: 'media-source', video: {contentType: 'video/mp4; codecs="avc1.640028"', width: 1920, height: 1080, framerate: 30}};

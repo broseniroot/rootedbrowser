@@ -221,6 +221,46 @@ await test('virtual SourceBuffer: events, buffered, playback and seek through re
   } finally { await f.close(); }
 });
 
+await test('reattaching a MediaSource cannot revive a detached virtual buffer', async () => {
+  const f = await open('https://www.twitch.tv/videos/3');
+  try {
+    const r = await f.page.evaluate(async () => {
+      const ms = new MediaSource(), video = document.getElementById('v');
+      const once = (target, event) => new Promise(ok => target.addEventListener(event, ok, {once: true}));
+      const attach = async () => {
+        const opened = once(ms, 'sourceopen');
+        video.src = URL.createObjectURL(ms);
+        await opened;
+        URL.revokeObjectURL(video.src);
+        return ms.addSourceBuffer('video/mp4; codecs="avc1.64001e, mp4a.40.2"');
+      };
+      const bytes = (await (await fetch('/clip.mp4')).arrayBuffer()).slice(0, 9000);
+      const append = async sb => {
+        const done = once(sb, 'updateend');
+        sb.appendBuffer(bytes);
+        await done;
+      };
+      const old = await attach();
+      await append(old);
+      const closed = once(ms, 'sourceclose');
+      video.removeAttribute('src');
+      video.load();
+      await closed;
+      const live = await attach();
+      await append(live);
+      // Simulate delayed delivery while the new real buffers are attached.
+      ms.dispatchEvent(new Event('sourceclose'));
+      let error = '';
+      try { old.appendBuffer(bytes); } catch (e) { error = e.name; }
+      return {error, events: [...window.__nativeLog], reals: ms.sourceBuffers.length};
+    });
+    assert.equal(r.error, 'InvalidStateError');
+    assert.equal(r.reals, 2);
+    assert.deepEqual(r.events, ['open', 'append', 'close', 'open', 'append']);
+    assert.deepEqual(f.errors, []);
+  } finally { await f.close(); }
+});
+
 await test('timestampOffset drains then resets; abort resets; errors reach the player', async () => {
   const f = await open('https://www.twitch.tv/videos/2');
   try {
