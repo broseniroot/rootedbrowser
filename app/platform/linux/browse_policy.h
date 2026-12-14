@@ -18,7 +18,7 @@ namespace rooted::linux_pilot {
 // No page value is inferred from the command payload.
 enum class Surface {
   Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu, Settings, Design,
-  PageError, CloseConfirm, Welcome, Session
+  PageError, CloseConfirm, Welcome, Session, Import
 };
 enum class LibraryChange { History, Bookmarks };
 // Re-read through the ordinary page-specific query gate. No records or URLs
@@ -45,8 +45,9 @@ std::optional<std::string> HttpURL(const std::string& input);
 std::optional<std::string> BrowseTarget(std::string input, const std::string& engine,
                                         const std::string& search_engine = {});
 bool CanQuery(Surface surface, bool owned, bool current_main, bool persistent,
-              const std::string& url, size_t size, bool private_window = false);
-Dict BrowseCommand(Surface surface, const CefString& request);
+              const std::string& url, size_t size, bool private_window = false,
+              bool local_profile = false);
+Dict BrowseCommand(Surface surface, const CefString& request, bool local_profile = false);
 // Only fixed destinations. No general navigation, tab model, user data
 // or download management commands are accepted from the application menu.
 std::optional<BrowseKey> MenuShortcut(Dict object);
@@ -77,6 +78,21 @@ struct WebTab {
                  const std::string& original, int status, bool has_post_data) const;
   bool ForgetReturn(const std::string& removed = {});
   std::optional<std::string> TakeReturn();
+};
+
+struct BookmarkInput;
+
+// Never supplied by a renderer. Tab IDs are unique for all windows in the
+// workspace. Recheck the main frame as well as the active tab after a chooser.
+struct ImportSource {
+  TabId tab = 0;
+  std::string frame;
+  bool valid() const { return tab > 0 && !frame.empty(); }
+  bool Is(const ImportSource& other) const { return tab == other.tab && frame == other.frame; }
+};
+struct ImportTicket {
+  ImportSource source;
+  int number = 0;
 };
 
 struct Site {
@@ -126,6 +142,17 @@ class BrowseSession {
   bool cancelled_welcome() const { return welcome_ == Welcome::Cancelled; }
   void CancelWelcome();
   std::optional<std::string> WelcomeQuery(const CefString& raw, bool active);
+  // At most one manually initiated import in the ordinary local profile.
+  // No file path, HTML, renderer-provided URL or title enters this protocol.
+  std::optional<ImportTicket> BeginImport(const ImportSource& source);
+  bool PickerAllowed(const ImportSource& source) const;
+  bool ImportPending(const ImportTicket& ticket) const;
+  bool BeginRead(const ImportTicket& ticket);
+  bool PreviewImport(const ImportTicket& ticket, const BookmarkInput* input);
+  std::optional<std::string> ImportStatus(const ImportSource& source);
+  std::optional<size_t> ConfirmImport(const ImportTicket& ticket);
+  bool CancelImport(const ImportTicket& ticket);
+  void LeaveImport(TabId tab);
   // Opt-in --remember-tabs. No profile reads or disk access in a view.
   bool LoadSession(const std::string& json);
   RestorePlan& restore() { return restore_; }
@@ -176,6 +203,14 @@ class BrowseSession {
                                    const std::string& omit_from_start = {});
 
  private:
+  enum class ImportPhase { Idle, Choosing, Reading, Preview, Presented, Failed };
+  struct ImportState {
+    ImportTicket ticket;
+    ImportPhase phase = ImportPhase::Idle;
+    std::vector<Site> rows;
+    size_t skipped = 0, duplicates = 0, excess = 0;
+  } import_;
+  int import_serial_ = 0;
   RestorePlan restore_;
   // Up to kTabLimit URLs. Revoked on history removal/eviction; revisiting
   // the same URL later cannot recreate a grant for a forgotten card.

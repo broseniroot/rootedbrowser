@@ -556,6 +556,108 @@ for (const lang of ["en-US", "ru-RU"]) for (const card of [false,true]) {
 }
 console.log("PASS saved tabs: EN/RU consent, host-only previews, stale, repeated and hidden activation");
 
+// A file never enters the renderer. The trusted controller gets inert rows
+// from native code, and can echo only the pending one-use ticket.
+for (const lang of ["en-US", "ru-RU"]) {
+  const events = {}, fields = {}, requests = [], replies = [];
+  const node = () => ({
+    children:[], hidden:false, disabled:true, textContent:"",
+    focus(){document.activeElement=this;}, append(...children){this.children.push(...children);},
+    replaceChildren(){this.children=[];},
+    set innerHTML(_){assert.fail("Import preview must be text-only");}
+  });
+  for (const id of ["importHtml","importStart","importCancel","pageSubtitle","importNotice",
+                    "importSummary","importBrowsers","importResult"]) fields[id] = node();
+  const document = {
+    documentElement:{lang,dataset:{rootedBrowse:"1"}}, hidden:false,
+    getElementById:id=>fields[id], body:{dataset:{rootedImport:"1"}},
+    createElement(tag){assert.ok(["ol","li","bdi","code"].includes(tag));return node();},
+    addEventListener(k,v){events[k]=v;}
+  };
+  const notify = (type="bookmarkImportChanged") => events["rooted-native"]({detail:{type}});
+  const R = {json(query) {
+    requests.push({...query});
+    const response = deferred();
+    replies.push(response);
+    return response.promise;
+  }};
+  const reply = async data => {replies.shift().resolve(data); await tick();};
+  vm.runInNewContext(files["browse.js"],{URL, document, window:{RootedUI:R},
+    addEventListener(k,v){events[k]=v;}});
+  const {importHtml:pick,importStart:start,importCancel:cancel,importBrowsers:list,
+         importResult:result,importNotice:notice,importSummary:summary} = fields;
+  const trusted = {isTrusted:true};
+  const rows = [{title:"<img src='https://unused.test/'>",url:"https://one.test/?q=a&b=c"},
+                {title:"",url:"http://two.test/"}];
+  const preview = {phase:"preview",ticket:9,rows,duplicates:3,skipped:4,excess:5};
+  assert.deepEqual(requests,[{cmd:"importStatus"}]);
+  assert.ok(start.disabled && pick.disabled && cancel.disabled);
+  await reply({phase:"idle"});
+  assert.ok(!pick.disabled && start.hidden && cancel.hidden);
+  pick.onclick({isTrusted:false}); start.onclick(trusted);
+  document.hidden=true; pick.onclick(trusted); document.hidden=false;
+  assert.equal(requests.length,1);
+  pick.onclick(trusted); pick.onclick(trusted);
+  assert.deepEqual(requests.slice(1),[{cmd:"importBookmarksHtml"}]);
+  await reply({});
+  assert.deepEqual(requests.at(-1),{cmd:"importStatus"});
+  await reply({phase:"choosing",ticket:9});
+  assert.ok(pick.disabled && start.disabled && cancel.disabled);
+  notify(); await reply({phase:"reading",ticket:9});
+  assert.ok(pick.disabled && start.disabled && !cancel.disabled);
+  notify(); await reply(preview);
+  assert.ok(pick.disabled && !start.disabled && !start.hidden && !cancel.disabled && !cancel.hidden);
+  assert.equal(document.activeElement,cancel);
+  assert.deepEqual(summary.textContent.match(/\d+/g),["2","3","4","200","5"]);
+  assert.equal(list.children.length,1);
+  for (const [i,row] of rows.entries()) {
+    const [name,site] = list.children[0].children[i].children;
+    assert.equal(name.textContent,row.title || row.url);
+    assert.equal(site.textContent,row.url);
+    assert.equal(site.dir,"ltr");
+  }
+  const count = requests.length;
+  start.onclick({isTrusted:false});cancel.onclick({isTrusted:false});
+  let prevented = 0;
+  for (const key of ["Enter"," ","Escape"])
+    events.keydown({...trusted,key,repeat:true,preventDefault(){++prevented;}});
+  assert.equal(prevented,3);
+  assert.equal(requests.length,count);
+  notify(); // outstanding status before cancellation must not resurrect a preview
+  events.keydown({...trusted,key:"Escape",preventDefault(){}});
+  assert.deepEqual(requests.at(-1),{cmd:"importCancel",ticket:9});
+  await reply(preview); await reply({});
+  assert.ok(!pick.disabled && start.disabled && !list.children.length);
+  for (const data of [{phase:"busy"},{phase:"failed"},{...preview,rows:[]},
+                      {...preview,ticket:0},{...preview,skipped:1000},{...preview,duplicates:-1},
+                      {...preview,rows:Array(201).fill(rows[0])},
+                      ...["file:///hidden","javascript:alert(1)","https://a:b@one.test/","data:text/plain,x"]
+                        .map(url=>({...preview,rows:[{url,title:"unexpected"}]}))]) {
+    notify(); await reply(data);
+    assert.ok(!notice.hidden && start.disabled && !list.children.length);
+  }
+  notify(); await reply(preview);
+  notify(); notify("bookmarkImportInvalid");
+  await reply(preview);
+  assert.ok(start.hidden && !notice.hidden && !list.children.length);
+  notify(); document.hidden=true; events.visibilitychange(); await reply(preview);
+  assert.ok(start.disabled && pick.disabled && !list.children.length);
+  document.hidden=false; events.visibilitychange(); await reply({phase:"idle"});
+  pick.onclick(trusted); await reply({}); await reply({...preview,ticket:10});
+  start.onclick(trusted); start.onclick(trusted); cancel.onclick(trusted);
+  assert.deepEqual(requests.filter(x=>x.cmd==="importConfirm"),[{cmd:"importConfirm",ticket:10}]);
+  await reply({added:2});
+  assert.ok(!result.hidden && !pick.disabled && start.hidden && !list.children.length);
+  assert.ok(result.textContent.startsWith(lang==="ru-RU"?"Добавлено закладок: 2":"Bookmarks added: 2"));
+  assert.equal(replies.length,0);
+  for (const query of requests) {
+    const hasTicket = ["importConfirm","importCancel"].includes(query.cmd);
+    assert.ok(hasTicket || ["importStatus","importBookmarksHtml"].includes(query.cmd));
+    assert.deepEqual(Object.keys(query),hasTicket?["cmd","ticket"]:["cmd"]);
+  }
+}
+console.log("PASS HTML bookmark chooser: profile gate, inert rows, Escape, stale/late replies, one approval");
+
 // A first run is one local view, not a normal tab or a settings page.
 // Exercise form events against delayed replies without a native window.
 for (const lang of ["en-US", "ru-RU"]) for (const persistent of [false, true]) {
@@ -998,6 +1100,21 @@ async function settingsView(session) {
   const ordinary = makeSession(false), isolated = makeSession(true);
   const a = await settingsView(ordinary), b = await settingsView(ordinary);
   const p = await settingsView(isolated);
+  function blockedImport(view, isTrusted) {
+    let prevented = false, stopped = false;
+    view.bookmarkImport.dispatchEvent({type:"click",isTrusted,
+      preventDefault(){prevented=true;},stopImmediatePropagation(){stopped=true;}});
+    assert.equal(prevented, stopped);
+    return prevented;
+  }
+  assert.ok(!a.bookmarkImport.hidden && !b.bookmarkImport.hidden && p.bookmarkImport.hidden);
+  assert.ok(!blockedImport(a,true) && blockedImport(b,false) && blockedImport(p,true));
+  ordinary.broadcast({localProfile:false});
+  assert.ok(a.bookmarkImport.hidden && blockedImport(a,true));
+  ordinary.broadcast({localProfile:true});
+  isolated.broadcast({localProfile:true});
+  assert.ok(!b.bookmarkImport.hidden && p.bookmarkImport.hidden && blockedImport(p,true));
+  isolated.broadcast({localProfile:false});
   await a.change("uiLocale", "ru-RU");
   assert.equal(a.document.activeElement, a.uiLocale);
   await a.change("search", "brave");

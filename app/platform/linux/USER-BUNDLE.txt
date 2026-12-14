@@ -46,6 +46,14 @@ this file alone. Not now or Esc also keeps the old list. Restore opens local
 pages and placeholders. A site loads only when you select its tab or choose
 Open site. No private tabs, POST replay, form state or crash recovery.
 
+Bookmarks: in an ordinary --local-profile window open Settings > Import data.
+Select one local Netscape UTF-8 export (.html/.htm, up to 4 MiB and 1,000
+links). Use a regular file you own in a visible folder under HOME. Review
+the proposed HTTP(S) links, then confirm separately or cancel. The profile
+holds up to 200 bookmarks in total. Existing entries are not replaced.
+No sites are loaded by the import. The full saved URL is plain text and
+may contain private information. No password, cookie or profile discovery.
+
 Downloads require an explicit Save As choice of a new name in an existing
 user-owned folder inside HOME. No symlink paths, system destinations, desktop
 launchers, overwriting or automatic file opening. A failed or cancelled
@@ -101,7 +109,7 @@ RU
 Снова выбрать язык и тему профиля: ./Rooted --local-profile --welcome
 Сохранять вкладки: ./Rooted --local-profile --remember-tabs
 С --locale автоматического показа нет. Отмена закрывает окно без записи
-файлов профиля. Импорта и смены браузера по умолчанию нет.
+файлов профиля. В этом мастере нет импорта и смены браузера по умолчанию.
 Остальные режимы: ./usr/bin/rooted-linux-pilot --help
 
 Для восстановления укажите --local-profile --remember-tabs при обоих
@@ -112,6 +120,15 @@ RU
 локальные страницы и карточки сайтов. Чтобы загрузить сайт, выберите
 его вкладку или нажмите «Открыть сайт». Не восстанавливаются приватные
 вкладки, POST, данные форм и состояние после сбоя.
+
+Закладки: в обычном окне с --local-profile откройте «Настройки» →
+«Импорт данных». В нескрытой папке внутри HOME выберите один собственный
+обычный файл закладок Netscape (.html или .htm, UTF-8, до 4 МиБ и 1000
+ссылок). Проверьте предлагаемые адреса HTTP(S) и отдельно подтвердите
+перенос либо отмените его. В профиле помещается до 200 закладок, старые
+не заменяются. Сайты при импорте не открываются. Полные адреса хранятся
+открытым текстом и могут содержать личные данные. Поиска профилей,
+переноса паролей и cookies нет.
 
 Загрузка возможна только с явным выбором нового имени в существующей
 собственной папке внутри HOME. Ссылки, служебные пути, файлы запуска

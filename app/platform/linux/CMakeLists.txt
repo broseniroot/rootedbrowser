@@ -40,7 +40,7 @@ ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
 
 add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc window_layout.cc
   browse_window.cc browse_policy.cc browse_find.cc profile_store.cc browse_context_menu.cc
-  browse_downloads.cc download_path.cc
+  browse_downloads.cc download_path.cc bookmark_html.cc
   tab_page.cc tab_window.cc tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(rooted-linux-pilot)
 set_target_properties(rooted-linux-pilot PROPERTIES
@@ -78,8 +78,11 @@ set(first_input "${ui_build}/ui/welcome.html")
 set(first_output "${CMAKE_CURRENT_BINARY_DIR}/ui/first-run.html")
 set(first_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_first_run.py")
 set(session_input "${ui_build}/ui/session.html")
+set(import_input "${ui_build}/ui/import.html")
 set(session_output "${CMAKE_CURRENT_BINARY_DIR}/ui/session.html")
+set(import_output "${CMAKE_CURRENT_BINARY_DIR}/ui/import.html")
 set(session_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_session.py")
+set(import_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_import.py")
 add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" --check-api
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
@@ -91,16 +94,18 @@ add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -I -B "${confirm_tool}" "${confirm_input}" "${confirm_output}"
   COMMAND "${Python3_EXECUTABLE}" -I -B "${first_tool}" "${first_input}" "${first_output}"
   COMMAND "${Python3_EXECUTABLE}" -I -B "${session_tool}" "${session_input}" "${session_output}"
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${import_tool}" "${import_input}" "${import_output}"
   BYPRODUCTS ${shared_ui} ${staged_ui} "${settings_input}" "${settings_output}"
     "${design_input}" "${design_output}" "${error_input}" "${error_output}"
     "${confirm_input}" "${confirm_output}" "${first_output}" "${session_input}" "${session_output}"
+    "${import_input}" "${import_output}"
   VERBATIM)
 add_dependencies(rooted-linux-pilot rooted_linux_assets)
 
 set(pilot_dir lib/rooted-linux-pilot)
 install(TARGETS rooted-linux-pilot RUNTIME DESTINATION "${pilot_dir}")
 install(FILES ${pilot_assets} "${settings_output}" "${design_output}" "${error_output}"
-  "${confirm_output}" "${first_output}" "${session_output}" DESTINATION "${pilot_dir}/ui")
+  "${confirm_output}" "${first_output}" "${session_output}" "${import_output}" DESTINATION "${pilot_dir}/ui")
 add_test(NAME linux_settings_stage
   COMMAND "${Python3_EXECUTABLE}" -I -B "${settings_tool}" --test "${settings_input}")
 add_test(NAME linux_settings_readback
@@ -131,10 +136,15 @@ add_test(NAME linux_session_stage
 add_test(NAME linux_session_readback
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_session_package.py"
     "${session_input}" "${session_output}")
+add_test(NAME linux_import_stage
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${import_tool}" --test "${import_input}")
+add_test(NAME linux_import_readback
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_import_package.py"
+    "${import_input}" "${import_output}")
 set_tests_properties(linux_settings_stage linux_settings_readback
   linux_design_stage linux_design_readback linux_error_stage linux_error_readback
   linux_confirm_stage linux_confirm_readback linux_first_run_stage linux_first_run_readback
-  linux_session_stage linux_session_readback
+  linux_session_stage linux_session_readback linux_import_stage linux_import_readback
   PROPERTIES TIMEOUT 30)
 foreach(binary IN LISTS CEF_BINARY_FILES)
   if(binary STREQUAL "chrome-sandbox")
@@ -252,7 +262,7 @@ SET_EXECUTABLE_TARGET_PROPERTIES(test_ui_scale)
 add_test(NAME linux_ui_scale COMMAND test_ui_scale)
 
 add_executable(test_browse_policy browse_policy.cc test_browse_policy.cc profile_store.cc
-  browse_downloads.cc download_path.cc
+  browse_downloads.cc download_path.cc bookmark_html.cc
   tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_policy)
 target_link_libraries(test_browse_policy PRIVATE libcef_dll_wrapper libcef_lib)
@@ -304,6 +314,11 @@ add_executable(test_profile_store profile_store.cc test_profile_store.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_profile_store)
 add_test(NAME linux_profile_store COMMAND test_profile_store)
 set_tests_properties(linux_profile_store PROPERTIES TIMEOUT 30)
+
+add_executable(test_bookmark_html bookmark_html.cc test_bookmark_html.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_bookmark_html)
+add_test(NAME linux_bookmark_html COMMAND test_bookmark_html)
+set_tests_properties(linux_bookmark_html PROPERTIES TIMEOUT 30)
 
 find_package(Threads REQUIRED)
 add_executable(test_download_path download_path.cc test_download_path.cc)

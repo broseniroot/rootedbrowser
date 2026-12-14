@@ -4,6 +4,7 @@ Use an earlier trusted ROOTED/ or build one from an explicitly supplied, trusted
 checkout with the same local CEF SDK. Never touch a real profile or live display.
 """
 import argparse
+import ctypes
 import hashlib
 import json
 import os
@@ -24,6 +25,35 @@ def require(ok, label):
 
 
 def exercise(current, previous, home):
+    # The installer, update, rollback, launchers and rejected path switches
+    # must never inspect even a plausible export in this synthetic HOME.
+    export = home / "Закладки.html"
+    content = ('<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>\n'
+               '<DT><A HREF="https://example.invalid/never-open">Synthetic</A>\n</DL><p>\n')
+    export.write_text(content, encoding="utf-8")
+    export.chmod(0o600)
+    libc = ctypes.CDLL(None)
+    fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+    require(fd >= 0, "Cannot observe fixture reads")
+    try:
+        # Access, modify, metadata, open, delete and move.
+        require(libc.inotify_add_watch(fd, os.fsencode(export), 0x00000c27) >= 0,
+                "Cannot watch synthetic bookmark export")
+        exercise_bundles(current, previous, home, export)
+        try:
+            os.read(fd, 4096)
+        except BlockingIOError:
+            pass
+        else:
+            raise SystemExit("An unselected synthetic export was accessed or changed")
+        require(export.read_text(encoding="utf-8") == content and os.read(fd, 4096),
+                "Could not observe explicit read of synthetic export")
+        print("PASS no opens of unselected bookmark export; explicit inotify read control")
+    finally:
+        os.close(fd)
+
+
+def exercise_bundles(current, previous, home, export):
     data = home / ".local/share"
     state = home / ".local/state"
     saved = state / NAME / "profile-v1/state.json"
@@ -31,6 +61,7 @@ def exercise(current, previous, home):
     prefs = saved.with_name("ui-prefs-v1.json")
     session = saved.with_name("session-v1.json")
     banner = Path("usr/lib") / NAME / "ui/session.html"
+    picker = banner.with_name("import.html")
     cli = home / ".local/bin" / NAME
     menu = data / "applications" / DESKTOP
     managed = data / NAME / "current"
@@ -65,10 +96,11 @@ def exercise(current, previous, home):
         expected = f'Exec="{managed}/usr/bin/{NAME}" --browse'
         require(commands and commands[0] == expected, "Default shortcut is not temporary")
         require(not any("--remember-tabs" in line for line in commands), "Shortcut enabled session recovery")
-        require((managed / banner).exists() == (package / banner).exists(), "Mismatched session resources")
-        if (package / banner).exists():
-            require((managed / banner).read_bytes() == (package / banner).read_bytes(),
-                    "Session banner differs from payload")
+        for page in (banner, picker):
+            require((managed / page).exists() == (package / page).exists(), "Mismatched optional page")
+            if (package / page).exists():
+                require((managed / page).read_bytes() == (package / page).read_bytes(),
+                        "Installed page differs from payload")
         print("Active verified:", identity[:12], flush=True)
 
     def version(package):
@@ -96,13 +128,8 @@ def exercise(current, previous, home):
         return (info.st_dev, info.st_ino, info.st_mode, info.st_mtime_ns,
                 info.st_ctime_ns, file.read_bytes())
 
-    original = record(saved)
-    manage("install")
-    active(current)
-    require(record(saved) == original and not any(path.exists() for path in (colors, prefs, session)),
-            "Installer changed v1 state or created optional settings")
-    # Synthetic optional settings and an explicitly saved session. The
-    # installer must leave all four private files alone during rollback.
+    # Simulate a previously saved session, even on a rollback to a build
+    # that does not implement session-v1. Upgrade must not migrate it.
     colors.write_text('{"schema":1,"theme":"light","accent":"lilac"}', encoding="utf-8")
     colors.chmod(0o600)
     prefs.write_text('{"schema":1,"uiScale":"125","lastTabClose":"keep"}', encoding="utf-8")
@@ -115,11 +142,15 @@ def exercise(current, previous, home):
         return record(saved), record(colors), record(prefs), record(session)
 
     baseline = snapshot()
+    manage("install")
+    active(current)
+    require(snapshot() == baseline, "Upgrade changed existing profile, sidecars or saved tabs")
     help_text = invoke(cli, "--help")
     require(b"--local-profile" in help_text and b"--browse --welcome" in help_text,
             "Missing profile or wizard help")
     require(b"--browse --local-profile --remember-tabs" in help_text, "Missing session help")
     require((current / banner).is_file(), "Missing session prompt")
+    require((current / picker).is_file(), "Missing staged bookmark picker")
     require(set(path.name for path in saved.parent.iterdir()) ==
             {saved.name, colors.name, prefs.name, session.name}, "Unexpected profile marker")
     wizard = Path("usr/lib") / NAME / "ui/first-run.html"
@@ -134,6 +165,8 @@ def exercise(current, previous, home):
         invoke(current / "Rooted", "--local-profile", "--locale=" + locale, code=3)
         invoke(current / "Rooted", "--welcome", "--local-profile", "--locale=" + locale, code=3)
         invoke(current / "Rooted", "--local-profile", "--remember-tabs", "--locale=" + locale, code=3)
+    invoke(cli, "--browse", "--local-profile", "--import-bookmarks=" + str(export), code=2)
+    invoke(current / "Rooted", "--local-profile", "--import", str(export), code=2)
     invoke(cli, "--browse", "--remember-tabs", code=2)
     invoke(cli, "--browse", "--local-profile", "--remember-tabs", "--welcome", code=2)
     invoke(cli, "--browse", "--local-profile", "--restore-tabs", code=2)

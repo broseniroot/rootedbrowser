@@ -12,7 +12,7 @@ import subprocess
 
 HERE = Path(__file__).resolve().parent
 NAME = "rooted-linux-pilot"
-RELEASE = "14"  # Packaging revision. Product version stays in app/src/version.h.
+RELEASE = "15"  # Packaging revision. Product version stays in app/src/version.h.
 APP_ID = "org.rooted.LinuxPilot"
 VERSION = re.search(r'^#define ROOTED_VERSION_STRING "([0-9.]+)"',
                     (HERE.parent.parent / "src/version.h").read_text(), re.M).group(1)
@@ -28,6 +28,7 @@ BUNDLE = {
         "ui/omnibox-core.js", "ui/browse.js", "ui/browse.css", "ui/common.js", "ui/data.html",
         "ui/downloads-popup.html", "ui/downloads.html", "ui/downloads.js", "ui/menu.html",
         "ui/settings.html", "ui/design.html", "ui/error.html", "ui/confirm.html", "ui/first-run.html", "ui/session.html",
+        "ui/import.html",
         "ui/omnibox.js", "ui/omnibox.css", "ui/omnibox-popup.js",
         "ui/omnibox-popup.html", "ui/omnibox-worker.js",
         "libcef.so", "libEGL.so",
@@ -56,7 +57,7 @@ def settings_receipt(text):
     marker = '<body data-rooted-settings="1" class="" data-page="settings">'
     locale = (HERE.parent.parent / "ui-source/settings-locale.js").read_text(encoding="utf-8")
     required = {"settings.locale.label", "settings.locale.hint", "settings.locale.error",
-                "labels.settings.interfaceScale", "labels.settings.matchSystem",
+                "labels.settings.interfaceScale", "labels.settings.matchSystem", "labels.settings.importData",
                 "labels.settings.takesEffectImmediatelyNoRestartRequired",
                 "labels.settings.settingsRooted", "labels.settings.whenTheLastTabCloses",
                 "labels.settings.chooseWhatHappensWhenYouClose",
@@ -105,7 +106,14 @@ def settings_receipt(text):
                '<select data-rooted-select="off" id="lastTabClose" class="select">' +
                options + '</select></div>')
     controls = text.partition(marker)[2].partition(MOUNT)[0]
-    end = ('<div class="setting-row">' + row + '</div>' + closing +
+    # A bookmark-only picker is advertised only after the browser verifies
+    # an ordinary local profile. The staged default must not expose it.
+    import_row = ('<div class="p6-settings-links" id="bookmarkImport" hidden>'
+                  '<a class="p6-settings-link" href="rooted://import" data-go="import">'
+                  '<span data-icon="downloads" aria-hidden="true"></span><span>'
+                  '<strong data-rl="0:labels.settings.importData">' + setting("importData") +
+                  '</strong><small id="bookmarkImportHint"></small></span></a></div>')
+    end = ('<div class="setting-row">' + row + '</div>' + closing + import_row +
            '</section><div id="settingsStatus" role="status" hidden></div>'
            '</section></div></div></main>')
     if (controls.count('<section class="panel">') != 1 or '<!' in controls or
@@ -151,6 +159,15 @@ def session_receipt(text):
     verify_head(text.partition(MARKER)[0])
     return form_receipt(text, MARKER, Controls, MOUNT,
                         {"labels.session.notNow", "labels.session.restore"})
+
+
+def import_receipt(text):
+    """No source discovery, credential input, auto-submit or HTML renderer."""
+    from stage_import import Controls, MARKER, MOUNT, verify_head
+    verify_head(text.partition(MARKER)[0])
+    return form_receipt(text, MARKER, Controls, MOUNT,
+                        {"labels.import.bookmarksHtmlFile", "labels.import.startImport",
+                         "common.cancel", "labels.import.importDataRooted"})
 
 
 def form_receipt(text, marker, parser, mount_marker, required, controller=""):
@@ -229,6 +246,7 @@ def check(prefix):
         confirm_receipt((prefix / LIB / "ui/confirm.html").read_text(encoding="utf-8"))
         first_run_receipt((prefix / LIB / "ui/first-run.html").read_text(encoding="utf-8"))
         session_receipt((prefix / LIB / "ui/session.html").read_text(encoding="utf-8"))
+        import_receipt((prefix / LIB / "ui/import.html").read_text(encoding="utf-8"))
     except (ValueError, KeyError) as error:
         raise SystemExit(f"Invalid staged Linux document: {error}") from None
     for elf in [prefix / LIB / NAME, prefix / LIB / "libcef.so"]:

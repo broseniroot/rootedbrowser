@@ -15,6 +15,7 @@
 #include <set>
 #include <utility>
 
+#include "bookmark_html.h"
 #include "browse_close.h"
 #include "browse_context_menu.h"
 #include "browse_downloads.h"
@@ -118,6 +119,19 @@ class Later final : public CefTask {
   IMPLEMENT_REFCOUNTING(Later);
 };
 
+class ImportChoice final : public CefRunFileDialogCallback {
+ public:
+  using Chosen = std::function<void(const std::vector<CefString>&)>;
+  explicit ImportChoice(Chosen chosen) : chosen_(std::move(chosen)) {}
+  void OnFileDialogDismissed(const std::vector<CefString>& paths) override {
+    auto chosen = std::move(chosen_);
+    if (chosen) chosen(paths);
+  }
+ private:
+  Chosen chosen_;
+  IMPLEMENT_REFCOUNTING(ImportChoice);
+};
+
 class BrowseView final : public CefBrowserViewDelegate {
  public:
   explicit BrowseView(S page) : page_(page) {}
@@ -189,6 +203,13 @@ class BrowseWindow final : public CefWindowDelegate {
   }
   void StartBrowser(Window window);
   void FinishWelcome();
+  bool ImportView(const ImportSource& source) const;
+  bool AllowPicker(TabId slot, Browser browser) const;
+  void LaunchPicker(ImportTicket ticket);
+  void ChosenFile(const ImportTicket& ticket, const std::vector<CefString>& paths);
+  void PreviewFile(const ImportTicket& ticket, const BookmarkInput* input);
+  void AbandonImport(TabId tab);
+  std::optional<std::string> ImportCommand(const ImportSource& source, Dict request);
   void CaptureSession();
   bool PositionRestore();
   bool BlankSeed(TabId id) const;
@@ -267,6 +288,9 @@ class BrowseWindow final : public CefWindowDelegate {
   FindBar find_;
   TabModel model_;
   StripContext tab_context_;
+  // Only this window owns the operation; workers hold a weak cancellation
+  // token and never own a window, browser, JS callback or profile.
+  std::shared_ptr<ImportTicket> importing_;
   TabId restore_seed_ = 0;
   CefRefPtr<CefOverlayController> restore_bar_;
   std::set<TabId> restore_disabled_;
@@ -455,9 +479,12 @@ class LocalClient final : public CommonClient, public Router::Handler {
     // yet also gets the current level at the trusted main-frame load end.
     owner_->ApplyUiZoom(slot_, browser);
   }
-  bool OnFileDialog(Browser browser, FileDialogMode mode, const CefString&, const CefString&,
-                    const std::vector<CefString>&, const std::vector<CefString>&,
+  bool OnFileDialog(Browser browser, FileDialogMode mode, const CefString&, const CefString& path,
+                    const std::vector<CefString>& filters, const std::vector<CefString>&,
                     const std::vector<CefString>&, CefRefPtr<CefFileDialogCallback> cb) override {
+    if (page_ == S::Import && mode == FILE_DIALOG_OPEN && path.empty() &&
+        filters.size() == 2 && filters[0] == ".html" && filters[1] == ".htm" &&
+        owner_->AllowPicker(slot_, browser)) return false;
     // Only the native picker we explicitly requested on this trusted host.
     // The web view itself inherits the unconditional denial for all dialogs.
     if (page_ == S::Chrome && slot_ == kStrip && mode == FILE_DIALOG_SAVE &&
@@ -496,7 +523,8 @@ class LocalClient final : public CommonClient, public Router::Handler {
                              owner_->shared_->session->last_tab_close() == LastTab::Keep};
     for (const auto& item : TabOptions(state, ru)) {
       // A placeholder is bound to its original tab and preview consent.
-      if (it->second.surface == S::Session && item.action == TabAction::Duplicate) continue;
+      if ((it->second.surface == S::Session || it->second.surface == S::Import) &&
+          item.action == TabAction::Duplicate) continue;
       const int command = MENU_ID_USER_FIRST + 100 + static_cast<int>(item.action);
       if ((item.separator && !menu->AddSeparator()) || !menu->AddItem(command, item.label) ||
           (!item.enabled && !menu->SetEnabled(command, false))) {
@@ -545,6 +573,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
     if (slot_ == kCard) owner_->card_ready_ = false;
     if (slot_ == kMenu) owner_->menu_ready_ = false;
     if (slot_ == kSession) owner_->restore_ready_ = false;
+    if (page_ == S::Import) owner_->AbandonImport(-slot_);
     if (slot_ == kConfirm) owner_->confirm_ready_ = false;
     if (slot_ == kError) {
       owner_->error_ready_ = false;
@@ -906,6 +935,122 @@ void BrowseWindow::StartBrowser(Window window) {
   Refresh(true);
 }
 
+bool BrowseWindow::ImportView(const ImportSource& source) const {
+  if (!source.valid() || !window_ || !window_->IsVisible() || !ready_ || model_.stopping() ||
+      !shared_->session->local_profile() || shared_->session->private_window() ||
+      restore_seed_ || close_gate_.pending() || menu_wanted_ || WithDownloads() ||
+      model_.Replacing(source.tab) || !ledger_.Live(source.tab) || ShownSlot() != -source.tab ||
+      !pages_.count(source.tab) || pages_.at(source.tab).surface != S::Import) return false;
+  const auto browser = Get(-source.tab);
+  const auto frame = browser ? browser->GetMainFrame() : nullptr;
+  return frame && frame->IsValid() && frame->IsMain() && frame->GetURL() == Document(S::Import) &&
+         frame->GetIdentifier() == source.frame && views_.at(-source.tab)->IsVisible();
+}
+
+bool BrowseWindow::AllowPicker(TabId slot, Browser browser) const {
+  if (!importing_ || slot != -importing_->source.tab || !Owns(slot, browser)) return false;
+  return ImportView(importing_->source) && shared_->session->ImportPending(*importing_) &&
+         shared_->session->PickerAllowed(importing_->source);
+}
+
+void BrowseWindow::AbandonImport(TabId tab) {
+  if (!importing_ || importing_->source.tab != tab) return;
+  shared_->session->LeaveImport(tab);
+  importing_.reset();  // revoke late chooser and file worker results
+}
+
+void BrowseWindow::LaunchPicker(ImportTicket ticket) {
+  if (!shared_->session->ImportPending(ticket)) return;
+  const auto slot = -ticket.source.tab;
+  const auto browser = Get(slot);
+  if (!browser || !AllowPicker(slot, browser) || !window_->IsActive()) {
+    AbandonImport(ticket.source.tab);
+    Send(slot, R"({"type":"bookmarkImportChanged"})");
+    return;
+  }
+  const bool ru = shared_->session->locale() == "ru-RU";
+  browser->GetHost()->RunFileDialog(
+      FILE_DIALOG_OPEN, ru ? "ROOTED · Выбрать HTML-закладки" : "ROOTED · Choose HTML bookmarks",
+      "", {".html", ".htm"},
+      new ImportChoice([self = CefRefPtr<BrowseWindow>(this), ticket](const auto& paths) {
+        self->ChosenFile(ticket, paths);
+      }));
+}
+
+void BrowseWindow::ChosenFile(const ImportTicket& ticket, const std::vector<CefString>& paths) {
+  auto& session = *shared_->session;
+  if (!session.ImportPending(ticket)) return;
+  const auto tab = ticket.source.tab;
+  // Recheck after the native picker: the original tab, document or window
+  // may have disappeared while the chooser was on screen.
+  if (!ImportView(ticket.source) || paths.size() != 1 || paths[0].empty()) {
+    AbandonImport(tab);
+    Send(-tab, R"({"type":"bookmarkImportChanged"})");
+    return;
+  }
+  if (!session.BeginRead(ticket)) return;
+  const auto selected = paths[0].ToString();
+  if (CefString(selected) != paths[0]) { PreviewFile(ticket, nullptr); return; }
+  Send(-tab, R"({"type":"bookmarkImportChanged"})");
+  const std::weak_ptr<ImportTicket> life = importing_;
+  // Never invoke a view, the IPC router or the profile on a file thread.
+  // The sole strong token lives in BrowseWindow and Stop() always resets it.
+  if (!CefPostTask(TID_FILE_USER_VISIBLE, new Later([this, life, selected] {
+        if (life.expired()) return;
+        auto result = ReadBookmarkHtml(selected);
+        CefPostTask(TID_UI, new Later([this, life, result = std::move(result)] {
+          if (auto current = life.lock()) PreviewFile(*current, result ? &*result : nullptr);
+        }));
+      }))) PreviewFile(ticket, nullptr);
+}
+
+void BrowseWindow::PreviewFile(const ImportTicket& ticket, const BookmarkInput* input) {
+  if (!shared_->session->ImportPending(ticket)) return;
+  if (!ImportView(ticket.source)) {
+    AbandonImport(ticket.source.tab);
+  } else {
+    if (!shared_->session->PreviewImport(ticket, input)) return;
+  }
+  Send(-ticket.source.tab, R"({"type":"bookmarkImportChanged"})");
+}
+
+std::optional<std::string> BrowseWindow::ImportCommand(const ImportSource& source, Dict request) {
+  if (!ImportView(source)) return std::nullopt;
+  auto& session = *shared_->session;
+  const auto cmd = request->GetString("cmd");
+  if (cmd == "importStatus") {
+    auto status = session.ImportStatus(source);
+    if (importing_ && importing_->source.Is(source) && !session.ImportPending(*importing_))
+      importing_.reset();
+    return status;
+  }
+  if (!window_->IsActive()) return std::nullopt;
+  if (cmd == "importBookmarksHtml") {
+    auto ticket = session.BeginImport(source);
+    if (!ticket) return std::nullopt;
+    importing_ = std::make_shared<ImportTicket>(*ticket);
+    if (!Post([self = CefRefPtr<BrowseWindow>(this), ticket = *ticket] { self->LaunchPicker(ticket); })) {
+      AbandonImport(source.tab);
+      return std::nullopt;
+    }
+    return "{}";
+  }
+  const ImportTicket ticket{source, request->GetInt("ticket")};
+  if (cmd == "importCancel" && session.CancelImport(ticket)) {
+    importing_.reset();
+    return "{}";
+  }
+  if (cmd == "importConfirm") {
+    const auto count = session.ConfirmImport(ticket);
+    if (!count) return std::nullopt;
+    importing_.reset();
+    NotifyLibrary(LibraryChange::Bookmarks, -source.tab);
+    Changed();  // refresh all ordinary bars and stars, no page loads
+    return std::string("{\"added\":") + std::to_string(*count) + "}";
+  }
+  return std::nullopt;
+}
+
 void BrowseWindow::CaptureSession() {
   auto& plan = shared_->session->restore();
   if (!plan.recording() || shared_->session->private_window() || !window_ ||
@@ -1210,6 +1355,7 @@ std::optional<std::string> BrowseWindow::ConfirmCommand(Dict request) {
 void BrowseWindow::Stop() {
   if (model_.stopping()) return;
   find_.Close();
+  if (importing_) AbandonImport(importing_->source.tab);
   ready_ = popup_ready_ = card_ready_ = card_wanted_ = false;
   menu_ready_ = menu_wanted_ = false;
   close_gate_.Cancel();
@@ -1254,6 +1400,9 @@ void BrowseWindow::MaybeQuit() {
 
 bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
   if (!window_ || model_.stopping() || views_.count(slot)) return false;
+  if (page == S::Import && (slot >= 0 || Overlay(slot) || slot == kWelcome || slot == kError ||
+      !shared_->session->local_profile() || shared_->session->private_window() ||
+      !pages_.count(-slot) || pages_.at(-slot).surface != S::Import)) return false;
   if ((page == S::Session && (shared_->session->private_window() ||
           (slot == kSession ? !restore_seed_ : slot >= 0 || Overlay(slot) || !pages_.count(-slot) ||
            pages_.at(-slot).deferred_get.empty()))) || (slot == kSession && page != S::Session)) return false;
@@ -1337,6 +1486,7 @@ void BrowseWindow::Drop(TabId slot) {
 
 void BrowseWindow::Retire(TabId id) {
   if (id <= 0 || model_.stopping() || !ledger_.Retire(id)) return;
+  AbandonImport(id);
   shared_->downloads->Detach(id);
   errors_.Forget(id);
   Post([self = CefRefPtr<BrowseWindow>(this), id] {
@@ -1350,6 +1500,7 @@ void BrowseWindow::Closed(TabId slot) {
   if (slot >= 0 ? !ledger_.Release(slot) : !local_slots_.erase(slot)) return;
   views_.erase(slot);
   if (slot > 0) {
+    AbandonImport(slot);
     shared_->downloads->Detach(slot);
     errors_.Forget(slot);
     pages_.erase(slot);
@@ -1440,6 +1591,10 @@ bool BrowseWindow::Open(const std::string& target, bool foreground, TabId opener
   if (model_.stopping() || close_gate_.pending() ||
       model_.tabs().size() >= kTabLimit || !ledger_.CanCreate()) return false;
   const auto page = LocalDocument(target);
+  if (page == S::Import && (!shared_->session->local_profile() || shared_->session->private_window() ||
+      !window_ || !window_->IsActive() || !ready_ || restore_seed_ || menu_wanted_ || WithDownloads() ||
+      !pages_.count(model_.active()) || pages_.at(model_.active()).surface != S::Settings ||
+      ShownSlot() != -model_.active())) return false;
   if (page == S::Chrome || page == S::Suggestions || page == S::DownloadCard || page == S::MainMenu ||
       page == S::PageError || page == S::CloseConfirm || page == S::Welcome || page == S::Session ||
       (page == S::Web && !target.empty() && !HttpURL(target))) return false;
@@ -1504,6 +1659,7 @@ bool BrowseWindow::Navigate(const std::string& target) {
   const bool leaving_local = pages_.at(id).surface != S::Web;
   if (leaving_local) {
     auto& page = pages_.at(id);
+    AbandonImport(id);
     page.ForgetReturn();
     page.ForgetDeferred();
     page.surface = S::Web;
@@ -1539,6 +1695,10 @@ void BrowseWindow::Send(TabId slot, const std::string& json) {
   else if (slot == kConfirm) page = S::CloseConfirm;
   else if (slot < 0 && pages_.count(-slot) && pages_.at(-slot).surface == S::Downloads)
     page = S::Downloads;
+  else if (slot < 0 && pages_.count(-slot) && pages_.at(-slot).surface == S::Import &&
+           (json == R"({"type":"bookmarkImportChanged"})" ||
+            json == R"({"type":"bookmarkImportInvalid"})"))
+    page = S::Import;  // hints only, never relay profile data or a chooser path
   else return;  // a positive web view is never an event recipient
   const auto browser = Get(slot);
   const auto frame = browser ? browser->GetMainFrame() : nullptr;
@@ -1585,6 +1745,12 @@ void BrowseWindow::NotifyLibrary(LibraryChange change, TabId origin) {
     const auto& target = *window->shared_->session;
     if (!window->window_ || window->model_.stopping() ||
         !source.MayNotify(target, S::Chrome, change)) continue;
+    if (change == LibraryChange::Bookmarks && window->importing_ &&
+        !target.ImportPending(*window->importing_)) {
+      const auto id = window->importing_->source.tab;
+      window->AbandonImport(id);
+      window->Send(-id, R"({"type":"bookmarkImportInvalid"})");
+    }
     // A removed suggestion must not survive via the popup's click grace.
     window->HideSuggestions(false);
     if (window->ready_) window->Send(kStrip, kLibraryChanged);
@@ -1703,7 +1869,10 @@ void BrowseWindow::Refresh(bool focus) {
   if (active == kError && active != displayed_ && window_->IsActive() &&
       !menu_wanted_ && !WithDownloads() && views_.count(kStrip) && !views_.at(kStrip)->HasFocus())
     focus = true;
+  const bool showing_import = active != displayed_ && active < 0 && pages_.count(-active) &&
+                              pages_.at(-active).surface == S::Import;
   if (active != displayed_) {
+    if (importing_ && active != -importing_->source.tab) AbandonImport(importing_->source.tab);
     if (displayed_ > 0) shared_->downloads->Leave(displayed_);
     ShowMenu(false);
     ShowDownloads(false);
@@ -1719,6 +1888,7 @@ void BrowseWindow::Refresh(bool focus) {
     if (view->IsVisible() != visible) view->SetVisible(visible);
   }
   window_->Layout();
+  if (showing_import) Send(active, R"({"type":"bookmarkImportChanged"})");
   SyncLibrary(active);
   if (restore_seed_) ShowRestore();
   if (focus && active && !restore_seed_ && !close_gate_.pending() && Get(active)) views_.at(active)->RequestFocus();
@@ -1791,7 +1961,8 @@ bool BrowseWindow::TabCommand(const CefString& raw, Dict d, TabDispatch source) 
   std::string saved;
   if (closing && pages_.count(closing)) {
     const auto& tab = pages_.at(closing);
-    if (tab.surface != S::Session) saved = tab.surface == S::Web ? tab.url : Document(tab.surface);
+    if (tab.surface != S::Session && tab.surface != S::Import)
+      saved = tab.surface == S::Web ? tab.url : Document(tab.surface);
   }
   const bool ok = Apply(reply->effects);
   if (ok && !saved.empty()) {
@@ -1837,7 +2008,7 @@ void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action)
       Open("", true, 0, id);
       break;
     case TabAction::Duplicate: {
-      if (page.surface == S::Session) break;
+      if (page.surface == S::Session || page.surface == S::Import) break;
       // New navigation to the same address, not a copy of page form data,
       // the POST body, browser history, or a renderer's JS state.
       const std::string url = web ? page.url : Document(page.surface);
@@ -1931,6 +2102,9 @@ bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& even
       find_.Close();
       return true;
     }
+    // The system chooser owns its Escape. On the review page let the
+    // trusted controller discard a preview rather than stop an idle view.
+    if (importing_ && slot == -importing_->source.tab) return false;
   }
   auto key = BrowseShortcut(event);
   if (key == Key::Pass || (key == Key::Stop && slot == kStrip)) return false;
@@ -2296,7 +2470,7 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   const bool current = main && main->IsValid() && frame->IsMain() &&
                        frame->GetIdentifier() == main->GetIdentifier() && frame->GetURL() == main->GetURL();
   if (!CanQuery(page, Owns(slot, browser), current, persistent, frame->GetURL(), raw.length(),
-                shared_->session->private_window()))
+                shared_->session->private_window(), shared_->session->local_profile()))
     return std::nullopt;
   if (slot == kWelcome || page == S::Welcome) {
     if (slot != kWelcome || page != S::Welcome) return std::nullopt;
@@ -2307,7 +2481,8 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
     }
     return response;
   }
-  const auto request = BrowseCommand(page, raw);
+  const auto request = BrowseCommand(page, raw, shared_->session->local_profile() &&
+                                                !shared_->session->private_window());
   if (!request) return std::nullopt;
   const auto cmd = request->GetString("cmd").ToString();
   if (page == S::Session) return SessionCommand(slot, request);
@@ -2343,6 +2518,10 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
       if (it != pages_.end() && it->second.surface == page) it->second.library_dirty = true;
     }
     return std::nullopt;
+  }
+  if (page == S::Import && cmd.rfind("import", 0) == 0) {
+    if (slot >= 0 || Overlay(slot)) return std::nullopt;
+    return ImportCommand({-slot, frame->GetIdentifier().ToString()}, request);
   }
   if (slot == kMenu && page == S::MainMenu) {
     if (cmd == "popupReady") {
@@ -2416,7 +2595,9 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   bool ok = false;
   if (cmd == "navigate" || cmd == "newTab") {
     const auto input = request->GetString("url").ToString();
-    if (input.empty() && cmd == "newTab") ok = Open("");
+    if (page == S::Settings && cmd == "navigate" && input == "rooted://import")
+      ok = Open(Document(S::Import));
+    else if (input.empty() && cmd == "newTab") ok = Open("");
     else if (const auto target = BrowseTarget(input, shared_->session->engine(),
               request->HasKey("engine") ? request->GetString("engine").ToString() : "")) {
       if (*target == Document(S::Downloads)) ok = Action(Key::Downloads);

@@ -1,6 +1,7 @@
 // Use the actual CEF URL/JSON parsers and UI transport. No browser, display,
 // real user profile, HTTP listener or external connection is used by this test.
 #include "browse_policy.h"
+#include "bookmark_html.h"
 #include "browse_profile.h"
 #include "browse_downloads.h"
 #include "browse_close.h"
@@ -333,6 +334,247 @@ void Routes() {
   REQUIRE(!BrowseTarget(std::string("bad\0input", 9), "ddg"));
 }
 
+void ImportContract() {
+  constexpr auto role = S::Import;
+  const std::string route = Document(role);
+  REQUIRE(route == "rooted://app/import.html" && LocalDocument(route) == role);
+  REQUIRE(std::string(Document(role, true)).empty() && !BrowseTarget("rooted://import", "ddg"));
+  REQUIRE(!BrowseTarget(route, "ddg") && !BrowseTarget("rooted://import/", "ddg"));
+  for (int bits = 0; bits < 128; ++bits) {
+    const bool ok = CanQuery(role, !(bits & 1), !(bits & 2), !!(bits & 4),
+        (bits & 8) ? Document(S::Settings) : route, (bits & 16) ? 1025 : 1024,
+        !!(bits & 32), !(bits & 64));
+    REQUIRE(ok == !bits);
+  }
+  for (const auto& file : BrowseFiles())
+    REQUIRE(!!AssetMime(role, file) == (file == "common.js" || file == "browse.js" ||
+                                      file == "browse.css" || file == "inter-rooted.woff2"));
+  const std::string link = R"({"cmd":"navigate","url":"rooted://import"})";
+  const std::string direct = R"({"cmd":"navigate","url":"rooted://app/import.html"})";
+  for (const auto surface : {S::Chrome, S::NewTab, S::Web, S::History, S::Bookmarks, S::Downloads,
+                           S::Settings, S::Import, S::Welcome, S::Session, S::Suggestions, S::PageError,
+                           S::CloseConfirm, S::MainMenu, S::Design, S::DownloadCard}) {
+    REQUIRE(!BrowseCommand(surface, link) && !BrowseCommand(surface, direct, true));
+    REQUIRE(!!BrowseCommand(surface, link, true) == (surface == S::Settings));
+    for (const auto* message : {R"({"cmd":"importBookmarksHtml"})", R"({"cmd":"importStatus"})",
+                          R"({"cmd":"importConfirm","ticket":5})", R"({"cmd":"importCancel","ticket":5})"}) {
+      REQUIRE(!BrowseCommand(surface, message));
+      REQUIRE(!!BrowseCommand(surface, message, true) == (surface == role));
+    }
+  }
+  for (const auto* message : {R"({"cmd":"importConfirm"})", R"({"cmd":"importCancel","ticket":-1})",
+           R"({"cmd":"importConfirm","ticket":"1"})",R"({"cmd":"importConfirm","ticket":0})",
+           R"({"cmd":"importConfirm","ticket":1,"rows":[]})",R"({"cmd":"importConfirm","ticket":1,"ticket":2})",
+           R"({"cmd":"importBookmarksHtml","path":"/home/test/bookmarks.html"})",
+           R"({"cmd":"importBookmarksHtml","url":"https://test.example/"})",
+           R"({"cmd":"importBookmarksHtml","html":"<A>"})", R"({"cmd":"importStatus","ticket":1})",
+           R"({"cmd":"importCookieTransfer"})", R"({"cmd":"importPasswordsCsv"})", R"({"cmd":"importScan"})",
+           R"({"cmd":"importRun"})", R"({"cmd":"welcomeDone"})", R"({"cmd":"historyList"})",
+           R"({"cmd":"newWindow"})", R"({"cmd":"bookmarksList"})", R"({"cmd":"bookmarkToggle"})",
+           R"({"cmd":"newTab","url":""})", R"({"cmd":"navigate","url":"https://test.example/"})",
+           R"({"cmd":"setSetting","k":"search","v":"ddg"})",R"({"cmd":"historyClear"})"})
+    REQUIRE(!BrowseCommand(role, message, true));
+  for (const auto* key : {"settings","design","history","bookmarks","downloads"})
+    REQUIRE(BrowseCommand(role, std::string(R"({"cmd":"navigate","url":"rooted://)") + key + "\"}",true));
+  WebTab tab;
+  tab.surface = role;
+  REQUIRE(!tab.SnapshotTarget(route, false));
+}
+
+void ImportPreview() {
+  const ImportSource a{1, "frame-A"}, b{2, "frame-B"};
+  const BookmarkInput data{{
+      {"https://ONE.test:443/a", "First & only"},
+      {"https://one.test/a", "Duplicate"},
+      {"https://old.test/", "Keep original"},
+      {"http://two.test/", ""},
+      {"https://three.test/safe?x=1&y=2", "<img src='example'>"},
+      {"http://name:pass@forbidden.test/", "Credential"},
+      {"file:///tmp/no", "Local"}, {"rooted://settings", "Private"},
+      {"https://no.test/", "Bidi\xe2\x80\xae"}, {"https://bad.test/", std::string(1025, 'T')},
+      {"https://bad.test/\n", "Control"}, {"javascript:void(0)", "Wrong scheme"}}, 2};
+  for (const auto* lang : {"en-US", "ru-RU"}) {
+    BrowseSession session(lang);
+    REQUIRE(!session.BeginImport(a) && !session.ImportStatus(a));
+    REQUIRE(session.LoadProfile("", false));
+    REQUIRE(!session.BeginImport({0, a.frame}) && !session.BeginImport({a.tab, ""}));
+    auto privacy = session.NewPrivateSession();
+    REQUIRE(!privacy->BeginImport(a) && !privacy->ImportStatus(a));
+    Ask(session, S::Chrome, R"({"cmd":"bookmarkToggle","url":"https://old.test/","title":"Original"})", true);
+    const auto old = session.EncodeProfile();
+    REQUIRE(old && !session.PickerAllowed(a));
+    const auto first = *session.BeginImport(a);
+    REQUIRE(session.PickerAllowed(a) && session.PickerAllowed(a));  // same chooser, MIME expansion
+    REQUIRE(!session.PickerAllowed(b) && !session.BeginImport(b) && !session.BeginImport(a));
+    REQUIRE(!privacy->BeginRead(first) && !privacy->ImportPending(first));
+    REQUIRE(Parse(*session.ImportStatus(a))->GetString("phase") == "choosing");
+    REQUIRE(Parse(*session.ImportStatus(b))->GetString("phase") == "busy");
+    REQUIRE(!session.ConfirmImport(first) && !session.PreviewImport(first, &data));
+    REQUIRE(session.BeginRead(first) && !session.BeginRead(first) && !session.PickerAllowed(a));
+    REQUIRE(!session.ConfirmImport(first) && Parse(*session.ImportStatus(a))->GetString("phase") == "reading");
+    REQUIRE(session.PreviewImport(first, &data) && !session.PreviewImport(first, &data));
+    REQUIRE(!session.ConfirmImport(first));  // cannot confirm an undelivered preview
+    REQUIRE(session.ImportStatus(b)->find("one.test") == std::string::npos);
+    const auto preview = *session.ImportStatus(a);
+    auto shown = Parse(preview);
+    REQUIRE(shown->GetString("phase") == "preview" && shown->GetInt("ticket") == first.number);
+    REQUIRE(shown->GetInt("skipped") == 9 && shown->GetInt("duplicates") == 2 && !shown->GetInt("excess"));
+    for (const auto* secret : {"Credential","pass@","file:", "forbidden", "rooted:", "Duplicate", "Original"})
+      REQUIRE(preview.find(secret) == std::string::npos);
+    const auto rows = shown->GetList("rows");
+    REQUIRE(rows && rows->GetSize() == 3);
+    REQUIRE(rows->GetDictionary(0)->GetString("url") == "https://one.test/a" &&
+            rows->GetDictionary(0)->GetString("title") == "First & only");
+    REQUIRE(rows->GetDictionary(1)->GetString("title") == "http://two.test/");
+    REQUIRE(rows->GetDictionary(2)->GetString("title") == "<img src='example'>");
+    REQUIRE(old == session.EncodeProfile() && !privacy->ConfirmImport(first));
+    for (const auto& stale : {ImportTicket{b,first.number}, ImportTicket{a,first.number+1},
+              ImportTicket{{a.tab,b.frame},first.number},ImportTicket{{b.tab,a.frame},first.number}}) {
+      REQUIRE(!session.BeginRead(stale) && !session.PreviewImport(stale, &data));
+      REQUIRE(!session.ConfirmImport(stale) && !session.CancelImport(stale));
+    }
+    REQUIRE(session.CancelImport(first) && !session.CancelImport(first) && !session.ConfirmImport(first));
+    REQUIRE(session.EncodeProfile() == old);
+    for (int phase = 0; phase < 5; ++phase) {
+      auto ticket = *session.BeginImport(a);
+      if (phase) REQUIRE(session.BeginRead(ticket));
+      if (phase > 1) REQUIRE(session.PreviewImport(ticket, &data));
+      if (phase > 2) REQUIRE(session.ImportStatus(a));
+      if (phase == 4) {
+        Ask(session, S::Chrome, R"({"cmd":"bookmarkToggle","url":"https://other.test/","title":"Other"})", true);
+        Ask(session, S::Chrome, R"({"cmd":"bookmarkToggle","url":"https://other.test/","title":"Other"})", true);
+      } else {
+        session.LeaveImport(b.tab);
+        REQUIRE(session.ImportPending(ticket));
+        session.LeaveImport(a.tab);
+      }
+      REQUIRE(!session.ImportPending(ticket) && !session.BeginRead(ticket) &&
+              !session.PreviewImport(ticket, &data) && !session.ConfirmImport(ticket));
+      REQUIRE(session.EncodeProfile() == old);
+    }
+    const auto current = *session.BeginImport(b);
+    REQUIRE(current.number > first.number && session.BeginRead(current));
+    REQUIRE(!session.PreviewImport(first,&data) && session.PreviewImport(current,&data));
+    REQUIRE(!session.ConfirmImport(first) && session.ImportStatus(b));
+    REQUIRE(session.ConfirmImport(current) == 3 && !session.ConfirmImport(current));
+    const auto stored = Parse(*session.EncodeProfile());
+    const auto marks = stored->GetList("bookmarks");
+    REQUIRE(marks && marks->GetSize() == 4 && !stored->GetList("history")->GetSize());
+    REQUIRE(marks->GetDictionary(0)->GetString("t") == "Original");
+    for (size_t i = 0; i < 3; ++i) {
+      REQUIRE(marks->GetDictionary(i+1)->GetString("u") == rows->GetDictionary(i)->GetString("url"));
+      REQUIRE(marks->GetDictionary(i+1)->GetString("t") == rows->GetDictionary(i)->GetString("title"));
+    }
+    REQUIRE(!privacy->Starred("https://one.test/a") && !privacy->EncodeProfile());
+  }
+}
+
+void ImportCapacity() {
+  const ImportSource source{5,"current"};
+  for (size_t existing : {0, 1, 99, 197, 198, 199, 200}) {
+    BrowseSession session("en-US");
+    REQUIRE(session.LoadProfile("",false));
+    for (size_t i = 0; i < existing; ++i)
+      Ask(session, S::Chrome, R"({"cmd":"bookmarkToggle","url":"https://old.test/)" +
+          std::to_string(i) + R"(","title":"existing"})", true);
+    const auto old = session.EncodeProfile();
+    for (int mode = 0; mode < 4; ++mode) {
+      BookmarkInput export_data;
+      const auto ticket = *session.BeginImport(source);
+      REQUIRE(session.BeginRead(ticket));
+      const int count = mode == 1 ? 1001 : 1000;
+      for (int n = 0; n < count; ++n)
+        export_data.entries.push_back({"https://new.test/" + std::to_string(n),"existing"});
+      if (mode == 2) export_data.skipped = 1;
+      REQUIRE(session.PreviewImport(ticket, mode ? &export_data : nullptr));
+      auto receipt = Parse(*session.ImportStatus(source));
+      REQUIRE(session.EncodeProfile() == old);
+      if (mode != 3) {
+        REQUIRE(receipt->GetString("phase") == "failed" && !session.ConfirmImport(ticket));
+        REQUIRE(!session.ImportPending(ticket));
+        continue;
+      }
+      const auto room = 200 - existing;
+      REQUIRE(receipt->GetList("rows")->GetSize() == room);
+      REQUIRE(receipt->GetInt("excess") == static_cast<int>(1000 - room));
+      if (!room) {
+        REQUIRE(!session.ConfirmImport(ticket) && session.CancelImport(ticket));
+        REQUIRE(session.EncodeProfile() == old);
+      } else {
+        REQUIRE(session.ConfirmImport(ticket) == room);
+        const auto stored = Parse(*session.EncodeProfile());
+        const auto saved = stored->GetList("bookmarks");
+        REQUIRE(saved->GetSize() == 200);
+        for (size_t n = 0; n < room; ++n)
+          REQUIRE(saved->GetDictionary(existing+n)->GetString("u") ==
+                  "https://new.test/" + std::to_string(n));
+      }
+    }
+  }
+}
+
+void ImportRoundTrip() {
+  // Synthetic files under this test process's disposable HOME only.
+  namespace fs = std::filesystem;
+  char root[] = "/tmp/rooted-test-bookmarks-XXXXXX";
+  REQUIRE(mkdtemp(root));
+  const auto dir = fs::path(root);
+  REQUIRE(setenv("HOME", root, 1) == 0 && setenv("XDG_STATE_HOME",(dir/"state").c_str(),1) == 0);
+  const auto source = dir / "selected.html";
+  const std::string file = R"BOOKMARKS(<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+  <DT><A HREF="https://one.test/a?x=1&amp;y=2" ICON="https://unused.test/">Привет &amp; мир</A>
+  <DT><A HREF="https://ONE.test:443/a?x=1&amp;y=2">Duplicate</A>
+  <DT><A HREF="http://two.test/">Second</A>
+  <DT><A HREF="file:///ignored">Unsupported</A>
+  <DT><A HREF="https://name:secret@forbidden.test/">Credential</A>
+</DL><p>
+)BOOKMARKS";
+  std::ofstream(source) << file;
+  fs::permissions(source, fs::perms::owner_read | fs::perms::owner_write);
+  const ImportSource owner{17, "test-frame"};
+  std::string state, error;
+  std::ostringstream errors;
+  for (int turn = 0; turn < 3; ++turn) {
+    BrowseSession session("en-US");
+    auto store = ProfileStore::Open(error);
+    REQUIRE(store && store->Read(state,error) && session.LoadProfile(state,false));
+    const auto baseline = session.EncodeProfile();
+    if (turn == 2) {
+      const auto loaded = Parse(state);
+      const auto marks = loaded->GetList("bookmarks");
+      REQUIRE(marks->GetSize() == 2 && marks->GetDictionary(0)->GetString("t") == "Привет & мир" &&
+              marks->GetDictionary(0)->GetString("u") == "https://one.test/a?x=1&y=2" &&
+              marks->GetDictionary(1)->GetString("u") == "http://two.test/");
+      for (const auto* excluded : {"selected.html", "unused.test", "Duplicate", "forbidden",
+                                   "Credential", "secret", "file:", "test-frame"})
+        REQUIRE(state.find(excluded) == std::string::npos);
+      REQUIRE(!Parse(state)->GetList("history")->GetSize());
+      break;
+    }
+    REQUIRE(!Parse(*baseline)->GetList("bookmarks")->GetSize());
+    const auto ticket = *session.BeginImport(owner);
+    REQUIRE(session.BeginRead(ticket));
+    const auto parsed = ReadBookmarkHtml(source);
+    REQUIRE(parsed && session.PreviewImport(ticket, &*parsed));
+    auto receipt = Parse(*session.ImportStatus(owner));
+    REQUIRE(receipt->GetList("rows")->GetSize() == 2 && receipt->GetInt("skipped") == 2 &&
+            receipt->GetInt("duplicates") == 1 && !receipt->GetInt("excess"));
+    REQUIRE(session.EncodeProfile() == baseline);
+    if (!turn) {
+      REQUIRE(session.CancelImport(ticket) && session.EncodeProfile() == baseline);
+    } else {
+      // Confirmation applies only the exact sanitized rows just shown, not a
+      // fresh read of a path which may no longer describe the same file.
+      std::ofstream(source) << "<!DOCTYPE NETSCAPE-Bookmark-file-1><A HREF=\"https://replacement.test/\">Changed</A>";
+      REQUIRE(session.ConfirmImport(ticket) == 2 && !session.Starred("https://replacement.test/"));
+    }
+    REQUIRE(PendingProfile(session).Commit(*store, errors) && errors.str().empty());
+  }
+  fs::remove_all(dir);
+  std::cout << "PASS HTML bookmarks: selected test file, CEF preview, cancel, confirm, independent reopen\n";
+}
+
 void RestoreContract() {
   const auto role = S::Session;
   const std::string route = Document(role);
@@ -365,7 +607,7 @@ void RestoreContract() {
 
   WebTab tab;
   for (auto surface : {S::Chrome, S::NewTab, S::History, S::Bookmarks, S::Downloads, S::Settings,
-                       S::Design, S::Welcome, S::Session, S::PageError, S::CloseConfirm, S::DownloadCard,
+                       S::Design, S::Welcome, S::Session, S::Import, S::PageError, S::CloseConfirm, S::DownloadCard,
                        S::Suggestions, S::MainMenu}) {
     tab.surface = surface;
     tab.previous_get = "https://example.test/return";
@@ -2553,6 +2795,10 @@ int main(int argc, char** argv) {
   InterfaceScale();
   LastTabSettings();
   HomeNavigation();
+  ImportContract();
+  ImportPreview();
+  ImportCapacity();
+  ImportRoundTrip();
   RestoreContract();
   RestoreFormat();
   RestoreRoundTrip();

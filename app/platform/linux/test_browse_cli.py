@@ -26,7 +26,8 @@ for option in ("--setup", "--tabs", "--print-setup", "--print-newtab", "--versio
                "--smoke-test", "--expect-dpr=1", "--locale=de-DE", "--ozone-platform=auto",
                "--browse=https://example.test/", "https://example.test/", "--page-error", "--confirm-close", "--confirm-wm-close",
                "--last-tab-close", "--ui-prefs-profile", "--home", "--first-run", "--restore-tabs", "--remember-tabs", "--remember-tabs=yes",
-               "--welcome=import", "--no-sandbox"):
+               "--welcome=import", "--import", "--import-bookmarks",
+               "--import=/tmp/bookmarks.html", "--no-sandbox"):
     invoke(pilot, "--browse", option, code=2)
 
 for mode in ([], ["--tabs"], ["--smoke-test"], ["--setup"], ["--print-setup"],
@@ -74,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     if not panel or not re.search(r"overflow-y\s*:\s*auto\s*!important\s*;", panel.group(1)):
         raise SystemExit("Short downloads popup must scroll over the shared overflow lock")
     for name in ("app.js", "common.js", "app.css", "data.html", "greeting.js", "browse.js",
-                 "browse.css", "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html", "session.html", "downloads.js", "downloads.html", "downloads-popup.html",
+                 "browse.css", "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html", "session.html", "import.html", "downloads.js", "downloads.html", "downloads-popup.html",
                  "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
                  "omnibox-popup.js", "omnibox.css", "omnibox.js", "inter-rooted.woff2"):
         path = ui / name
@@ -112,6 +113,21 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("app.js", b'cmd: "menuToggle", anchor: anchorOf("menubtn")'),
                          ("index.html", b'id="menubtn"'),
                          ("settings.html", b'data-rooted-settings="1"'),
+                         ("settings.html", b'<div class="p6-settings-links" id="bookmarkImport" hidden>'),
+                         ("settings.html", b'href="rooted://import" data-go="import"'),
+                         ("settings.html", b'id="bookmarkImportHint"'),
+                         ("import.html", b'<body data-rooted-import="1" class="import-page" data-page="import">'),
+                         ("import.html", b'id="pageTitle"'),
+                         ("import.html", b'id="pageSubtitle"'),
+                         ("import.html", b'id="importSummary"'),
+                         ("import.html", b'id="importNotice"'),
+                         ("import.html", b'id="importBrowsers"'),
+                         ("import.html", b'id="importResult"'),
+                         ("import.html", b'id="importHtml" type="button" disabled>'),
+                         ("import.html", b'id="importStart" type="button" hidden disabled>'),
+                         ("import.html", b'id="importCancel" type="button" hidden disabled>'),
+                         ("import.html", b'<script src="common.js"></script>'),
+                         ("import.html", b'<script>RootedI18n.mount()</script>'),
                          ("settings.html", b'id="uiLocale"'),
                          ("settings.html", b'id="search"'),
                          ("settings.html", b'id="showBar"'),
@@ -182,6 +198,18 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
         path.write_bytes(saved.replace(marker, b"missing"))
         invoke(copy, "--browse", code=4, contains=b"incompatible UI assets")
         path.write_bytes(saved)
+    file = ui / "import.html"
+    original = file.read_bytes()
+    for extra in (b'<script src="unexpected.js"></script>', b'<script>unavailable()</script>',
+                  b'<button id="importRefresh"></button>', b'<div id="importSummary"></div>',
+                  b'<input type="file">', b'<img src="https://example.test/">',
+                  b'<SCRIPT>unavailable()</SCRIPT>', b'<BUTTON>extra</BUTTON>',
+                  b'<div\nID="importStart"></div>', b'<div\tONCLICK="extra()"></div>',
+                  b'<select></select>', b'<textarea></textarea>', b'<svg></svg>',
+                  b'<p data-rooted-browse="1"></p>', b'<p onclick="unavailable()"></p>'):
+        file.write_bytes(original.replace(b'</main>', extra + b'</main>'))
+        invoke(copy, "--browse", "--local-profile", code=4, contains=b"incompatible UI assets")
+    file.write_bytes(original)
     # Existing offline modes cannot acquire the browser controls accidentally.
     (ui / "browse.js").unlink()
     (ui / "menu.html").unlink()
@@ -191,6 +219,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     (ui / "confirm.html").unlink()
     (ui / "first-run.html").unlink()
     (ui / "session.html").unlink()
+    (ui / "import.html").unlink()
     invoke(copy, "--tabs", code=3)
     for flag in ("--print-newtab", "--print-setup"):
         for locale in ("en-US", "ru-RU"):
@@ -208,7 +237,7 @@ if policy.exists():
         raise SystemExit("Unexpected diagnostic handler in a trusted popup")
     for lang in ("en-US", "ru-RU"):
         for name in ("index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html", "session.html"):
+                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html", "session.html", "import.html"):
             page = invoke(policy, pilot.parent / "ui", lang, name, code=0).stdout.decode()
             if (f'data-locale="{lang}" data-rooted-browse="1"' not in page or
                     "local-tabs.js" in page or "local-page.js" in page):
@@ -223,6 +252,16 @@ if policy.exists():
                         "rooted://" in body or "cmd:" in body or 'id="welcomeImport"' in body or
                         re.findall(r'<script src="([^"]+)"', page) != ["common.js", "browse.js"]):
                     raise SystemExit("Unexpected privileges in startup UI")
+            if name == "import.html":
+                content = page.split('<body data-rooted-import="1"', 1)[1]
+                if (re.findall(r'data-go="([^"]+)"', content) !=
+                        ["settings", "design", "history", "bookmarks", "downloads"] or
+                        re.findall(r'<script src="([^"]+)"', page) != ["common.js", "browse.js"] or
+                        re.findall(r'id="(import[^"]+)" type="button"', content) !=
+                        ["importHtml", "importCancel", "importStart"] or "<input" in content or
+                        "cmd:" in content or "importScan" in content or "importRefresh" in content or
+                        "importCookieTransfer" in content or "importPasswordsCsv" in content):
+                    raise SystemExit("Unexpected action in bookmark import")
             if name == "session.html":
                 body = page.split('<body data-rooted-session="1"', 1)[1]
                 if (body.count("<button ") != 2 or
@@ -271,6 +310,10 @@ if policy.exists():
                 if controls != wanted:
                     raise SystemExit("Unbound Windows controls in " + name)
                 routes = ["settings", "design", "history", "bookmarks", "downloads"]
+                if settings:
+                    routes.append("import")
+                    if 'id="bookmarkImport" hidden>' not in body:
+                        raise SystemExit("Import must be hidden until profile receipt")
                 if (re.findall(r'data-go="([^"]+)"', body) != routes
                         or re.findall(r'<script src="([^"]+)"', page) != ["common.js", "browse.js"]):
                     raise SystemExit("Unexpected route or script in " + name)

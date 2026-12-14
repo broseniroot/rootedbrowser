@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "../../src/omnibox_policy.h"
+#include "bookmark_html.h"
 #include "include/cef_parser.h"
 #include "profile_store.h"
 #include "setup_session.h"
@@ -22,6 +23,7 @@ constexpr char kDownloads[] = "rooted://app/downloads.html";
 constexpr char kDownloadCard[] = "rooted://app/downloads-popup.html";
 constexpr char kDesign[] = "rooted://app/design.html";
 constexpr char kSettings[] = "rooted://app/settings.html";
+constexpr char kImport[] = "rooted://app/import.html";
 constexpr char kMainMenu[] = "rooted://app/menu.html";
 constexpr char kPageError[] = "rooted://app/error.html";
 constexpr char kSession[] = "rooted://app/session.html";
@@ -87,6 +89,41 @@ bool Data(Surface page) { return page == Surface::History || page == Surface::Bo
 bool Once(const std::string& html, const std::string& mark) {
   const auto p = html.find(mark);
   return p != std::string::npos && html.find(mark, p + mark.size()) == std::string::npos;
+}
+
+// The installed receipt also checks the exact shared catalogue and layout.
+// Reject an unfiltered Windows controller or an extra entry point before
+// creating a local view, including when the executable runs out of a build.
+bool ImportTemplate(const std::string& html) {
+  const auto pos = html.find("<body data-rooted-import=");
+  if (pos == std::string::npos || !Once(html, "<body data-rooted-import=")) return false;
+  std::string folded = html;
+  for (auto& ch : folded) {
+    if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+    if (ch == '\n' || ch == '\r' || ch == '\t' || ch == '\f') ch = ' ';
+  }
+  const auto body = html.substr(pos);
+  const auto controls = folded.substr(pos);
+  const auto count = [](const std::string& text, const std::string& pattern) {
+    size_t n = 0;
+    for (size_t i = 0; (i = text.find(pattern, i)) != std::string::npos; i += pattern.size()) ++n;
+    return n;
+  };
+  if (count(folded, "<script") != 3 || count(folded, "</script>") != 3 ||
+      !Once(html, "<script>// The build passes only this document") ||
+      !Once(html, R"(<script src="common.js"></script></head><body )") ||
+      !Once(body, R"ROOTED(<script>RootedI18n.mount()</script><i id="rooted-translated" hidden></i></body></html>)ROOTED") ||
+      count(controls, " id=") != 10 || count(controls, "<button") != 3 ||
+      count(controls, " data-go=") != 5 || count(controls, " href=") != 5 ||
+      !Once(body, R"(id="pageTitle")") || !Once(body, R"(id="pageSubtitle")")) return false;
+  for (const auto* route : {"settings", "design", "history", "bookmarks", "downloads"})
+    if (!Once(body, std::string("href=\"rooted://") + route + "\" data-go=\"" + route + "\""))
+      return false;
+  for (const auto* forbidden : {"<input", "<iframe", "<form", "<img", "<object", "<embed",
+                                "<textarea", "<select", "<style", "<link", "<svg", "<video", "<audio",
+                                " src=", " on", " data-rooted-browse", "javascript:", "cmd:"})
+    if (controls.find(forbidden) != std::string::npos) return false;
+  return true;
 }
 
 // Reuse ROOTED's existing captured-pointer gesture, edge scrolling, FLIP
@@ -450,6 +487,7 @@ const Site* CurrentVisit(const std::vector<Site>& history, const std::string& ur
 }
 
 std::string PageTitle(Surface page, bool ru) {
+  if (page == Surface::Import) return ru ? "Импорт закладок" : "Import bookmarks";
   if (page == Surface::Session) return ru ? "Сохранённая вкладка" : "Saved tab";
   if (page == Surface::Design) return ru ? "Дизайн" : "Design";
   if (page == Surface::Settings) return ru ? "Настройки" : "Settings";
@@ -472,6 +510,7 @@ const char* Document(Surface page, bool private_window) {
     case Surface::Welcome: return private_window ? "" : kWelcome;
     case Surface::Session: return private_window ? "" : kSession;
     case Surface::Design: return kDesign;
+    case Surface::Import: return private_window ? "" : kImport;
     case Surface::Settings: return kSettings;
     case Surface::NewTab: return SetupSession::kHome;
     case Surface::History: return kHistory;
@@ -486,7 +525,7 @@ Surface LocalDocument(const std::string& url) {
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
                     Surface::Bookmarks, Surface::Suggestions, Surface::Downloads,
                     Surface::DownloadCard, Surface::MainMenu, Surface::PageError, Surface::CloseConfirm,
-                    Surface::Settings, Surface::Design, Surface::Welcome, Surface::Session})
+                    Surface::Settings, Surface::Design, Surface::Welcome, Surface::Session, Surface::Import})
     if (url == Document(page)) return page;
   return Surface::Web;
 }
@@ -497,7 +536,7 @@ const std::vector<std::string>& BrowseFiles() {
       "inter-rooted.woff2", "omnibox-core.js", "omnibox-worker.js", "omnibox.js",
       "omnibox.css", "omnibox-popup.html", "omnibox-popup.js", "common.js",
       "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js",
-      "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html", "session.html"};
+      "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html", "session.html", "import.html"};
   return files;
 }
 
@@ -507,7 +546,8 @@ const char* AssetMime(Surface page, const std::string& file) {
   if (file == "browse.css" && page != Surface::Suggestions) return "text/css";
   if (file == "browse.js" && page != Surface::Suggestions) return "text/javascript";
   if ((page == Surface::Settings || page == Surface::Design || page == Surface::PageError ||
-       page == Surface::CloseConfirm || page == Surface::Welcome || page == Surface::Session) &&
+       page == Surface::CloseConfirm || page == Surface::Welcome || page == Surface::Session ||
+       page == Surface::Import) &&
       file == "common.js") return "text/javascript";
   if (page == Surface::NewTab && file == "greeting.js") return "text/javascript";
   if (page == Surface::Downloads || page == Surface::DownloadCard) {
@@ -581,6 +621,22 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("session.html"), R"(id="no" type="button" disabled>)") ||
       !Once(files.at("session.html"), R"(id="yes" type="button" disabled>)") ||
       !Once(files.at("session.html"), R"(<script src="common.js"></script>)") ||
+      !Once(files.at("settings.html"), R"(<div class="p6-settings-links" id="bookmarkImport" hidden>)") ||
+      !Once(files.at("settings.html"), R"(href="rooted://import" data-go="import")") ||
+      !Once(files.at("settings.html"), R"(id="bookmarkImportHint")") ||
+      !ImportTemplate(files.at("import.html")) ||
+      !Once(files.at("import.html"), R"(<body data-rooted-import="1" class="import-page" data-page="import">)") ||
+      !Once(files.at("import.html"), R"(id="importSummary")") ||
+      !Once(files.at("import.html"), R"(id="importHtml" type="button" disabled>)") ||
+      !Once(files.at("import.html"), R"(id="importCancel" type="button" hidden disabled>)") ||
+      !Once(files.at("import.html"), R"(id="importStart" type="button" hidden disabled>)") ||
+      !Once(files.at("import.html"), R"(id="importNotice")") ||
+      !Once(files.at("import.html"), R"(id="importBrowsers")") ||
+      !Once(files.at("import.html"), R"(id="importResult")") ||
+      !Once(files.at("import.html"), R"(<script src="common.js"></script>)") ||
+      files.at("import.html").find(R"(id="importCookieTransfer")") != std::string::npos ||
+      files.at("import.html").find(R"(id="importPasswordsCsv")") != std::string::npos ||
+      files.at("import.html").find(R"(id="importRefresh")") != std::string::npos ||
       !BindMainMenu(files.at("menu.html")) ||
       !Once(files.at("design.html"), R"(<body data-rooted-design-page="1" class="design-page" data-page="design">)") ||
       !Once(files.at("design.html"), R"(<script src="common.js"></script>)") ||
@@ -606,7 +662,7 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
     return false;
   for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html",
                            "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html",
-                           "error.html", "confirm.html", "first-run.html", "session.html"}) {
+                           "error.html", "confirm.html", "first-run.html", "session.html", "import.html"}) {
     auto& html = files.at(name);
     const std::string tag = R"(<html lang="ru")";
     const auto pos = html.find(tag);
@@ -752,8 +808,9 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
 }
 
 bool CanQuery(Surface page, bool owned, bool current_main, bool persistent,
-              const std::string& url, size_t size, bool private_window) {
-  if ((page == Surface::Welcome || page == Surface::Session) &&
+              const std::string& url, size_t size, bool private_window, bool local_profile) {
+  if (page == Surface::Import && !local_profile) return false;
+  if ((page == Surface::Welcome || page == Surface::Session || page == Surface::Import) &&
       (private_window || size > 1024)) return false;
   return page != Surface::Web && owned && current_main && !persistent && size &&
          size <= kMaxQuery && url == Document(page, private_window);
@@ -776,10 +833,12 @@ std::optional<BrowseKey> MenuShortcut(Dict d) {
   return std::nullopt;
 }
 
-Dict BrowseCommand(Surface page, const CefString& request) {
+Dict BrowseCommand(Surface page, const CefString& request, bool local_profile) {
+  if (page == Surface::Import && !local_profile) return nullptr;
   if (page == Surface::Web || request.empty() || request.length() > kMaxQuery) return nullptr;
   const auto raw = request.ToString();
-  if (raw.size() > kMaxQuery || ((page == Surface::Welcome || page == Surface::Session) && raw.size() > 1024)) return nullptr;
+  if (raw.size() > kMaxQuery || ((page == Surface::Welcome || page == Surface::Session ||
+      page == Surface::Import) && raw.size() > 1024)) return nullptr;
   auto obj = CefParseJSON(request, JSON_PARSER_RFC);
   if (!obj || obj->GetType() != VTYPE_DICTIONARY) return nullptr;
   auto d = obj->GetDictionary();
@@ -792,6 +851,18 @@ Dict BrowseCommand(Surface page, const CefString& request) {
   const auto num = [&](const char* key) {
     return d->GetType(key) == VTYPE_INT || d->GetType(key) == VTYPE_DOUBLE;
   };
+  if ((cmd == "navigate" || cmd == "newTab") && d->GetType("url") == VTYPE_STRING &&
+      (d->GetString("url") == kImport || (d->GetString("url") == "rooted://import" &&
+       (page != Surface::Settings || cmd != "navigate" || !local_profile)))) return nullptr;
+  if (page == Surface::Import) {
+    if (n == 1 && (cmd == "importBookmarksHtml" || cmd == "importStatus" ||
+                   cmd == "settingsData" || cmd == "designGet")) return d;
+    if (n == 2 && (cmd == "importCancel" || cmd == "importConfirm") &&
+        d->GetType("ticket") == VTYPE_INT && d->GetInt("ticket") > 0) return d;
+    if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;
+    if (cmd == "navigate" && n == 2 && str("url", 64) && MenuShortcut(d)) return d;
+    return nullptr;
+  }
   if (page == Surface::Session) {
     if (n == 1 && (cmd == "sessionInfo" || cmd == "designGet" || cmd == "settingsData")) return d;
     if (n == 2 && d->GetType("ticket") == VTYPE_INT && d->GetInt("ticket") > 0 &&
@@ -833,6 +904,7 @@ Dict BrowseCommand(Surface page, const CefString& request) {
     if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;
     if (cmd == "navigate" && n == 2 && str("url", 64)) {
       const auto target = d->GetString("url");
+      if (page == Surface::Settings && local_profile && target == "rooted://import") return d;
       if (target == "rooted://downloads" || target == "rooted://settings" ||
           target == "rooted://design" ||
           target == "rooted://bookmarks" || target == "rooted://history") return d;
@@ -984,6 +1056,125 @@ bool WindowLifetime::Drained(Id id) {
 }
 
 BrowseSession::BrowseSession(std::string locale) : locale_(std::move(locale)) {}
+
+std::optional<ImportTicket> BrowseSession::BeginImport(const ImportSource& source) {
+  if (!source.valid() || !local_profile_ || private_window_ || pending_welcome() ||
+      cancelled_welcome() || import_.phase != ImportPhase::Idle ||
+      import_serial_ == std::numeric_limits<int>::max()) return std::nullopt;
+  import_.ticket = {source, ++import_serial_};
+  import_.phase = ImportPhase::Choosing;
+  return import_.ticket;
+}
+
+bool BrowseSession::PickerAllowed(const ImportSource& source) const {
+  // CEF can repeat OnFileDialog before/after MIME filter expansion. Only
+  // the completion of our own RunFileDialog can advance this one request.
+  return local_profile_ && !private_window_ && import_.phase == ImportPhase::Choosing &&
+         source.valid() && import_.ticket.source.Is(source);
+}
+
+bool BrowseSession::ImportPending(const ImportTicket& ticket) const {
+  return local_profile_ && !private_window_ && import_.phase != ImportPhase::Idle &&
+         ticket.number > 0 && ticket.number == import_.ticket.number &&
+         ticket.source.Is(import_.ticket.source);
+}
+
+bool BrowseSession::BeginRead(const ImportTicket& ticket) {
+  if (!ImportPending(ticket) || import_.phase != ImportPhase::Choosing) return false;
+  import_.phase = ImportPhase::Reading;
+  return true;
+}
+
+bool BrowseSession::PreviewImport(const ImportTicket& ticket, const BookmarkInput* input) {
+  if (!ImportPending(ticket) || import_.phase != ImportPhase::Reading) return false;
+  if (!input || input->entries.size() > 1000 || input->skipped > 1000 - input->entries.size()) {
+    import_.phase = ImportPhase::Failed;
+    return true;  // notify this owner once, without the file name or its contents
+  }
+  std::set<std::string> seen;
+  for (const auto& old : bookmarks_) seen.insert(old.url);
+  import_.skipped = input->skipped;
+  for (const auto& entry : input->entries) {
+    const auto url = HttpURL(entry.url);  // CEF, not the exporter's spelling
+    if (!url || HttpURL(*url) != *url || CefString(entry.url).ToString() != entry.url ||
+        entry.title.size() > 1024 || SafeTitle(entry.title) != entry.title) {
+      ++import_.skipped;
+    } else if (!seen.insert(*url).second) {
+      ++import_.duplicates;
+    } else if (bookmarks_.size() + import_.rows.size() >= kBookmarkLimit) {
+      ++import_.excess;
+    } else {
+      // Keep Windows file order and title fallback; never truncate a URL.
+      auto title = entry.title.empty() ? SafeTitle(*url) : entry.title;
+      import_.rows.push_back({*url, std::move(title), 0, 0});
+    }
+  }
+  import_.phase = ImportPhase::Preview;
+  return true;
+}
+
+std::optional<std::string> BrowseSession::ImportStatus(const ImportSource& source) {
+  if (!source.valid() || !local_profile_ || private_window_ ||
+      pending_welcome() || cancelled_welcome()) return std::nullopt;
+  if (import_.phase == ImportPhase::Idle) return R"({"phase":"idle"})";
+  if (!import_.ticket.source.Is(source)) return R"({"phase":"busy"})";
+  if (import_.phase == ImportPhase::Failed) {
+    import_ = {};
+    return R"({"phase":"failed"})";
+  }
+  auto out = CefDictionaryValue::Create();
+  out->SetInt("ticket", import_.ticket.number);
+  if (import_.phase == ImportPhase::Choosing || import_.phase == ImportPhase::Reading) {
+    out->SetString("phase", import_.phase == ImportPhase::Choosing ? "choosing" : "reading");
+  } else {
+    out->SetString("phase", "preview");
+    out->SetInt("skipped", static_cast<int>(import_.skipped));
+    out->SetInt("duplicates", static_cast<int>(import_.duplicates));
+    out->SetInt("excess", static_cast<int>(import_.excess));
+    auto rows = CefListValue::Create();
+    for (const auto& row : import_.rows) {
+      auto entry = CefDictionaryValue::Create();
+      entry->SetString("url", row.url);
+      entry->SetString("title", row.title);
+      rows->SetDictionary(rows->GetSize(), entry);
+    }
+    out->SetList("rows", rows);
+    import_.phase = ImportPhase::Presented;
+  }
+  return Json(out);
+}
+
+std::optional<size_t> BrowseSession::ConfirmImport(const ImportTicket& ticket) {
+  if (!ImportPending(ticket) || import_.phase != ImportPhase::Presented ||
+      import_.rows.empty()) return std::nullopt;
+  // Consume before notifying other views. Changes in other ordinary windows
+  // invalidate the whole preview; don't silently shrink the approved batch.
+  auto rows = std::move(import_.rows);
+  import_ = {};
+  if (bookmarks_.size() + rows.size() > kBookmarkLimit) return std::nullopt;
+  std::set<std::string> seen;
+  for (const auto& old : bookmarks_) seen.insert(old.url);
+  for (const auto& row : rows)
+    if (HttpURL(row.url) != row.url || SafeTitle(row.title) != row.title ||
+        !seen.insert(row.url).second) return std::nullopt;
+  const auto previous = bookmarks_.size();
+  bookmarks_.insert(bookmarks_.end(), rows.begin(), rows.end());
+  if (!EncodeProfile()) {
+    bookmarks_.resize(previous);
+    return std::nullopt;
+  }
+  return rows.size();
+}
+
+bool BrowseSession::CancelImport(const ImportTicket& ticket) {
+  if (!ImportPending(ticket)) return false;
+  import_ = {};
+  return true;
+}
+
+void BrowseSession::LeaveImport(TabId tab) {
+  if (tab > 0 && import_.ticket.source.tab == tab) import_ = {};
+}
 
 bool BrowseSession::LoadSession(const std::string& json) {
   if (private_window_ || !local_profile_ || pending_welcome() || cancelled_welcome() ||
@@ -1476,6 +1667,7 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed,
     const auto visit = Find(history_, *url);
     if (visit != history_.end() && !Starred(*url)) {
       if (bookmarks_.size() >= kBookmarkLimit) return std::nullopt;
+      import_ = {};
       bookmarks_.insert(bookmarks_.begin(), {*url, visit->title, 0, 0});
       changed = true;
     }
@@ -1497,6 +1689,7 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed,
     out->SetBool("removed", remove);
     out->SetBool("starred", Starred(*url));
     changed = remove || cmd == "bookmarkToggle";
+    if (changed && cmd != "historyRemove") import_ = {};
   } else if (cmd == "sidebarState") {
     // The common data-page sidebar asks on startup; its scroll is intentionally transient.
     out->SetInt("scroll", 0);

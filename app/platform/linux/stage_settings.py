@@ -17,7 +17,7 @@ NAV = ("settings", "design", "history", "bookmarks", "downloads")
 IDS = {"settingsCrumb", "pageTitle", "pageSubtitle", "s-main", "uiLocaleRow",
        "uiLocaleLabel", "uiLocaleHint", "uiLocale", "uiLocaleError", "search",
        "barLabel", "showBar", "uiScale", "uiScaleNote", "uiScaleHint",
-       "lastTabClose", "lastTabCloseHint", "settingsStatus"}
+       "lastTabClose", "lastTabCloseHint", "settingsStatus", "bookmarkImport", "bookmarkImportHint"}
 LAST_TAB = ["confirm", "close", "keep"]
 SCALES = ["auto", "80", "90", "110", "125", "150", "175", "200"]
 PROVIDERS = ["ddg", "google", "bing", "brave"]
@@ -44,6 +44,15 @@ def row(text, marker, opening='<div class="setting-row'):
             check(start + tag.end() > pos, "wrong row")
             return text[start:start + tag.end()]
     raise ValueError("Unclosed Windows settings row")
+
+
+IMPORT_LINK = ('<a class="p6-settings-link" href="rooted://import" data-go="import">'
+               '<span data-icon="downloads" aria-hidden="true"></span><span>'
+               '<strong data-rl="0:labels.settings.importData">Импорт данных</strong>')
+IMPORT_HINT = ('<br><small data-rl="0:labels.settings.chromeEdgeBraveFirefoxAndMore">'
+               'Chrome, Edge, Brave, Firefox и другие</small></span></a>')
+IMPORT_ROW = ('<div class="p6-settings-links" id="bookmarkImport" hidden>' + IMPORT_LINK +
+              '<small id="bookmarkImportHint"></small></span></a></div>')
 
 
 class Controls(HTMLParser):
@@ -77,7 +86,8 @@ class Controls(HTMLParser):
             self.ids.add(props["id"])
         if tag == "a":
             key = props.get("data-go")
-            check(key in NAV and props.get("href") == "rooted://" + key, "sidebar destination")
+            routes = NAV + (("import",) if "bookmarkImport" in self.ids_expected else ())
+            check(key in routes and props.get("href") == "rooted://" + key, "link destination")
             self.links.append(key)
         else:
             check("href" not in props and "data-go" not in props, "unexpected link")
@@ -102,7 +112,11 @@ class Controls(HTMLParser):
         self.feed(text)
         self.close()
         check(not self.inside, "unfinished tag")
-        check(self.ids == self.ids_expected and self.links == list(NAV), "controls or routes")
+        routes = list(NAV)
+        if "bookmarkImport" in self.ids_expected:
+            once(text, IMPORT_ROW)
+            routes.append("import")
+        check(self.ids == self.ids_expected and self.links == routes, "controls or routes")
         check(self.inputs == self.inputs_expected, "unexpected input")
         check(self.options == self.options_expected, "unexpected options")
 
@@ -212,6 +226,10 @@ def stage(source):
         kept += row(body, marker).replace("<select ", '<select data-rooted-select="off" ')
     kept += scale_row(body)
     kept += last_tab_row(body)
+    # Use the Windows settings link, but never offer profile discovery.
+    # Keep it entirely hidden until the native ordinary-profile receipt.
+    once(body, IMPORT_LINK + IMPORT_HINT)
+    kept += IMPORT_ROW
     kept += ('</section><div id="settingsStatus" role="status" hidden></div>'
              '</section></div></div></main>')
     Controls().verify(kept)
@@ -233,6 +251,8 @@ def test(source):
                    "defaultBrowserOpen", "codecGpu", "displayName"):
         check('id="' + marker + '"' not in selected, "unsupported control")
     check("window.ROOTED_PALETTE=" not in selected, "palette")
+    once(selected, IMPORT_ROW)
+    check("chromeEdgeBraveFirefoxAndMore" not in selected, "unsupported import sources")
     check("labels.settings.matchWindows" not in selected and
           "labels.settings.changesTabsPanelsMenusAiAnd" not in selected and
           "labels.settings.matchSystem" in selected, "Linux-only scale label")
@@ -259,6 +279,11 @@ def test(source):
              ('value="bing"', 'value="other"'), ('value="ddg"', 'value="ddg" disabled'),
              ('id="search"', 'id="search"><input name="unsupported"'),
              ('data-go="history"', 'data-go="settings"'),
+             (IMPORT_LINK, IMPORT_LINK.replace('href="rooted://import"', 'href="rooted://history"')),
+             (IMPORT_LINK, IMPORT_LINK.replace('data-go="import"', 'data-go="downloads"')),
+             (IMPORT_LINK, IMPORT_LINK.replace("Импорт данных", "Другое действие")),
+             (IMPORT_LINK, IMPORT_LINK + '<input type="file">'),
+             (IMPORT_HINT, '<script>read()</script>'),
              ('RootedI18n.mount()', 'missing()'),
              ('<head>', '<head><script>extra()</script>'),
              ('k: "locale", v: locale', 'k: "unknown", v: locale')]
@@ -269,7 +294,7 @@ def test(source):
         except ValueError:
             continue
         raise ValueError("Accepted altered settings template: " + marker)
-    print("PASS five Windows settings, five fixed routes, EN/RU, deterministic output,",
+    print("PASS five Windows settings, five fixed routes, gated import, EN/RU, deterministic output,",
           len(tests), "drift checks")
 
 

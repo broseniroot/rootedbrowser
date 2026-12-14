@@ -504,10 +504,165 @@
       b.addEventListener("click", () => choose("accent", b.dataset.accentChoice));
     byId("resetAppearance").addEventListener("click", () => choose("reset", "default"));
   }
+  if (document.body.dataset.rootedImport === "1") {
+    const pick = byId("importHtml"), apply = byId("importStart"), cancel = byId("importCancel");
+    const hint = byId("pageSubtitle"), note = byId("importNotice"), state = byId("importSummary");
+    const preview = byId("importBrowsers"), result = byId("importResult");
+    let view, serial = 0, pending = false, changed = false;
+    const validNumber = n => Number.isInteger(n) && n >= 0 && n <= 1000;
+    const validSite = value => {
+      if (typeof value?.title !== "string" || value.title.length > 1024 ||
+          typeof value.url !== "string" || value.url.length > 8192 ||
+          !/^https?:\/\/[^/\\\s?#@]+(?:\/|$)/.test(value.url) ||
+          /[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/.test(value.title + value.url))
+        return false;
+      try {
+        const url = new URL(value.url);
+        return !!url.hostname && !url.username && !url.password;
+      } catch { return false; }
+    };
+    function valid(data) {
+      const phase = data?.phase;
+      if (["idle", "failed", "busy"].includes(phase)) return true;
+      if (!Number.isInteger(data?.ticket) || data.ticket <= 0 || data.ticket > 2147483647) return false;
+      if (phase === "reading" || phase === "choosing") return true;
+      return phase === "preview" && Array.isArray(data.rows) && data.rows.length <= 200 &&
+        data.rows.every(validSite) && [data.skipped, data.duplicates, data.excess].every(validNumber) &&
+        data.rows.length + data.skipped + data.duplicates + data.excess <= 1000;
+    }
+    function draw(data) {
+      const first = data.phase === "preview" && (view?.phase !== "preview" || view.ticket !== data.ticket);
+      view = data;
+      const review = data.phase === "preview", read = data.phase === "reading";
+      const ready = review && data.rows.length > 0;
+      hint.textContent = tr(
+        "Choose a Netscape bookmarks file (.html or .htm, UTF-8, up to 4 MiB and 1,000 links) in your home folder. Review links before adding them.",
+        "Выберите в домашней папке HTML-файл закладок Netscape (.html или .htm, UTF-8, до 4 МиБ и 1000 ссылок). Проверьте адреса перед добавлением.");
+      state.textContent = tr("Only bookmarks. No sites are opened.", "Только закладки. Сайты не открываются.");
+      preview.replaceChildren();
+      note.hidden = result.hidden = true;
+      pick.disabled = read || review || data.phase === "choosing";
+      cancel.disabled = cancel.hidden = !(read || review);
+      apply.disabled = apply.hidden = !ready;
+      if (changed || data.phase === "failed" || data.phase === "busy") {
+        note.textContent = changed ? tr("Bookmarks changed. Choose the file again.",
+          "Закладки изменились. Выберите файл заново.") : data.phase === "busy" ?
+          tr("Finish the import in the other window first.", "Сначала завершите импорт в другом окне.") :
+          tr("Couldn’t read this export. Select a supported file in a regular, non-hidden folder.",
+             "Не удалось прочитать экспорт. Выберите подходящий файл в обычной нескрытой папке.");
+        note.hidden = false;
+      } else if (data.phase === "choosing") {
+        state.textContent = tr("Choose one file or cancel.", "Выберите один файл или отмените действие.");
+      } else if (read) {
+        state.textContent = tr("Reading bookmarks…", "Чтение закладок…");
+      } else if (review) {
+        const n = data.rows.length;
+        state.textContent = tr("To add: ", "К добавлению: ") + n +
+          tr(" · duplicates: ", " · повторы: ") + data.duplicates +
+          tr(" · skipped: ", " · пропущено: ") + data.skipped +
+          tr(" · over the 200-bookmark limit: ", " · сверх лимита в 200 закладок: ") + data.excess;
+        note.hidden = false;
+        note.textContent = ready ? tr(
+          "Only the links below will be appended. Existing bookmarks stay unchanged. Save by closing the browser normally.",
+          "Добавятся только указанные ниже ссылки. Текущие закладки останутся на месте. Для сохранения штатно закройте браузер.") :
+          tr("No new bookmarks to add.", "Нет новых закладок для добавления.");
+        if (ready) {
+          const list = document.createElement("ol");
+          for (const row of data.rows) {
+            // Never render source HTML, clickable URLs, icons or favicons.
+            const item = document.createElement("li"), title = document.createElement("bdi");
+            const address = document.createElement("code");
+            title.textContent = row.title || row.url;
+            address.dir = "ltr";
+            address.textContent = row.url;
+            item.append(title, address);
+            list.append(item);
+          }
+          preview.append(list);
+        }
+        if (first) cancel.focus({preventScroll:true});
+      } else if (data.phase === "done") {
+        result.hidden = false;
+        result.textContent = tr("Bookmarks added: ", "Добавлено закладок: ") + data.added +
+          tr(". Saved on normal exit.", ". Сохранятся при штатном выходе.");
+      }
+    }
+    async function read() {
+      if (pending || document.hidden) return;
+      const current = ++serial;
+      try {
+        const status = await R.json({cmd:"importStatus"});
+        if (current !== serial || document.hidden) return;
+        draw(valid(status) ? status : {phase:"failed"});
+      } catch {
+        if (current === serial && !document.hidden) draw({phase:"failed"});
+      }
+    }
+    async function act(event, cmd, button) {
+      if (!event.isTrusted || document.hidden || pending || !view || button.disabled || button.hidden) return;
+      const request = {cmd};
+      if (button !== pick) request.ticket = view.ticket;
+      const expected = view.rows?.length;
+      changed = false;
+      const current = ++serial;
+      pending = pick.disabled = apply.disabled = cancel.disabled = true;
+      try {
+        const reply = await R.json(request);
+        if (current !== serial || document.hidden) return;
+        pending = false;
+        if (button === apply) {
+          if (reply.added !== expected) throw new Error("wrong count");
+          draw({phase:"done",added:reply.added});
+        } else if (button === cancel) draw({phase:"idle"});
+        else read();  // retrieves even an immediate chooser dismissal
+      } catch {
+        if (current !== serial || document.hidden) return;
+        pending = false;
+        changed = button === apply;
+        read();
+      }
+    }
+    pick.onclick = event => act(event, "importBookmarksHtml", pick);
+    cancel.onclick = event => act(event, "importCancel", cancel);
+    apply.onclick = event => act(event, "importConfirm", apply);
+    addEventListener("keydown", event => {
+      if (!event.isTrusted || event.isComposing) return;
+      if (event.key === "Escape" && !cancel.disabled) {
+        event.preventDefault();
+        if (!event.repeat) cancel.onclick(event);
+      } else if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) { read(); return; }
+      ++serial;
+      pending = changed = false;
+      view = undefined;
+      pick.disabled = apply.disabled = cancel.disabled = true;
+      preview.replaceChildren();
+    });
+    addEventListener("rooted-native", ({detail}) => {
+      if (detail?.type === "bookmarkImportInvalid") {
+        ++serial;
+        pending = false;
+        changed = true;
+        draw({phase:"idle"});
+      } else if (detail?.type === "bookmarkImportChanged") read();
+    });
+    addEventListener("rooted-locale", () => { if (view && !pending) draw(view); });
+    read();
+    return;
+  }
   if (document.body.dataset.rootedSettings === "1") {
     const locale = byId("uiLocale"), search = byId("search"), bar = byId("showBar");
     const status = byId("settingsStatus"), scale = byId("uiScale"), hint = byId("uiScaleHint");
     const last = byId("lastTabClose"), lastHint = byId("lastTabCloseHint");
+    const importer = byId("bookmarkImport"), importHint = byId("bookmarkImportHint");
+    importer.addEventListener("click", event => {
+      if (!event.isTrusted || importer.hidden) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
     const closing = new Set(["confirm", "close", "keep"]);
     const scales = new Set(["auto", "80", "90", "110", "125", "150", "175", "200"]);
     let latest, revision = 0;
@@ -527,6 +682,9 @@
       search.value = data.search;
       scale.value = data.uiScale;
       last.value = data.lastTabClose;
+      importer.hidden = data.localProfile !== true || data.privateWindow !== false;
+      importHint.textContent = tr("Review bookmarks from an HTML file",
+                                  "Предпросмотр закладок из HTML-файла");
       let scope = tr("This session only.", "Только до закрытия браузера.");
       if (data.localProfile === true && data.privateWindow === false) {
         if (data.localUiPrefs === true)

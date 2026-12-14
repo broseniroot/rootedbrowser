@@ -9,6 +9,32 @@ html[data-rooted-browse] .sidebar :is(.nav-group,[data-palette-open]),
 html[data-rooted-browse] .sidebar .nav-link:not([data-go="history"],[data-go="bookmarks"],[data-go="downloads"],[data-go="settings"],[data-go="design"]) {
   display: none !important;
 }
+/* An import route exists only for the explicitly opened ordinary profile.
+   Do not let Windows grid rules override the hidden state. */
+body[data-rooted-settings] #bookmarkImport[hidden],
+body[data-rooted-import] [hidden] { display: none !important; }
+body[data-rooted-settings] #bookmarkImport small { display:block; margin-top:3px; }
+body[data-rooted-import] .import-command { align-items:flex-start; flex-wrap:wrap; gap:12px; }
+body[data-rooted-import] .p7-toolbar { display:flex; flex-wrap:wrap; gap:8px; }
+body[data-rooted-import] #importBrowsers { display:block; min-width:0; }
+body[data-rooted-import] #importSummary { overflow-wrap:anywhere; white-space:normal; }
+body[data-rooted-import] #importBrowsers ol { margin:12px 0; padding-inline-start:30px; }
+body[data-rooted-import] #importBrowsers li {
+  overflow-wrap:anywhere; padding:10px 0 10px 4px; border-bottom:1px solid var(--line);
+}
+body[data-rooted-import] #importBrowsers code {
+  display:block; margin-top:4px; color:var(--muted); white-space:normal;
+  unicode-bidi:isolate; user-select:text;
+}
+body[data-rooted-import] .button {
+  max-width:100%; min-width:0; min-height:34px; height:auto;
+  white-space:normal; overflow-wrap:anywhere;
+}
+@media (max-width:520px) {
+  body[data-rooted-import] .import-command { display:block; }
+  body[data-rooted-import] .p7-toolbar { margin-top:10px; }
+  body[data-rooted-settings] #bookmarkImport { grid-template-columns:minmax(0,1fr); }
+}
 /* Session strips are local. No favicon fetches, off-screen actions or
    clipped hints when the shared desktop banner is scaled to a tiny width. */
 body[data-rooted-session] { overflow-y:auto !important; }
