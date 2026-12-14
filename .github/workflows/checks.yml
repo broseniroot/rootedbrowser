@@ -34,18 +34,18 @@ jobs:
         with:
           node-version: "22"
 
-      # ffmpeg/ffprobe: real-media checks of the codec core
-      # (app/tests/codec_core_offline.py; skipped when missing).
+      # FFmpeg and codec headers: run the pipeline and MSE tests for real.
       - name: Test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg
-          python -m pip install --quiet beautifulsoup4
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg libvpx-dev libopus-dev
+          python -m pip install --quiet beautifulsoup4 pillow
           cd app/tests && npm ci --no-audit --no-fund
 
       # Zip archives embed checkout mtimes, so they are compared by member
       # content in generated_resources_offline.py instead of byte-for-byte here.
       - name: Generated resources are committed
+        id: resources
         run: |
           python app/ui-source/build.py app
           git status --porcelain -- app
@@ -55,17 +55,37 @@ jobs:
         run: python app/tests/run_revision_checks.py --group syntax
 
       - name: Offline contracts
-        run: python app/tests/run_revision_checks.py --group offline
+        if: ${{ !cancelled() && steps.resources.outcome == 'success' }}
+        run: python app/tests/run_revision_checks.py --group offline --strict-skips
 
+      # A failed contract must not suppress independent browser diagnostics.
+      # No continue-on-error: failed groups still fail the overall job.
       - name: Browser UI (Playwright)
+        if: ${{ !cancelled() && steps.resources.outcome == 'success' }}
         run: |
           cd app/tests && npx playwright install --with-deps chromium
-          python run_revision_checks.py --group browser
+          python run_revision_checks.py --group browser --strict-skips
 
-      - name: Test logs
+      - name: syntax results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: verification
-          path: app/verification
+          name: verification-syntax
+          path: app/verification/syntax
+          retention-days: 7
+
+      - name: offline results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-offline
+          path: app/verification/offline
+          retention-days: 7
+
+      - name: browser results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-browser
+          path: app/verification/browser
           retention-days: 7

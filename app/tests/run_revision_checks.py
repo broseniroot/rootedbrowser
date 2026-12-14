@@ -41,6 +41,8 @@ def source_fingerprint():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--group', choices=['offline', 'browser', 'syntax'], required=True)
+    parser.add_argument('--strict-skips', action='store_true',
+                        help='Fail on missing dependencies, except the manual live Twitch check')
     args = parser.parse_args()
     out = ROOT / 'verification' / args.group
     out.mkdir(parents=True, exist_ok=True)
@@ -90,14 +92,16 @@ def main():
 
     def save_report():
         report['timestampUtc'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        report['passedCommands'] = sum(row['exitCode'] == 0 for row in results)
+        for label, field in [('PASS', 'passedCommands'), ('SKIP', 'skippedCommands'),
+                             ('KNOWN', 'knownFailures'), ('FAIL', 'failedCommands')]:
+            report[field] = sum(row['status'] == label for row in results)
         report['totalCommands'] = len(commands)
         (out / 'results.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
     save_report()
-    def run_one(name, command):
+    def run_one(name, command, *, retry=False):
         env = os.environ.copy()
-        env['ROOTED_TEST_OUTPUT'] = str(out / name)
+        env['ROOTED_TEST_OUTPUT'] = str(out / (name + '.retry' if retry else name))
         try:
             completed = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
                                        text=True, encoding='utf-8', errors='replace', timeout=90)
@@ -112,20 +116,27 @@ def main():
     for name, command in commands:
         start = time.monotonic()
         code, log = run_one(name, command)
-        # Entries marked [flaky] get one retry before they are reported as KNOWN.
-        if code != 0 and '[flaky]' in known.get(name, ''):
-            code, retry_log = run_one(name, command)
-            log += '\n--- retry ([flaky] in known_failures.txt) ---\n' + retry_log
+        attempts = [code]
+        # Historical pointer timeout: a diagnostic rerun cannot clear a failure.
+        if code != 0 and name == 'omnibox_browser.mjs':
+            # Never let a successful retry overwrite first-run traces or diagnostics.
+            (out / (name + '.first.log')).write_text(log, encoding='utf-8')
+            retry_code, retry_log = run_one(name, command, retry=True)
+            attempts.append(retry_code)
+            log += '\n--- diagnostic retry; first exit code retained ---\n' + retry_log
         (out / (name + '.log')).write_text(log, encoding='utf-8')
         base = name.split('-', 1)[1] if args.group == 'syntax' and '-' in name else name
         known_failure = code != 0 and base in known
+        # Media checks may skip part of a suite and still exit zero. Never
+        # report those as passes, and never let a SKIP line mask a nonzero exit.
+        skipped = [line for line in log.splitlines() if line.startswith(('SKIP:', 'SKIP '))]
+        label = ('KNOWN' if known_failure else 'FAIL') if code else ('SKIP' if skipped else 'PASS')
         results.append({'name': name, 'command': command, 'exitCode': code,
+                        'status': label, 'attemptExitCodes': attempts,
+                        **({'skipReasons': skipped} if skipped else {}),
                         'seconds': round(time.monotonic() - start, 2), 'log': name + '.log',
                         **({'knownFailure': known[base]} if known_failure else {})})
-        label = 'PASS' if code == 0 else 'KNOWN' if known_failure else 'FAIL'
-        # A [flaky] entry is expected to pass most of the time; only a stable
-        # known failure that now passes should be removed from the list.
-        if code == 0 and base in known and '[flaky]' not in known[base]:
+        if label == 'PASS' and base in known:
             label = 'PASS (listed in known_failures.txt — remove it)'
         print(label + ' ' + name, flush=True)
         save_report()
@@ -134,10 +145,16 @@ def main():
     report['sourceTreeUnchanged'] = fingerprint == final_fingerprint
     report['complete'] = True
     save_report()
-    known_count = sum(1 for row in results if row.get('knownFailure'))
+    known_count = report['knownFailures']
+    unexpected_skips = [row['name'] for row in results if row['status'] == 'SKIP'
+                        and row['name'] != 'codec_twitch_live.mjs']
     print(f"{report['passedCommands']}/{report['totalCommands']} command groups passed"
           + (f", {known_count} known legacy failures" if known_count else "")
+          + f", {report['skippedCommands']} skipped, {report['failedCommands']} failed"
           + "; Windows/CEF execution is not covered.")
+    if args.strict_skips and unexpected_skips:
+        print("FAIL: unexpected skips: " + ", ".join(unexpected_skips))
+        return 1
     if not report['sourceTreeUnchanged']:
         print('FAIL: app inputs changed during this run; regenerate and repeat checks.')
     return 0 if report['sourceTreeUnchanged'] and all(row['exitCode'] == 0 or row.get('knownFailure') for row in results) else 1
