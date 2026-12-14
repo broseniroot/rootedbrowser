@@ -2,6 +2,8 @@
 // real user profile, HTTP listener or external connection is used by this test.
 #include "browse_policy.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -82,7 +84,7 @@ void Isolation() {
     REQUIRE(!CanQuery(S::Web, true, true, false, Document(page), 64));
     REQUIRE(!CanQuery(page, true, true, false, std::string(Document(page)) + "#x", 64));
     for (const char* cmd : {"openDownload", "omniboxRemote", "devtools", "aiToggle", "openFolder",
-                            "sessionRestore", "setSetting", "newPrivateWindow", "unknown"})
+                            "sessionRestore", "setSetting", "unknown"})
       REQUIRE(!BrowseCommand(page, std::string("{\"cmd\":\"") + cmd + "\"}"));
   }
   REQUIRE(AssetMime(S::Chrome, "omnibox.js"));
@@ -362,6 +364,126 @@ void ProfileRoundTrip() {
   std::filesystem::remove_all(base, ec);
   REQUIRE(!ec);
 }
+
+void PrivateWindows(const std::string& locale) {
+  const auto regular_uri = Document(S::Chrome);
+  const auto private_uri = Document(S::Chrome, true);
+  REQUIRE(std::string(private_uri) == "rooted://app/index.html?private=1");
+  REQUIRE(LocalDocument(private_uri) == S::Chrome);
+  REQUIRE(!BrowseTarget(private_uri, "ddg"));
+  REQUIRE(CanQuery(S::Chrome, true, true, false, private_uri, 64, true));
+  REQUIRE(!CanQuery(S::Chrome, true, true, false, regular_uri, 64, true));
+  REQUIRE(!CanQuery(S::Chrome, true, true, false, private_uri, 64));
+  REQUIRE(!CanQuery(S::Chrome, false, true, false, private_uri, 64, true));
+  REQUIRE(!CanQuery(S::Chrome, true, false, false, private_uri, 64, true));
+  REQUIRE(!CanQuery(S::Chrome, true, true, true, private_uri, 64, true));
+  REQUIRE(!CanQuery(S::Chrome, true, true, false, std::string(private_uri) + "&x=1", 64, true));
+  REQUIRE(!CanQuery(S::Web, true, true, false, private_uri, 64, true));
+  REQUIRE(BrowseCommand(S::Chrome, R"({"cmd":"newPrivateWindow"})"));
+  REQUIRE(!BrowseCommand(S::Chrome, R"({"cmd":"newPrivateWindow","url":"https://example.test/"})"));
+  REQUIRE(!BrowseCommand(S::Chrome, R"({"cmd":"newWindow","private":true})"));
+  for (auto page : {S::NewTab, S::Bookmarks, S::History, S::Suggestions, S::Web}) {
+    REQUIRE(!BrowseCommand(page, R"({"cmd":"newWindow"})"));
+    REQUIRE(!BrowseCommand(page, R"({"cmd":"newPrivateWindow"})"));
+  }
+
+  BrowseSession regular(locale);
+  REQUIRE(!regular.private_window() && regular.LoadProfile("", true));
+  regular.Visit("https://regular.test/", "Ordinary site", 111);
+  Ask(regular, S::Chrome, R"({"cmd":"bookmarkToggle","url":"https://regular.test/","title":"Ordinary"})", true);
+  Ask(regular, S::Chrome, R"({"cmd":"setSetting","k":"search","v":"brave"})", true);
+  regular.ToggleBar();
+  auto before = regular.EncodeProfile();
+  REQUIRE(before && before->find("regular.test") != std::string::npos);
+
+  auto separate = regular.NewPrivateSession();
+  const auto empty = [&](BrowseSession& s) {
+    REQUIRE(s.private_window() && !s.local_profile() && !s.EncodeProfile());
+    REQUIRE(!s.LoadProfile(*before, false) && !s.LoadProfile("", true));
+    REQUIRE(s.locale() == locale && s.engine() == "ddg" && s.show_bar());
+    auto settings = Ask(s, S::Chrome, R"({"cmd":"settingsData"})");
+    REQUIRE(settings->GetBool("privateWindow") && !settings->GetBool("localProfile"));
+    auto sources = Ask(s, S::Chrome, R"({"cmd":"omniboxSources"})");
+    REQUIRE(!sources->GetBool("online") && sources->GetList("history")->GetSize() == 0);
+    REQUIRE(sources->GetList("bookmarks")->GetSize() == 0);
+    REQUIRE(Ask(s, S::NewTab, R"({"cmd":"newtabData"})")->GetList("top")->GetSize() == 0);
+    REQUIRE(!s.Starred("https://regular.test/") && !s.Starred("https://private.test/"));
+  };
+  empty(*separate);
+  separate->Visit("https://private.test/", "Private site", 222);
+  Ask(*separate, S::Chrome, R"({"cmd":"bookmarkToggle","url":"https://private.test/","title":"Private"})", true);
+  Ask(*separate, S::Chrome, R"({"cmd":"setSetting","k":"search","v":"bing"})", true);
+  auto second = separate->NewPrivateSession();
+  empty(*second);
+  REQUIRE(!separate->EncodeProfile());
+  REQUIRE(!separate->Starred("https://regular.test/") && separate->Starred("https://private.test/"));
+  REQUIRE(regular.Starred("https://regular.test/") && !regular.Starred("https://private.test/"));
+  REQUIRE(regular.EncodeProfile() == before);
+  REQUIRE(regular.engine() == "brave" && separate->engine() == "bing" && second->engine() == "ddg");
+
+  TabIds ids;
+  TabModel model(ids);
+  auto id = model.Open().create;
+  model.Created(id);
+  std::map<TabId, WebTab> pages;
+  pages[id].surface = S::Web;
+  pages[id].url = "https://private.test/";
+  auto view = Parse(separate->Snapshot(model, pages));
+  REQUIRE(view->GetList("tabs")->GetDictionary(0)->GetBool("star"));
+  REQUIRE(view->GetList("bookmarks")->GetSize() == 1);
+  REQUIRE(view->GetList("bookmarks")->GetDictionary(0)->GetString("u") == "https://private.test/");
+  auto history = Ask(*separate, S::History, R"({"cmd":"historyList","q":""})");
+  REQUIRE(history->GetList("v")->GetSize() == 1);
+  REQUIRE(history->GetList("v")->GetDictionary(0)->GetString("u") == "https://private.test/");
+  Ask(*separate, S::History, R"({"cmd":"historyClear"})", true);
+  REQUIRE(regular.EncodeProfile() == before);
+  std::weak_ptr<BrowseSession> weak = separate;
+  separate.reset();
+  REQUIRE(weak.expired());
+  empty(*regular.NewPrivateSession());
+  second.reset();
+  REQUIRE(regular.EncodeProfile() == before);
+}
+
+void WindowOrder() {
+  // One ordinary window, one private and one ordinary sibling. All six
+  // different close orders must keep surviving windows alive independently.
+  std::array<size_t, 3> order = {0, 1, 2};
+  do {
+    bool opened = false;
+    WindowLifetime tracker(opened);
+    const auto ordinary = tracker.Register(false);
+    const auto isolated = tracker.Register(true);
+    const auto sibling = tracker.Register(false);
+    const auto ids = std::array{ordinary, isolated, sibling};
+    REQUIRE(tracker.live() == 3);
+    tracker.Ready(isolated);
+    REQUIRE(!opened);
+    tracker.Ready(ordinary);
+    REQUIRE(opened);
+    tracker.Failed(isolated);
+    REQUIRE(opened);
+    for (size_t i = 0; i < order.size(); ++i) {
+      auto id = ids[order[i]];
+      REQUIRE(tracker.Drained(id) == (i == 2));
+      REQUIRE(!tracker.Drained(id));
+      REQUIRE(tracker.live() == (2 - i));
+      tracker.Failed(id);  // stale callback, no longer a live window
+      REQUIRE(opened);
+    }
+  } while (std::next_permutation(order.begin(), order.end()));
+  bool opened = false;
+  WindowLifetime tracker(opened);
+  auto one = tracker.Register(false);
+  auto two = tracker.Register(false);
+  auto three = tracker.Register(true);
+  tracker.Ready(one);
+  tracker.Failed(one);
+  tracker.Ready(two);
+  tracker.Ready(three);
+  REQUIRE(!opened && tracker.live() == 3);
+  REQUIRE(!tracker.Drained(three) && !tracker.Drained(two) && tracker.Drained(one));
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -383,5 +505,8 @@ int main(int argc, char** argv) {
   Session("ru-RU");
   ProfileFormat();
   ProfileRoundTrip();
+  PrivateWindows("en-US");
+  PrivateWindows("ru-RU");
+  WindowOrder();
   std::cout << "PASS " << checks << " browse checks (CEF parser, no window or network)\n";
 }

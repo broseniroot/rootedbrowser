@@ -50,23 +50,43 @@
   }
   const tabs = byId("tabs"), add = byId("newtab"), controls = byId("wincontrols");
   const limit = Number(document.documentElement.dataset.rootedTabLimit);
+  // The native host selects this exact document and its request contexts.
+  // The query only drives the Windows strip's private badge, never privileges.
+  const isPrivate = location.search === "?private=1";
   const session = document.createElement("span");
   session.id = "browse-session";
-  session.textContent = tr("Session only", "До закрытия");
-  session.title = tr("History and bookmarks are kept until the last window closes.",
-                     "История и закладки хранятся до закрытия последнего окна.");
+  if (isPrivate) {
+    session.textContent = tr("In memory · not anonymous", "В памяти · не анонимно");
+    session.title = tr(
+      "Private history, bookmarks and cookies are separate and disappear when this window closes. Sites and networks can still see your activity.",
+      "История, закладки и cookies изолированы и удаляются при закрытии этого окна. Сайты и сеть по-прежнему видят ваши действия.");
+    addEventListener("DOMContentLoaded", () => {
+      const badge = byId("private-badge");
+      if (badge) badge.title = session.title;
+    }, {once:true});
+  } else {
+    session.textContent = tr("Session only", "До закрытия");
+    session.title = tr("History and bookmarks are kept until the last window closes.",
+                       "История и закладки хранятся до закрытия последнего окна.");
+  }
   controls.append(session);
   for (const [icon, label, payload] of [
     ["history", tr("History (Ctrl+H)", "История (Ctrl+H)"), {cmd:"newTab", url:"rooted://history"}],
     ["bookmark", tr("Bookmarks (Ctrl+B)", "Закладки (Ctrl+B)"), {cmd:"newTab", url:"rooted://bookmarks"}],
-    ["window", tr("New window (Ctrl+N)", "Новое окно (Ctrl+N)"), {cmd:"newWindow"}]
+    ["window", isPrivate ? tr("Another private window (Ctrl+N)", "Ещё одно приватное окно (Ctrl+N)") :
+      tr("New window (Ctrl+N)", "Новое окно (Ctrl+N)"), {cmd:"newWindow"}],
+    ["private", tr("New private window (Ctrl+Shift+N)", "Приватное окно (Ctrl+Shift+N)"),
+      {cmd:"newPrivateWindow"}]
   ]) {
     const button = document.createElement("button");
     button.type = "button";
     button.id = "browse-" + icon;
     button.title = label;
     button.setAttribute("aria-label", label);
-    R.buttonIcon(button, icon);
+    if (icon === "private") {
+      // Same crossed eye as the shared private-window badge.
+      button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><path d="m4 4 16 16"/></svg>';
+    } else R.buttonIcon(button, icon);
     button.addEventListener("click", () => R.send(payload));
     controls.append(button);
   }
@@ -86,7 +106,7 @@
     try {
       const settings = await R.json({cmd:"settingsData"});
       if (Object.hasOwn(core.engines, settings.search)) selected = engine.value = settings.search;
-      if (settings.localProfile === true) {
+      if (!isPrivate && settings.localProfile === true) {
         session.textContent = tr("Local profile", "Локальный профиль");
         session.title = tr("Settings, history and bookmarks are saved locally on normal exit.",
                            "Настройки, история и закладки сохраняются на диске при штатном выходе.");
@@ -115,6 +135,11 @@
     }
   }, true);
   addEventListener("rooted-native", ({detail}) => {
+    if (detail?.type === "windowFailed") {
+      status.textContent = tr("Could not open window", "Не удалось открыть окно");
+      status.title = status.textContent;
+      return;
+    }
     if (detail?.type === "settingsChanged") loadEngine();
     if (detail?.type !== "tabs") return;
     const tab = detail.tabs.find(t => t.id === detail.active);

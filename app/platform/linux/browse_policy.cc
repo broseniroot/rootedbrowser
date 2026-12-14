@@ -14,6 +14,7 @@
 
 namespace rooted::linux_pilot {
 namespace {
+constexpr char kPrivateStrip[] = "rooted://app/index.html?private=1";
 constexpr char kHistory[] = "rooted://app/data.html?tab=history";
 constexpr char kBookmarks[] = "rooted://app/data.html?tab=bookmarks";
 constexpr char kPopup[] = "rooted://app/omnibox-popup.html";
@@ -140,9 +141,9 @@ std::string PageTitle(Surface page, bool ru) {
 }
 }  // namespace
 
-const char* Document(Surface page) {
+const char* Document(Surface page, bool private_window) {
   switch (page) {
-    case Surface::Chrome: return kStripUrl;
+    case Surface::Chrome: return private_window ? kPrivateStrip : kStripUrl;
     case Surface::Suggestions: return kPopup;
     case Surface::NewTab: return SetupSession::kHome;
     case Surface::History: return kHistory;
@@ -153,6 +154,7 @@ const char* Document(Surface page) {
 }
 
 Surface LocalDocument(const std::string& url) {
+  if (url == kPrivateStrip) return Surface::Chrome;
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
                     Surface::Bookmarks, Surface::Suggestions})
     if (url == Document(page)) return page;
@@ -272,9 +274,9 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
 }
 
 bool CanQuery(Surface page, bool owned, bool current_main, bool persistent,
-              const std::string& url, size_t size) {
+              const std::string& url, size_t size, bool private_window) {
   return page != Surface::Web && owned && current_main && !persistent && size &&
-         size <= kMaxQuery && url == Document(page);
+         size <= kMaxQuery && url == Document(page, private_window);
 }
 
 Dict BrowseCommand(Surface page, const CefString& request) {
@@ -318,7 +320,7 @@ Dict BrowseCommand(Surface page, const CefString& request) {
   }
   if (n == 1 && (cmd == "ready" || cmd == "back" || cmd == "forward" || cmd == "stop" ||
                  cmd == "reload" || cmd == "omniboxCancel" || cmd == "omniboxSources" ||
-                 cmd == "newWindow")) return d;
+                 cmd == "newWindow" || cmd == "newPrivateWindow")) return d;
   if (cmd == "setSetting" && n == 3 && str("k", 6) && d->GetString("k") == "search" &&
       str("v", 6) && engines.count(d->GetString("v"))) return d;
   if (cmd == "newTab" && n == 2 && str("url", kMaxURL)) return d;
@@ -354,10 +356,40 @@ std::string EventScript(const std::string& json) {
          "window.__rootedEvent&&window.__rootedEvent(s);})();";
 }
 
+WindowLifetime::Id WindowLifetime::Register(bool private_window) {
+  const auto id = ++next_;
+  windows_.emplace(id, private_window);
+  return id;
+}
+
+void WindowLifetime::Ready(Id id) {
+  auto it = windows_.find(id);
+  if (it != windows_.end() && !it->second && !failed_) opened_ = true;
+}
+
+void WindowLifetime::Failed(Id id) {
+  auto it = windows_.find(id);
+  if (it == windows_.end() || it->second) return;
+  failed_ = true;
+  opened_ = false;
+}
+
+bool WindowLifetime::Drained(Id id) {
+  return windows_.erase(id) && windows_.empty();
+}
+
 BrowseSession::BrowseSession(std::string locale) : locale_(std::move(locale)) {}
 
+std::shared_ptr<BrowseSession> BrowseSession::NewPrivateSession() const {
+  // The language matches the immutable UI resources. Never seed private
+  // history, bookmarks, suggestions or settings from the opener.
+  auto fresh = std::make_shared<BrowseSession>(locale_);
+  fresh->private_window_ = true;
+  return fresh;
+}
+
 bool BrowseSession::LoadProfile(const std::string& json, bool keep_locale) {
-  if (local_profile_ || json.size() > ProfileStore::kMaxBytes) return false;
+  if (private_window_ || local_profile_ || json.size() > ProfileStore::kMaxBytes) return false;
   BrowseSession candidate(locale_);
   candidate.local_profile_ = true;
   if (!json.empty()) {
@@ -386,7 +418,7 @@ bool BrowseSession::LoadProfile(const std::string& json, bool keep_locale) {
 }
 
 std::optional<std::string> BrowseSession::EncodeProfile() const {
-  if (!local_profile_ || (locale_ != "en-US" && locale_ != "ru-RU") ||
+  if (private_window_ || !local_profile_ || (locale_ != "en-US" && locale_ != "ru-RU") ||
       !engines.count(engine_)) return std::nullopt;
   auto data = CefDictionaryValue::Create();
   data->SetInt("schema", 1);
@@ -462,6 +494,7 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
     out->SetString("locale", locale_);
     out->SetString("search", engine_);
     out->SetBool("localProfile", local_profile_);
+    out->SetBool("privateWindow", private_window_);
   } else if (cmd == "designGet") {
     return R"({"api":"rooted.design/v1","revision":1,"layout":{"tabsPosition":"top"}})";
   } else if (cmd == "setSetting") {

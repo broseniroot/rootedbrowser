@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -18,7 +19,7 @@ using Files = std::map<std::string, std::string>;
 inline constexpr int kChromeHeight = 90;  // app/ui-source/chrome.css: 34 + 30 + 26
 inline constexpr size_t kMaxQuery = 65536;
 
-const char* Document(Surface surface);
+const char* Document(Surface surface, bool private_window = false);
 Surface LocalDocument(const std::string& url);
 const char* AssetMime(Surface surface, const std::string& file);
 const std::vector<std::string>& BrowseFiles();
@@ -28,7 +29,7 @@ std::string SafeTitle(const CefString& title);
 std::optional<std::string> HttpURL(const std::string& input);
 std::optional<std::string> BrowseTarget(std::string input, const std::string& engine);
 bool CanQuery(Surface surface, bool owned, bool current_main, bool persistent,
-              const std::string& url, size_t size);
+              const std::string& url, size_t size, bool private_window = false);
 Dict BrowseCommand(Surface surface, const CefString& request);
 std::string Json(Dict object);
 std::string EventScript(const std::string& json);
@@ -52,12 +53,38 @@ struct Site {
   unsigned visits;
 };
 
-// All windows within a process share these values. The default is ephemeral.
-// Only the main process may opt into loading/writing the bounded local schema.
+// A shared lifetime counter, NOT a registry of other windows, URLs or sessions.
+// Control and network clients may finish draining after their window disappears.
+// Quit once and only once, after all ordinary and private clients have drained.
+class WindowLifetime {
+ public:
+  using Id = std::uint64_t;
+  explicit WindowLifetime(bool& opened) : opened_(opened) {}
+  Id Register(bool private_window);
+  void Ready(Id id);
+  void Failed(Id id);
+  bool Drained(Id id);
+  size_t live() const { return windows_.size(); }
+ private:
+  std::map<Id, bool> windows_;  // true for private, which never authorizes a profile write
+  Id next_ = 0;
+  bool& opened_;
+  bool failed_ = false;
+};
+
+// Ordinary windows within a process share these values. The default is ephemeral.
+// Private windows each get a fresh session. Only the main process may opt into
+// loading/writing the bounded local schema for the ordinary session.
 // No page can turn this on, choose a file, import credentials or save cookies.
 class BrowseSession {
  public:
   explicit BrowseSession(std::string locale);
+  BrowseSession(const BrowseSession&) = delete;
+  BrowseSession& operator=(const BrowseSession&) = delete;
+  BrowseSession(BrowseSession&&) = default;
+  BrowseSession& operator=(BrowseSession&&) = default;
+  std::shared_ptr<BrowseSession> NewPrivateSession() const;
+  bool private_window() const { return private_window_; }
   const std::string& locale() const { return locale_; }
   const std::string& engine() const { return engine_; }
   bool show_bar() const { return show_bar_; }
@@ -80,6 +107,7 @@ class BrowseSession {
   std::string engine_ = "ddg";
   bool show_bar_ = true;
   bool local_profile_ = false;
+  bool private_window_ = false;
   std::vector<Site> history_;
   std::vector<Site> bookmarks_;
 };

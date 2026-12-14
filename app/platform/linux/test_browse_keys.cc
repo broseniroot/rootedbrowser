@@ -17,6 +17,7 @@ int main() {
       {c|s, 0xBB, K::ZoomIn}, {c, 0x6B, K::ZoomIn}, {c, 0xBD, K::ZoomOut},
       {c, 0x6D, K::ZoomOut}, {c, '0', K::ZoomReset}, {c, 'D', K::Bookmark},
       {c, 'H', K::History}, {c, 'B', K::Bookmarks}, {c, 'N', K::NewWindow},
+      {c|s, 'N', K::NewPrivateWindow},
       {c|s, 'W', K::CloseWindow}, {c|s, 'B', K::ToggleBar}, {c|s, 'T', K::ReopenTab},
       {c, '1', K::SelectTab}, {c, '2', K::SelectTab}, {c, '3', K::SelectTab},
       {c, '4', K::SelectTab}, {c, '5', K::SelectTab}, {c, '6', K::SelectTab},
@@ -55,7 +56,7 @@ int main() {
   // Do not turn IME process keys, menu shortcuts, plain text or dismissal of
   // a focused editor into browser commands.
   for (const auto& item : {Binding{c, 0xE5, K::Pass}, Binding{c|a, 'T', K::Pass},
-                          Binding{c|s, 'N', K::Pass}, Binding{0, 'L', K::Pass},
+                          Binding{c|s, 'N', K::NewPrivateWindow}, Binding{0, 'L', K::Pass},
                           Binding{0, 0x1B, K::Pass}, Binding{0, 9, K::Pass},
                           Binding{c, 'L', K::Location}, Binding{c, 'V', K::Pass}}) {
     CefKeyEvent key;

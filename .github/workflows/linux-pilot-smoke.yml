@@ -25,7 +25,7 @@ jobs:
       (github.event_name == 'push' && github.run_attempt == '1' &&
       contains(github.event.head_commit.message, '[linux-pilot-once]'))
     runs-on: ${{ inputs.runner == 'ubuntu-22.04' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         shell: bash
@@ -56,18 +56,36 @@ jobs:
       - name: Verify pinned CEF SDK, compile, test, install and read back private package
         run: bash app/platform/linux/build_linux.sh "$RUNNER_TEMP/rooted"
 
-      - name: Verify the user archive and activate it under a fresh test HOME
+      - name: Read the published profile checkpoint for the upgrade test
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: 87a9eef940848b23679dd448a0f20948fce866a1
+          path: .linux-previous
+          sparse-checkout: app
+          persist-credentials: false
+
+      - name: Verify two real user archives, upgrade, rollback and profile preservation
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/rooted"
+          previous="$GITHUB_WORKSPACE/.linux-previous"
+          test "$(git -C "$previous" rev-parse HEAD)" = 87a9eef940848b23679dd448a0f20948fce866a1
+          (cd "$work/dist"; sha256sum --check --strict SHA256SUMS)
           mkdir "$work/unpacked"
           tar --zstd -xf "$work"/dist/*.tar.zst -C "$work/unpacked"
+          python3 -I -B app/platform/linux/test_user_package.py "$work/unpacked/ROOTED" \
+            --previous-source "$previous" --cef-root "$work/cef"
+
+      - name: Activate the verified build under a fresh desktop test HOME
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/rooted"
           export HOME="$work/test HOME" XDG_DATA_HOME="$work/test HOME/.local/share"
           python3 -I -B "$work/unpacked/ROOTED/install.py" install
           "$HOME/.local/bin/rooted-linux-pilot" --version
           desktop-file-validate "$XDG_DATA_HOME/applications/org.rooted.LinuxPilot.desktop"
 
-      - name: Require sandboxed X11 renderer IPC and actual navigation in both locales
+      - name: Require stock X11 sandbox, real navigation, profile and private-window isolation
         run: |
           set -euo pipefail
           prefix="$RUNNER_TEMP/rooted/test HOME/.local/share/rooted-linux-pilot/current/usr"

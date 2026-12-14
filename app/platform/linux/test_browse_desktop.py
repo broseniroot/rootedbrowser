@@ -25,9 +25,28 @@ def document(token, name):
     return f'''<!doctype html><meta charset="utf-8"><title>Fixture {name}</title>
 <h1>Page {name}</h1>{frame}<script>
 addEventListener("pageshow", () => {{
-  const isolated = typeof window.cefQuery === "undefined" &&
-                   typeof window.cefQueryCancel === "undefined" &&
-                   typeof window.RootedUI === "undefined";
+  let isolated = typeof window.cefQuery === "undefined" &&
+                 typeof window.cefQueryCancel === "undefined" &&
+                 typeof window.RootedUI === "undefined";
+  // Only the temporary loopback origin is touched. No cookie data or
+  // storage values ever leave this document: the server receives a boolean.
+  if (window === top) {{
+    try {{
+      const page = "{name}";
+      const marker = page.startsWith("private-") ? "private" : "regular";
+      const pristine = page === "private-first" || page === "private-again";
+      const key = "rootedFixture";
+      const old = localStorage.getItem(key);
+      const present = document.cookie.split("; ").find(s => s.startsWith(key + "="));
+      if (pristine || (page === "one" && old === null && !present)) {{
+        isolated &&= old === null && !present;
+        document.cookie = key + "=" + marker + "; Path=/; SameSite=Strict";
+        localStorage.setItem(key, marker);
+      }}
+      isolated &&= localStorage.getItem(key) === marker &&
+                   document.cookie.split("; ").includes(key + "=" + marker);
+    }} catch (_) {{ isolated = false; }}
+  }}
   fetch("/{token}/seen/{name}/" + (isolated ? "isolated" : "unexpected"),
         {{cache:"no-store"}});
 }});
@@ -54,7 +73,8 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
-        if name not in ("one", "two", "three", "frame"):
+        if name not in ("one", "two", "three", "frame", "private-first", "private-next",
+                        "private-again"):
             self.send_error(404)
             return
         body = document(self.server.token, name)
@@ -71,7 +91,8 @@ class Fixture(BaseHTTPRequestHandler):
 def fixture_test(server):
     conn = HTTPConnection(*server.server_address, timeout=4)
     for path, code in (("one", 200), ("frame", 200), ("redirect", 302),
-                       ("two", 200), ("three", 200), ("missing", 404)):
+                       ("two", 200), ("three", 200), ("private-first", 200),
+                       ("private-next", 200), ("private-again", 200), ("missing", 404)):
         conn.request("GET", "/" + server.token + "/" + path)
         result = conn.getresponse()
         body = result.read()
@@ -83,7 +104,7 @@ def fixture_test(server):
     print("PASS loopback fixture routes and responses (no browser)")
 
 
-def run(pilot, locale, server, home, local_profile=False):
+def run(pilot, locale, server, home, local_profile=False, private_window=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -112,10 +133,20 @@ def run(pilot, locale, server, home, local_profile=False):
             time.sleep(.05)
         raise RuntimeError(f"Timeout waiting for {label}: {server.seen!r}")
 
-    def window():
+    def window(private=False):
+        suffix = " [|] (Private|Приватно)" if private else ""
         matches = tool("search", "--onlyvisible", "--all", "--pid", str(proc.pid),
-                       "--name", "^ROOTED Browser [|] Linux$", required=False).splitlines()
+                       "--name", "^ROOTED Browser [|] Linux" + suffix + "$",
+                       required=False).splitlines()
         return matches[0] if len(matches) == 1 else None
+
+    def focus(target):
+        nonlocal wid
+        wid = target
+        if tool("getwindowpid", wid) != str(proc.pid):
+            raise RuntimeError("Unexpected browser window")
+        tool("windowfocus", "--sync", wid)
+        wait(lambda: tool("getwindowfocus", "-f") == wid, "input focus")
 
     def send(*args):
         # No inputs may leave this disposable process's own window.
@@ -139,10 +170,36 @@ def run(pilot, locale, server, home, local_profile=False):
         action()
         wait(lambda: server.seen[top] > count, label)
 
+    def check_private_windows():
+        original = wid
+        key("ctrl+shift+n")
+        first = wait(lambda: window(True), "first private window", 15)
+        focus(first)
+        expect("private-first", lambda: navigate("private-first"), "separate web storage")
+        key("ctrl+d")
+        key("ctrl+shift+b")
+        key("ctrl+t")
+        time.sleep(.45)
+        expect("private-next", lambda: navigate("private-next"), "private sibling tab")
+        focus(original)
+        expect("two", lambda: key("ctrl+r"), "ordinary storage after private navigation")
+        focus(first)
+        key("ctrl+shift+w")
+        wait(lambda: not window(True), "private window closed before ordinary")
+        focus(original)
+        key("ctrl+shift+n")
+        second = wait(lambda: window(True), "fresh private window", 15)
+        focus(second)
+        expect("private-again", lambda: navigate("private-again"), "fresh private storage")
+        focus(original)
+        key("ctrl+shift+w")
+        wait(lambda: not window(), "ordinary window closed before private")
+        focus(second)
+        expect("private-next", lambda: navigate("private-next"), "surviving private window")
+
     try:
         wid = wait(window, "shared ROOTED controls and ready IPC", 15)
-        tool("windowfocus", "--sync", wid)
-        wait(lambda: tool("getwindowfocus", "-f") == wid, "input focus")
+        focus(wid)
         expect("one", lambda: navigate("one"), "typed navigation")
         wait(lambda: server.seen["seen/frame/isolated"], "subframe isolation")
         expect("two", lambda: navigate("redirect"), "HTTP redirect")
@@ -166,6 +223,8 @@ def run(pilot, locale, server, home, local_profile=False):
             key("ctrl+shift+b")
             if state.exists():
                 raise RuntimeError("Profile committed before orderly exit")
+        if private_window:
+            check_private_windows()
         key("ctrl+shift+w")
         if proc.wait(timeout=10) != 0:
             raise RuntimeError("Browser did not shut down cleanly")
@@ -183,8 +242,7 @@ def run(pilot, locale, server, home, local_profile=False):
             # history/bookmarks into automatic traffic or restore open tabs.
             proc = subprocess.Popen(command, env=env)
             wid = wait(window, "reopened profile", 15)
-            tool("windowfocus", "--sync", wid)
-            wait(lambda: tool("getwindowfocus", "-f") == wid, "profile focus")
+            focus(wid)
             key("ctrl+shift+b")
             key("ctrl+shift+w")
             if proc.wait(timeout=10) != 0:
@@ -201,6 +259,8 @@ def run(pilot, locale, server, home, local_profile=False):
             print(f"ROOTED_PROFILE_PASS {locale} save/reopen/no-autoload/reject-unsupported")
         elif state.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
+        if private_window:
+            print(f"ROOTED_PRIVATE_PASS {locale} new/switch/cookies/storage/reopen/both-close-orders")
         print(f"ROOTED_BROWSE_PASS {locale} typed/redirect/back/forward/reload/tabs/isolated/exit")
     finally:
         if proc.poll() is None:
@@ -219,7 +279,10 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fixture-only", action="store_true")
     mode.add_argument("--local-profile", action="store_true")
+    parser.add_argument("--private-window", action="store_true")
     args = parser.parse_args()
+    if args.private_window and args.fixture_only:
+        parser.error("--private-window requires a browser")
     if not args.fixture_only:
         if not args.pilot or not args.pilot.is_file():
             parser.error("supply the installed Linux pilot")
@@ -242,7 +305,8 @@ def main():
                 fixture_test(server)
             else:
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
-                    run(args.pilot.resolve(), args.locale, server, home, args.local_profile)
+                    run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
+                        args.private_window)
         finally:
             server.shutdown()
             thread.join()

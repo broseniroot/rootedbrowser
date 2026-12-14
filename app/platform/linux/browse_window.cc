@@ -56,14 +56,33 @@ constexpr TabId kPopup = std::numeric_limits<TabId>::min();
 class BrowseWindow;
 
 struct Workspace {
-  Workspace(std::shared_ptr<BrowseSession> state, Files assets, bool& opened)
-      : session(std::move(state)), files(std::make_shared<const Files>(std::move(assets))),
-        opened(opened), network(CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr)) {}
+  using Context = CefRefPtr<CefRequestContext>;
+  Workspace(std::shared_ptr<BrowseSession> state, std::shared_ptr<const Files> assets,
+            std::shared_ptr<WindowLifetime> windows_alive)
+      : session(std::move(state)), files(std::move(assets)), lifetime(std::move(windows_alive)),
+        network(CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr)),
+        local(session->private_window()
+                  ? CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr)
+                  : CefRequestContext::GetGlobalContext()) {}
+
+  std::shared_ptr<Workspace> NewPrivate() const {
+    // Never call the CreateContext(other, ...) overload that shares storage.
+    // Isolate the bundled UI's HTML storage as well as the web cookie jar.
+    auto fresh = std::make_shared<Workspace>(session->NewPrivateSession(), files, lifetime);
+    const auto isolated = [&](const Context& context) {
+      return context && !context->IsGlobal() && context->GetCachePath().empty() &&
+             !context->IsSharingWith(network) && !context->IsSharingWith(local);
+    };
+    if (!isolated(fresh->network) || !isolated(fresh->local) ||
+        fresh->local->IsSharingWith(fresh->network)) return nullptr;
+    return fresh;
+  }
+
   const std::shared_ptr<BrowseSession> session;
-  std::shared_ptr<const Files> files;
-  bool& opened;
-  bool failed = false;
-  CefRefPtr<CefRequestContext> network;
+  const std::shared_ptr<const Files> files;
+  const std::shared_ptr<WindowLifetime> lifetime;
+  const Context network;
+  const Context local;
   TabIds ids;
   std::set<BrowseWindow*> windows;  // UI-thread only, registered until drained.
 };
@@ -128,8 +147,7 @@ class BrowseWindow final : public CefWindowDelegate {
   friend class WebClient;
   bool Post(std::function<void()> fn) {
     if (CefPostTask(TID_UI, new Later(std::move(fn)))) return true;
-    shared_->failed = true;
-    shared_->opened = false;
+    shared_->lifetime->Failed(window_id_);
     std::cerr << "ROOTED UI task was rejected\n";
     return false;
   }
@@ -185,6 +203,7 @@ class BrowseWindow final : public CefWindowDelegate {
   bool popup_ready_ = false;
   bool publish_pending_ = false;
   bool drained_ = false;
+  WindowLifetime::Id window_id_ = 0;
   IMPLEMENT_REFCOUNTING(BrowseWindow);
 };
 
@@ -289,7 +308,9 @@ class CommonClient : public CefClient, public CefLifeSpanHandler,
 class LocalClient final : public CommonClient, public Router::Handler {
  public:
   LocalClient(CefRefPtr<BrowseWindow> owner, TabId slot, S page)
-      : CommonClient(owner, slot), page_(page), files_(owner->shared_->files),
+      : CommonClient(owner, slot), page_(page),
+        document_(Document(page, owner->shared_->session->private_window())),
+        files_(owner->shared_->files),
         router_(Router::Create(CefMessageRouterConfig())) {
     router_->AddHandler(this, false);
   }
@@ -301,7 +322,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
   bool OnBeforeBrowse(Browser browser, Frame frame, CefRefPtr<CefRequest> request,
                       bool, bool redirect) override {
     if (!frame || !frame->IsMain() || redirect || request->GetMethod() != "GET" ||
-        request->GetURL() != Document(page_)) return true;
+        request->GetURL() != document_) return true;
     if (slot_ == kStrip) owner_->ready_ = false;
     if (slot_ == kPopup) owner_->popup_ready_ = false;
     router_->OnBeforeBrowse(browser, frame);
@@ -321,7 +342,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
     if (url.compare(0, prefix.size(), prefix) != 0) return nullptr;
     auto name = url.substr(prefix.size());
     const char* mime = nullptr;
-    if (url == Document(page_) && request->GetResourceType() == RT_MAIN_FRAME) {
+    if (url == document_ && request->GetResourceType() == RT_MAIN_FRAME) {
       mime = "text/html";
       name = name.substr(0, name.find('?'));
     } else {
@@ -367,6 +388,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
 
  private:
   const S page_;
+  const std::string document_;
   const std::shared_ptr<const Files> files_;
   CefRefPtr<Router> router_;
   IMPLEMENT_REFCOUNTING(LocalClient);
@@ -452,6 +474,7 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
 
 void BrowseWindow::OnWindowCreated(Window window) {
   window_ = window;
+  window_id_ = shared_->lifetime->Register(shared_->session->private_window());
   shared_->windows.insert(this);
   window->SetTitle("ROOTED Browser");
   CefBoxLayoutSettings settings;
@@ -460,7 +483,7 @@ void BrowseWindow::OnWindowCreated(Window window) {
   auto layout = window->SetToBoxLayout(settings);
   content_ = CefPanel::CreatePanel(nullptr);
   if (!layout || !content_ || !content_->SetToFillLayout() ||
-      !Attach(kStrip, S::Chrome, Document(S::Chrome))) {
+      !Attach(kStrip, S::Chrome, Document(S::Chrome, shared_->session->private_window()))) {
     Fail("cannot create browser controls");
     return;
   }
@@ -491,8 +514,7 @@ void BrowseWindow::Stop() {
 void BrowseWindow::Fail(const char* reason) {
   if (model_.stopping()) return;
   std::cerr << "ROOTED Linux browsing session: " << reason << '\n';
-  shared_->failed = true;
-  shared_->opened = false;
+  shared_->lifetime->Failed(window_id_);
   Stop();
   Post([self = CefRefPtr<BrowseWindow>(this)] {
     if (self->window_) self->window_->Close();
@@ -514,14 +536,15 @@ void BrowseWindow::MaybeQuit() {
   if (drained_ || window_ || !local_slots_.empty() || !ledger_.drained() || !model_.drained()) return;
   drained_ = true;
   shared_->windows.erase(this);
-  if (shared_->windows.empty()) CefQuitMessageLoop();
+  if (shared_->lifetime->Drained(window_id_)) CefQuitMessageLoop();
 }
 
 bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
   if (!window_ || model_.stopping() || views_.count(slot)) return false;
   const bool local = page != S::Web;
-  if (local != (slot <= 0) || (local ? url != Document(page) : !url.empty() && !HttpURL(url)))
-    return false;
+  if (local != (slot <= 0) ||
+      (local ? url != Document(page, shared_->session->private_window()) :
+               !url.empty() && !HttpURL(url))) return false;
   if (slot >= 0 ? !ledger_.Reserve(slot) : !local_slots_.insert(slot).second) return false;
   CefRefPtr<CefClient> client;
   if (local) client = new LocalClient(this, slot, page);
@@ -533,7 +556,7 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
   }
   auto view = CefBrowserView::CreateBrowserView(
       client, url, CefBrowserSettings(), local ? OfflineViewInfo() : nullptr,
-      local ? nullptr : shared_->network, delegate);
+      local ? shared_->local : shared_->network, delegate);
   if (view) {
     // AddedToWidget may call OnAfterCreated synchronously.
     views_.emplace(slot, view);
@@ -700,7 +723,8 @@ void BrowseWindow::Send(TabId slot, const std::string& json) {
   if (slot != kStrip && slot != kPopup) return;
   const auto browser = Get(slot);
   const auto frame = browser ? browser->GetMainFrame() : nullptr;
-  const auto url = Document(slot == kStrip ? S::Chrome : S::Suggestions);
+  const auto url = Document(slot == kStrip ? S::Chrome : S::Suggestions,
+                            shared_->session->private_window());
   if (frame && frame->IsValid() && frame->IsMain() && frame->GetURL() == url)
     frame->ExecuteJavaScript(EventScript(json), url, 0);
 }
@@ -753,8 +777,12 @@ bool BrowseWindow::TabCommand(const CefString& raw, Dict d) {
   if (!reply) return false;
   if (reply->ready) {
     ready_ = true;
-    if (!shared_->failed) shared_->opened = true;
-    window_->SetTitle("ROOTED Browser | Linux");
+    shared_->lifetime->Ready(window_id_);
+    if (shared_->session->private_window())
+      window_->SetTitle(shared_->session->locale() == "ru-RU" ?
+          "ROOTED Browser | Linux | Приватно" : "ROOTED Browser | Linux | Private");
+    else
+      window_->SetTitle("ROOTED Browser | Linux");
   }
   std::string saved;
   if (closing && pages_.count(closing)) {
@@ -818,10 +846,19 @@ bool BrowseWindow::Action(Key key, int code) {
     case Key::Location: Location(); return true;
     case Key::NewTab: return Open("");
     case Key::NewWindow:
-      return Post([self = CefRefPtr<BrowseWindow>(this)] {
-        if (self->window_ && !self->model_.stopping())
-          CefWindow::CreateTopLevelWindow(new BrowseWindow(self->shared_));
+    case Key::NewPrivateWindow: {
+      // A child of a private window is always private, with its own empty
+      // state. Never fall back to an ordinary window if isolation failed.
+      const bool isolated = key == Key::NewPrivateWindow || shared_->session->private_window();
+      return Post([self = CefRefPtr<BrowseWindow>(this), isolated] {
+        if (!self->window_ || self->model_.stopping()) return;
+        auto next = isolated ? self->shared_->NewPrivate() : self->shared_;
+        if (!next || !CefWindow::CreateTopLevelWindow(new BrowseWindow(next))) {
+          self->Send(kStrip, R"({"type":"windowFailed"})");
+          std::cerr << "Could not create a separate ROOTED window\n";
+        }
       });
+    }
     case Key::CloseWindow:
       return Post([self = CefRefPtr<BrowseWindow>(this)] {
         if (self->window_) self->window_->Close();
@@ -999,7 +1036,8 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   auto main = browser->GetMainFrame();
   const bool current = main && main->IsValid() && frame->IsMain() &&
                        frame->GetIdentifier() == main->GetIdentifier() && frame->GetURL() == main->GetURL();
-  if (!CanQuery(page, Owns(slot, browser), current, persistent, frame->GetURL(), raw.length()))
+  if (!CanQuery(page, Owns(slot, browser), current, persistent, frame->GetURL(), raw.length(),
+                shared_->session->private_window()))
     return std::nullopt;
   const auto request = BrowseCommand(page, raw);
   if (!request) return std::nullopt;
@@ -1048,6 +1086,7 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   else if (cmd == "reload") ok = Action(Key::Reload);
   else if (cmd == "stop") ok = Action(Key::Stop);
   else if (cmd == "newWindow") ok = Action(Key::NewWindow);
+  else if (cmd == "newPrivateWindow") ok = Action(Key::NewPrivateWindow);
   else if (cmd == "omniboxPresent" || cmd == "omniboxHide" || cmd == "omniboxMeasure" ||
            cmd == "omniboxChoose" || cmd == "omniboxHover") return Suggestions(request);
   return ok ? std::optional<std::string>("{}") : std::nullopt;
@@ -1056,8 +1095,10 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
 }  // namespace
 
 void OpenBrowseWindow(std::shared_ptr<BrowseSession> session, Files files, bool& opened) {
-  auto shared = std::make_shared<Workspace>(std::move(session), std::move(files), opened);
-  if (!shared->network || !CefWindow::CreateTopLevelWindow(new BrowseWindow(shared))) {
+  auto shared = std::make_shared<Workspace>(std::move(session),
+      std::make_shared<const Files>(std::move(files)), std::make_shared<WindowLifetime>(opened));
+  if (!shared->network || !shared->local ||
+      !CefWindow::CreateTopLevelWindow(new BrowseWindow(shared))) {
     std::cerr << "Cannot create isolated browsing window\n";
     CefQuitMessageLoop();
   }

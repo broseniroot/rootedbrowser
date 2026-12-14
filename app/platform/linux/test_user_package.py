@@ -1,0 +1,163 @@
+"""Exercise trusted unpacked ROOTED bundles under a fresh, disposable HOME.
+
+Use an earlier trusted ROOTED/ or build one from an explicitly supplied, trusted
+checkout with the same local CEF SDK. Never touch a real profile or live display.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+NAME = "rooted-linux-pilot"
+DESKTOP = "org.rooted.LinuxPilot.desktop"
+
+
+def require(ok, label):
+    if not ok:
+        raise SystemExit(label)
+
+
+def exercise(current, previous, home):
+    data = home / ".local/share"
+    state = home / ".local/state"
+    saved = state / NAME / "profile-v1/state.json"
+    cli = home / ".local/bin" / NAME
+    menu = data / "applications" / DESKTOP
+    managed = data / NAME / "current"
+    native = Path("usr/lib") / NAME / NAME
+    env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(data),
+               XDG_STATE_HOME=str(state), XDG_CONFIG_HOME=str(home / ".config"),
+               XDG_CACHE_HOME=str(home / ".cache"), XDG_RUNTIME_DIR=str(home / "runtime"))
+    for var in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
+        env.pop(var, None)
+    for var in list(env):
+        if var.startswith("LD_"):
+            del env[var]
+    (home / "runtime").mkdir(mode=0o700)
+
+    def invoke(*args, code=0):
+        proc = subprocess.run(args, capture_output=True, env=env, timeout=180, cwd=home)
+        require(proc.returncode == code, f"{args[0]}: rc {proc.returncode}, stderr {proc.stderr[:220]!r}")
+        return proc.stdout
+
+    def manage(action, package=current):
+        invoke(sys.executable, "-I", "-B", package / "install.py", action)
+
+    def active(package):
+        identity = hashlib.sha256((package / "manifest.json").read_bytes()).hexdigest()
+        require(managed.resolve().name == identity, "Active build hash mismatch")
+        require((managed / native).read_bytes() == (package / native).read_bytes(),
+                "Installed browser differs from payload")
+        require(invoke(cli, "--version") == invoke(package / "Rooted", "--version"),
+                "Installed runtime differs from portable runtime")
+        invoke("desktop-file-validate", menu)
+        commands = [line for line in menu.read_text().splitlines() if line.startswith("Exec=")]
+        expected = f'Exec="{managed}/usr/bin/{NAME}" --browse'
+        require(commands and commands[0] == expected, "Default shortcut is not temporary")
+        print("Active verified:", identity[:12], flush=True)
+
+    def version(package):
+        manifest = json.loads((package / "manifest.json").read_bytes())
+        product = tuple(map(int, manifest["runtime"].split()[3].split(".")))
+        return product, int(manifest["release"])
+
+    manage("verify")
+    require(version(previous) < version(current), "Expected an earlier package revision")
+    manage("install", previous)
+    active(previous)
+    older = managed.resolve()
+    require(not saved.exists(), "Installer touched profile on first use")
+    for directory in [state, state / NAME, saved.parent]:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fake = {"schema": 1, "locale": "ru-RU", "search": "bing", "showBar": False,
+            "bookmarks": [{"u": "https://example.test/one", "t": "Тест"}], "history": []}
+    saved.write_text(json.dumps(fake, ensure_ascii=False), encoding="utf-8")
+    saved.chmod(0o600)
+
+    def snapshot():
+        info = saved.lstat()
+        return (info.st_dev, info.st_ino, info.st_mode, info.st_mtime_ns,
+                info.st_ctime_ns, saved.read_bytes())
+
+    baseline = snapshot()
+    manage("install")
+    active(current)
+    require(snapshot() == baseline, "Profile changed on install")
+    require(b"--local-profile" in invoke(cli, "--help"), "Missing profile help")
+    require(sum("--local-profile" in line for line in menu.read_text().splitlines()) == 1,
+            "Missing or repeated profile action")
+    for locale in ("ru-RU", "en-US"):
+        for mode in ("--print-newtab", "--print-setup"):
+            page = invoke(cli, mode, "--locale=" + locale)
+            require(f'data-locale="{locale}"'.encode() in page, "Wrong offline template locale")
+        invoke(cli, "--browse", "--local-profile", "--locale=" + locale, code=3)
+        invoke(current / "Rooted", "--local-profile", "--locale=" + locale, code=3)
+    invoke(cli, "--local-profile", code=2)
+    require(snapshot() == baseline, "CLI or unavailable display changed profile")
+    manage("install")
+    # Only alter the disposable installed copy, never the supplied source.
+    # A damaged fallback must not replace the good active build.
+    marker = older / "usr/lib" / NAME / "unlisted-test-file"
+    with marker.open("x") as stream:
+        stream.write("synthetic package damage")
+    invoke(sys.executable, "-I", "-B", current / "install.py", "rollback", code=1)
+    active(current)
+    require(snapshot() == baseline, "Rejected rollback changed profile")
+    marker.unlink()
+    manage("rollback")
+    active(previous)
+    require(snapshot() == baseline, "Rollback changed profile")
+    manage("rollback")
+    active(current)
+    require(snapshot() == baseline, "Reactivation changed profile")
+    manage("unlink")
+    require(not os.path.lexists(menu) and not os.path.lexists(cli), "Shortcuts survived unlink")
+    require(snapshot() == baseline, "Unlink changed profile")
+    print("PASS real install/upgrade/reinstall, reject damaged rollback, rollback/reactivate,"
+          " unlink, EN/RU CLI and unchanged synthetic XDG profile")
+
+
+def build_reference(source, cef, work):
+    """Rebuild a published revision without another SDK download or system install."""
+    def run(*args):
+        subprocess.run(args, check=True, stdin=subprocess.DEVNULL)
+
+    # Free the extra SDK-linked staging prefix before unpacking and installing.
+    with tempfile.TemporaryDirectory(dir=work) as stage:
+        build = Path(stage) / "build"
+        prefix = Path(stage) / "stage/usr"
+        run("cmake", "-S", source / "app", "-B", build, "-G", "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release", "-DROOTED_LINUX_PILOT=ON", f"-DCEF_ROOT={cef}")
+        run("cmake", "--build", build, "--parallel", "4")
+        run("ctest", "--test-dir", build, "--no-tests=error", "--output-on-failure")
+        run("cmake", "--install", build, "--prefix", prefix)
+        run(sys.executable, "-B", source / "app/platform/linux/user_bundle.py",
+            prefix, "--out", work)
+    archive, = work.glob("*.tar.zst")
+    run("tar", "--zstd", "-xf", archive, "-C", work)
+    return work / "ROOTED"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("current", type=Path, help="trusted unpacked ROOTED directory")
+    ref = parser.add_mutually_exclusive_group(required=True)
+    ref.add_argument("--previous", type=Path, help="previous unpacked ROOTED directory")
+    ref.add_argument("--previous-source", type=Path, help="trusted older checkout")
+    parser.add_argument("--cef-root", type=Path, help="already verified minimal SDK")
+    args = parser.parse_args()
+    if bool(args.previous_source) != bool(args.cef_root):
+        parser.error("use --previous-source and --cef-root together")
+    require(os.geteuid() != 0, "Use a normal user")
+    with tempfile.TemporaryDirectory(prefix="rooted-upgrade-") as temp:
+        work = Path(temp).resolve()
+        home = work / "ROOTED тест"
+        home.mkdir(mode=0o700)
+        baseline = (args.previous.resolve() if args.previous else
+                    build_reference(args.previous_source.resolve(), args.cef_root.resolve(), work))
+        exercise(args.current.resolve(), baseline, home)
