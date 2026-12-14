@@ -10,6 +10,9 @@
   let pending=null;
   let rows=[],selected=0,remote=[],status='local',timer=0,snapshot=0,escapeClosed=false;
   let tabs=[],activeId=0,activeUrl='',renderFrame=0,actionEpoch=0;
+  // The bridge passes Present through unchanged, but only model/index on Hover.
+  // Keep row identity separate from presentation order and keyboard ownership.
+  let presentId=0,keyId=0;
   const rpc=d=>R.json(d);
   const quiet=d=>rpc(d).catch(()=>null);
   const accessible=document.createElement('div');accessible.id='omnibox-options';accessible.className='sr-only';accessible.setAttribute('role','listbox');accessible.setAttribute('aria-label','Подсказки адресной строки');document.body.append(accessible);
@@ -43,7 +46,14 @@
     const box=document.getElementById('url-wrap').getBoundingClientRect();
     if(box.width<1||box.height<1){close(true);return;}
     const sent=model;
-    quiet({cmd:'omniboxPresent',model,rows,selected,query:input.value,engine,online,status,x:box.x,bottom:box.bottom,top:box.top,width:box.width}).then(result=>{if(sent===model&&result?.shown===false&&open){open=false;a11y();}});
+    // Keep ranking keys in rows (including pending picks), not in the visual copy.
+    const cursor={owner:performance.timeOrigin,frame:++presentId,key:keyId};
+    const message={cmd:'omniboxPresent',model,rows:rows.map(({key,...row})=>row),selected,query:input.value,
+      engine,online,status,x:box.x,bottom:box.bottom,top:box.top,width:box.width,cursor};
+    // A huge, mostly whitespace query can have very short ranking keys.
+    // Keep the original 64 KiB bridge budget even in that case.
+    if(message.query.length>4096&&new TextEncoder().encode(JSON.stringify(message)).length>65536)delete message.cursor;
+    quiet(message).then(result=>{if(sent===model&&result?.shown===false&&open){open=false;a11y();}});
   }
   function applyRows(next){
     if(!editing||composing||locked||escapeClosed)return;
@@ -142,7 +152,7 @@
     if(event.key==='ArrowDown'||event.key==='ArrowUp'){
       event.preventDefault();
       if(!open){escapeClosed=false;locked=false;rank();return;}
-      selected=(selected+(event.key==='ArrowDown'?1:-1)+rows.length)%rows.length;locked=true;a11y();schedulePresent();
+      selected=(selected+(event.key==='ArrowDown'?1:-1)+rows.length)%rows.length;++keyId;locked=true;a11y();schedulePresent();
     }else if(event.key==='Enter'){
       event.preventDefault();
       const fallback=C.suggest({query:input.value,engine,index:[]})[0];

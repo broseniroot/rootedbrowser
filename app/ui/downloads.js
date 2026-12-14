@@ -24,15 +24,47 @@
     cancel:'<circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6m0-6-6 6"/>',remove:'<path d="m7 7 10 10M7 17 17 7"/>',
     copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>'};
   const svg=name=>'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+SVG[name]+'</svg>';
-  const icons=new Map();
-  async function fileIcon(view,d){
-    // Real Windows file-type icon (SHGetFileInfo), cached per extension/file.
-    const ext=(String(d.name||d.path||'').match(/\.[^.\\/]{1,15}$/)?.[0]||'').toLowerCase(),key=['.exe','.ico','.lnk'].includes(ext)?'id:'+d.id:ext||'none';
-    if(view.iconKey===key)return;view.iconKey=key;
-    let uri=icons.get(key);
-    if(uri===undefined){try{uri=(await command('downloadIcon',d.id,{name:d.name||''})).icon||'';}catch{uri='';}icons.set(key,uri);}
-    if(view.iconKey!==key)return;
-    if(uri){const img=document.createElement('img');img.alt='';img.src=uri;view.icon.replaceChildren(img);}
+  const icons=new Map(),pendingIcons=new Map(),ownIcon=new Set(['.exe','.ico','.lnk']);
+  const ICON_LIMIT=256,ICON_RETRY_MS=1000;
+  const extension=file=>(String(file||'').match(/\.[^.\\/]{1,15}$/)?.[0]||'').toLowerCase();
+  function showIcon(view,uri){
+    const img=document.createElement('img');img.alt='';img.src=uri;
+    view.icon.replaceChildren(img);view.hasIcon=true;
+  }
+  async function requestIcon(key,id,name){
+    // Keep only IDs while waiting: an old reply must not retain a removed row.
+    const waiting=new Set([id]);pendingIcons.set(key,waiting);
+    let uri='';
+    try{
+      const result=await command('downloadIcon',id,{name});
+      if(typeof result.icon==='string')uri=result.icon;
+    }catch{/* Keep the default icon. A later render may try again. */}
+    pendingIcons.delete(key);
+    if(icons.size>=ICON_LIMIT)icons.delete(icons.keys().next().value);
+    icons.set(key,{uri,retryAt:uri?0:Date.now()+ICON_RETRY_MS});
+    if(!uri)return;
+    for(const rowId of waiting){
+      const view=nodes.get(rowId);
+      if(view?.iconKey===key)showIcon(view,uri);
+    }
+  }
+  function fileIcon(view,d){
+    // Native prefers the stored path to the name. Never share a custom icon
+    // or a provisional path whose extension disagrees with the display name.
+    const ext=extension(d.name||d.path);
+    const individual=ownIcon.has(ext)||(d.path && extension(d.path)!==ext);
+    const key=individual?JSON.stringify([d.id,d.path,d.name]):ext||'none';
+    if(view.iconKey!==key){
+      if(view.hasIcon){view.icon.innerHTML=R.icon('file');view.hasIcon=false;}
+      view.iconKey=key;
+    }else if(view.hasIcon)return;
+    const cached=icons.get(key);
+    if(cached?.uri)return showIcon(view,cached.uri);
+    if(cached && cached.retryAt>Date.now())return;
+    if(cached)icons.delete(key);
+    const waiting=pendingIcons.get(key);
+    if(waiting)waiting.add(d.id);
+    else requestIcon(key,d.id,d.name||'');
   }
   function button(label,run,kind='button',iconName=''){
     const b=document.createElement('button');b.type='button';b.className=kind;
@@ -121,7 +153,15 @@
     if(popup)summary.hidden=!active.length;
     const ids=new Set(rows.map(d=>d.id));
     for(const [id,v] of nodes)if(!ids.has(id)){v.row.remove();nodes.delete(id)}
-    if(!rows.length){if(!list.querySelector('[data-empty]')){list.replaceChildren();const p=document.createElement('p');p.dataset.empty='true';p.id=popup?'empty':'downloadsEmpty';p.textContent=q?'Ничего не найдено':'Загрузок пока нет';list.append(p)}return}
+    if(!rows.length){
+      let empty=list.querySelector('[data-empty]');
+      if(!empty){
+        empty=document.createElement('p');empty.dataset.empty='true';empty.id=popup?'empty':'downloadsEmpty';
+        list.replaceChildren(empty);
+      }
+      empty.textContent=q?'Ничего не найдено':'Загрузок пока нет';
+      return;
+    }
     list.querySelector('[data-empty]')?.remove();let cursor=list.firstElementChild;
     if(!popup)for(const h of list.querySelectorAll(':scope > .dl-day'))h.remove();
     cursor=list.firstElementChild;
