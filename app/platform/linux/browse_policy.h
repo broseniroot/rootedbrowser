@@ -15,7 +15,8 @@ namespace rooted::linux_pilot {
 
 // No page value is inferred from the command payload.
 enum class Surface {
-  Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu, Settings, Design
+  Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu, Settings, Design,
+  PageError
 };
 enum class LibraryChange { History, Bookmarks };
 // Re-read through the ordinary page-specific query gate. No records or URLs

@@ -59,7 +59,7 @@ list(TRANSFORM staged_ui PREPEND "${CMAKE_CURRENT_BINARY_DIR}/ui/")
 list(TRANSFORM shared_ui PREPEND "${ui_build}/ui/")
 list(TRANSFORM linux_ui PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 set(pilot_assets ${shared_ui} ${linux_ui})
-# Complete Windows forms are inputs only. Never install them or put them
+# Complete Windows forms and the error page are inputs only. Never install them or put them
 # in the runtime directory: only the reviewed Linux selections are shipped.
 set(settings_input "${ui_build}/ui/settings.html")
 set(settings_output "${CMAKE_CURRENT_BINARY_DIR}/ui/settings.html")
@@ -67,6 +67,9 @@ set(settings_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_settings.py")
 set(design_input "${ui_build}/ui/design.html")
 set(design_output "${CMAKE_CURRENT_BINARY_DIR}/ui/design.html")
 set(design_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_design.py")
+set(error_input "${ui_build}/ui/error.html")
+set(error_output "${CMAKE_CURRENT_BINARY_DIR}/ui/error.html")
+set(error_tool "${CMAKE_CURRENT_SOURCE_DIR}/stage_error.py")
 add_custom_target(rooted_linux_assets
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" --check-api
   COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/ui-source/build.py" "${ui_build}"
@@ -74,14 +77,16 @@ add_custom_target(rooted_linux_assets
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${pilot_assets} "${CMAKE_CURRENT_BINARY_DIR}/ui"
   COMMAND "${Python3_EXECUTABLE}" -I -B "${settings_tool}" "${settings_input}" "${settings_output}"
   COMMAND "${Python3_EXECUTABLE}" -I -B "${design_tool}" "${design_input}" "${design_output}"
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${error_tool}" "${error_input}" "${error_output}"
   BYPRODUCTS ${shared_ui} ${staged_ui} "${settings_input}" "${settings_output}"
-    "${design_input}" "${design_output}"
+    "${design_input}" "${design_output}" "${error_input}" "${error_output}"
   VERBATIM)
 add_dependencies(rooted-linux-pilot rooted_linux_assets)
 
 set(pilot_dir lib/rooted-linux-pilot)
 install(TARGETS rooted-linux-pilot RUNTIME DESTINATION "${pilot_dir}")
-install(FILES ${pilot_assets} "${settings_output}" "${design_output}" DESTINATION "${pilot_dir}/ui")
+install(FILES ${pilot_assets} "${settings_output}" "${design_output}" "${error_output}"
+  DESTINATION "${pilot_dir}/ui")
 add_test(NAME linux_settings_stage
   COMMAND "${Python3_EXECUTABLE}" -I -B "${settings_tool}" --test "${settings_input}")
 add_test(NAME linux_settings_readback
@@ -92,8 +97,14 @@ add_test(NAME linux_design_stage
 add_test(NAME linux_design_readback
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_design_package.py"
     "${design_input}" "${design_output}")
+add_test(NAME linux_error_stage
+  COMMAND "${Python3_EXECUTABLE}" -I -B "${error_tool}" --test "${error_input}")
+add_test(NAME linux_error_readback
+  COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_error_package.py"
+    "${error_input}" "${error_output}")
 set_tests_properties(linux_settings_stage linux_settings_readback
-  linux_design_stage linux_design_readback PROPERTIES TIMEOUT 30)
+  linux_design_stage linux_design_readback linux_error_stage linux_error_readback
+  PROPERTIES TIMEOUT 30)
 foreach(binary IN LISTS CEF_BINARY_FILES)
   if(binary STREQUAL "chrome-sandbox")
     # No privileged helper installation or setuid bit. This build depends on

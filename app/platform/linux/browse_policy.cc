@@ -23,6 +23,7 @@ constexpr char kDownloadCard[] = "rooted://app/downloads-popup.html";
 constexpr char kDesign[] = "rooted://app/design.html";
 constexpr char kSettings[] = "rooted://app/settings.html";
 constexpr char kMainMenu[] = "rooted://app/menu.html";
+constexpr char kPageError[] = "rooted://app/error.html";
 constexpr char kPopup[] = "rooted://app/omnibox-popup.html";
 constexpr size_t kMaxURL = 8192;
 constexpr size_t kHistoryLimit = 500;
@@ -403,6 +404,7 @@ const char* Document(Surface page, bool private_window) {
     case Surface::Downloads: return kDownloads;
     case Surface::DownloadCard: return kDownloadCard;
     case Surface::MainMenu: return kMainMenu;
+    case Surface::PageError: return kPageError;
     case Surface::Design: return kDesign;
     case Surface::Settings: return kSettings;
     case Surface::NewTab: return SetupSession::kHome;
@@ -417,7 +419,8 @@ Surface LocalDocument(const std::string& url) {
   if (url == kPrivateStrip) return Surface::Chrome;
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
                     Surface::Bookmarks, Surface::Suggestions, Surface::Downloads,
-                    Surface::DownloadCard, Surface::MainMenu, Surface::Settings, Surface::Design})
+                    Surface::DownloadCard, Surface::MainMenu, Surface::PageError,
+                    Surface::Settings, Surface::Design})
     if (url == Document(page)) return page;
   return Surface::Web;
 }
@@ -428,7 +431,7 @@ const std::vector<std::string>& BrowseFiles() {
       "inter-rooted.woff2", "omnibox-core.js", "omnibox-worker.js", "omnibox.js",
       "omnibox.css", "omnibox-popup.html", "omnibox-popup.js", "common.js",
       "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js",
-      "menu.html", "settings.html", "design.html"};
+      "menu.html", "settings.html", "design.html", "error.html"};
   return files;
 }
 
@@ -437,7 +440,8 @@ const char* AssetMime(Surface page, const std::string& file) {
   if (file == "inter-rooted.woff2") return "font/woff2";
   if (file == "browse.css" && page != Surface::Suggestions) return "text/css";
   if (file == "browse.js" && page != Surface::Suggestions) return "text/javascript";
-  if ((page == Surface::Settings || page == Surface::Design) && file == "common.js") return "text/javascript";
+  if ((page == Surface::Settings || page == Surface::Design || page == Surface::PageError) &&
+      file == "common.js") return "text/javascript";
   if (page == Surface::NewTab && file == "greeting.js") return "text/javascript";
   if (page == Surface::Downloads || page == Surface::DownloadCard) {
     if (file == "downloads.js") return "text/javascript";
@@ -477,6 +481,12 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !BindSearch(files.at("omnibox.js")) ||
       !BindLibrary(files.at("data.html"), files.at("newtab.html")) ||
       !BindNewTabAppearance(files.at("newtab.html")) ||
+      !Once(files.at("error.html"), R"(<body data-rooted-error="1" class="error-page" data-page="error">)") ||
+      !Once(files.at("error.html"), R"(id="errorRetry" type="button" disabled>)") ||
+      !Once(files.at("error.html"), R"(id="errorCode")") ||
+      !Once(files.at("error.html"), R"(<script src="common.js"></script>)") ||
+      files.at("error.html").find(R"(id="errorUrl")") != std::string::npos ||
+      files.at("error.html").find(R"(id="errorText")") != std::string::npos ||
       !BindMainMenu(files.at("menu.html")) ||
       !Once(files.at("design.html"), R"(<body data-rooted-design-page="1" class="design-page" data-page="design">)") ||
       !Once(files.at("design.html"), R"(<script src="common.js"></script>)") ||
@@ -496,7 +506,7 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("omnibox-worker.js"), "importScripts('omnibox-core.js');"))
     return false;
   for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                           "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html"}) {
+                           "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "error.html"}) {
     auto& html = files.at(name);
     const std::string tag = R"(<html lang="ru")";
     const auto pos = html.find(tag);
@@ -620,6 +630,11 @@ Dict BrowseCommand(Surface page, const CefString& request) {
     return d->GetType(key) == VTYPE_INT || d->GetType(key) == VTYPE_DOUBLE;
   };
   if (n == 1 && (cmd == "designGet" || cmd == "settingsData")) return d;
+  if (page == Surface::PageError) {
+    if ((cmd == "errorPresented" || cmd == "errorRetry") && n == 2 &&
+        d->GetType("ticket") == VTYPE_INT && d->GetInt("ticket") > 0) return d;
+    return nullptr;
+  }
   if (page == Surface::MainMenu) {
     if (n == 1 && cmd == "menuClose") return d;
     if (cmd == "popupReady" && n == 2 && str("page", 4) && d->GetString("page") == "menu")

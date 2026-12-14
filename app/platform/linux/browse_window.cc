@@ -17,6 +17,7 @@
 
 #include "browse_context_menu.h"
 #include "browse_downloads.h"
+#include "browse_error.h"
 #include "browse_tab_menu.h"
 #include "browse_find.h"
 #include "browse_keys.h"
@@ -59,6 +60,9 @@ constexpr TabId kStrip = 0;
 constexpr TabId kPopup = std::numeric_limits<TabId>::min();
 constexpr TabId kCard = kPopup + 1;
 constexpr TabId kMenu = kPopup + 2;
+// A single hidden local child replaces the failed web view visually. It is
+// not a tab, does not navigate the web browser and is never an opener.
+constexpr TabId kError = kPopup + 3;
 bool Overlay(TabId slot) { return slot == kPopup || slot == kCard || slot == kMenu; }
 class BrowseWindow;
 
@@ -179,6 +183,13 @@ class BrowseWindow final : public CefWindowDelegate {
   Browser Get(TabId slot) const;
   WebTab* Page(TabId id, Browser browser);
   TabId ActiveSlot() const;
+  TabId ShownSlot() const {
+    const auto active = ActiveSlot();
+    return errors_.Visible(active) ? kError : active;
+  }
+  void RefreshError();
+  void ErrorUnavailable();
+  bool RetryError(TabId id, int ticket);
   bool Apply(const Effects& out, const std::string& url = {});
   bool Open(const std::string& target, bool foreground = true, TabId opener = 0,
             TabId after = 0);
@@ -219,6 +230,9 @@ class BrowseWindow final : public CefWindowDelegate {
   FindBar find_;
   TabModel model_;
   StripContext tab_context_;
+  PageErrors errors_;
+  bool error_ready_ = false;
+  bool error_disabled_ = false;
   TabLedger ledger_;
   std::set<TabId> local_slots_;
   std::map<TabId, View> views_;
@@ -301,7 +315,7 @@ class CommonClient : public CefClient, public CefLifeSpanHandler,
   void OnGotFocus(Browser browser) override {
     // Returning focus to page content dismisses the menu. The strip handles
     // its own outside pointer presses, so clicking ≡ twice remains a toggle.
-    if (owner_->menu_wanted_ && slot_ != kStrip && slot_ == owner_->ActiveSlot() &&
+    if (owner_->menu_wanted_ && slot_ != kStrip && slot_ == owner_->ShownSlot() &&
         owner_->Owns(slot_, browser)) owner_->ShowMenu(false);
   }
   bool OnSetFocus(Browser, FocusSource source) override {
@@ -472,6 +486,10 @@ class LocalClient final : public CommonClient, public Router::Handler {
     if (slot_ == kPopup) owner_->popup_ready_ = false;
     if (slot_ == kCard) owner_->card_ready_ = false;
     if (slot_ == kMenu) owner_->menu_ready_ = false;
+    if (slot_ == kError) {
+      owner_->error_ready_ = false;
+      owner_->errors_.Dismiss();
+    }
     router_->OnBeforeBrowse(browser, frame);
     return false;
   }
@@ -531,14 +549,21 @@ class LocalClient final : public CommonClient, public Router::Handler {
     if (frame && frame->IsMain() && frame->GetURL() == document_ && owner_->Owns(slot_, browser)) {
       owner_->SyncSettings(slot_);
       owner_->SyncLibrary(slot_);
+      if (slot_ == kError) {
+        owner_->error_ready_ = true;
+        owner_->RefreshError();
+      }
     }
   }
   void OnLoadError(Browser, Frame frame, ErrorCode error, const CefString&, const CefString&) override {
-    if (frame && frame->IsMain() && error != ERR_ABORTED) owner_->Fail("bundled document unavailable");
+    if (!frame || !frame->IsMain() || error == ERR_ABORTED) return;
+    if (slot_ == kError) owner_->ErrorUnavailable();
+    else owner_->Fail("bundled document unavailable");
   }
   void OnRenderProcessTerminated(Browser browser, TerminationStatus, int, const CefString&) override {
     router_->OnRenderProcessTerminated(browser);
-    owner_->Fail("bundled renderer terminated");
+    if (slot_ == kError) owner_->ErrorUnavailable();
+    else owner_->Fail("bundled renderer terminated");
   }
 
  private:
@@ -581,15 +606,18 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
   }
   void OnContextMenuDismissed(Browser, Frame) override { context_.Clear(); }
   bool CanDownload(Browser browser, const CefString& url, const CefString& method) override {
+    // A download has its own save/cancel path, never a page retry.
+    if (owner_->Page(slot_, browser)) owner_->errors_.Finish(slot_, url);
     return owner_->ready_ && owner_->window_ && owner_->window_->IsActive() &&
-           slot_ == owner_->ActiveSlot() && owner_->Page(slot_, browser) &&
+           slot_ == owner_->ShownSlot() && owner_->Page(slot_, browser) &&
            owner_->shared_->downloads->Offer(slot_, url, method);
   }
   bool OnBeforeDownload(Browser browser, BrowseDownloads::Item item, const CefString& suggested,
                         BrowseDownloads::Decision decision) override {
     const auto strip = owner_->Get(kStrip);
     if (!strip || !owner_->ready_ || !owner_->window_->IsActive() ||
-        slot_ != owner_->ActiveSlot() || !owner_->Page(slot_, browser)) return false;
+        slot_ != owner_->ShownSlot() || !owner_->Page(slot_, browser)) return false;
+    if (item) owner_->errors_.Finish(slot_, item->GetURL());
     const bool ru = owner_->shared_->session->locale() == "ru-RU";
     return owner_->shared_->downloads->Before(slot_, item, suggested, decision,
         [strip, ru](const std::string& name, BrowseDownloads::Dialog reply) {
@@ -602,9 +630,19 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
     if (owner_->Page(slot_, browser))
       owner_->shared_->downloads->Updated(slot_, item, callback);
   }
-  bool OnBeforeBrowse(Browser, Frame, CefRefPtr<CefRequest> request, bool, bool) override {
+  bool OnBeforeBrowse(Browser browser, Frame frame, CefRefPtr<CefRequest> request,
+                      bool, bool redirect) override {
     context_.Clear();
-    return !HttpURL(request->GetURL());
+    const auto url = HttpURL(request->GetURL());
+    if (!url) return true;
+    if (!frame || !frame->IsMain()) return false;
+    if (auto* page = owner_->Page(slot_, browser)) {
+      page->failed = false;
+      const bool replacing = owner_->errors_.Failed(slot_);
+      owner_->errors_.Begin(slot_, *url, request->GetMethod(), !!request->GetPostData(), redirect);
+      if (replacing) owner_->RefreshError();
+    }
+    return false;
   }
   CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(
       Browser, Frame, CefRefPtr<CefRequest> request, bool, bool download,
@@ -634,10 +672,14 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
   void OnLoadingStateChange(Browser browser, bool loading, bool back, bool forward) override {
     if (auto* page = owner_->Page(slot_, browser)) {
       page->loading = loading;
+      // Loading state has no request identity. Only a real replacement
+      // main-frame navigation can revoke a failure for this URL.
+      const bool failed = owner_->errors_.Failed(slot_);
+      if (failed) owner_->RefreshError();
       page->back = back;
       page->forward = forward;
       if (loading) {
-        page->failed = false;
+        if (!failed) page->failed = false;
         page->secure = false;
       }
       owner_->Publish();
@@ -648,6 +690,7 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
     auto* page = owner_->Page(slot_, browser);
     auto url = HttpURL(frame->GetURL());
     if (!page || !url || page->failed) return;
+    owner_->errors_.Finish(slot_, *url);
     page->url = *url;
     const auto entry = browser->GetHost()->GetVisibleNavigationEntry();
     const auto ssl = entry && entry->GetURL() == *url ? entry->GetSSLStatus() : nullptr;
@@ -659,10 +702,19 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
     owner_->Publish();
   }
   void OnLoadError(Browser browser, Frame frame, ErrorCode error,
-                   const CefString&, const CefString&) override {
-    if (frame && frame->IsMain() && error != ERR_ABORTED) Error(browser);
+                   const CefString&, const CefString& failed_url) override {
+    if (!frame || !frame->IsMain() || !owner_->Page(slot_, browser)) return;
+    const auto url = HttpURL(failed_url);
+    if (!url) return;
+    const auto result = owner_->errors_.Fail(slot_, error, *url);
+    if (result == PageErrors::Result::Ignore) return;
+    Error(browser);
+    if (result == PageErrors::Result::Card) owner_->RefreshError();
   }
   void OnRenderProcessTerminated(Browser browser, TerminationStatus, int, const CefString&) override {
+    if (!owner_->Page(slot_, browser)) return;
+    owner_->errors_.Forget(slot_);
+    owner_->RefreshError();
     Error(browser);  // explicit reload only
   }
 
@@ -670,7 +722,7 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
   WebContextMenu context_;
   bool MenuActive(Browser browser) const {
     return owner_->ready_ && owner_->window_ && !owner_->model_.stopping() &&
-           slot_ == owner_->ActiveSlot() && owner_->Page(slot_, browser);
+           slot_ == owner_->ShownSlot() && owner_->Page(slot_, browser);
   }
   void Error(Browser browser) {
     if (auto* page = owner_->Page(slot_, browser)) {
@@ -721,6 +773,7 @@ void BrowseWindow::Stop() {
   find_.Close();
   ready_ = popup_ready_ = card_ready_ = card_wanted_ = false;
   menu_ready_ = menu_wanted_ = false;
+  errors_ = PageErrors();
   for (const auto& [id, page] : pages_) shared_->downloads->Detach(id);
   ledger_.Stop();
   model_.Shutdown();
@@ -818,6 +871,7 @@ void BrowseWindow::Drop(TabId slot) {
 void BrowseWindow::Retire(TabId id) {
   if (id <= 0 || model_.stopping() || !ledger_.Retire(id)) return;
   shared_->downloads->Detach(id);
+  errors_.Forget(id);
   Post([self = CefRefPtr<BrowseWindow>(this), id] {
     if (self->model_.stopping()) return;
     self->Drop(-id);
@@ -830,6 +884,7 @@ void BrowseWindow::Closed(TabId slot) {
   views_.erase(slot);
   if (slot > 0) {
     shared_->downloads->Detach(slot);
+    errors_.Forget(slot);
     pages_.erase(slot);
     const auto out = model_.Closed(slot);
     if (!model_.stopping()) {
@@ -842,6 +897,8 @@ void BrowseWindow::Closed(TabId slot) {
       });
       if (!posted && out.create) model_.Failed(out.create);
     }
+  } else if (slot == kError) {
+    if (!model_.stopping()) ErrorUnavailable();
   } else if (slot == kMenu) {
     ShowMenu(false);
     menu_ready_ = false;
@@ -884,7 +941,7 @@ bool BrowseWindow::Apply(const Effects& out, const std::string& url) {
   for (auto id : out.defer_close) Retire(id);
   if (!out.create) return !out.exhausted;
   const auto id = out.create;
-  if (Overlay(-id)) { model_.Failed(id); return false; }
+  if (Overlay(-id) || -id == kError) { model_.Failed(id); return false; }
   auto& page = pages_[id];
   if (!url.empty()) page.surface = LocalDocument(url);
   const bool local = page.surface != S::Web;
@@ -908,7 +965,7 @@ bool BrowseWindow::Open(const std::string& target, bool foreground, TabId opener
   if (model_.stopping() || model_.tabs().size() >= kTabLimit || !ledger_.CanCreate()) return false;
   const auto page = LocalDocument(target);
   if (page == S::Chrome || page == S::Suggestions || page == S::DownloadCard || page == S::MainMenu ||
-      (page == S::Web && !target.empty() && !HttpURL(target))) return false;
+      page == S::PageError || (page == S::Web && !target.empty() && !HttpURL(target))) return false;
   const auto out = after ? model_.OpenAfter(after) : model_.Open(foreground, opener);
   const bool ok = out.create && Apply(out, target);
   Refresh(ok && foreground);
@@ -924,6 +981,7 @@ bool BrowseWindow::Navigate(const std::string& target) {
   if (!browser || !id) return false;
   auto frame = browser->GetMainFrame();
   if (!frame || !frame->IsValid()) return false;
+  errors_.LeaveFailure(id);
   const bool leaving_local = pages_.at(id).surface != S::Web;
   if (leaving_local) {
     auto& page = pages_.at(id);
@@ -944,9 +1002,9 @@ bool BrowseWindow::Navigate(const std::string& target) {
 
 void BrowseWindow::Follow(TabId id, Browser browser, const CefString& address, bool foreground) {
   auto url = HttpURL(address);
-  if (!url || id != ActiveSlot() || !Page(id, browser)) return;
+  if (!url || id != ShownSlot() || !Page(id, browser)) return;
   Post([self = CefRefPtr<BrowseWindow>(this), id, url = *url, foreground] {
-    if (self->ActiveSlot() == id && self->ledger_.Live(id)) self->Open(url, foreground, id);
+    if (self->ShownSlot() == id && self->ledger_.Live(id)) self->Open(url, foreground, id);
   });
 }
 
@@ -956,6 +1014,7 @@ void BrowseWindow::Send(TabId slot, const std::string& json) {
   else if (slot == kPopup) page = S::Suggestions;
   else if (slot == kCard) page = S::DownloadCard;
   else if (slot == kMenu) page = S::MainMenu;
+  else if (slot == kError) page = S::PageError;
   else if (slot < 0 && pages_.count(-slot) && pages_.at(-slot).surface == S::Downloads)
     page = S::Downloads;
   else return;  // a positive web view is never an event recipient
@@ -984,6 +1043,7 @@ void BrowseWindow::SyncSettings(TabId slot) {
   else if (slot == kPopup) page = S::Suggestions;
   else if (slot == kCard) page = S::DownloadCard;
   else if (slot == kMenu) page = S::MainMenu;
+  else if (slot == kError) page = S::PageError;
   else if (pages_.count(-slot)) page = pages_.at(-slot).surface;
   else return;
   if (page == S::Web) return;
@@ -1069,9 +1129,51 @@ void BrowseWindow::Changed(bool settings) {
   }
 }
 
+void BrowseWindow::RefreshError() {
+  // Never attach controls from a navigation callback, or bind a delayed
+  // callback to its old tab. Refresh re-reads current tab, owner and state.
+  if (window_ && !model_.stopping())
+    Post([self = CefRefPtr<BrowseWindow>(this)] { self->Refresh(false); });
+}
+
+void BrowseWindow::ErrorUnavailable() {
+  // Keep the stock CEF surface when this optional local view is unavailable.
+  error_disabled_ = true;
+  error_ready_ = false;
+  errors_.Dismiss();
+  RefreshError();
+}
+
+bool BrowseWindow::RetryError(TabId id, int ticket) {
+  if (!window_ || !window_->IsActive() || !ready_ || !error_ready_ || id != ActiveSlot() ||
+      !Get(kError) || !views_.at(kError)->IsVisible() || menu_wanted_ || WithDownloads())
+    return false;
+  const auto browser = Get(id);
+  if (!browser || browser->IsLoading() || !Page(id, browser)) return false;
+  const auto url = errors_.Take(id, ticket);
+  if (!url) return false;
+  // New GET via the ordinary URL gate. Never Reload a previous document,
+  // resubmit form data or give the card a network-capable browser.
+  if (Navigate(*url)) return true;
+  Refresh(false);
+  return false;
+}
+
 void BrowseWindow::Refresh(bool focus) {
   if (!window_ || model_.stopping()) return;
-  const auto active = ActiveSlot();
+  const auto selected = ActiveSlot();
+  if (!error_disabled_ && errors_.Failed(selected) && !views_.count(kError)) {
+    if (!Attach(kError, S::PageError, Document(S::PageError))) error_disabled_ = true;
+  }
+  if (error_ready_ && !error_disabled_ && Get(kError)) {
+    const auto browser = Get(selected);
+    const bool usable = browser && !browser->IsLoading() && Page(selected, browser);
+    if (auto event = errors_.Select(usable ? selected : 0)) Send(kError, *event);
+  }
+  const auto active = ShownSlot();
+  if (active == kError && active != displayed_ && window_->IsActive() &&
+      !menu_wanted_ && !WithDownloads() && views_.count(kStrip) && !views_.at(kStrip)->HasFocus())
+    focus = true;
   if (active != displayed_) {
     if (displayed_ > 0) shared_->downloads->Leave(displayed_);
     ShowMenu(false);
@@ -1167,7 +1269,10 @@ void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action)
       if (!web || HttpURL(url)) Open(url, true, 0, id);
       break;
     }
-    case TabAction::Reload: browser->Reload(); break;
+    case TabAction::Reload:
+      if (errors_.Failed(id) && !error_disabled_) RetryError(id, errors_.TicketFor(id));
+      else browser->Reload();
+      break;
     case TabAction::Mute: ToggleAudio(id); break;
     case TabAction::Close: CloseTab(id); break;
     case TabAction::CloseOthers:
@@ -1188,7 +1293,7 @@ void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action)
 
 bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& event) {
   if (!ready_ || !Owns(slot, browser) ||
-      (slot != kStrip && slot != ActiveSlot() && !(slot == kCard && WithDownloads()) &&
+      (slot != kStrip && slot != ShownSlot() && !(slot == kCard && WithDownloads()) &&
        !(slot == kMenu && WithMenu()))) return false;
   if (event.type == KEYEVENT_RAWKEYDOWN && event.windows_key_code == 0x1b &&
       !(event.modifiers & (EVENTFLAG_SHIFT_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN |
@@ -1235,7 +1340,7 @@ bool BrowseWindow::Action(Key key, int code) {
     case Key::Find:
       if (!slot || !browser) return false;
       HideSuggestions(false);
-      find_.Open(browser);
+      find_.Open(Get(ShownSlot()));
       return true;
     case Key::Fullscreen:
       HideSuggestions(false);
@@ -1320,13 +1425,18 @@ bool BrowseWindow::Action(Key key, int code) {
   switch (key) {
     case Key::Back:
       if (slot <= 0 || !browser->CanGoBack()) return false;
+      errors_.LeaveFailure(slot);
       browser->GoBack();
       break;
     case Key::Forward:
       if (slot <= 0 || !browser->CanGoForward()) return false;
+      errors_.LeaveFailure(slot);
       browser->GoForward();
       break;
-    case Key::Reload: browser->Reload(); break;
+    case Key::Reload:
+      if (errors_.Failed(slot) && !error_disabled_) return RetryError(slot, errors_.TicketFor(slot));
+      browser->Reload();
+      break;
     case Key::Stop: browser->StopLoad(); break;
     case Key::ZoomIn:
     case Key::ZoomOut:
@@ -1553,6 +1663,21 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   const auto request = BrowseCommand(page, raw);
   if (!request) return std::nullopt;
   const auto cmd = request->GetString("cmd").ToString();
+  if (slot == kError && page == S::PageError) {
+    if (cmd == "designGet" || cmd == "settingsData") {
+      bool unchanged;
+      return shared_->session->Query(request, unchanged);
+    }
+    if (!ready_ || !error_ready_ || error_disabled_) return std::nullopt;
+    const auto active = ActiveSlot();
+    const int ticket = request->GetInt("ticket");
+    if (cmd == "errorPresented" && errors_.Acknowledge(active, ticket)) {
+      Refresh(false);
+      return "{}";
+    }
+    if (cmd == "errorRetry" && RetryError(active, ticket)) return "{}";
+    return std::nullopt;
+  }
   if (slot != kStrip && !Overlay(slot) && slot != ActiveSlot()) {
     // A tab can go into the background while its first read or an update
     // is in flight. Refuse it now; retry only after the tab is selected.

@@ -2,6 +2,7 @@
 // real user profile, HTTP listener or external connection is used by this test.
 #include "browse_policy.h"
 #include "browse_downloads.h"
+#include "browse_error.h"
 #include "browse_tab_menu.h"
 
 #include <sys/inotify.h>
@@ -19,6 +20,7 @@
 
 #include "include/cef_api_hash.h"
 #include "include/cef_parser.h"
+#include "include/cef_request.h"
 #include "offline_view.h"
 #include "profile_store.h"
 
@@ -325,11 +327,186 @@ void Routes() {
   REQUIRE(!BrowseTarget(std::string("bad\0input", 9), "ddg"));
 }
 
+void NetworkErrors() {
+  using Result = PageErrors::Result;
+  constexpr auto page = S::PageError;
+  REQUIRE(!BrowseTarget("rooted://error", "ddg"));
+  REQUIRE(!BrowseTarget(Document(page), "ddg"));
+  REQUIRE(!BrowseTarget(std::string(Document(page)) + "?ticket=1", "ddg"));
+  for (const auto& file : BrowseFiles()) {
+    const bool expected = file == "browse.js" || file == "browse.css" ||
+                          file == "common.js" || file == "inter-rooted.woff2";
+    REQUIRE(bool(AssetMime(page, file)) == expected);
+  }
+  const auto retry = R"({"cmd":"errorRetry","ticket":1})";
+  const auto shown = R"({"cmd":"errorPresented","ticket":1})";
+  REQUIRE(BrowseCommand(page, retry));
+  REQUIRE(BrowseCommand(page, shown));
+  REQUIRE(BrowseCommand(page, R"({"cmd":"designGet"})"));
+  REQUIRE(BrowseCommand(page, R"({"cmd":"settingsData"})"));
+  for (const auto other : {S::Web, S::Chrome, S::NewTab, S::History, S::Bookmarks,
+                           S::Suggestions, S::Downloads, S::DownloadCard, S::MainMenu,
+                           S::Settings, S::Design}) {
+    REQUIRE(!BrowseCommand(other, retry));
+    REQUIRE(!BrowseCommand(other, shown));
+    REQUIRE(!CanQuery(other, true, true, false, Document(page), 8));
+  }
+  for (auto cmd : {R"({"cmd":"errorRetry"})", R"({"cmd":"errorRetry","ticket":0})",
+                   R"({"cmd":"errorRetry","ticket":1.5})", R"({"cmd":"errorRetry","ticket":true})",
+                   R"({"cmd":"errorRetry","ticket":-1})", R"({"cmd":"errorRetry","ticket":"1"})",
+                   R"({"cmd":"errorRetry","ticket":1,"ticket":1})",
+                   R"({"cmd":"errorRetry","ticket":1,"url":"https://other.test/"})",
+                   R"({"cmd":"errorPresented","ticket":1,"id":1})",
+                   R"({"cmd":"errorPresented","ticket":1,"method":"GET"})",
+                   R"({"cmd":"appearanceSet","k":"theme","v":"light"})",
+                   R"({"cmd":"setSetting","k":"uiScale","v":"125"})",
+                   R"({"cmd":"navigate","url":"https://example.test/"})",
+                   R"({"cmd":"newTab","url":"https://example.test/"})",
+                   R"({"cmd":"historyList","q":""})", R"({"cmd":"historyClear"})",
+                   R"({"cmd":"bookmarksList","q":""})", R"({"cmd":"downloadsList"})",
+                   R"({"cmd":"downloadsToggle"})", R"({"cmd":"newPrivateWindow"})",
+                   R"({"cmd":"reload"})", R"({"cmd":"pageError"})"})
+    REQUIRE(!BrowseCommand(page, cmd));
+
+  PageErrors cards;
+  const std::string a = "http://127.0.0.1:8080/example-path?local-value=sample#fragment";
+  const std::string b = "https://other.test/another";
+  const auto get = [&](TabId id, const std::string& address) {
+    cards.Begin(id, address, "GET", false, false);
+  };
+  const auto present = [&](TabId tab, int code, const char* kind) {
+    const auto msg = cards.Select(tab);
+    REQUIRE(msg && msg->find("http") == std::string::npos && msg->find("sample") == std::string::npos);
+    auto d = Parse(*msg);
+    REQUIRE(d->GetSize() == 4 && d->GetString("type") == "pageError" && d->GetString("kind") == kind);
+    REQUIRE(d->GetInt("code") == code && d->GetInt("ticket") > 0);
+    REQUIRE(!cards.Select(tab));
+    const int ticket = d->GetInt("ticket");
+    REQUIRE(!cards.Visible(tab) && !cards.Take(tab, ticket));
+    return ticket;
+  };
+  const std::map<int, const char*> kinds = {
+    {-7, "timeout"}, {-100, "connection"}, {-101, "connection"}, {-102, "connection"},
+    {-103, "connection"}, {-104, "connection"}, {-105, "dns"}, {-106, "offline"},
+    {-109, "connection"}, {-118, "timeout"}, {-324, "connection"}};
+  // Closed set: includes all certificate errors, aborted requests, HTTP
+  // responses and unknown codes on the denial side of the boundary.
+  for (int code = -999; code <= 599; ++code) {
+    get(1, a);
+    const auto result = cards.Fail(1, code, a);
+    if (!kinds.count(code)) {
+      REQUIRE(result == (code >= 0 || code == ERR_ABORTED ? Result::Ignore : Result::Browser));
+      REQUIRE(!cards.Failed(1) && !cards.Select(1) && !cards.Take(1, 1));
+      continue;
+    }
+    REQUIRE(result == Result::Card && cards.Failed(1));
+    int ticket = present(1, code, kinds.at(code));
+    REQUIRE(!cards.Acknowledge(1, ticket + 1));
+    REQUIRE(cards.Acknowledge(1, ticket) && !cards.Acknowledge(1, ticket));
+    REQUIRE(cards.Visible(1) && cards.TicketFor(1) == ticket);
+    REQUIRE(!cards.Take(1, ticket - 1));
+    REQUIRE(cards.Take(1, ticket) == a);
+    REQUIRE(!cards.Visible(1) && !cards.Take(1, ticket));
+    REQUIRE(cards.Fail(1, code, a) == Result::Ignore);
+  }
+  for (const auto method : {"GET", "POST", "HEAD", "PUT", "PATCH", "DELETE", "", "get"})
+    for (const bool body : {true, false})
+      for (const bool redirect : {true, false}) {
+        if (std::string(method) == "GET" && !body && !redirect) continue;
+        cards.Begin(1, a, method, body, redirect);
+        REQUIRE(cards.Fail(1, ERR_CONNECTION_CLOSED, a) == Result::Browser);
+        REQUIRE(!cards.Select(1) && !cards.Failed(1));
+      }
+  for (const auto target : {"", "file:///tmp/test", "rooted://app/error.html", "about:blank",
+                            "https://name@example.test/", "javascript:void(0)"}) {
+    get(1, target);
+    REQUIRE(cards.Fail(1, ERR_TIMED_OUT, target) == Result::Ignore);
+    REQUIRE(!cards.Select(1));
+  }
+  for (const int id : {-10, 0}) {
+    get(id, a);
+    REQUIRE(cards.Fail(id, ERR_TIMED_OUT, a) == Result::Ignore);
+  }
+
+  // Repeat the actual callback's metadata reads against CEF objects;
+  // constructing these in memory does not start a request.
+  for (const auto method : {"GET", "POST", "HEAD", "PUT"})
+    for (const bool body : {false, true})
+      for (const bool redirect : {false, true}) {
+        auto request = CefRequest::Create();
+        request->SetURL(a);
+        if (body) {
+          auto data = CefPostData::Create();
+          auto element = CefPostDataElement::Create();
+          element->SetToBytes(4, "test");
+          REQUIRE(data->AddElement(element));
+          request->SetPostData(data);
+        }
+        request->SetMethod(method);
+        const auto url = HttpURL(request->GetURL());
+        REQUIRE(url && *url == a);
+        cards.Begin(1, *url, request->GetMethod(), !!request->GetPostData(), redirect);
+        const bool retryable = std::string(method) == "GET" && !body && !redirect;
+        REQUIRE(cards.Fail(1, ERR_EMPTY_RESPONSE, a) == (retryable ? Result::Card : Result::Browser));
+        cards.Forget(1);
+      }
+
+  // Late CEF events after a superseding navigation or a committed load,
+  // including an ambiguous second request to the very same URL.
+  get(1, a); get(1, b);
+  REQUIRE(cards.Fail(1, ERR_CONNECTION_CLOSED, a) == Result::Ignore);
+  cards.Finish(1, a);
+  REQUIRE(cards.Fail(1, ERR_NAME_NOT_RESOLVED, b) == Result::Card);
+  cards.Finish(1, b);  // Chromium can finish its own error document
+  REQUIRE(cards.Failed(1));
+  int first = present(1, -105, "dns");
+  get(1, a);
+  REQUIRE(!cards.Acknowledge(1, first) && !cards.Take(1, first));
+  cards.Finish(1, a);
+  REQUIRE(cards.Fail(1, ERR_CONNECTION_RESET, a) == Result::Ignore);
+  get(1, a); get(1, a);
+  REQUIRE(cards.Fail(1, ERR_CONNECTION_RESET, a) == Result::Browser);
+  REQUIRE(!cards.Select(1));
+  cards.Forget(1);
+  get(1, a); get(1, b); get(1, a);
+  REQUIRE(cards.Fail(1, -105, a) == Result::Browser && !cards.Failed(1));
+  REQUIRE(cards.Fail(1, -105, a) == Result::Ignore);
+  REQUIRE(cards.Fail(1, -105, b) == Result::Ignore);
+  for (int n = 0; n < 100; ++n) get(3, b + std::to_string(n));
+  REQUIRE(cards.Fail(3, -105, b + "99") == Result::Browser && !cards.Select(3));
+  cards.Forget(3);
+  get(1, a); cards.Finish(1, a);  // handoff to the download client
+  REQUIRE(cards.Fail(1, ERR_EMPTY_RESPONSE, a) == Result::Ignore);
+
+  // Never rebind a click or a late presentation ack to a different tab.
+  get(1, a); get(2, b);
+  REQUIRE(cards.Fail(1, -324, a) == Result::Card);
+  REQUIRE(!cards.Select(2));
+  int old = present(1, -324, "connection");
+  REQUIRE(cards.Fail(2, -7, b) == Result::Card);
+  int fresh = present(2, -7, "timeout");
+  REQUIRE(!cards.Acknowledge(1, old) && !cards.Acknowledge(2, old));
+  REQUIRE(cards.Acknowledge(2, fresh));
+  REQUIRE(!cards.Take(1, fresh) && !cards.Take(2, old));
+  REQUIRE(!cards.Select(-3) && !cards.Visible(2));
+  REQUIRE(!cards.Take(2, fresh));
+  int back = present(2, -7, "timeout");
+  REQUIRE(back > fresh && cards.Acknowledge(2, back));
+  REQUIRE(!cards.Take(2, fresh) && cards.Take(2, back) == b);
+  int last = present(1, -324, "connection");
+  REQUIRE(cards.Acknowledge(1, last));
+  PageErrors separate;
+  REQUIRE(!separate.Take(1, last));
+  cards.Forget(1);
+  REQUIRE(!cards.Take(1, last) && !cards.Failed(1));
+  REQUIRE(cards.Fail(1, ERR_CONNECTION_REFUSED, a) == Result::Ignore);
+}
+
 void Isolation() {
   REQUIRE(!HasOfflineViewInfo(nullptr));
   REQUIRE(!HasOfflineViewInfo(CefDictionaryValue::Create()));
   REQUIRE(HasOfflineViewInfo(OfflineViewInfo()));
-  for (const auto page : {S::Chrome, S::NewTab, S::Suggestions, S::History, S::Bookmarks, S::Settings}) {
+  for (const auto page : {S::Chrome, S::NewTab, S::Suggestions, S::History, S::Bookmarks, S::Settings, S::PageError}) {
     REQUIRE(LocalDocument(Document(page)) == page);
     REQUIRE(CanQuery(page, true, true, false, Document(page), 64));
     REQUIRE(!CanQuery(page, false, true, false, Document(page), 64));
@@ -1458,6 +1635,7 @@ int main(int argc, char** argv) {
   ApplicationMenu();
   Settings();
   InterfaceScale();
+  NetworkErrors();
   Appearance();
   Isolation();
   Session("en-US");

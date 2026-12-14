@@ -6,7 +6,7 @@ originates in normal UI actions; the native product has no automation switch.
 import argparse
 from collections import Counter
 from hashlib import sha256
-from http.client import HTTPConnection
+from http.client import HTTPConnection, RemoteDisconnected
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -94,6 +94,14 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         name = self.path[len(prefix):]
+        if name == "recover":
+            # No response at all until the harness enables the explicit
+            # retry. Chromium may repeat a connection before reporting EOF.
+            if not self.server.allow_retry:
+                self.server.seen["network-failure"] += 1
+                self.close_connection = True
+                return
+            self.server.seen["allowed-get"] += 1
         if name == "scale.css":
             self.send_response(200)
             self.send_header("Content-Type", "text/css")
@@ -137,7 +145,7 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if name not in ("one", "two", "three", "frame", "private-first", "private-next",
-                        "private-again", "scale", "private-scale"):
+                        "private-again", "scale", "private-scale", "recover"):
             self.send_error(404)
             return
         body = document(self.server.token, name)
@@ -252,6 +260,21 @@ def fixture_test(server):
                 scale_matches(sample(90), sample(height + 10), 1080, scale)):
             raise RuntimeError("Wrong separation between UI and website scaling")
     conn = HTTPConnection(*server.server_address, timeout=4)
+    for _ in range(2):
+        conn.request("GET", "/" + server.token + "/recover")
+        try:
+            conn.getresponse()
+        except RemoteDisconnected:
+            continue
+        raise RuntimeError("Failure fixture replied before a deliberate retry")
+    if server.seen["network-failure"] != 2 or server.seen["allowed-get"]:
+        raise RuntimeError("Failure fixture had an unexpected request count")
+    server.allow_retry = True
+    conn.request("GET", "/" + server.token + "/recover")
+    recovered = conn.getresponse()
+    if (recovered.status != 200 or recovered.read() != document(server.token, "recover") or
+            server.seen["allowed-get"] != 1):
+        raise RuntimeError("Fixture recovery did not deliver exactly one page")
     conn.request("GET", "/" + server.token + "/scale.css")
     response = conn.getresponse()
     if (response.status != 200 or response.getheader("Content-Type") != "text/css" or
@@ -286,12 +309,12 @@ def fixture_test(server):
                 result.getheader("Content-Length") != str(len(data))):
             raise RuntimeError("Invalid local text fixture")
     conn.close()
-    print("PASS loopback fixture routes, responses and plain-text attachments (no browser)")
+    print("PASS loopback fixture routes, responses, interruption/recovery and plain-text attachments (no browser)")
 
 
 def run(pilot, locale, server, home, local_profile=False, private_window=False,
         web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
-        live_data=False, ui_scale=False):
+        live_data=False, ui_scale=False, page_error=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -451,6 +474,37 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
                               capture_output=True, check=True, timeout=4).stdout
         return xwd_colors(data, content)
+
+    def check_page_error():
+        # Read only the test window's content. The shared mint primary
+        # action is much larger than a focus ring, caret or tab-strip star.
+        def card():
+            return window_colors(True)[0xb6e9c7] > 1800
+
+        key("ctrl+t")
+        time.sleep(.45)
+        send("mousemove", "--window", wid, "5", "5")
+        navigate("recover")
+        wait(lambda: server.seen["network-failure"], "local GET interruption")
+        wait(card, "visible ROOTED error action")
+        key("ctrl+shift+Tab")
+        wait(lambda: not card(), "card hidden on another tab")
+        expect("two", lambda: key("ctrl+r"), "other tab is still a web page")
+        attempts = server.seen["network-failure"]
+        key("ctrl+Tab")
+        wait(card, "failed tab selected again")
+        time.sleep(.3)
+        if server.seen["network-failure"] != attempts or server.seen["allowed-get"]:
+            raise RuntimeError("Tab selection retried the interrupted request")
+        server.allow_retry = True
+        expect("recover", lambda: key("Return"), "single explicit GET retry")
+        wait(lambda: not card(), "error card replaced by isolated web content")
+        time.sleep(.25)
+        if server.seen["allowed-get"] != 1:
+            raise RuntimeError("The retry was not consumed exactly once")
+        key("ctrl+w")
+        time.sleep(.25)
+        expect("two", lambda: key("ctrl+r"), "return from local network failure")
 
     def check_ui_scale():
         original = wid
@@ -674,6 +728,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")
+        if page_error:
+            check_page_error()
         if ui_scale:
             check_ui_scale()
         if live_data:
@@ -756,6 +812,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
         elif state.exists() or appearance.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
+        if page_error:
+            print(f"ROOTED_PAGE_ERROR_PASS {locale} fail/switch/retry/recover")
         if ui_scale:
             print(f"ROOTED_UI_SCALE_PASS {locale} two-windows/zoom/private/return")
         if live_data:
@@ -795,6 +853,8 @@ def main():
                         help="test two ordinary windows in a dedicated --local-profile run")
     mode.add_argument("--design", action="store_true",
                       help="check two ordinary windows and a private palette on isolated Xvfb")
+    mode.add_argument("--page-error", action="store_true",
+                      help="exercise a dropped local GET and one user retry under Xvfb")
     mode.add_argument("--ui-scale", action="store_true",
                       help="compare interface and website zoom in dedicated Xvfb windows")
     mode.add_argument("--live-data", action="store_true",
@@ -805,6 +865,8 @@ def main():
     if args.design_profile and (not args.local_profile or args.private_window or args.web_menu or
                                 args.main_menu or args.settings):
         parser.error("--design-profile requires a dedicated --local-profile run")
+    if args.page_error and (args.private_window or args.web_menu or args.main_menu or args.settings):
+        parser.error("--page-error requires a dedicated run")
     if args.ui_scale and (args.private_window or args.web_menu or args.main_menu or args.settings):
         parser.error("--ui-scale requires a dedicated run")
     if args.live_data and (args.private_window or args.web_menu or args.main_menu or args.settings):
@@ -824,7 +886,8 @@ def main():
         except OSError as error:
             print("No desktop IPC:", error, file=sys.stderr)
             return 3
-        if (args.design or args.design_profile or args.live_data or args.ui_scale) and not shutil.which("xwd"):
+        if ((args.design or args.design_profile or args.live_data or args.ui_scale or args.page_error)
+                and not shutil.which("xwd")):
             print("Window palette test requires xwd", file=sys.stderr)
             return 3
         if not os.getenv("DISPLAY") or not shutil.which("xdotool"):
@@ -833,6 +896,7 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         server.token = secrets.token_hex(8)
         server.seen = Counter()
+        server.allow_retry = False
         server.throttle = args.serve_downloads
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -852,7 +916,7 @@ def main():
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
                     run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
                         args.private_window, args.web_menu, args.main_menu, args.settings,
-                        args.design, args.design_profile, args.live_data, args.ui_scale)
+                        args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error)
         finally:
             server.shutdown()
             thread.join()

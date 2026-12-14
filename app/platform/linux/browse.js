@@ -30,6 +30,68 @@
   const byId = id => document.getElementById(id);
   const input = byId("omnibox");
   const warn = () => tr("Use a web address or a search phrase", "Введите адрес сайта или поисковый запрос");
+  if (document.body.dataset.rootedError === "1") {
+    // This role only receives a fixed category, numeric error and revocable
+    // ticket. Never use the page title, request URL, headers or network text.
+    const root = byId("pageError"), retry = byId("errorRetry");
+    let current = null;
+    function render() {
+      if (!current) return;
+      const copy = {
+        offline: ["↯", tr("You’re offline", "Нет подключения к интернету"),
+          tr("Check your internet connection and try again.",
+             "ROOTED не видит сеть. Проверьте подключение и повторите попытку.")],
+        dns: ["?", tr("Site not found", "Не удалось найти сайт"),
+          tr("Check the address. The DNS server may be temporarily unavailable.",
+             "Проверьте адрес. Возможно, DNS-сервер временно недоступен.")],
+        timeout: ["◷", tr("The site took too long to respond", "Сайт отвечает слишком долго"),
+          tr("The server didn’t respond in time. Try again in a few seconds.",
+             "Сервер не успел ответить. Попробуйте ещё раз через несколько секунд.")],
+        connection: ["↻", tr("Couldn’t connect", "Не удалось подключиться"),
+          tr("The site refused the connection or is temporarily unavailable.",
+             "Сайт отклонил соединение или временно недоступен.")]
+      }[current.kind];
+      root.dataset.errorKind = current.kind;
+      root.dataset.errorCode = String(current.code);
+      byId("errorIcon").textContent = copy[0];
+      byId("errorTitle").textContent = copy[1];
+      byId("errorDescription").textContent = copy[2];
+      byId("errorCode").textContent = tr("CEF code ", "Код CEF ") + current.code;
+    }
+    function focusAction() {
+      if (!retry.disabled && document.activeElement === document.body) retry.focus();
+    }
+    addEventListener("focus", focusAction);
+    addEventListener("rooted-locale", render);
+    addEventListener("rooted-native", async ({detail}) => {
+      if (detail?.type !== "pageError" ||
+          !["offline", "dns", "timeout", "connection"].includes(detail.kind) ||
+          !Number.isInteger(detail.code) || detail.code >= 0 ||
+          !Number.isInteger(detail.ticket) || detail.ticket <= (current?.ticket || 0)) return;
+      const next = current = {kind: detail.kind, code: detail.code, ticket: detail.ticket};
+      retry.disabled = true;
+      byId("errorDetails").open = false;
+      render();
+      root.scrollTop = 0;
+      try {
+        await R.query({cmd: "errorPresented", ticket: next.ticket});
+        if (current !== next) return;
+        retry.disabled = false;
+        if (document.hasFocus()) focusAction();
+      } catch {}  // tab changed or a newer navigation already won
+    });
+    retry.addEventListener("click", async event => {
+      if (!event.isTrusted || retry.disabled || !current) return;
+      retry.disabled = true;
+      const active = current;
+      try {
+        await R.query({cmd: "errorRetry", ticket: active.ticket});
+      } catch {
+        if (current === active) retry.disabled = false;
+      }
+    });
+    return;
+  }
   if (document.body.dataset.page === "menu") {
     const list = document.querySelector(".menu-items");
     const actions = [...list.querySelectorAll(".menu-item[data-act]")];

@@ -46,7 +46,7 @@ echo "Native X11 appearance: explicit local profile and backward-safe colors"
 timeout --kill-after=5s 210s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
     "$pilot" --locale=en-US --local-profile --design-profile
 # Dedicated temporary sessions. A generic browse pass is not evidence
-# that a specific two-window scenario ran. Propagate timeout/error codes.
+# that a specific scenario ran. Propagate timeout/error codes.
 marked_scenario() {
     local duration=$1 flag=$2 expected=$3 result status
     result=$(timeout --kill-after=5s "$duration" "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
@@ -65,3 +65,5 @@ echo "Native X11 live data: shared bookmark changes across open windows"
 marked_scenario 175s --live-data 'ROOTED_LIVE_DATA_PASS en-US bookmarks/add/remove/two-windows/return'
 echo "Native X11 UI scale: two windows, independent page zoom and private isolation"
 marked_scenario 185s --ui-scale 'ROOTED_UI_SCALE_PASS en-US two-windows/zoom/private/return'
+echo "Native X11 error card: switch tabs, explicitly retry a failed loopback GET and recover"
+marked_scenario 170s --page-error 'ROOTED_PAGE_ERROR_PASS en-US fail/switch/retry/recover'

@@ -40,7 +40,7 @@ for (const id of ["ddg","google","bing","brave"]) {
   assert.equal(query("два слова", id)[0].url, engine.engines[id][1] + encodeURIComponent("два слова"));
 }
 for (const text of ["file:///local", "rooted://app/index.html", "data:text/plain,local",
-                    "chrome://settings", "rooted://settings#s-main", "rooted://design?file", "https://user:pass@example.test", "? private"]) {
+                    "chrome://settings", "rooted://app/error.html", "rooted://settings#s-main", "rooted://design?file", "https://user:pass@example.test", "? private"]) {
   assert.equal(query(text).length, 0);
 }
 assert.equal(query("two words", "").length, 0);
@@ -365,6 +365,76 @@ for (const reason of ["escape","blur","pointercancel","lostpointercapture","outs
   assert.deepEqual(g.state.tabs.map(t => t.id), [1,2,3]);
 }
 console.log("PASS shared strip click/target, both directions, skipped slots and six drag cancellation paths");
+
+// A reused card must never arm an older retry after the visible tab has
+// changed. Exercise the actual Linux controller with deferred native replies.
+for (const locale of ["en-US", "ru-RU"]) {
+  const listeners = {}, pending = [], calls = [];
+  const nodes = Object.fromEntries(["pageError", "errorIcon", "errorTitle", "errorDescription",
+    "errorCode", "errorDetails", "errorRetry"].map(id => [id, {dataset:{}}]));
+  const retry = nodes.errorRetry;
+  const document = {
+    documentElement:{dataset:{rootedBrowse:"1"},lang:locale}, body:{dataset:{rootedError:"1"}},
+    getElementById:key => nodes[key],hasFocus:()=>true
+  };
+  document.activeElement = document.body;
+  retry.disabled = true;
+  retry.focus = () => document.activeElement = retry;
+  const on = (type, callback) => listeners[type] = callback;
+  retry.addEventListener = on;
+  const R = {query:message => {
+    calls.push(JSON.parse(JSON.stringify(message)));
+    return new Promise((resolve,reject) => pending.push({resolve,reject}));
+  }};
+  vm.runInContext(files["browse.js"], vm.createContext({document,window:{RootedUI:R},addEventListener:on}));
+  const show = (ticket, code, kind) => listeners["rooted-native"]({
+    detail:{type:"pageError",ticket,code,kind,url:"https://redacted.test/",text:"untrusted diagnostic"}});
+  const click = isTrusted => listeners.click({isTrusted});
+  await click(true);
+  await show(0, -105, "dns");
+  await show(1, 200, "connection");
+  await show(1, -202, "tls");
+  assert.equal(calls.length, 0);
+  const old = show(1, -105, "dns");
+  const fresh = show(2, -324, "connection");
+  assert.equal(nodes.errorTitle.textContent, locale === "ru-RU" ? "Не удалось подключиться" : "Couldn’t connect");
+  pending[0].resolve("{}");
+  await old;
+  assert.equal(retry.disabled, true);
+  await click(true);
+  pending[1].resolve("{}");
+  await fresh;
+  assert.equal(retry.disabled, false);
+  assert.equal(document.activeElement, retry);
+  await show(1, -7, "timeout");
+  assert.equal(nodes.pageError.dataset.errorKind, "connection");
+  assert.ok(nodes.errorCode.textContent.endsWith("-324"));
+  document.documentElement.lang = locale === "en-US" ? "ru-RU" : "en-US";
+  listeners["rooted-locale"]();
+  assert.equal(nodes.errorTitle.textContent, locale === "en-US" ? "Не удалось подключиться" : "Couldn’t connect");
+  await click(false);
+  const once = click(true);
+  await click(true);
+  assert.deepEqual(calls, [
+    {cmd:"errorPresented",ticket:1}, {cmd:"errorPresented",ticket:2}, {cmd:"errorRetry",ticket:2}
+  ]);
+  pending[2].resolve("{}");
+  await once;
+  assert.equal(retry.disabled, true);
+  const hidden = show(3, -7, "timeout");
+  nodes.errorDetails.open = true;
+  const active = show(4, -106, "offline");
+  assert.equal(nodes.errorDetails.open, false);
+  pending[4].resolve("{}");
+  await active;
+  pending[3].reject(new Error("stale"));
+  await hidden;
+  assert.equal(retry.disabled, false);
+  assert.equal(nodes.pageError.dataset.errorKind, "offline");
+  for (const node of Object.values(nodes))
+    assert.doesNotMatch(node.textContent || "", /redacted|diagnostic|https:/);
+}
+console.log("PASS error card: EN/RU, delayed replies, visible-only retry, no request data");
 
 // Run the Windows menu code emitted by build.py and the Linux bindings. The
 // actual keyboard handlers choose rows; the harness only supplies UI events.

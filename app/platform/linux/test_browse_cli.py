@@ -24,7 +24,7 @@ def invoke(binary, *args, code, contains=b""):
 
 for option in ("--setup", "--tabs", "--print-setup", "--print-newtab", "--version",
                "--smoke-test", "--expect-dpr=1", "--locale=de-DE", "--ozone-platform=auto",
-               "--browse=https://example.test/", "https://example.test/", "--no-sandbox"):
+               "--browse=https://example.test/", "https://example.test/", "--page-error", "--no-sandbox"):
     invoke(pilot, "--browse", option, code=2)
 
 for mode in ([], ["--tabs"], ["--smoke-test"], ["--setup"], ["--print-setup"],
@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     if not panel or not re.search(r"overflow-y\s*:\s*auto\s*!important\s*;", panel.group(1)):
         raise SystemExit("Short downloads popup must scroll over the shared overflow lock")
     for name in ("app.js", "common.js", "app.css", "data.html", "greeting.js", "browse.js",
-                 "browse.css", "menu.html", "settings.html", "design.html", "downloads.js", "downloads.html", "downloads-popup.html",
+                 "browse.css", "menu.html", "settings.html", "design.html", "error.html", "downloads.js", "downloads.html", "downloads-popup.html",
                  "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
                  "omnibox-popup.js", "omnibox.css", "omnibox.js", "inter-rooted.woff2"):
         path = ui / name
@@ -120,6 +120,10 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("newtab.html", b'<p data-rl="0:labels.newtab.settingsAreSavedOnThisDevice">'),
                          ("menu.html", b'<button class="menu-item" type="button" data-act="design">'),
                          ("menu.html", b'id="menuClose"'),
+                         ("error.html", b'<body data-rooted-error="1" class="error-page" data-page="error">'),
+                         ("error.html", b'id="errorRetry" type="button" disabled>'),
+                         ("error.html", b'id="errorCode"'),
+                         ("error.html", b'<script src="common.js"></script>'),
                          ("menu.html", b'cmd:"popupReady",page:"menu"'),
                          ("menu.html", b'<button class="menu-item" type="button" data-act="newtab">'),
                          ("menu.html", b'<button class="menu-item" type="button" data-act="settings">'),
@@ -138,6 +142,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     (ui / "menu.html").unlink()
     (ui / "settings.html").unlink()
     (ui / "design.html").unlink()
+    (ui / "error.html").unlink()
     invoke(copy, "--tabs", code=3)
     for flag in ("--print-newtab", "--print-setup"):
         for locale in ("en-US", "ru-RU"):
@@ -152,11 +157,18 @@ if policy.exists():
     # The test binary, not the browser, exposes the prepared templates.
     for lang in ("en-US", "ru-RU"):
         for name in ("index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html"):
+                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "error.html"):
             page = invoke(policy, pilot.parent / "ui", lang, name, code=0).stdout.decode()
             if (f'data-locale="{lang}" data-rooted-browse="1"' not in page or
                     "local-tabs.js" in page or "local-page.js" in page):
                 raise SystemExit(f"Unexpected browsing template {lang}/{name}")
+            if name == "error.html":
+                body = page.split('<body data-rooted-error="1"', 1)[1]
+                if (body.count("<button ") != 1 or 'id="errorRetry" type="button" disabled>' not in body or
+                        'id="errorCode"' not in body or 'id="errorText"' in body or 'id="errorUrl"' in body or
+                        "rooted://" in body or "cmd:" in body or "errorRetry(" in body or
+                        re.findall(r'<script src="([^"]+)"', page) != ["common.js", "browse.js"]):
+                    raise SystemExit("Unexpected privileges in network error UI")
             if name == "downloads-popup.html":
                 if ('data-page="downloadsPopup"' not in page or
                         page.find('href="browse.css"') <= page.find('href="app.css"') or
