@@ -45,13 +45,75 @@ Dict Ask(BrowseSession& session, S surface, const std::string& message, bool mut
   return Parse(*answer);
 }
 
+void ApplicationMenu() {
+  using K = BrowseKey;
+  const auto page = S::MainMenu;
+  REQUIRE(LocalDocument(Document(page)) == page);
+  REQUIRE(!BrowseTarget(Document(page), "ddg") && !BrowseTarget("rooted://menu", "ddg"));
+  REQUIRE(CanQuery(page, true, true, false, Document(page), 100));
+  REQUIRE(CanQuery(page, true, true, false, Document(page), 100, true));
+  REQUIRE(!CanQuery(page, false, true, false, Document(page), 100));
+  REQUIRE(!CanQuery(page, true, false, false, Document(page), 100));
+  REQUIRE(!CanQuery(page, true, true, true, Document(page), 100));
+  REQUIRE(!CanQuery(page, true, true, false, Document(S::Chrome), 100));
+  REQUIRE(!CanQuery(page, true, true, false, std::string(Document(page)) + "#x", 100));
+  for (const auto& file : BrowseFiles()) {
+    const bool allowed = file == "browse.js" || file == "browse.css" || file == "inter-rooted.woff2";
+    REQUIRE(!!AssetMime(page, file) == allowed);
+  }
+  const std::pair<const char*, K> items[] = {
+      {R"({"cmd":"newTab","url":""})", K::NewTab},
+      {R"({"cmd":"newWindow"})", K::NewWindow},
+      {R"({"cmd":"newPrivateWindow"})", K::NewPrivateWindow},
+      {R"({"cmd":"navigate","url":"rooted://history"})", K::History},
+      {R"({"cmd":"navigate","url":"rooted://bookmarks"})", K::Bookmarks},
+      {R"({"cmd":"navigate","url":"rooted://downloads"})", K::Downloads}};
+  for (const auto& [raw, action] : items) {
+    const auto d = BrowseCommand(page, raw);
+    REQUIRE(d && MenuShortcut(d) == action);
+    REQUIRE(!BrowseCommand(S::Web, raw));
+  }
+  for (const auto raw : {R"({"cmd":"menuClose"})", R"({"cmd":"popupReady","page":"menu"})",
+                         R"({"cmd":"settingsData"})", R"({"cmd":"designGet"})"}) {
+    const auto d = BrowseCommand(page, raw);
+    REQUIRE(d && !MenuShortcut(d));
+  }
+  const auto toggle = R"({"cmd":"menuToggle","anchor":{"x":318,"y":0,"w":46,"h":34}})";
+  for (const auto surface : {S::Web, S::Chrome, S::NewTab, S::Downloads, S::DownloadCard,
+                             S::History, S::Bookmarks, S::Suggestions, page}) {
+    REQUIRE(!!BrowseCommand(surface, toggle) == (surface == S::Chrome));
+    REQUIRE(!!BrowseCommand(surface, R"({"cmd":"popupReady","page":"menu"})") == (surface == page));
+    REQUIRE(!!BrowseCommand(surface, R"({"cmd":"menuClose"})") ==
+            (surface == page || surface == S::Chrome));
+  }
+  REQUIRE(!BrowseCommand(S::Chrome, R"({"cmd":"menuToggle","anchor":{"x":1}})"));
+  REQUIRE(!BrowseCommand(S::Chrome, R"({"cmd":"menuToggle","anchor":{"x":1,"x":2,"y":3,"w":1,"h":2}})"));
+  for (const auto raw : {R"({"cmd":"ready"})", R"({"cmd":"popupReady","page":"downloadsPopup"})",
+                         R"({"cmd":"newTab","url":"https://site.test/"})",
+                         R"({"cmd":"newWindow","url":""})", R"({"cmd":"newPrivateWindow","id":1})",
+                         R"({"cmd":"newTab","url":"","url":"https://site.test/"})",
+                         R"({"cmd":"navigate","url":"https://site.test/"})",
+                         R"({"cmd":"navigate","url":"rooted://app/index.html"})",
+                         R"({"cmd":"navigate","url":"rooted://history#jump"})",
+                         R"({"cmd":"navigate","url":"rooted://bookmarks","id":3})",
+                         R"({"cmd":"navigate","url":"rooted://settings"})",
+                         R"({"cmd":"navigate","url":"rooted://automation"})",
+                         R"({"cmd":"navigate","url":"rooted://passwords"})",
+                         R"({"cmd":"menuToggle"})", R"({"cmd":"omniboxSources"})",
+                         R"({"cmd":"historyClear"})", R"({"cmd":"historyList","q":""})",
+                         R"({"cmd":"bookmarksList","q":""})", R"({"cmd":"downloadsList"})",
+                         R"({"cmd":"setSetting","k":"search","v":"brave"})",
+                         R"({"cmd":"closeTab","id":1})", R"({"cmd":"reload"})"})
+    REQUIRE(!BrowseCommand(page, raw));
+}
+
 void TabMenus() {
   using Action = TabAction;
   using Order = std::vector<TabId>;
   const auto target = R"({"cmd":"tabContextTarget","id":2})";
   const auto reorder = R"({"cmd":"reorderTabs","order":[3,1,2]})";
   for (const auto page : {S::Chrome, S::NewTab, S::Suggestions, S::History, S::Bookmarks,
-                          S::Web, S::Downloads, S::DownloadCard}) {
+                          S::Web, S::Downloads, S::DownloadCard, S::MainMenu}) {
     for (const auto raw : {target, reorder, R"({"cmd":"tabContextTarget","id":0})",
                            R"({"cmd":"reorderTabs","order":[1,2,3,4,5,6,7,8,9,10,11,12]})"})
       REQUIRE(!!BrowseCommand(page, raw) == (page == S::Chrome));
@@ -887,6 +949,7 @@ int main(int argc, char** argv) {
   }
   Routes();
   TabMenus();
+  ApplicationMenu();
   Isolation();
   Session("en-US");
   Session("ru-RU");

@@ -1,13 +1,19 @@
 /* Keep the generated Windows strip, toolbar, theme, fonts and bookmark bar.
    Window decorations are provided by the Linux compositor. Do not advertise
-   a protection service, download manager or AI provider that is not present. */
-html[data-rooted-browse] .chrome :is(#minbtn,#maxbtn,#closebtn,#menubtn,#aibtn,#shieldsbtn),
+   a protection service, settings editor or AI provider that is not present. */
+html[data-rooted-browse] .chrome :is(#minbtn,#maxbtn,#closebtn,#aibtn,#shieldsbtn),
 html[data-rooted-browse][data-hide-lock] .chrome #security-icon.secure,
 html[data-rooted-browse][data-not-web] .chrome #star,
 html[data-rooted-browse] .native-link:not([href="rooted://history"],[href="rooted://bookmarks"],[href="rooted://downloads"]),
 html[data-rooted-browse] .sidebar :is(.nav-group,[data-palette-open]),
 html[data-rooted-browse] .sidebar .nav-link:not([data-go="history"],[data-go="bookmarks"],[data-go="downloads"]) {
   display: none !important;
+}
+html[data-rooted-browse] .chrome #menubtn[aria-expanded="true"] { background: var(--raised); }
+html[data-rooted-browse] .menu .menu-item:disabled { opacity: .46; pointer-events: none; }
+html[data-rooted-browse] .menu .menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 html[data-rooted-browse] .chrome #newtab:disabled { visibility: hidden; }
 html[data-rooted-browse] .chrome #downloadsbtn[data-transfers] { position: relative; }

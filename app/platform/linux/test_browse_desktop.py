@@ -166,7 +166,8 @@ def fixture_test(server):
     print("PASS loopback fixture routes, responses and plain-text attachments (no browser)")
 
 
-def run(pilot, locale, server, home, local_profile=False, private_window=False, web_menu=False):
+def run(pilot, locale, server, home, local_profile=False, private_window=False,
+        web_menu=False, main_menu=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -251,6 +252,27 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False, 
         wait(lambda: server.seen["seen/two/reloaded"] > before["seen/two/reloaded"],
              "navigation type reload")
 
+    def check_main_menu():
+        # A real keyboard selection must create the private window; there is
+        # no fallback to the Ctrl+Shift+N accelerator or privileged script.
+        original = wid
+        key("F10")
+        time.sleep(.8)
+        key("Escape")
+        time.sleep(.2)
+        key("F10")
+        time.sleep(.6)
+        key("Down")
+        key("Down")
+        key("Return")
+        child = wait(lambda: window(True), "third menu item: private window", 15)
+        focus(child)
+        expect("private-first", lambda: navigate("private-first"), "menu private page")
+        key("ctrl+shift+w")
+        wait(lambda: not window(True), "menu child dismissed")
+        focus(original)
+        expect("two", lambda: key("ctrl+r"), "ordinary window after F10 menu")
+
     def check_private_windows():
         original = wid
         key("ctrl+shift+n")
@@ -286,6 +308,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False, 
         expect("two", lambda: navigate("redirect"), "HTTP redirect")
         if web_menu:
             check_web_menu()
+        if main_menu:
+            check_main_menu()
         expect("one", lambda: key("alt+Left"), "back")
         expect("two", lambda: key("alt+Right"), "forward")
         expect("two", lambda: key("ctrl+r"), "reload")
@@ -344,6 +368,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False, 
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
         if private_window:
             print(f"ROOTED_PRIVATE_PASS {locale} new/switch/cookies/storage/reopen/both-close-orders")
+        if main_menu:
+            print(f"ROOTED_MAIN_MENU_PASS {locale} F10/escape/arrows/enter/private/return")
         if web_menu:
             print(f"ROOTED_WEB_MENU_PASS {locale} right-click/reload/isolated")
         print(f"ROOTED_BROWSE_PASS {locale} typed/redirect/back/forward/reload/tabs/isolated/exit")
@@ -368,9 +394,10 @@ def main():
                       help="serve manual local download checks for three minutes")
     parser.add_argument("--private-window", action="store_true")
     parser.add_argument("--web-menu", action="store_true")
+    parser.add_argument("--main-menu", action="store_true")
     args = parser.parse_args()
-    if (args.private_window or args.web_menu) and (args.fixture_only or args.serve_downloads):
-        parser.error("--private-window and --web-menu require a browser")
+    if (args.private_window or args.web_menu or args.main_menu) and (args.fixture_only or args.serve_downloads):
+        parser.error("--private-window, --web-menu and --main-menu require a browser")
     if not args.fixture_only and not args.serve_downloads:
         if not args.pilot or not args.pilot.is_file():
             parser.error("supply the installed Linux pilot")
@@ -404,7 +431,7 @@ def main():
             else:
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
                     run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
-                        args.private_window, args.web_menu)
+                        args.private_window, args.web_menu, args.main_menu)
         finally:
             server.shutdown()
             thread.join()

@@ -34,6 +34,14 @@ removes only the menu and CLI links. Builds are deliberately retained under
 $XDG_DATA_HOME/rooted-linux-pilot (default ~/.local/share/rooted-linux-pilot).
 No URL or default browser associations are changed.
 
+To remove all installed user builds and their shortcuts, close ROOTED. Run
+  python3 -I -B install.py uninstall --dry-run
+Review the paths and size. Only if correct, run the printed command with
+--confirm and the exact plan ID. A changed plan needs a new review. This
+requires ordinary owned directories under HOME, without symlinks. It does
+not erase your profile, downloads, unpacked archives or system packages.
+The removal is not atomic. Do not modify the installation while it runs.
+
 RU
 Сначала сверьте SHA-256 архива с доверенным источником. Манифест обнаруживает
 повреждение, но не подделку. Это неподписанная экспериментальная сборка,
@@ -64,3 +72,12 @@ RU
 Сборки остаются в $XDG_DATA_HOME/rooted-linux-pilot, по умолчанию в
 ~/.local/share/rooted-linux-pilot. Права root не нужны. Привязки URL и
 браузер по умолчанию не меняются.
+
+Чтобы удалить все установленные пользовательские сборки и их ярлыки,
+закройте ROOTED и сначала выполните:
+  python3 -I -B install.py uninstall --dry-run
+Проверьте пути и объём. Только если всё верно, выполните напечатанную команду
+с --confirm и точным кодом плана. Изменившийся план надо проверить заново.
+Нужны собственные каталоги внутри HOME без символьных ссылок. Профиль,
+загрузки, распакованные архивы и системные пакеты не удаляются. Удаление
+не атомарное. Во время него не меняйте файлы установки.

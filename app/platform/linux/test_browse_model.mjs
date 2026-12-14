@@ -135,3 +135,77 @@ for (const reason of ["escape","blur","pointercancel","lostpointercapture","outs
   assert.deepEqual(g.state.tabs.map(t => t.id), [1,2,3]);
 }
 console.log("PASS shared strip click/target, both directions, skipped slots and six drag cancellation paths");
+
+// Run the Windows menu code emitted by build.py and the Linux bindings. The
+// actual keyboard handlers choose rows; the harness only supplies UI events.
+for (const locale of ["en-US", "ru-RU"]) {
+  const html = execFileSync(policy, [ui, locale, "menu.html"], {encoding:"utf8"});
+  const menuStart = html.indexOf('if (page === "menu") {');
+  const menuEnd = html.indexOf('if (page === "session" || page === "confirm") {', menuStart);
+  assert.ok(menuStart > 0 && menuEnd > menuStart);
+  for (const [,source] of html.matchAll(/<script>([\s\S]*?)<\/script>/g))
+    assert.doesNotThrow(() => new vm.Script(source));
+  const events = [], listeners = {};
+  const on = (name, fn) => (listeners[name] ??= []).push(fn);
+  const fire = (name, event) => { for (const fn of listeners[name]) fn(event); };
+  const control = act => ({
+    dataset:{act}, label:{}, setAttribute(){}, focus(){ document.activeElement = this; },
+    querySelector: function() { return this.label; }
+  });
+  const close = control("close");
+  const rows = [...html.matchAll(/<button class="menu-item" type="button" data-act="(\w+)"/g)]
+    .map(([,act]) => control(act));
+  const list = {querySelectorAll:() => rows, setAttribute(){}};
+  const document = {
+    documentElement:{dataset:{rootedBrowse:"1"},lang:locale},
+    body:{dataset:{page:"menu"},classList:{remove(){}}},
+    getElementById:id => id === "menuClose" ? close : null,
+    querySelector:selector => selector === ".menu-items" ? list : null,
+    querySelectorAll:selector => selector.includes(":disabled") ? rows.filter(row => !row.disabled) : rows,
+    addEventListener:on
+  };
+  const R = {native:true, send:message => events.push(JSON.parse(JSON.stringify(message)))};
+  const env = vm.createContext({$ : document.getElementById, page:"menu", document, R,
+                                window:{RootedUI:R}, addEventListener:on});
+  vm.runInContext(html.slice(menuStart, menuEnd), env);
+  vm.runInContext(files["browse.js"], env);
+  assert.equal(events.length, 0);  // ready must follow the Linux bindings
+  fire("DOMContentLoaded");
+  assert.deepEqual(events, [{cmd:"popupReady",page:"menu"}]);
+  const show = (canCreate=true, downloadsOpen=false) => fire("rooted-native", {
+    detail:{type:"panelMotion",show:true,canCreate,downloadsOpen,privateWindow:true}
+  });
+  const press = key => fire("keydown", {key,preventDefault(){}});
+  show();
+  assert.equal(document.activeElement, rows[0]);
+  press("ArrowUp"); assert.equal(document.activeElement, rows[5]);
+  press("ArrowDown"); assert.equal(document.activeElement, rows[0]);
+  press("End"); assert.equal(document.activeElement, rows[5]);
+  press("Home"); assert.equal(document.activeElement, rows[0]);
+  press("Escape"); assert.deepEqual(events.at(-1), {cmd:"menuClose"});
+  show(false, false);
+  assert.equal(document.activeElement, rows[1]);
+  assert.equal(rows[1].label.textContent, locale==="ru-RU" ? "Ещё одно приватное окно" : "Another private window");
+  press("ArrowDown"); assert.equal(document.activeElement, rows[2]);
+  press("ArrowDown"); assert.equal(document.activeElement, rows[1]);
+  show(false, true);
+  press("ArrowUp"); assert.equal(document.activeElement, rows[5]);
+  const choices = [
+    {cmd:"newTab",url:""}, {cmd:"newWindow"}, {cmd:"newPrivateWindow"},
+    {cmd:"navigate",url:"rooted://history"}, {cmd:"navigate",url:"rooted://bookmarks"},
+    {cmd:"navigate",url:"rooted://downloads"}
+  ];
+  assert.equal(rows.length, choices.length);
+  for (const [i, row] of rows.entries()) {
+    show();
+    await row.onclick();
+    assert.deepEqual(events.slice(-2), [choices[i], {cmd:"menuClose"}]);
+    const count = events.length;
+    await row.onclick();  // one action per opening
+    assert.equal(events.length, count);
+  }
+  show();
+  await close.onclick();
+  assert.deepEqual(events.at(-1), {cmd:"menuClose"});
+}
+console.log("PASS generated EN/RU menu actions, changing tab limits, private label and keyboard navigation");

@@ -52,7 +52,7 @@ set(ui_build "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(shared_ui newtab.html greeting.js welcome.html inter-rooted.woff2 index.html
   app.css app.js common.js data.html omnibox-core.js omnibox.js omnibox.css
   omnibox-popup.js omnibox-popup.html omnibox-worker.js
-  downloads-popup.html downloads.html downloads.js)
+  downloads-popup.html downloads.html downloads.js menu.html)
 set(linux_ui local-tabs.css local-tabs.js local-page.js browse.js browse.css)
 set(staged_ui ${shared_ui} ${linux_ui})
 list(TRANSFORM staged_ui PREPEND "${CMAKE_CURRENT_BINARY_DIR}/ui/")

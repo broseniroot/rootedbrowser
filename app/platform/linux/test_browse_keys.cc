@@ -9,7 +9,7 @@ int main() {
   constexpr unsigned a = EVENTFLAG_ALT_DOWN;
   struct Binding { unsigned mods; int code; K action; };
   constexpr Binding defaults[] = {
-      {c, 'F', K::Find}, {0, 0x7A, K::Fullscreen},
+      {c, 'F', K::Find}, {0, 0x7A, K::Fullscreen}, {0, 0x79, K::MainMenu},
       {c, 'L', K::Location}, {c, 'T', K::NewTab}, {c, 'W', K::CloseTab},
       {c, 0x73, K::CloseTab}, {c, 9, K::NextTab}, {c|s, 9, K::PreviousTab},
       {a, 0x25, K::Back}, {a, 0x27, K::Forward}, {c, 'R', K::Reload},
@@ -58,6 +58,8 @@ int main() {
   for (const auto& item : {Binding{c, 0xE5, K::Pass}, Binding{c|a, 'T', K::Pass},
                           Binding{c|s, 'N', K::NewPrivateWindow}, Binding{0, 'L', K::Pass},
                           Binding{0, 0x1B, K::Pass}, Binding{0, 9, K::Pass},
+                          Binding{s, 0x79, K::Pass}, Binding{a, 0x79, K::Pass},
+                          Binding{c, 0x79, K::Pass}, Binding{0, 0x79, K::MainMenu},
                           Binding{c, 'L', K::Location}, Binding{c, 'V', K::Pass}}) {
     CefKeyEvent key;
     key.type = KEYEVENT_RAWKEYDOWN;

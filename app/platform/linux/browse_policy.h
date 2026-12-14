@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "browse_keys.h"
 #include "include/cef_values.h"
 #include "tab_model/tab_protocol.h"
 
@@ -14,7 +15,7 @@ namespace rooted::linux_pilot {
 
 // No page value is inferred from the command payload.
 enum class Surface {
-  Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard
+  Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu
 };
 using Dict = CefRefPtr<CefDictionaryValue>;
 using Files = std::map<std::string, std::string>;
@@ -33,6 +34,9 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
 bool CanQuery(Surface surface, bool owned, bool current_main, bool persistent,
               const std::string& url, size_t size, bool private_window = false);
 Dict BrowseCommand(Surface surface, const CefString& request);
+// Only six fixed destinations. No general navigation, tab model, user data
+// or download management commands are accepted from the application menu.
+std::optional<BrowseKey> MenuShortcut(Dict object);
 std::string Json(Dict object);
 std::string EventScript(const std::string& json);
 

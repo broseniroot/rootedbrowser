@@ -19,6 +19,7 @@ constexpr char kHistory[] = "rooted://app/data.html?tab=history";
 constexpr char kBookmarks[] = "rooted://app/data.html?tab=bookmarks";
 constexpr char kDownloads[] = "rooted://app/downloads.html";
 constexpr char kDownloadCard[] = "rooted://app/downloads-popup.html";
+constexpr char kMainMenu[] = "rooted://app/menu.html";
 constexpr char kPopup[] = "rooted://app/omnibox-popup.html";
 constexpr size_t kMaxURL = 8192;
 constexpr size_t kHistoryLimit = 500;
@@ -59,6 +60,54 @@ bool BindStrip(std::string& js) {
              "cmd({cmd:'activateTab',id:ctx.id,focus:true});clearTabGesture(ctx);");
   return js.find("cmd:'beginTabDrag'") == std::string::npos &&
          js.find("cmd:'moveTabOut'") == std::string::npos;
+}
+
+// Filter the generated menu itself, not just its paint. The Windows
+// ArrowUp/Down handler must not focus an unavailable or invisible action.
+bool BindMainMenu(std::string& html) {
+  const std::string row = R"(<button class="menu-item" type="button" data-act=")";
+  const std::string footer = R"(<footer class="menu-footer">)";
+  const std::string logger = R"(["menu", "confirm", "downloadsPopup", "shieldsPopup", "session"])";
+  const std::string keys = R"(const b = [...document.querySelectorAll("[data-act]")],)";
+  const std::string ready = R"(queueMicrotask(()=>R.send({cmd:"popupReady",page:"menu"}));)";
+  if (!Once(html, R"(id="menuClose")") || !Once(html, R"(class="menu-items")") ||
+      !Once(html, ready) || !Once(html, footer) ||
+      !Once(html, logger) || !Once(html, keys)) return false;
+  // The external Linux bindings follow the generated scripts. Avoid a race
+  // where popupReady triggers the first focus event before those bindings.
+  html.replace(html.find(ready), ready.size(),
+               R"(addEventListener("DOMContentLoaded",()=>R.send({cmd:"popupReady",page:"menu"}),{once:true});)");
+  html.replace(html.find(logger), logger.size(),
+               R"(["confirm", "downloadsPopup", "shieldsPopup", "session"])");
+  html.replace(html.find(keys), keys.size(),
+               R"ROOTED(const b = [...document.querySelectorAll("[data-act]:not(:disabled)")],)ROOTED");
+  const std::set<std::string> supported{
+      "newtab", "newwindow", "newprivate", "history", "bookmarks", "downloads"};
+  size_t cursor = html.find(R"(class="menu-items")");
+  for (const char* name : {"newtab", "newwindow", "newprivate", "history", "bookmarks",
+                            "passwords", "downloads", "automation", "modules", "design",
+                            "settings", "clearhistory"}) {
+    const std::string marker = row + name + '"';
+    const auto at = html.find(row, cursor);
+    if (at == std::string::npos || !Once(html, marker) || at != html.find(marker)) return false;
+    const auto end = html.find("</button>", at);
+    if (end == std::string::npos || end - at > 1024) return false;
+    cursor = end + std::string("</button>").size();
+    if (!supported.count(name)) {
+      html.erase(at, cursor - at);
+      cursor = at;
+    }
+  }
+  if (html.find(row, cursor) != std::string::npos || !Once(html, footer + "</footer>"))
+    return false;
+  html.erase(html.find(footer), footer.size() + std::string("</footer>").size());
+  const auto first = html.find(R"(class="menu-items")");
+  const auto last = html.find("</nav>", first);
+  if (last == std::string::npos) return false;
+  size_t count = 0;
+  for (auto pos = html.find("data-act=", first); pos < last; pos = html.find("data-act=", pos + 1))
+    ++count;
+  return count == supported.size();
 }
 
 // Bind only the Linux in-memory copy. Keep the shared Windows progress,
@@ -202,6 +251,7 @@ const char* Document(Surface page, bool private_window) {
     case Surface::Suggestions: return kPopup;
     case Surface::Downloads: return kDownloads;
     case Surface::DownloadCard: return kDownloadCard;
+    case Surface::MainMenu: return kMainMenu;
     case Surface::NewTab: return SetupSession::kHome;
     case Surface::History: return kHistory;
     case Surface::Bookmarks: return kBookmarks;
@@ -214,7 +264,7 @@ Surface LocalDocument(const std::string& url) {
   if (url == kPrivateStrip) return Surface::Chrome;
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
                     Surface::Bookmarks, Surface::Suggestions, Surface::Downloads,
-                    Surface::DownloadCard})
+                    Surface::DownloadCard, Surface::MainMenu})
     if (url == Document(page)) return page;
   return Surface::Web;
 }
@@ -224,7 +274,7 @@ const std::vector<std::string>& BrowseFiles() {
       "index.html", "newtab.html", "data.html", "app.css", "app.js", "greeting.js",
       "inter-rooted.woff2", "omnibox-core.js", "omnibox-worker.js", "omnibox.js",
       "omnibox.css", "omnibox-popup.html", "omnibox-popup.js", "common.js",
-      "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js"};
+      "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js", "menu.html"};
   return files;
 }
 
@@ -265,12 +315,15 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("omnibox-popup.html"), R"(id="suggestion-card")") ||
       !Once(files.at("downloads-popup.html"), R"(<script src="downloads.js"></script>)") ||
       !Once(files.at("downloads.html"), R"(<script src="rooted://app/downloads.js"></script>)") ||
+      !Once(files.at("index.html"), R"(id="menubtn")") ||
+      !Once(files.at("app.js"), R"(cmd: "menuToggle", anchor: anchorOf("menubtn"))") ||
       !BindStrip(files.at("app.js")) ||
+      !BindMainMenu(files.at("menu.html")) ||
       !BindDownloads(files.at("downloads.js"), files.at("common.js")) ||
       !Once(files.at("omnibox-worker.js"), "importScripts('omnibox-core.js');"))
     return false;
   for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                           "downloads.html", "downloads-popup.html"}) {
+                           "downloads.html", "downloads-popup.html", "menu.html"}) {
     auto& html = files.at(name);
     const std::string tag = R"(<html lang="ru")";
     const auto pos = html.find(tag);
@@ -349,6 +402,21 @@ bool CanQuery(Surface page, bool owned, bool current_main, bool persistent,
          size <= kMaxQuery && url == Document(page, private_window);
 }
 
+std::optional<BrowseKey> MenuShortcut(Dict d) {
+  if (!d || d->GetType("cmd") != VTYPE_STRING) return std::nullopt;
+  const auto cmd = d->GetString("cmd");
+  if (d->GetSize() == 1 && cmd == "newWindow") return BrowseKey::NewWindow;
+  if (d->GetSize() == 1 && cmd == "newPrivateWindow") return BrowseKey::NewPrivateWindow;
+  if (d->GetSize() != 2 || d->GetType("url") != VTYPE_STRING) return std::nullopt;
+  const auto url = d->GetString("url");
+  if (cmd == "newTab" && url.empty()) return BrowseKey::NewTab;
+  if (cmd != "navigate") return std::nullopt;
+  if (url == "rooted://history") return BrowseKey::History;
+  if (url == "rooted://bookmarks") return BrowseKey::Bookmarks;
+  if (url == "rooted://downloads") return BrowseKey::Downloads;
+  return std::nullopt;
+}
+
 Dict BrowseCommand(Surface page, const CefString& request) {
   if (page == Surface::Web || request.empty() || request.length() > kMaxQuery) return nullptr;
   const auto raw = request.ToString();
@@ -366,6 +434,12 @@ Dict BrowseCommand(Surface page, const CefString& request) {
     return d->GetType(key) == VTYPE_INT || d->GetType(key) == VTYPE_DOUBLE;
   };
   if (n == 1 && (cmd == "designGet" || cmd == "settingsData")) return d;
+  if (page == Surface::MainMenu) {
+    if (n == 1 && cmd == "menuClose") return d;
+    if (cmd == "popupReady" && n == 2 && str("page", 4) && d->GetString("page") == "menu")
+      return d;
+    return MenuShortcut(d) ? d : nullptr;
+  }
   if (page == Surface::DownloadCard || page == Surface::Downloads) {
     if (n == 1 && cmd == "downloadsList") return d;
     if (page == Surface::DownloadCard && cmd == "popupReady" && n == 2 &&
@@ -427,7 +501,8 @@ Dict BrowseCommand(Surface page, const CefString& request) {
     }
     return d;
   }
-  if (cmd == "downloadsToggle") {
+  if (cmd == "menuClose" && n == 1) return d;
+  if (cmd == "downloadsToggle" || cmd == "menuToggle") {
     if (n == 1) return d;
     if (n != 2 || d->GetType("anchor") != VTYPE_DICTIONARY) return nullptr;
     const auto anchor = d->GetDictionary("anchor");

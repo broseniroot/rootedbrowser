@@ -1,4 +1,6 @@
 """Exercise activation, failed updates and rollback in a temporary account tree."""
+import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,6 +19,9 @@ HERE = Path(__file__).resolve().parent
 @unittest.skipIf(os.geteuid() == 0, "per-user installation refuses root")
 class InstallTest(unittest.TestCase):
     def setUp(self):
+        # Emulate a trusted, unpacked source regardless of the test host's
+        # umask. Exercise shared installer umasks separately below.
+        self.addCleanup(os.umask, os.umask(0o022))
         temp = tempfile.TemporaryDirectory(prefix="ROOTED тест ")
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name)
@@ -52,8 +57,8 @@ class InstallTest(unittest.TestCase):
         shutil.copyfile(HERE / "user_install.py", source / "install.py")
         return source
 
-    def command(self, source, action, expect=0):
-        proc = subprocess.run([sys.executable, "-I", "-B", source / "install.py", action],
+    def command(self, source, action, expect=0, *options):
+        proc = subprocess.run([sys.executable, "-I", "-B", source / "install.py", action, *options],
                               capture_output=True, timeout=15)
         self.assertEqual(proc.returncode, expect, proc.stderr)
         return proc
@@ -134,6 +139,193 @@ class InstallTest(unittest.TestCase):
         with patch.dict(os.environ, {"XDG_DATA_HOME": str(self.data / "%U")}):
             self.command(self.first, "install", 1)
         self.assertFalse(self.cli.exists())
+
+    def uninstall(self, *options, expect=0):
+        return self.command(self.second, "uninstall", expect, *options)
+
+    def preview(self):
+        proc = self.uninstall("--dry-run")
+        token = proc.stdout.decode().split()[-1]
+        self.assertRegex(token, "^[0-9a-f]{64}$")
+        return token
+
+    def test_uninstall_confirmation_and_data_boundaries(self):
+        self.uninstall("--dry-run")
+        self.assertFalse(self.home.exists())
+        self.uninstall("--confirm", "0" * 64, expect=1)
+        self.assertFalse(self.home.exists())
+        self.command(self.first, "install")
+        self.command(self.second, "install")
+        root = self.current.parent
+        # State may share the XDG data root. Neither it nor unrelated
+        # adjacent files should be traversed or removed.
+        profile = root / "profile-v1/state.json"
+        profile.parent.mkdir()
+        profile.write_text("preserve me")
+        profile.chmod(0o600)
+        unknown = root / "notes"
+        download = self.home / "Download.txt"
+        for item in (unknown, download):
+            item.write_text("personal")
+        before = profile.stat()
+        with patch.dict(os.environ, {"XDG_STATE_HOME": str(self.data)}):
+            token = self.preview()
+            self.assertTrue(self.uninstall().stdout.decode().strip().endswith(token))
+            self.uninstall("--dry-run", "--confirm", token, expect=2)
+            self.uninstall("--confirm", "incorrect", expect=1)
+            self.command(self.second, "install", 2, "--confirm", token)
+            self.assertEqual(self.version(), "test 2")
+            self.uninstall("--confirm", token)
+            self.uninstall("--confirm", token, expect=1)
+            self.uninstall("--dry-run")
+        for item in (self.cli, self.menu, self.current, root / "previous", root / "builds"):
+            self.assertFalse(os.path.lexists(item))
+        self.assertEqual(profile.read_text(), "preserve me")
+        self.assertEqual((before.st_ino, before.st_ctime_ns),
+                         (profile.stat().st_ino, profile.stat().st_ctime_ns))
+        for item in (unknown, download):
+            self.assertEqual(item.read_text(), "personal")
+        self.command(self.first, "verify")  # original unpacked archive untouched
+
+    def test_install_shared_umask(self):
+        self.home.mkdir(mode=0o700)
+        before = self.home.stat().st_mode
+        old = os.umask(0o002)
+        try:
+            self.command(self.first, "install")
+        finally:
+            os.umask(old)
+        self.assertEqual(self.home.stat().st_mode, before)
+        root = self.current.resolve()
+        for item in (self.data, self.cli.parent, root / "manifest.json", root / self.menu.name):
+            self.assertFalse(item.stat().st_mode & 0o077)
+        self.uninstall("--confirm", self.preview())
+        self.assertFalse(self.current.exists())
+
+    def test_uninstall_stale_plan_and_missing_shortcuts(self):
+        self.command(self.first, "install")
+        token = self.preview()
+        self.command(self.second, "install")
+        self.uninstall("--confirm", token, expect=1)
+        self.assertEqual(self.version(), "test 2")
+        token = self.preview()
+        self.command(self.second, "rollback")
+        self.uninstall("--confirm", token, expect=1)
+        self.assertEqual(self.version(), "test 1")
+        self.command(self.second, "unlink")
+        self.uninstall("--confirm", self.preview())
+        self.assertFalse(self.current.exists())
+
+    def test_uninstall_wrong_roots_and_untrusted_shortcut(self):
+        self.command(self.first, "install")
+        token = self.preview()
+        alias = self.home / "alias"
+        alias.symlink_to(self.data)
+        for root in (self.work, alias, Path("relative"), self.data / "../other"):
+            with patch.dict(os.environ, {"XDG_DATA_HOME": str(root)}):
+                self.uninstall("--confirm", token, expect=1)
+        self.menu.unlink()
+        self.menu.write_text("foreign")
+        self.uninstall("--dry-run", expect=1)
+        self.uninstall("--confirm", token, expect=1)
+        self.assertEqual(self.menu.read_text(), "foreign")
+        self.assertEqual(self.version(), "test 1")
+
+    def test_uninstall_preserves_changed_build(self):
+        self.command(self.first, "install")
+        older = self.current.resolve()
+        self.command(self.second, "install")
+        token = self.preview()
+        extra = older / "usr/unlisted"
+        extra.mkdir()
+        self.uninstall("--confirm", token, expect=1)
+        extra.rmdir()
+        self.assertEqual(self.version(), "test 2")
+        icon = older / "usr" / installer.ICON
+        icon.write_text("user change")
+        self.uninstall("--dry-run", expect=1)
+        self.assertEqual(icon.read_text(), "user change")
+        self.assertEqual(self.version(), "test 2")
+
+    def test_uninstall_rejects_links_and_aliases(self):
+        self.command(self.first, "install")
+        token = self.preview()
+        source = self.first / "usr" / installer.ICON
+        icon = self.current.resolve() / "usr" / installer.ICON
+        icon.unlink()
+        icon.symlink_to(source)
+        self.uninstall("--dry-run", expect=1)
+        self.uninstall("--confirm", token, expect=1)
+        self.assertTrue(icon.is_symlink())
+        icon.unlink()
+        os.link(source, icon)
+        self.uninstall("--dry-run", expect=1)
+        self.assertEqual(source.read_text(), "mock icon")
+        self.assertEqual(self.version(), "test 1")
+
+    def test_uninstall_refuses_modified_manifest_or_generated_launcher(self):
+        self.command(self.first, "install")
+        token = self.preview()
+        launcher = self.current.resolve() / self.menu.name
+        expected = launcher.read_bytes()
+        launcher.write_text("other")
+        self.uninstall("--dry-run", expect=1)
+        launcher.write_bytes(expected)
+        meta = self.current.resolve() / "manifest.json"
+        meta.write_bytes(meta.read_bytes() + b" ")
+        self.uninstall("--confirm", token, expect=1)
+        self.assertEqual(self.version(), "test 1")
+
+    def test_uninstall_does_not_run_installed_code(self):
+        launcher = self.first / "usr/bin" / installer.NAME
+        launcher.write_text('#!/bin/sh\nprintf x >> "$HOME/invocations"\necho "test 1"\n')
+        metadata = self.first / "manifest.json"
+        meta = json.loads(metadata.read_bytes())
+        meta["files"] = installer.fingerprint(self.first / "usr")
+        metadata.write_text(json.dumps(meta))
+        self.command(self.first, "install")
+        before = (self.home / "invocations").read_bytes()
+        self.assertTrue(before)
+        self.uninstall("--confirm", self.preview())
+        self.assertEqual((self.home / "invocations").read_bytes(), before)
+
+    def test_uninstall_rejects_busy_or_read_only_installation(self):
+        self.command(self.first, "install")
+        token = self.preview()
+        fd = os.open(self.current.parent, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            self.uninstall("--confirm", token, expect=1)
+        finally:
+            os.close(fd)
+        icons = (self.current.resolve() / "usr" / installer.ICON).parent
+        old_mode = icons.stat().st_mode
+        try:
+            for mode in (0o500, 0o770):
+                icons.chmod(mode)
+                self.uninstall("--dry-run", expect=1)
+                self.uninstall("--confirm", token, expect=1)
+                self.assertEqual(self.version(), "test 1")
+        finally:
+            icons.chmod(old_mode)
+
+    def test_uninstall_rejects_out_of_scope_manifest_entries(self):
+        self.command(self.first, "install")
+        root = self.current.resolve()
+        original = json.loads((root / "manifest.json").read_bytes())
+        for path in ("../notes", "/etc", f"lib/{installer.NAME}/../notes", "share/other"):
+            with self.subTest(path=path):
+                meta = {**original, "files": {**original["files"], path: ["0" * 64, False]}}
+                body = json.dumps(meta).encode()
+                # Even a matching directory digest cannot authorize another path.
+                with tempfile.TemporaryDirectory(dir=self.work) as temp:
+                    fake = root.parent / hashlib.sha256(body).hexdigest()
+                    shutil.copytree(root, fake)
+                    (fake / "manifest.json").write_bytes(body)
+                    self.uninstall("--dry-run", expect=1)
+                    self.assertTrue(fake.exists())
+                    fake.rename(Path(temp) / "checked")
+        self.assertEqual(self.version(), "test 1")
 
 
 if __name__ == "__main__":

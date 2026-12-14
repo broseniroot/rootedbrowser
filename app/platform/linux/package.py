@@ -11,7 +11,7 @@ import subprocess
 
 HERE = Path(__file__).resolve().parent
 NAME = "rooted-linux-pilot"
-RELEASE = "6"  # Packaging revision. Product version stays in app/src/version.h.
+RELEASE = "7"  # Packaging revision. Product version stays in app/src/version.h.
 APP_ID = "org.rooted.LinuxPilot"
 VERSION = re.search(r'^#define ROOTED_VERSION_STRING "([0-9.]+)"',
                     (HERE.parent.parent / "src/version.h").read_text(), re.M).group(1)
@@ -25,7 +25,7 @@ BUNDLE = {
         NAME, "desktop_smoke.py", "ui/greeting.js", "ui/newtab.html", "ui/welcome.html", "ui/inter-rooted.woff2",
         "ui/index.html", "ui/app.css", "ui/app.js", "ui/local-tabs.css", "ui/local-tabs.js", "ui/local-page.js",
         "ui/omnibox-core.js", "ui/browse.js", "ui/browse.css", "ui/common.js", "ui/data.html",
-        "ui/downloads-popup.html", "ui/downloads.html", "ui/downloads.js",
+        "ui/downloads-popup.html", "ui/downloads.html", "ui/downloads.js", "ui/menu.html",
         "ui/omnibox.js", "ui/omnibox.css", "ui/omnibox-popup.js",
         "ui/omnibox-popup.html", "ui/omnibox-worker.js",
         "libcef.so", "libEGL.so",

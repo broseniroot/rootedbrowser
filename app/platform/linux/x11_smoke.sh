@@ -21,9 +21,9 @@ x11=(xvfb-run --auto-servernum --error-file=/dev/stderr
 timeout --kill-after=5s 80s "${x11[@]}" python3 -I -B "$here/desktop_smoke.py" \
     "$pilot" --desktop xvfb --backend x11 --dpr 1
 for locale in en-US ru-RU; do
-    echo "Native X11 keyboard, web context menu and isolated navigation: $locale"
-    timeout --kill-after=5s 90s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
-        "$pilot" --locale="$locale" --web-menu
+    echo "Native X11 keyboard, web and main menus, isolated navigation: $locale"
+    timeout --kill-after=5s 125s "${x11[@]}" python3 -B "$here/test_browse_desktop.py" \
+        "$pilot" --locale="$locale" --web-menu --main-menu
 done
 # New, disposable XDG state; a second process must read the first one's
 # settings/bookmarks/history without navigating to a stored URL at startup.

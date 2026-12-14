@@ -57,7 +57,9 @@ using Clock = std::chrono::steady_clock;
 // Zero is the local strip, INT_MIN the local, non-activating suggestions view.
 constexpr TabId kStrip = 0;
 constexpr TabId kPopup = std::numeric_limits<TabId>::min();
-constexpr TabId kCard = kPopup + 1;  // reserved; exclude the last positive TabId
+constexpr TabId kCard = kPopup + 1;
+constexpr TabId kMenu = kPopup + 2;
+bool Overlay(TabId slot) { return slot == kPopup || slot == kCard || slot == kMenu; }
 class BrowseWindow;
 
 struct Workspace {
@@ -145,11 +147,15 @@ class BrowseWindow final : public CefWindowDelegate {
   void OnWindowClosing(Window) override { Stop(); }
   void OnWindowDestroyed(Window) override;
   void OnWindowActivationChanged(Window, bool active) override {
-    if (!active) HideSuggestions(false);
+    if (!active) {
+      HideSuggestions(false);
+      ShowMenu(false);
+    }
   }
   void OnLayoutChanged(CefRefPtr<CefView>, const CefRect&) override {
     PositionSuggestions();
     PositionDownloads();
+    PositionMenu();
   }
 
  private:
@@ -195,6 +201,11 @@ class BrowseWindow final : public CefWindowDelegate {
   void RunTabAction(const TabSelection& selection, TabAction action);
   void HideSuggestions(bool grace);
   void PositionSuggestions();
+  void PositionMenu();
+  bool ShowMenu(bool visible, bool return_focus = false);
+  bool WithMenu() const {
+    return menu_wanted_ && menu_ready_ && menu_ && menu_->IsValid() && menu_->IsVisible();
+  }
   void PositionDownloads();
   bool ShowDownloads(bool visible);
   bool WithDownloads() const { return card_ && card_->IsValid() && card_->IsVisible(); }
@@ -214,6 +225,7 @@ class BrowseWindow final : public CefWindowDelegate {
   CefRefPtr<BrowseView> strip_;
   CefRefPtr<CefOverlayController> popup_;
   CefRefPtr<CefOverlayController> card_;
+  CefRefPtr<CefOverlayController> menu_;
   Dict suggestions_;
   Dict dismissed_;
   Clock::time_point dismissed_at_{};
@@ -224,6 +236,8 @@ class BrowseWindow final : public CefWindowDelegate {
   bool popup_ready_ = false;
   bool card_ready_ = false;
   bool card_wanted_ = false;
+  bool menu_ready_ = false;
+  bool menu_wanted_ = false;
   bool publish_pending_ = false;
   bool drained_ = false;
   WindowLifetime::Id window_id_ = 0;
@@ -279,6 +293,12 @@ class CommonClient : public CefClient, public CefLifeSpanHandler,
     if (slot_ <= 0) return false;
     owner_->Retire(slot_);
     return true;
+  }
+  void OnGotFocus(Browser browser) override {
+    // Returning focus to page content dismisses the menu. The strip handles
+    // its own outside pointer presses, so clicking ≡ twice remains a toggle.
+    if (owner_->menu_wanted_ && slot_ != kStrip && slot_ == owner_->ActiveSlot() &&
+        owner_->Owns(slot_, browser)) owner_->ShowMenu(false);
   }
   bool OnSetFocus(Browser, FocusSource source) override {
     return slot_ == kPopup || source == FOCUS_SOURCE_NAVIGATION;
@@ -441,6 +461,7 @@ class LocalClient final : public CommonClient, public Router::Handler {
     }
     if (slot_ == kPopup) owner_->popup_ready_ = false;
     if (slot_ == kCard) owner_->card_ready_ = false;
+    if (slot_ == kMenu) owner_->menu_ready_ = false;
     router_->OnBeforeBrowse(browser, frame);
     return false;
   }
@@ -677,6 +698,7 @@ void BrowseWindow::Stop() {
   if (model_.stopping()) return;
   find_.Close();
   ready_ = popup_ready_ = card_ready_ = card_wanted_ = false;
+  menu_ready_ = menu_wanted_ = false;
   for (const auto& [id, page] : pages_) shared_->downloads->Detach(id);
   ledger_.Stop();
   model_.Shutdown();
@@ -698,6 +720,7 @@ void BrowseWindow::OnWindowDestroyed(Window) {
   content_ = nullptr;
   popup_ = nullptr;
   card_ = nullptr;
+  menu_ = nullptr;
   strip_ = nullptr;
   auto releasing = std::move(views_);
   releasing.clear();
@@ -732,9 +755,9 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
   if (view) {
     // AddedToWidget may call OnAfterCreated synchronously.
     views_.emplace(slot, view);
-    if (slot == kPopup || slot == kCard) {
-      auto& overlay = slot == kPopup ? popup_ : card_;
-      overlay = window_->AddOverlayView(view, CEF_DOCKING_MODE_CUSTOM, slot == kCard);
+    if (Overlay(slot)) {
+      auto& overlay = slot == kPopup ? popup_ : (slot == kCard ? card_ : menu_);
+      overlay = window_->AddOverlayView(view, CEF_DOCKING_MODE_CUSTOM, slot != kPopup);
       if (overlay && overlay->IsValid()) {
         overlay->SetBounds(CefRect(0, kChromeHeight, 360, 160));
         return true;
@@ -745,7 +768,7 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
       view->SetVisible(slot == ActiveSlot());
       content_->AddChildView(view);
     }
-    if (slot != kPopup && slot != kCard && view->IsAttached()) return true;
+    if (!Overlay(slot) && view->IsAttached()) return true;
     views_.erase(slot);
   }
   if (slot >= 0) ledger_.Release(slot);
@@ -756,7 +779,7 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
 void BrowseWindow::Created(TabId slot) {
   if (slot >= 0 && !ledger_.Created(slot)) return;
   if (slot > 0) Apply(model_.Created(slot));
-  if (!model_.stopping() && slot != kPopup && slot != kCard)
+  if (!model_.stopping() && !Overlay(slot))
     Post([self = CefRefPtr<BrowseWindow>(this)] { self->Refresh(false); });
 }
 
@@ -795,6 +818,10 @@ void BrowseWindow::Closed(TabId slot) {
       });
       if (!posted && out.create) model_.Failed(out.create);
     }
+  } else if (slot == kMenu) {
+    ShowMenu(false);
+    menu_ready_ = false;
+    menu_ = nullptr;
   } else if (slot == kCard) {
     card_ready_ = card_wanted_ = false;
     card_ = nullptr;
@@ -833,7 +860,7 @@ bool BrowseWindow::Apply(const Effects& out, const std::string& url) {
   for (auto id : out.defer_close) Retire(id);
   if (!out.create) return !out.exhausted;
   const auto id = out.create;
-  if (id == -kCard) { model_.Failed(id); return false; }
+  if (Overlay(-id)) { model_.Failed(id); return false; }
   auto& page = pages_[id];
   if (!url.empty()) page.surface = LocalDocument(url);
   const bool local = page.surface != S::Web;
@@ -856,7 +883,7 @@ bool BrowseWindow::Apply(const Effects& out, const std::string& url) {
 bool BrowseWindow::Open(const std::string& target, bool foreground, TabId opener, TabId after) {
   if (model_.stopping() || model_.tabs().size() >= kTabLimit || !ledger_.CanCreate()) return false;
   const auto page = LocalDocument(target);
-  if (page == S::Chrome || page == S::Suggestions || page == S::DownloadCard ||
+  if (page == S::Chrome || page == S::Suggestions || page == S::DownloadCard || page == S::MainMenu ||
       (page == S::Web && !target.empty() && !HttpURL(target))) return false;
   const auto out = after ? model_.OpenAfter(after) : model_.Open(foreground, opener);
   const bool ok = out.create && Apply(out, target);
@@ -904,6 +931,7 @@ void BrowseWindow::Send(TabId slot, const std::string& json) {
   if (slot == kStrip) page = S::Chrome;
   else if (slot == kPopup) page = S::Suggestions;
   else if (slot == kCard) page = S::DownloadCard;
+  else if (slot == kMenu) page = S::MainMenu;
   else if (slot < 0 && pages_.count(-slot) && pages_.at(-slot).surface == S::Downloads)
     page = S::Downloads;
   else return;  // a positive web view is never an event recipient
@@ -937,6 +965,7 @@ void BrowseWindow::Refresh(bool focus) {
   const auto active = ActiveSlot();
   if (active != displayed_) {
     if (displayed_ > 0) shared_->downloads->Leave(displayed_);
+    ShowMenu(false);
     ShowDownloads(false);
     find_.Close();
     HideSuggestions(false);
@@ -945,7 +974,7 @@ void BrowseWindow::Refresh(bool focus) {
       Send(active, R"({"type":"download"})");
   }
   for (const auto& [slot, view] : views_) {
-    if (slot == kPopup || slot == kStrip || slot == kCard) continue;
+    if (Overlay(slot) || slot == kStrip) continue;
     const bool visible = slot == active && ledger_.Live(model_.active());
     if (view->IsVisible() != visible) view->SetVisible(visible);
   }
@@ -956,6 +985,7 @@ void BrowseWindow::Refresh(bool focus) {
 
 void BrowseWindow::Location() {
   if (!ready_ || !Get(kStrip)) return;
+  ShowMenu(false);
   ShowDownloads(false);
   views_.at(kStrip)->RequestFocus();
   Send(kStrip, R"({"type":"focusOmnibox"})");
@@ -1048,10 +1078,12 @@ void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action)
 
 bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& event) {
   if (!ready_ || !Owns(slot, browser) ||
-      (slot != kStrip && slot != ActiveSlot() && !(slot == kCard && WithDownloads()))) return false;
+      (slot != kStrip && slot != ActiveSlot() && !(slot == kCard && WithDownloads()) &&
+       !(slot == kMenu && WithMenu()))) return false;
   if (event.type == KEYEVENT_RAWKEYDOWN && event.windows_key_code == 0x1b &&
       !(event.modifiers & (EVENTFLAG_SHIFT_DOWN | EVENTFLAG_CONTROL_DOWN | EVENTFLAG_ALT_DOWN |
                            EVENTFLAG_ALTGR_DOWN | EVENTFLAG_COMMAND_DOWN))) {
+    if (menu_wanted_) return ShowMenu(false, true);
     if (WithDownloads()) {
       ShowDownloads(false);
       Refresh(true);
@@ -1072,6 +1104,7 @@ bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& even
   }
   auto key = BrowseShortcut(event);
   if (key == Key::Pass || (key == Key::Stop && slot == kStrip)) return false;
+  if (menu_wanted_ && key != Key::MainMenu && key != Key::Consume) ShowMenu(false);
   if (key == Key::NextTab || key == Key::PreviousTab) {
     const auto result = CycleShortcut(model_, ledger_, slot == 0 ? 0 : model_.active(),
                                       ready_, true, event);
@@ -1088,6 +1121,7 @@ bool BrowseWindow::Action(Key key, int code) {
   const auto slot = ActiveSlot();
   auto browser = Get(slot);
   switch (key) {
+    case Key::MainMenu: return ShowMenu(!menu_wanted_, true);
     case Key::Find:
       if (!slot || !browser) return false;
       HideSuggestions(false);
@@ -1199,6 +1233,64 @@ bool BrowseWindow::Action(Key key, int code) {
   return true;
 }
 
+bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
+  if (!visible) {
+    if (!menu_wanted_) return true;
+    menu_wanted_ = false;
+    if (menu_ && menu_->IsValid()) menu_->SetVisible(false);
+    if (ready_ && Get(kStrip)) {
+      if (return_focus) views_.at(kStrip)->RequestFocus();
+      Send(kStrip, return_focus ? R"({"type":"menuState","show":false,"focus":true})"
+                                : R"({"type":"menuState","show":false})");
+    }
+    return true;
+  }
+  if (!ready_ || !window_ || model_.stopping() || !window_->IsActive()) return false;
+  HideSuggestions(false);
+  ShowDownloads(false);
+  find_.Close();
+  if (!menu_ && !Attach(kMenu, S::MainMenu, Document(S::MainMenu))) return false;
+  if (!menu_ || !menu_->IsValid()) return false;
+  menu_wanted_ = true;
+  Send(kStrip, R"({"type":"menuState","show":true})");
+  PositionMenu();
+  menu_->SetVisible(menu_ready_);
+  // The button may be pressed again or the window may lose focus before
+  // popupReady. A late ready event must never reopen a dismissed panel.
+  if (!menu_ready_) return true;
+  if (!Get(kMenu)) {
+    ShowMenu(false);
+    return false;
+  }
+  const bool room = ledger_.CanCreate() && model_.tabs().size() < kTabLimit;
+  bool downloads_open = false;
+  for (const auto& tab : model_.tabs()) {
+    if (pages_.count(tab.id) && pages_.at(tab.id).surface == S::Downloads && ledger_.Live(tab.id))
+      downloads_open = true;
+  }
+  auto event = CefDictionaryValue::Create();
+  event->SetString("type", "panelMotion");
+  event->SetBool("show", true);
+  event->SetBool("canCreate", room);
+  event->SetBool("downloadsOpen", downloads_open);
+  event->SetBool("privateWindow", shared_->session->private_window());
+  views_.at(kMenu)->RequestFocus();
+  Send(kMenu, Json(event));
+  return true;
+}
+
+void BrowseWindow::PositionMenu() {
+  if (!window_ || !menu_ || !menu_->IsValid()) return;
+  const auto area = window_->GetClientAreaBoundsInScreen();
+  // Same 322 DIP card under a 34 DIP strip. The Linux compositor owns the
+  // window controls, so ≡ is the last control, not 3 Win32 buttons from it.
+  constexpr int top = 34 + 4;
+  if (area.width < 100 || area.height < top + 60) return;
+  const int width = std::min(322, area.width - 16);
+  const int height = std::min(380, area.height - top - 8);
+  menu_->SetBounds(CefRect(area.width - width - 8, top, width, height));
+}
+
 bool BrowseWindow::ShowDownloads(bool visible) {
   if (!visible) {
     card_wanted_ = false;
@@ -1207,6 +1299,7 @@ bool BrowseWindow::ShowDownloads(bool visible) {
   }
   if (!ready_ || !window_ || model_.stopping()) return false;
   HideSuggestions(false);
+  ShowMenu(false);
   if (!card_ && !Attach(kCard, S::DownloadCard, Document(S::DownloadCard))) return false;
   if (!card_ || !card_->IsValid()) return false;
   card_wanted_ = true;
@@ -1272,6 +1365,7 @@ std::optional<std::string> BrowseWindow::Suggestions(Dict d) {
     return "{}";
   }
   if (cmd == "omniboxPresent") {
+    if (menu_wanted_) return R"({"shown":false})";
     ShowDownloads(false);
     if (!ready_ || !Get(kStrip) || !views_.at(kStrip)->HasFocus() || !window_->IsActive() ||
         !popup_ || !popup_->IsValid() || !model_.active()) return R"({"shown":false})";
@@ -1319,7 +1413,7 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
                                                bool persistent, const CefString& raw) {
   if (!CefCurrentlyOn(TID_UI) || !window_ || model_.stopping() || !browser || !frame ||
       !frame->IsValid() || !frame->GetBrowser() || !frame->GetBrowser()->IsSame(browser) ||
-      (slot != kStrip && slot != kPopup && slot != kCard && slot != ActiveSlot())) return std::nullopt;
+      (slot != kStrip && !Overlay(slot) && slot != ActiveSlot())) return std::nullopt;
   auto main = browser->GetMainFrame();
   const bool current = main && main->IsValid() && frame->IsMain() &&
                        frame->GetIdentifier() == main->GetIdentifier() && frame->GetURL() == main->GetURL();
@@ -1329,6 +1423,30 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   const auto request = BrowseCommand(page, raw);
   if (!request) return std::nullopt;
   const auto cmd = request->GetString("cmd").ToString();
+  if (slot == kMenu && page == S::MainMenu) {
+    if (cmd == "popupReady") {
+      if (!menu_ready_) {
+        menu_ready_ = true;
+        if (menu_wanted_ && !ShowMenu(true)) ShowMenu(false);
+      }
+      return "{}";
+    }
+    if (cmd == "menuClose") {
+      ShowMenu(false, true);
+      return "{}";
+    }
+    if (const auto key = MenuShortcut(request)) {
+      if (!ready_ || !WithMenu() || !window_->IsActive()) return std::nullopt;
+      ShowMenu(false);  // consume the open panel before dispatch
+      if (!Action(*key)) {
+        Refresh(true);
+        return std::nullopt;
+      }
+      return "{}";
+    }
+    // Only the same read-only locale/design data as the other local UIs.
+    if (cmd != "designGet" && cmd != "settingsData") return std::nullopt;
+  }
   if (cmd == "popupReady" && page == S::DownloadCard) {
     card_ready_ = true;
     if (card_wanted_) ShowDownloads(true);
@@ -1387,6 +1505,8 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   else if (cmd == "forward") ok = Action(Key::Forward);
   else if (cmd == "reload") ok = Action(Key::Reload);
   else if (cmd == "stop") ok = Action(Key::Stop);
+  else if (cmd == "menuToggle" && slot == kStrip) ok = ShowMenu(!menu_wanted_, true);
+  else if (cmd == "menuClose" && slot == kStrip) ok = ShowMenu(false);
   else if (cmd == "downloadsToggle") ok = ShowDownloads(!card_wanted_);
   else if (cmd == "newWindow") ok = Action(Key::NewWindow);
   else if (cmd == "newPrivateWindow") ok = Action(Key::NewPrivateWindow);

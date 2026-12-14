@@ -30,6 +30,43 @@
   const byId = id => document.getElementById(id);
   const input = byId("omnibox");
   const warn = tr("Use a web address or a search phrase", "Введите адрес сайта или поисковый запрос");
+  if (document.body.dataset.page === "menu") {
+    const list = document.querySelector(".menu-items");
+    const actions = [...list.querySelectorAll(".menu-item[data-act]")];
+    const close = byId("menuClose");
+    list.setAttribute("role", "menu");
+    close.setAttribute("aria-keyshortcuts", "Escape");
+    for (const item of actions) item.setAttribute("role", "menuitem");
+    const enabled = () => actions.filter(item => !item.disabled);
+    addEventListener("rooted-native", ({detail}) => {
+      if (detail?.type !== "panelMotion" || !detail.show) return;
+      for (const item of actions) {
+        const id = item.dataset.act;
+        const windowAction = id === "newwindow" || id === "newprivate";
+        item.disabled = !(windowAction || detail.canCreate ||
+                          (id === "downloads" && detail.downloadsOpen));
+        if (id === "newwindow" && detail.privateWindow)
+          item.querySelector("span:not([data-icon])").textContent =
+            tr("Another private window", "Ещё одно приватное окно");
+      }
+      // Arrow keys, Enter, Escape and click dispatch stay in Windows pages.js.
+      list.scrollTop = 0;
+      (enabled()[0] || close).focus();
+    });
+    addEventListener("keydown", event => {
+      const items = enabled();
+      if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        (items[event.key === "Home" ? 0 : items.length - 1] || close).focus();
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+        const sequence = [close, ...items];
+        const i = sequence.indexOf(document.activeElement);
+        sequence[(i + (event.shiftKey ? -1 : 1) + sequence.length) % sequence.length].focus();
+      }
+    }, true);
+    return;
+  }
   if (!input) {
     // The shared start-page form already submits raw user input to ROOTED.
     // Route only the supported internal links; never navigate this view to a site.
@@ -69,27 +106,20 @@
     session.title = tr("History and bookmarks are kept until the last window closes.",
                        "История и закладки хранятся до закрытия последнего окна.");
   }
-  controls.append(session);
-  for (const [icon, label, payload] of [
-    ["history", tr("History (Ctrl+H)", "История (Ctrl+H)"), {cmd:"newTab", url:"rooted://history"}],
-    ["bookmark", tr("Bookmarks (Ctrl+B)", "Закладки (Ctrl+B)"), {cmd:"newTab", url:"rooted://bookmarks"}],
-    ["window", isPrivate ? tr("Another private window (Ctrl+N)", "Ещё одно приватное окно (Ctrl+N)") :
-      tr("New window (Ctrl+N)", "Новое окно (Ctrl+N)"), {cmd:"newWindow"}],
-    ["private", tr("New private window (Ctrl+Shift+N)", "Приватное окно (Ctrl+Shift+N)"),
-      {cmd:"newPrivateWindow"}]
-  ]) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.id = "browse-" + icon;
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    if (icon === "private") {
-      // Same crossed eye as the shared private-window badge.
-      button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><path d="m4 4 16 16"/></svg>';
-    } else R.buttonIcon(button, icon);
-    button.addEventListener("click", () => R.send(payload));
-    controls.append(button);
-  }
+  const menu = byId("menubtn");
+  controls.insertBefore(session, menu);
+  menu.setAttribute("aria-haspopup", "menu");
+  menu.setAttribute("aria-expanded", "false");
+  menu.setAttribute("aria-keyshortcuts", "F10");
+  addEventListener("rooted-native", ({detail}) => {
+    if (detail?.type !== "menuState") return;
+    menu.setAttribute("aria-expanded", String(!!detail.show));
+    if (detail.focus && !detail.show) menu.focus({preventScroll:true});
+  });
+  addEventListener("pointerdown", event => {
+    if (menu.getAttribute("aria-expanded") === "true" && !menu.contains(event.target))
+      R.send({cmd:"menuClose"});
+  }, true);
   const engine = document.createElement("select");
   engine.id = "browse-engine";
   engine.dataset.rootedSelect = "off"; // native menu can extend beyond the CEF strip

@@ -1,5 +1,6 @@
 """Check the real linked browser entry point, without creating a window/profile."""
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -55,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     ui = Path(temp) / "ui"
     shutil.copytree(pilot.parent / "ui", ui)
     for name in ("app.js", "common.js", "app.css", "data.html", "greeting.js", "browse.js",
-                 "browse.css", "downloads.js", "downloads.html", "downloads-popup.html",
+                 "browse.css", "menu.html", "downloads.js", "downloads.html", "downloads-popup.html",
                  "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
                  "omnibox-popup.js", "omnibox.css", "omnibox.js", "inter-rooted.woff2"):
         path = ui / name
@@ -70,6 +71,12 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("downloads.html", b'<script src="rooted://app/downloads.js"></script>'),
                          ("app.js", b"cmd({cmd:'reorderTabs',order})"),
                          ("app.js", b"ctx.native=true;"),
+                         ("app.js", b'cmd: "menuToggle", anchor: anchorOf("menubtn")'),
+                         ("index.html", b'id="menubtn"'),
+                         ("menu.html", b'id="menuClose"'),
+                         ("menu.html", b'cmd:"popupReady",page:"menu"'),
+                         ("menu.html", b'<button class="menu-item" type="button" data-act="newtab">'),
+                         ("menu.html", b'<button class="menu-item" type="button" data-act="settings">'),
                          ("app.js", b"cmd({cmd:'moveTabOut',id:ctx.id,"),
                          ("app.js", b"cmd({cmd:'tabContextTarget',id:tab?+tab.dataset.id:0})"),
                          ("downloads.js", b'view.openable=done&&!gone;')):
@@ -82,6 +89,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
         path.write_bytes(saved)
     # Existing offline modes cannot acquire the browser controls accidentally.
     (ui / "browse.js").unlink()
+    (ui / "menu.html").unlink()
     invoke(copy, "--tabs", code=3)
     for flag in ("--print-newtab", "--print-setup"):
         for locale in ("en-US", "ru-RU"):
@@ -96,11 +104,17 @@ if policy.exists():
     # The test binary, not the browser, exposes the prepared templates.
     for lang in ("en-US", "ru-RU"):
         for name in ("index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                     "downloads.html", "downloads-popup.html"):
+                     "downloads.html", "downloads-popup.html", "menu.html"):
             page = invoke(policy, pilot.parent / "ui", lang, name, code=0).stdout.decode()
             if (f'data-locale="{lang}" data-rooted-browse="1"' not in page or
                     "local-tabs.js" in page or "local-page.js" in page):
                 raise SystemExit(f"Unexpected browsing template {lang}/{name}")
+            if name == "menu.html":
+                actions = re.findall(r'<button class="menu-item" type="button" data-act="([^"]+)"', page)
+                if actions != ["newtab", "newwindow", "newprivate", "history", "bookmarks", "downloads"]:
+                    raise SystemExit("Unexpected main menu actions")
+                if 'id="menuClose"' not in page or 'class="menu-footer"' in page:
+                    raise SystemExit("Unexpected menu close or destructive shortcut")
             if name == "index.html":
                 scripts = [page.index(f'<script src="{s}">') for s in
                            ("app.js", "omnibox-core.js", "browse.js", "omnibox.js")]

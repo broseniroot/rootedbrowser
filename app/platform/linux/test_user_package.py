@@ -119,8 +119,22 @@ def exercise(current, previous, home):
     manage("unlink")
     require(not os.path.lexists(menu) and not os.path.lexists(cli), "Shortcuts survived unlink")
     require(snapshot() == baseline, "Unlink changed profile")
+    manage("install")
+    active(current)
+    uninstall = (sys.executable, "-I", "-B", current / "install.py", "uninstall")
+    preview = invoke(*uninstall, "--dry-run")
+    token = preview.decode().split()[-1]
+    require(len(token) == 64 and "Dry run only" in preview.decode(), "No uninstall preview")
+    require(older.is_dir() and snapshot() == baseline, "Preview changed installation or profile")
+    active(current)
+    invoke(*uninstall, "--confirm", token)
+    for path in (cli, menu, managed, managed.parent / "previous", managed.parent / "builds"):
+        require(not os.path.lexists(path), f"Managed entry remains: {path}")
+    require(snapshot() == baseline, "Uninstall changed the synthetic profile")
+    require((current / native).is_file() and (previous / native).is_file(),
+            "Uninstall affected an unpacked source archive")
     print("PASS real install/upgrade/reinstall, reject damaged rollback, rollback/reactivate,"
-          " unlink, EN/RU CLI and unchanged synthetic XDG profile")
+          " unlink, EN/RU CLI, preview, confirmed uninstall and unchanged synthetic XDG profile")
 
 
 def build_reference(source, cef, work):
