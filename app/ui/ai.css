@@ -2067,6 +2067,40 @@ html[data-ai-style=studio] body.vw-on .vw-avatar{width:32px;height:32px}
 html[data-ai-style=studio] body.vw-on .vw-bar{height:64px}
 }
 
+/* Studio in a compact pane: keep the conversation and composer in the
+   foreground. Header buttons open the original navigation and chat panels. */
+@media (max-width:760px){
+html[data-ai-style=studio] body.vw-on .vw-bar{position:relative;flex-wrap:wrap;gap:6px 10px;height:auto;padding:6px 10px}
+html[data-ai-style=studio] body.vw-on .vw-title{padding-left:34px;font-size:17px;letter-spacing:-.025em}
+html[data-ai-style=studio] body.vw-on .vw-fab{inset:10px auto auto 12px;--orb-size:24px}
+html[data-ai-style=studio] body.vw-on .vw-drawers{display:flex;gap:4px;margin-left:auto;margin-right:38px}
+html[data-ai-style=studio] body.vw-on :is(.vw-drawers button,.vw-drawer-close){display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 8px;background:transparent;border:0;border-radius:8px;color:var(--r5-ink);font:500 13px/1 var(--vw-font)}
+html[data-ai-style=studio] body.vw-on :is(.vw-drawers button,.vw-drawer-close):hover{background:var(--r5-line)}
+html[data-ai-style=studio] body.vw-on :is(.vw-drawers,.vw-drawer-close) svg{width:16px;height:16px;fill:none}
+html[data-ai-style=studio] body.vw-on .vw-bar-r{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%;align-items:center}
+html[data-ai-style=studio] body.vw-on .vw-bar-r #closeAI{position:absolute;top:6px;right:10px}
+html[data-ai-style=studio] body.vw-on .vw-bar-r :is(#modelChip,#effortChip){min-width:0;height:32px;padding-inline:10px}
+html[data-ai-style=studio] body.vw-on .vw-drawer{width:min(330px,calc(100vw - 20px));height:min(720px,calc(100dvh - 20px));margin:auto;padding:0;border:1px solid var(--vw-line);border-radius:16px;background:var(--vw-bg);color:var(--vw-text)}
+html[data-ai-style=studio] body.vw-on .vw-drawer::backdrop{background:#0d122044}
+html[data-ai-style=studio] body.vw-on .vw-drawer :is(.vw-side,.vw-right){width:100%;height:100%;border:0}
+html[data-ai-style=studio] body.vw-on .vw-drawer .vw-right>header{gap:8px;padding:0 12px}
+html[data-ai-style=studio] body.vw-on .vw-drawer .vw-right>header strong{margin-right:auto}
+html[data-ai-style=studio] body.vw-on .vw-main{padding:0 12px;overflow-y:auto}
+html[data-ai-style=studio] body.vw-on.vw-empty :is(.vw-body,#conversation){flex:1;min-height:0;overflow-y:auto}
+html[data-ai-style=studio] body.vw-on.vw-empty .vw-main>:last-child{margin-bottom:0}
+html[data-ai-style=studio] body.vw-on #conversation{padding-block:8px}
+html[data-ai-style=studio] body.vw-on .vw-hero{padding-top:10px;gap:8px}
+html[data-ai-style=studio] body.vw-on #aiGreeting{font-size:24px}
+html[data-ai-style=studio] body.vw-on .vw-sub{font-size:14px;margin:0 0 6px}
+html[data-ai-style=studio] body.vw-on .vw-main>.vw-composer{padding-block:8px}
+html[data-ai-style=studio] body.vw-on .vw-inline-plus{display:inline-flex}
+html[data-ai-style=studio] body.vw-on .vw-inline-plus svg{width:16px;height:16px}
+html[data-ai-style=studio] body.vw-on .vw-right #studioNew{display:inline-flex;align-items:center;gap:4px}
+html[data-ai-style=studio] body.vw-on.ai-shell #composer{overflow:visible}
+html[data-ai-style=studio] body.vw-on #composer .vw-row-tools{flex-wrap:wrap;padding:4px;border-radius:0 0 15px 15px}
+html[data-ai-style=studio] body.vw-on #composer .vw-row-input{padding:6px 12px}
+}
+
 /* ---- Вид ИИ-чата: Неон (neon) ---- */
 /* «Неон» (R12 Ronas IT): tall black sheet with a magenta glow — avatar header, action cards, history, gradient bubbles, a live drop while you speak. */
 html[data-ai-style=neon] .ai-shell{--vw-bg:var(--rooted-ai-neon-bg,var(--rooted-ai-view-bg,#090607));--vw-panel:var(--rooted-ai-neon-panel,var(--rooted-ai-view-panel,#1a1718));--vw-pop-bg:var(--rooted-ai-neon-pop-bg,var(--rooted-ai-view-pop-bg,#1d1a1b));--vw-text:var(--rooted-ai-neon-text,var(--rooted-ai-view-text,#f6f1f4));--vw-muted:var(--rooted-ai-neon-muted,var(--rooted-ai-view-muted,#9c9297));--vw-line:var(--rooted-ai-neon-line,var(--rooted-ai-view-line,#ffffff1f));--vw-accent:var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#ac1ed6));--vw-hover:var(--rooted-ai-neon-hover,var(--rooted-ai-view-hover,#ffffff10));--vw-current:var(--rooted-ai-neon-current,var(--rooted-ai-view-current,#ffffff14));--vw-font:"Epilogue","Inter","Segoe UI",system-ui,sans-serif;--text-soft:var(--rooted-ai-neon-text,var(--rooted-ai-view-text,#e3dbe0));--accent-chip:var(--vw-accent);--bg:var(--rooted-ai-neon-bg,var(--rooted-ai-view-bg,#090607));--orb-a:var(--rooted-ai-neon-orb-a,var(--rooted-ai-view-orb-a,#e0249a));--orb-b:var(--rooted-ai-neon-orb-b,var(--rooted-ai-view-orb-b,#ffb3e1));--orb-c:var(--rooted-ai-neon-orb-c,var(--rooted-ai-view-orb-c,#7a12c9));--orb-size:30px;--vw-accent-ink:var(--rooted-ai-neon-accent-ink,var(--rooted-ai-view-accent-ink,#fff));--vw-grad-a:var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#c51fd6));--vw-grad-b:var(--rooted-ai-neon-accent2,var(--rooted-ai-view-accent2,var(--rooted-ai-neon-accent,var(--rooted-ai-view-accent,#e0249a))));color-scheme:dark}

@@ -155,6 +155,97 @@
   addEventListener("click", (e) => { if (!e.target.closest(".vw-pop")) pops.forEach((p) => p()); });
   addEventListener("keydown", (e) => { if (e.key === "Escape") pops.forEach((p) => p()); });
 
+  // Keep the original controls (and bound text nodes) alive when the rails
+  // move into dialogs. Desktop collapse preferences are not rewritten.
+  function studioPanels(root, bar, side, right, collapseBtn) {
+    const small = matchMedia("(max-width: 760px)");
+    const triggers = h("div", { class: "vw-drawers" });
+    const plus = window.RootedUI?.icon?.("plus") || ICON.plus;
+    const compactIcon = (button, text) => {
+      const original = h("span", { hidden: true });
+      const icon = h("span", { class: "vw-inline-plus", html: plus });
+      const caption = text ? h("span", { text }) : null;
+      return compact => {
+        if (compact) {
+          original.append(...button.childNodes);
+          button.append(original, icon);
+          if (caption) button.append(caption);
+        } else if (original.parentNode === button) {
+          button.replaceChildren(...original.childNodes);
+        }
+      };
+    };
+    const attach = compactIcon($("attachMenuToggle"));
+    const newChat = compactIcon($("studioNew"), label("new", "Новый"));
+    const drawer = (panel, key, title, icon) => {
+      const name = label(key, title), home = panel.parentNode, next = panel.nextSibling;
+      const dialog = h("dialog", { class: "vw-drawer", "aria-label": name, closedby: "any" });
+      const button = h("button", { type: "button", "aria-haspopup": "dialog", html: icon,
+        onclick: () => dialog.showModal() }, h("span", { text: name }));
+      const close = h("button", { type: "button", class: "vw-drawer-close", html: ICON.close,
+        "aria-label": label("dismiss", "Закрыть") });
+      triggers.append(button);
+      // Chromium can tab from an iframe modal into the outer browser chrome.
+      // Keep only the two boundary moves local; never intercept tab shortcuts.
+      dialog.addEventListener("keydown", event => {
+        if (event.key !== "Tab" || event.ctrlKey || event.metaKey || event.altKey) return;
+        const buttons = [...dialog.querySelectorAll("button:enabled")].filter(b => b.tabIndex >= 0 && b.getClientRects().length);
+        if (event.target !== (event.shiftKey ? buttons[0] : buttons.at(-1))) return;
+        event.preventDefault();
+        (event.shiftKey ? buttons.at(-1) : buttons[0]).focus();
+      });
+      // Close before an action opens its own panel; keep preference toggles in place.
+      dialog.addEventListener("click", event => {
+        const target = event.target.closest("button");
+        if (target && !target.matches('[role="switch"]')) dialog.close();
+      }, true);
+      return compact => {
+        const active = document.activeElement;
+        const focus = panel.contains(active) || active === button;
+        if (compact) {
+          root.append(dialog);
+          panel.querySelector(".vw-side-top, header").append(close);
+          dialog.append(panel);
+          if (focus) button.focus({ preventScroll: true });
+        } else if (dialog.isConnected) {
+          dialog.close();
+          close.remove();
+          home.insertBefore(panel, next);
+          if (focus) (panel === side ? collapseBtn : $("studioNew")).focus({ preventScroll: true });
+          dialog.remove();
+        }
+      };
+    };
+    const nav = drawer(side, "menu", "Меню", ICON.menu), chats = drawer(right, "chats", "Диалоги", ICON.chat);
+    const sync = () => {
+      const compact = small.matches;
+      if (compact) bar.querySelector(".vw-bar-r").before(triggers);
+      if (!compact) collapseBtn.hidden = false;
+      nav(compact);
+      if (compact) collapseBtn.hidden = true;
+      side.querySelector(".vw-logo").hidden = compact;
+      chats(compact);
+      attach(compact);
+      newChat(compact);
+      if (!compact) triggers.remove();
+    };
+    const dismiss = () => root.querySelector(".vw-drawer[open]")?.close();
+    const onVisibility = () => { if (document.hidden) dismiss(); };
+    const onPanel = ({detail}) => { if (detail?.type === "panelMotion" && !detail.show) dismiss(); };
+    sync();
+    small.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", onVisibility);
+    addEventListener("rooted-native", onPanel);
+    listeners.push(() => {
+      small.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", onVisibility);
+      removeEventListener("rooted-native", onPanel);
+      dismiss();
+      attach(false);
+      newChat(false);
+    });
+  }
+
   // ---- recent dialog cards (Аврора) ---------------------------------------
   function recentCards(target, count) {
     const src = $("studioChats");
@@ -313,6 +404,7 @@
       let folded = false; try { folded = localStorage.getItem("rooted.ai.studioCollapsed") === "1"; } catch {}
       fold(folded, false);
       collapseBtn.addEventListener("click", () => fold(!shell.classList.contains("vw-collapsed"), true));
+      studioPanels(root, bar, side, right, collapseBtn);
       common(main);
       item("historyOpen", nav, label("chats", "Диалоги")); item("chatDataOpen", nav, label("memory", "Данные и память")); item("newChat", nav, label("newChat", "Новый чат"));
       item("agentOptions", nav2, label("agent", "Настройки агента")); item("configOpen", nav2, label("connections", "Подключения ИИ")); item("personalizeToggle", nav2); item("tempChatToggle", nav2);
