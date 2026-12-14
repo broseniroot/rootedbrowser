@@ -1,5 +1,6 @@
 // Exercise the UI-thread host policy using real TabModel and protocol parsing.
 // No fake browser: the callbacks below model ordering only, not CEF rendering.
+#include "tab_cycle.h"
 #include "tab_ledger.h"
 #include "include/cef_api_hash.h"
 
@@ -13,6 +14,93 @@ using namespace rooted::linux_pilot;
 
 int main() {
   int checks = 0;
+  for (const std::string locale : {"en-US", "ru-RU"}) {
+    TabLedger views;
+    TabIds sequence;
+    TabModel tabs(sequence);
+    TAB_REQUIRE(views.Reserve(0) && views.Created(0));
+    CefKeyEvent key;
+    key.type = KEYEVENT_RAWKEYDOWN;
+    key.windows_key_code = 9;
+    key.modifiers = EVENTFLAG_CONTROL_DOWN;
+    key.focus_on_editable_field = locale == "ru-RU";
+    const auto cycle = [&](TabId id, bool ready = true, bool owns = true) {
+      return CycleShortcut(tabs, views, id, ready, owns, key);
+    };
+    TAB_REQUIRE(cycle(0) == TabCycle::Consumed && !tabs.active());
+    for (TabId id = 1; id <= 3; ++id) {
+      TAB_REQUIRE(tabs.Open(false).create == id && views.Reserve(id) && views.Created(id));
+      tabs.Created(id);
+      if (id == 1) TAB_REQUIRE(cycle(1) == TabCycle::Consumed && tabs.active() == 1);
+    }
+    const auto initial = TabsJson(tabs, locale);
+    TAB_REQUIRE(cycle(0, false) == TabCycle::Pass && cycle(1, true, false) == TabCycle::Pass);
+    TAB_REQUIRE(cycle(2) == TabCycle::Pass && cycle(4) == TabCycle::Pass);
+    TAB_REQUIRE(cycle(0) == TabCycle::Switched && tabs.active() == 2);
+    TAB_REQUIRE(cycle(1) == TabCycle::Pass);  // Late event from the previous content.
+    key.modifiers |= EVENTFLAG_IS_REPEAT;
+    TAB_REQUIRE(cycle(2) == TabCycle::Consumed && tabs.active() == 2);
+    key.modifiers = EVENTFLAG_CONTROL_DOWN | EVENTFLAG_NUM_LOCK_ON;
+    for (const auto type : {KEYEVENT_KEYDOWN, KEYEVENT_CHAR, KEYEVENT_KEYUP}) {
+      key.type = type;
+      TAB_REQUIRE(cycle(2) == TabCycle::Pass && tabs.active() == 2);
+    }
+    key.type = KEYEVENT_RAWKEYDOWN;
+    TAB_REQUIRE(cycle(2) == TabCycle::Switched && tabs.active() == 3);
+    TAB_REQUIRE(cycle(3) == TabCycle::Switched && tabs.active() == 1);
+    key.modifiers |= EVENTFLAG_SHIFT_DOWN;
+    TAB_REQUIRE(cycle(1) == TabCycle::Switched && tabs.active() == 3);
+    TAB_REQUIRE(cycle(0) == TabCycle::Switched && tabs.active() == 2);
+    TAB_REQUIRE(cycle(2) == TabCycle::Switched && tabs.active() == 1);
+    for (const auto flag : {EVENTFLAG_ALT_DOWN, EVENTFLAG_ALTGR_DOWN, EVENTFLAG_COMMAND_DOWN}) {
+      key.modifiers = EVENTFLAG_CONTROL_DOWN | flag;
+      TAB_REQUIRE(cycle(0) == TabCycle::Pass);
+    }
+    key.modifiers = EVENTFLAG_SHIFT_DOWN;
+    TAB_REQUIRE(cycle(0) == TabCycle::Pass);
+    key.modifiers = EVENTFLAG_CONTROL_DOWN;
+    key.windows_key_code = 'T';
+    TAB_REQUIRE(cycle(1) == TabCycle::Pass);
+    key.windows_key_code = 9;
+    TAB_REQUIRE(views.Retire(1) && cycle(1) == TabCycle::Pass);
+    views.Stop();
+    TAB_REQUIRE(cycle(0) == TabCycle::Pass && TabsJson(tabs, locale) == initial);
+  }
+  // If the next view is still attaching, hiding the current one would
+  // discard the only focus target. A late Created is never a selection.
+  for (const auto backwards : {false, true}) {
+    TabLedger views;
+    TabIds sequence;
+    TabModel tabs(sequence);
+    TAB_REQUIRE(views.Reserve(0) && views.Created(0));
+    CefKeyEvent key;
+    key.type = KEYEVENT_RAWKEYDOWN;
+    key.windows_key_code = 9;
+    key.modifiers = EVENTFLAG_CONTROL_DOWN | (backwards ? EVENTFLAG_SHIFT_DOWN : 0);
+    const auto cycle = [&](TabId source) {
+      return CycleShortcut(tabs, views, source, true, true, key);
+    };
+    TAB_REQUIRE(tabs.Open().create == 1 && views.Reserve(1) && views.Created(1));
+    tabs.Created(1);
+    TAB_REQUIRE(tabs.Open(false).create == 2 && views.Reserve(2));
+    for (const auto source : {1, 0, 1}) {
+      TAB_REQUIRE(cycle(source) == TabCycle::Consumed && tabs.active() == 1);
+    }
+    TAB_REQUIRE(views.Created(2));
+    TAB_REQUIRE(cycle(1) == TabCycle::Consumed && tabs.active() == 1);  // Live but Creating.
+    TAB_REQUIRE(tabs.Open(false).create == 3 && views.Reserve(3) && views.Created(3));
+    tabs.Created(3);
+    TAB_REQUIRE(tabs.Open(false).create == 4 && views.Reserve(4) && views.Created(4));
+    tabs.Created(4);
+    TAB_REQUIRE(views.Retire(4));  // Ready but no longer Live.
+    const auto snapshot = TabsJson(tabs, "en-US");
+    TAB_REQUIRE(cycle(1) == TabCycle::Switched && tabs.active() == 3);
+    TAB_REQUIRE(cycle(0) == TabCycle::Switched && TabsJson(tabs, "en-US") == snapshot);
+    TAB_REQUIRE(cycle(1) == TabCycle::Switched && tabs.active() == 3);
+    tabs.Created(2);
+    TAB_REQUIRE(tabs.active() == 3 && views.Focus(tabs.active(), false) == 0);
+    TAB_REQUIRE(cycle(3) == TabCycle::Switched && tabs.active() == (backwards ? 2 : 1));
+  }
   const char* hash = cef_api_hash(CEF_API_VERSION, 0);
   TAB_REQUIRE(hash && std::string(hash) == CEF_API_HASH_PLATFORM);
   TabLedger ledger;

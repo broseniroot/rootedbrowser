@@ -7,6 +7,7 @@
 #include <map>
 #include <utility>
 
+#include "tab_cycle.h"
 #include "tab_ledger.h"
 
 #include "include/cef_app.h"
@@ -168,7 +169,12 @@ class TabWindow final : public CefWindowDelegate {
   }
 
   bool Shortcut(TabId id, Browser browser, const CefKeyEvent& event) {
-    // app.js already owns keys in the strip. Only an active content view
+    if (event.windows_key_code == kTabKeyCode) {
+      const auto cycle = CycleShortcut(model_, ledger_, id, ready_, Owns(id, browser), event);
+      if (cycle == TabCycle::Switched) Refresh(true);
+      return cycle != TabCycle::Pass;
+    }
+    // app.js already owns Ctrl+T/W in the strip. Only an active content view
     // can ask the host to handle a physical Ctrl+T or Ctrl+W.
     if (!id || !ready_ || model_.active() != id || !Owns(id, browser) || !ledger_.Live(id) ||
         event.type != KEYEVENT_RAWKEYDOWN || !(event.modifiers & EVENTFLAG_CONTROL_DOWN) ||
