@@ -1,7 +1,7 @@
 pkgname=rooted-linux-pilot
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc='ROOTED Linux pilot (offline New Tab only)'
+pkgdesc='ROOTED Linux pilot (offline New Tab and optional setup)'
 arch=('x86_64')
 license=('MIT' 'BSD-3-Clause' 'OFL-1.1')
 depends=('alsa-lib' 'at-spi2-core' 'cairo' 'dbus' 'expat' 'gcc-libs' 'glib2'
