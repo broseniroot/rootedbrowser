@@ -371,7 +371,7 @@ procedure MoveOrFail(const Src, Dst: String);
 begin
   ForceDirectories(ExtractFileDir(Dst));
   if not RenameFile(Src, Dst) then
-    RaiseException(Format('cannot move %s -> %s', [Src, Dst]));
+    RaiseException(FmtMessage(CustomMessage('CommitMoveFailed'), [Src, Dst]));
 end;
 
 { AfterInstall of the last [Files] entry. All new files are already in
@@ -393,7 +393,7 @@ begin
   Pending := AddBackslash(App) + PendingName;
   Backup := AddBackslash(App) + BackupName;
   if not LoadManifest(ExpandConstant('{tmp}\install-manifest.txt'), M) or (M.Count = 0) then
-    RaiseException('install manifest missing');
+    RaiseException(CustomMessage('CommitMissingManifest'));
 
   NewM.Count := 0;
   SetArrayLength(NewM.Paths, M.Count);
@@ -415,7 +415,7 @@ begin
   for I := 0 to NewM.Count - 1 do
   begin
     Src := AddBackslash(Pending) + NewM.Paths[I];
-    if not FileExists(Src) then RaiseException('missing extracted file: ' + NewM.Paths[I]);
+    if not FileExists(Src) then RaiseException(FmtMessage(CustomMessage('CommitMissingFile'), [NewM.Paths[I]]));
   end;
 
   OldOk := FileExists(AddBackslash(App) + 'installer\install-manifest.txt') and MarkerMatches(App);
@@ -445,7 +445,7 @@ begin
       Rel := NewM.Paths[I];
       Dst := AddBackslash(App) + Rel;
       if IsReparse(ExtractFileDir(Dst)) or IsReparse(Dst) then
-        RaiseException('link in the install folder: ' + Rel);
+        RaiseException(FmtMessage(CustomMessage('CommitLink'), [Rel]));
       HadOld[I] := FileExists(Dst);
       if HadOld[I] then MoveOrFail(Dst, AddBackslash(Backup) + Rel);
       Moved := I + 1;

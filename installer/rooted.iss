@@ -85,16 +85,20 @@ CloseApplications=no
 RestartApplications=no
 ChangesAssociations=yes
 SetupLogging=yes
-ShowLanguageDialog=auto
-LanguageDetectionMethod=uilanguage
+; Interactive setup: prompt even when Windows has a matching language.
+; Fresh installations start with the first entry below. Upgrades remember
+; the previous installer language. Browser language is a separate preference.
+ShowLanguageDialog=yes
+LanguageDetectionMethod=none
+UsePreviousLanguage=yes
 SetupMutex=RootedSetupMutex,Global\RootedSetupMutex
 TimeStampsInUTC=yes
 ; No code signing yet (INSTALLER-PLAN §9). Enable SignTool here when a
 ; certificate exists; tools/build_installer.ps1 has the matching switch.
 
 [Languages]
-Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl,lang\ru.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl,lang\en.isl"
+Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl,lang\ru.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:TaskDesktopIcon}"; GroupDescription: "{cm:GroupShortcuts}"
