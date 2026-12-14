@@ -1,3 +1,4 @@
+import { registrationScript } from './fixtures/registration.mjs';
 // Real Chromium frame DOM/focus/navigation; private callback exposed ONLY by this
 // test harness. Not a CEF/Windows IPC, certificate or native popup integration test.
 import assert from 'node:assert/strict';
@@ -14,7 +15,7 @@ const form='<form onsubmit="event.preventDefault()"><input id="user" autocomplet
 async function fixture(){
  const context=await browser.newContext({viewport:{width:1200,height:900}});
  await context.route('**/*',r=>{const u=new URL(r.request().url());r.fulfill({contentType:'text/html',body:'<!doctype html><style>input,button{display:block;margin:10px;padding:8px}iframe{width:350px;height:300px}</style>'+form+(u.pathname==='/top'?'<iframe name="same" src="https://page.test/frame"></iframe><iframe name="cross" src="https://sso.test/frame"></iframe><iframe name="opaque" sandbox="allow-scripts" src="https://sso.test/sandbox"></iframe>':'')});});
- await context.addInitScript({content:`window.__signals=[];window.__verify=(${agent})((...args)=>{__signals.push(args);return true;});`});
+ await context.addInitScript(registrationScript(agent, '__signals', '__verify'));
  const page=await context.newPage();page.setDefaultTimeout(4000);await page.goto('https://page.test/top');await page.bringToFront();
  return {page,context,same:page.frame('same'),cross:page.frame('cross'),opaque:page.frame('opaque'),close:()=>context.close()};
 }

@@ -1,3 +1,4 @@
+import { registrationScript } from './fixtures/registration.mjs';
 // Real Chromium DOM/events; native IPC/Windows UI are explicitly mocked.
 // Install: npm install --no-save playwright && npx playwright install chromium
 // Or set PLAYWRIGHT_MODULE to the installed playwright index.mjs.
@@ -18,7 +19,7 @@ async function test(name,run) {
 async function fixture(body,{url='https://fixture.test/login',install=true}={}) {
   const context=await browser.newContext({viewport:{width:1100,height:760}});
   await context.route('**/*',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><style>body{font:16px sans-serif;padding:30px}input,button{display:block;margin:12px;padding:8px}form{padding:12px}</style></head><body>${body}</body></html>`}));
-  if(install)await context.addInitScript({content:`window.__signals=[]; window.__verify=(${agent})(function(...args){window.__signals.push(args);return true;});`});
+  if(install)await context.addInitScript(registrationScript(agent, '__signals', '__verify'));
   const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(url);await page.bringToFront();
   if(install)assert.equal(await page.evaluate(()=>typeof window.__verify),'function','private closure initialized');
@@ -33,6 +34,9 @@ await test('HTTP own-origin form offers, fills and captures without HTTPS downgr
   } finally {await f.close()}
 });
 const user='<input id="user" autocomplete="username" value="alice@example.test">', secret='<input id="pass" type="password" autocomplete="current-password">';
+// Automatic suggestions apply to empty controls. A pre-populated username
+// stays untouched on both focus and ArrowDown.
+const emptyUser='<input id="user" autocomplete="username">';
 const form=`<form onsubmit="event.preventDefault()">${user}${secret}<button id="login">Войти</button></form>`;
 await test('SPA form without POST: real click captures before framework clears input',async()=>{
   const f=await fixture(form+'<script>document.querySelector("form").onsubmit=e=>{e.preventDefault();document.querySelector("#pass").value="";history.pushState({},"","/account")}</script>');
@@ -70,19 +74,29 @@ await test('Focused field picker: fill username/password with framework events, 
     assert.equal(await f.page.inputValue('#user'),'bob@example.test');assert.equal(await f.page.inputValue('#pass'),'TEST_ONLY_filled');assert.equal(await f.page.evaluate(()=>submits),0);assert.deepEqual(await f.page.evaluate(()=>events),['user','pass']);
   }finally{await f.close()}
 });
+await test('Nonempty username stays untouched on click and ArrowDown',async()=>{
+  const f=await fixture(form);
+  try {
+    await f.page.click('#user');
+    assert.equal((await f.signals()).some(x=>x[0]==='suggest'),false);
+    await f.page.press('#user','ArrowDown');
+    assert.equal((await f.signals()).some(x=>x[0]==='suggest'),false);
+    assert.equal(await f.page.inputValue('#user'),'alice@example.test');
+  } finally {await f.close()}
+});
 await test('Username focus offers accounts and fills its own login form',async()=>{
-  const f=await fixture(form);try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
+  const f=await fixture(form.replace(user,emptyUser));try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
     assert.equal(await f.page.evaluate(id=>__verify('fill',id,'bob','TEST_ONLY_login'),id),true);
     assert.equal(await f.page.inputValue('#user'),'bob');assert.equal(await f.page.inputValue('#pass'),'TEST_ONLY_login');
   }finally{await f.close()}
 });
 await test('Formless username in a separate wrapper finds the matching password',async()=>{
-  const f=await fixture(`<section><div>${user}</div><div>${secret}</div></section>`);try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
+  const f=await fixture(`<section><div>${emptyUser}</div><div>${secret}</div></section>`);try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
     assert.equal(await f.page.evaluate(id=>__verify('fill',id,'bob','TEST_ONLY_wrapped'),id),true);assert.equal(await f.page.inputValue('#pass'),'TEST_ONLY_wrapped');
   }finally{await f.close()}
 });
 await test('Username-only step never receives the password in a text field',async()=>{
-  const f=await fixture(`<form>${user}<button>Continue</button></form>`);try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
+  const f=await fixture(`<form>${emptyUser}<button>Continue</button></form>`);try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
     assert.equal(await f.page.evaluate(id=>__verify('fill',id,'bob','TEST_ONLY_never_text'),id),true);
     assert.equal(await f.page.inputValue('#user'),'bob');assert.equal(await f.page.locator('input[type=password]').count(),0);
   }finally{await f.close()}
@@ -91,7 +105,7 @@ await test('Unrelated search field does not offer accounts',async()=>{
   const f=await fixture('<input id="search" type="text"><input id="otp" autocomplete="one-time-code">');try{await f.page.click('#search');await f.page.click('#otp');assert.equal((await f.signals()).filter(x=>x[0]==='suggest').length,0)}finally{await f.close()}
 });
 await test('Form replacement between picker and fill invalidates the selected pair',async()=>{
-  const f=await fixture(form);try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
+  const f=await fixture(form.replace(user,emptyUser));try{await f.page.click('#user');const id=(await f.signals()).filter(x=>x[0]==='suggest').at(-1)?.[1];assert.ok(id);
     await f.page.evaluate(()=>{const p=document.querySelector('#pass');p.replaceWith(p.cloneNode())});
     assert.equal(await f.page.evaluate(id=>__verify('fill',id,'bob','TEST_ONLY_stale'),id),false);assert.equal(await f.page.inputValue('#pass'),'');
   }finally{await f.close()}

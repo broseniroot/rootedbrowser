@@ -1,3 +1,4 @@
+import { registrationScript } from './fixtures/registration.mjs';
 // Real DOM regressions for the unified production closure. Native IPC/OS focus
 // and the native account window are mocked explicitly, not claimed as tested.
 import assert from 'node:assert/strict';
@@ -13,7 +14,7 @@ const fields = '<input id="user" autocomplete="username"><input id="pass" type="
 async function test(name, body, run) {
   const context = await browser.newContext({viewport: {width: 1100, height: 760}});
   await context.route('**/*', r => r.fulfill({contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><style>input,button{display:block;padding:9px;margin:10px}</style>' + body}));
-  await context.addInitScript({content: `window.signals=[];window.verify=(${source})((...args)=>{signals.push(args);return true;});`});
+  await context.addInitScript(registrationScript(source, 'signals', 'verify'));
   const page = await context.newPage(); page.setDefaultTimeout(2500);
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   try {
@@ -42,10 +43,10 @@ await test('Toolbar recognizes the only login without an earlier field click', '
   await fill(p, await prepare(p)); assert.equal(await p.inputValue('#user'), 'fixture-user');
 });
 await test('Toolbar does not guess between independent login forms', '<form>' + fields + '</form><form><input autocomplete="username"><input type="password"></form>', async p => {
-  assert.equal(await p.evaluate(() => verify('prepare')), 0); assert.equal(await p.inputValue('#pass'), '');
+  assert.equal(await p.evaluate(() => verify('prepare')), -2, 'no unambiguous field pair'); assert.equal(await p.inputValue('#pass'), '');
 });
 await test('Toolbar refuses to leave a focused OTP/search field', '<input id="otp" autocomplete="one-time-code"><form>' + fields + '</form>', async p => {
-  await p.click('#pass'); await p.click('#otp'); assert.equal(await p.evaluate(() => verify('prepare')), 0);
+  await p.click('#pass'); await p.click('#otp'); assert.equal(await p.evaluate(() => verify('prepare')), -2, 'no unambiguous field pair');
 });
 await test('Username-only probe requests no secret from native storage', '<form><input id="user" autocomplete="username"><button>Continue</button></form>', async p => {
   const id = await prepare(p); assert.equal(await p.evaluate(id => verify('password', id), id), false);
