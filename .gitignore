@@ -34,10 +34,6 @@ node_modules/
 app/generated/
 # Логотипы, которые build.py кладёт в поставку app/ui (без них чистый клон неполон)
 !app/ui/*.png
-# Артефакты агентов — никогда не коммитить
-.playwright-mcp/
-.workbuddy-ai/
-.zcode/
 
 Hoplite.html
 Hoplite_files/
@@ -51,3 +47,7 @@ app/preview.html
 app/ui/*.zip
 # 8.9.9.7: шрифт Inter — build.py раскодирует из app/ui-source/assets/media/inter-rooted.woff2.b64
 app/ui/*.woff2
+# Видео также декодируются из app/ui-source/assets/media/*.b64
+app/ui/bg-*.webm
+# Локальные результаты run_revision_checks.py и вспомогательных тестов
+/app/verification/
