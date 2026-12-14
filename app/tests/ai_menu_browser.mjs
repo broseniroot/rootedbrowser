@@ -106,14 +106,16 @@ await test('Status pill stop icon is centered in its button (pixel check)',async
 await test('Populated model picker supports hover, keyboard, search and viewport changes',async()=>{
  const f=await fixture({width:420,populated:true});try{
   await f.page.locator('#modelChip').click();await f.page.locator('[data-provider="two"]').hover();
-  await f.page.locator('.picker-model').filter({hasText:'vision'}).click();
+  await f.page.locator('.picker-model').getByText('vision',{exact:true}).click();
   assert.equal(await f.page.locator('#model').inputValue(),JSON.stringify(['two','vision']));
   await f.page.locator('#modelChip').click();await f.page.locator('.model-search').fill('large');
   assert.equal(await f.page.locator('.picker-model').count(),1);await f.page.locator('.picker-model').click();
   assert.equal(await f.page.locator('#model').inputValue(),JSON.stringify(['one','large']));
   await f.page.locator('#modelChip').click();await f.page.locator('.model-search').fill('');
   await f.page.locator('[data-provider="one"]').click();await f.page.keyboard.press('ArrowRight');
-  assert.equal(await f.page.evaluate(()=>document.activeElement.className),'picker-model');
+  assert.equal(await f.page.locator('.picker-auto:focus').count(),1);
+  await f.page.keyboard.press('ArrowDown');
+  assert.equal(await f.page.locator('.picker-model:focus .picker-model-name').textContent(),'small');
   for(const width of [320,600]){
    await f.page.setViewportSize({width,height:800});await f.page.waitForTimeout(80);
    const b=await f.page.locator('.model-popover').boundingBox();assert.ok(b.x>=0&&b.y>=0&&b.x+b.width<=width&&b.y+b.height<=800);

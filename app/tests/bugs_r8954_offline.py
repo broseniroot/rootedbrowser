@@ -160,10 +160,16 @@ check(
     "session stacking missing or after popups",
 )
 check(
-    "r8955 bar has no rounded corners and hides the profile layer",
-    'body[data-page="session"]{margin:0;padding:0;min-height:100vh;box-sizing:border-box;border-radius:0' in flat
-    and 'body[data-page="session"]#rooted-design-background{display:none!important}' in flat,
-    "session root still rounded / profile layer visible",
+    "r8955 windowed session root has no rounded corners",
+    'body[data-page="session"]{margin:0;padding:0;min-height:100vh;box-sizing:border-box;border-radius:0' in flat,
+    "session root rounded again",
+)
+# 8.9.10.12+ draws the rounded card inside a transparent OSR page.
+check(
+    "OSR keeps the wallpaper out of the transparent corners",
+    'html[data-osr] #rooted-design-background{display:none!important}' in built_session
+    and re.search(r'html\[data-osr\] body\.session-banner[^{]*\{background:transparent!important', built_session),
+    "OSR wallpaper or opaque page can show around the card",
 )
 check(
     "r8955 no dimming shade for a docked bar",

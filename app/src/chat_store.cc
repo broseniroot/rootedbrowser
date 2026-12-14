@@ -36,12 +36,24 @@ bool ReadBytes(const std::filesystem::path& path,std::string* data){
   std::ifstream f(path,std::ios::binary);if(!f)return false;
   data->assign((std::istreambuf_iterator<char>(f)),{});return !data->empty();
 }
+// Why the last write on this thread failed (Windows error code), so the chat
+// shows the real reason instead of guessing "no space or no access".
+thread_local DWORD lastWriteError=0;
+std::string WriteFailure(){return RootedPrivate::ErrorText(lastWriteError);}
 bool WriteAtomic(const std::filesystem::path& path,const void* bytes,size_t size){
-  std::error_code ec;std::filesystem::create_directories(path.parent_path(),ec);if(ec)return false;
-  auto tmp=path;tmp+=L".tmp";
-  {std::ofstream f(tmp,std::ios::binary|std::ios::trunc);if(!f)return false;f.write(static_cast<const char*>(bytes),static_cast<std::streamsize>(size));f.flush();if(!f){f.close();std::filesystem::remove(tmp,ec);return false;}}
-  if(MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return true;
-  std::filesystem::remove(tmp,ec);return false;
+  lastWriteError=0;
+  std::error_code ec;std::filesystem::create_directories(path.parent_path(),ec);if(ec){lastWriteError=static_cast<DWORD>(ec.value());return false;}
+  const auto tmp=RootedPrivate::UniqueTemp(path);
+  HANDLE file=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+  if(file==INVALID_HANDLE_VALUE){lastWriteError=GetLastError();return false;}
+  const char* p=static_cast<const char*>(bytes);size_t left=size;bool ok=true;
+  while(ok&&left){DWORD chunk=static_cast<DWORD>(std::min<size_t>(left,64u*1024*1024)),written=0;ok=!!WriteFile(file,p,chunk,&written,nullptr)&&written==chunk;p+=written;left-=written;}
+  if(ok)ok=!!FlushFileBuffers(file);
+  if(!ok)lastWriteError=GetLastError();
+  CloseHandle(file);
+  if(!ok){std::filesystem::remove(tmp,ec);return false;}
+  DWORD error=0;if(RootedPrivate::ReplaceWithRetry(tmp,path,&error))return true;
+  lastWriteError=error;return false;
 }
 bool ReadProtected(const std::filesystem::path& path,std::string* plain){
   std::string data;if(!ReadBytes(path,&data))return false;
@@ -52,7 +64,7 @@ bool ReadProtected(const std::filesystem::path& path,std::string* plain){
 bool WriteProtected(const std::filesystem::path& path,std::string& plain){
   DATA_BLOB in{static_cast<DWORD>(plain.size()),reinterpret_cast<BYTE*>(plain.data())},out{};
   const bool encrypted=!!CryptProtectData(&in,L"ROOTED conversation",nullptr,nullptr,nullptr,CRYPTPROTECT_UI_FORBIDDEN,&out);
-  SecureZeroMemory(plain.data(),plain.size());if(!encrypted)return false;
+  if(!encrypted)lastWriteError=GetLastError();SecureZeroMemory(plain.data(),plain.size());if(!encrypted)return false;
   const bool ok=WriteAtomic(path,out.pbData,out.cbData);LocalFree(out.pbData);return ok;
 }
 CefRefPtr<CefDictionaryValue> Read(const std::filesystem::path& path){
@@ -105,7 +117,10 @@ bool HandleAIChatsImpl(CefRefPtr<CefDictionaryValue> req,CefRefPtr<AiCallback> c
       if(i>=200)break;auto d=Read(item.path());if(!d)continue;auto doc=d->GetDictionary("document");if(!doc)continue;
       std::string query=req->GetString("q");if(query.size()>2000){cb->Failure(-2,"Слишком длинный поиск");return true;}
       if(!query.empty()&&SearchLower(SearchText(doc)).find(SearchLower(query))==std::wstring::npos)continue;
-      auto row=CefDictionaryValue::Create();row->SetString("id",id);row->SetInt("revision",d->GetInt("revision"));row->SetString("title",doc->GetString("title"));row->SetString("updatedAt",doc->GetString("updatedAt"));list->SetDictionary(i++,row);
+      auto row=CefDictionaryValue::Create();row->SetString("id",id);row->SetInt("revision",d->GetInt("revision"));row->SetString("title",doc->GetString("title"));row->SetString("updatedAt",doc->GetString("updatedAt"));
+      // History drawer shows a chat as a folder with its sub-agents.
+      if(auto agents=doc->GetList("subagents"))row->SetInt("agents",static_cast<int>(agents->GetSize()));
+      list->SetDictionary(i++,row);
     }
     if(cmd=="aiChatsClear"&&std::filesystem::exists(Dir(),ec)){
       // Per-chat folders (tool results, media, code) go with the history.
@@ -138,7 +153,7 @@ bool HandleAIChatsImpl(CefRefPtr<CefDictionaryValue> req,CefRefPtr<AiCallback> c
   }
   if(cmd=="aiChatRename"){
     if(!old||req->GetInt("revision")!=revision||deleted.count(id)){cb->Failure(-9,"Диалог изменён или удалён. Обновите историю.");return true;}
-    std::string title=req->GetString("title");if(title.empty()||title.size()>480){cb->Failure(-2,"Название: 1–120 символов");return true;}auto doc=old->GetDictionary("document");if(!doc){cb->Failure(-1,"Повреждённая структура диалога; файл не изменён");return true;}doc->SetString("title",title);old->SetInt("revision",revision+1);if(!Write(Path(id),old)){cb->Failure(-1,"Не удалось переименовать диалог");return true;}auto ack=CefDictionaryValue::Create();ack->SetInt("revision",revision+1);cb->Success(JSON(ack));return true;
+    std::string title=req->GetString("title");if(title.empty()||title.size()>480){cb->Failure(-2,"Название: 1–120 символов");return true;}auto doc=old->GetDictionary("document");if(!doc){cb->Failure(-1,"Повреждённая структура диалога; файл не изменён");return true;}doc->SetString("title",title);old->SetInt("revision",revision+1);if(!Write(Path(id),old)){cb->Failure(-1,"Не удалось переименовать диалог: "+WriteFailure());return true;}auto ack=CefDictionaryValue::Create();ack->SetInt("revision",revision+1);cb->Success(JSON(ack));return true;
   }
   if(cmd=="aiChatDraft"){
     if(!old||deleted.count(id)||req->GetInt("revision")!=revision){cb->Failure(-9,"Диалог изменён или удалён. Откройте его заново.");return true;}
@@ -147,7 +162,7 @@ bool HandleAIChatsImpl(CefRefPtr<CefDictionaryValue> req,CefRefPtr<AiCallback> c
     if(!document||draft.size()>128000){cb->Failure(-2,"Некорректный черновик");return true;}
     document->SetString("draft",draft);document->SetString("updatedAt",req->GetString("updatedAt"));
     old->SetInt("revision",revision+1);
-    if(!Write(Path(id),old)){cb->Failure(-1,"Не удалось сохранить черновик");return true;}
+    if(!Write(Path(id),old)){cb->Failure(-1,"Не удалось сохранить черновик: "+WriteFailure());return true;}
     auto ack=CefDictionaryValue::Create();ack->SetInt("revision",revision+1);cb->Success(JSON(ack));return true;
   }
   if(cmd=="aiChatPut"||cmd=="aiChatDelete"){
@@ -164,7 +179,7 @@ bool HandleAIChatsImpl(CefRefPtr<CefDictionaryValue> req,CefRefPtr<AiCallback> c
       if(!ValidKey(key)){cb->Failure(-2,"Некорректный ключ результата инструмента");return true;}
       const auto path=BlobPath(id,key);if(std::filesystem::exists(path,ec))continue;
       std::string text=b->GetString("text");
-      if(!WriteProtected(path,text)){cb->Failure(-1,"Не удалось записать результат инструмента на диск (AIChats/"+id+"/blobs)");return true;}
+      if(!WriteProtected(path,text)){cb->Failure(-1,"Не удалось записать результат инструмента на диск (AIChats/"+id+"/blobs): "+WriteFailure());return true;}
     }
     if(auto media=req->GetList("media"))for(size_t i=0;i<media->GetSize();++i){
       auto m=media->GetDictionary(i);const std::string name=m?m->GetString("name").ToString():"";
@@ -173,10 +188,10 @@ bool HandleAIChatsImpl(CefRefPtr<CefDictionaryValue> req,CefRefPtr<AiCallback> c
       auto bytes=CefBase64Decode(m->GetString("base64"));
       if(!bytes||!bytes->GetSize()){cb->Failure(-2,"Пустой медиафайл: "+name);return true;}
       std::vector<char> raw(bytes->GetSize());bytes->GetData(raw.data(),raw.size(),0);
-      if(!WriteAtomic(path,raw.data(),raw.size())){cb->Failure(-1,"Не удалось записать медиафайл на диск: "+name);return true;}
+      if(!WriteAtomic(path,raw.data(),raw.size())){cb->Failure(-1,"Не удалось записать медиафайл на диск: "+name+": "+WriteFailure());return true;}
     }
     auto d=CefDictionaryValue::Create();d->SetInt("version",2);d->SetInt("revision",revision+1);d->SetDictionary("document",document);
-    if(!Write(Path(id),d)){cb->Failure(-1,"Не удалось записать диалог на диск (нет места или нет доступа к папке AIChats)");return true;}
+    if(!Write(Path(id),d)){cb->Failure(-1,"Не удалось записать диалог на диск (AIChats): "+WriteFailure());return true;}
     auto ack=CefDictionaryValue::Create();ack->SetInt("revision",revision+1);cb->Success(JSON(ack));return true;
   }
   cb->Failure(-2,"Неизвестная операция с диалогом");return true;
@@ -437,7 +452,10 @@ bool HandleAIChats(CefRefPtr<CefDictionaryValue> req, CefRefPtr<AiCallback> cb, 
   if (cmd == "aiChatsOpenFolder") {
     // Only the user's menu click sends this; the model has no tool for it.
     std::error_code ec;
-    const auto dir = Dir();
+    // A rich «file» card may ask for its own chat folder (AIChats/<id>).
+    const std::string id = req->GetString("id");
+    auto dir = Dir();
+    if (ValidID(id) && std::filesystem::is_directory(ChatDir(id), ec)) dir = ChatDir(id);
     std::filesystem::create_directories(dir, ec);
     ::ShellExecuteW(nullptr, L"explore", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     cb->Success("{}");

@@ -52,7 +52,7 @@ using rooted_codec::MsgHeader;
 using rooted_codec::MsgType;
 namespace ipc = rooted_codec_ipc;
 
-constexpr size_t kMaxSessionsPerBrowser = 4;
+constexpr size_t kMaxSessionsPerBrowser = 8;  // = kMaxSessionsPerContext in the renderer; in auto mode every frame of the tab shares it
 constexpr size_t kMaxPendingPerBrowser = 16;
 constexpr int64_t kIdleShutdownMs = 60000;
 constexpr int64_t kProbeDelayMs = 5000;
@@ -141,9 +141,18 @@ bool FeatureEnabled() { return RootedStorage::Setting("codecCompat") != "0"; }
 // Settings «Аппаратное декодирование» (codecGpu, default on): read at every
 // host start, so it applies once the host restarts (idle stop / ROOTED restart).
 bool GpuDecodeEnabled() { return RootedStorage::Setting("codecGpu") != "0"; }
+// «Автоматически на всех сайтах» (codecAuto, default on): "*" for the shim,
+// which then works on every site except ExcludeSetting().
+bool AutoSites() { return RootedStorage::Setting("codecAuto") != "0"; }
 std::string SitesSetting() {
+  if (AutoSites()) return "*";
   const std::string value = RootedStorage::Setting("codecSites");
   return value.empty() ? std::string(kRootedCodecDefaultSites) : value;
+}
+std::string ExcludeSetting() {
+  const std::string value = RootedStorage::Setting("codecExclude");
+  if (value == "none") return std::string();
+  return value.empty() || !RootedCodecValidExclude(value) ? std::string(kRootedCodecDefaultExclude) : value;
 }
 
 std::string Lower(std::string s) {
@@ -184,6 +193,26 @@ bool HostAllowed(const std::string& host, const std::string& sites) {
     pos = comma + 1;
   }
   return false;
+}
+
+// Same rule as the shim (codec-shim.js eligible()): the frame's own host and
+// the tab's top-level host, so a player embedded from another domain follows
+// the site of the tab. «Автоматически на всех сайтах» (sites "*") = every
+// http(s) site except ExcludeSetting(); otherwise only the listed sites.
+// 8.9.10.8 compared the host against the literal "*" here, which never
+// matched: every open/append was refused with "disabled: site" and the video
+// stopped after the first frame.
+bool SiteAllowed(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame) {
+  const std::string host = HttpHost(frame->GetURL().ToString());
+  if (host.empty()) return false;
+  std::string top;
+  if (CefRefPtr<CefFrame> main = browser->GetMainFrame()) top = HttpHost(main->GetURL().ToString());
+  if (top.empty()) top = host;
+  const auto listed = [&](const std::string& sites) {
+    return HostAllowed(host, sites) || HostAllowed(top, sites);
+  };
+  if (AutoSites()) return !listed(ExcludeSetting());
+  return listed(SitesSetting());
 }
 
 std::string RandomHex128() {
@@ -355,8 +384,7 @@ class Bridge {
       return;
     }
     if (!available()) return fail(disabled_ ? "disabled: host keeps crashing" : "disabled");
-    if (!HostAllowed(HttpHost(frame->GetURL().ToString()), SitesSetting()))
-      return fail("disabled: site");
+    if (!SiteAllowed(browser, frame)) return fail("disabled: site");
     size_t pending_here = 0;
     for (const auto& [id, p] : pending_) pending_here += p.browser_id == browser_id;
     if (pending_here >= kMaxPendingPerBrowser) return fail("limit: requests");
@@ -762,6 +790,10 @@ bool RootedCodecValidSites(const std::string& value) {
   return value.empty() || ValidList(value, 64, &ValidSite);
 }
 
+bool RootedCodecValidExclude(const std::string& value) {
+  return value == "none" || ValidList(value, 64, &ValidSite);
+}
+
 bool RootedCodecValidCaps(const std::string& value) {
   return value == "none" || ValidList(value, 5, &ValidCap);
 }
@@ -782,6 +814,7 @@ void RootedCodecPrepareChildCommand(CefRefPtr<CefCommandLine> command) {
   if (caps == "none") return;
   if (caps.empty() || !RootedCodecValidCaps(caps)) caps = kProvisionalCaps;
   command->AppendSwitchWithValue("rooted-codec-sites", SitesSetting());
+  if (AutoSites()) command->AppendSwitchWithValue("rooted-codec-exclude", ExcludeSetting());
   command->AppendSwitchWithValue("rooted-codec-caps", caps);
 }
 

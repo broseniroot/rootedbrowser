@@ -12,6 +12,23 @@
     ["accentInk", "Текст на акценте", "#172d1f"], ["danger", "Опасное действие", "#f4ab9c"],
     ["dangerFill", "Заливка опасного", "#963b33"], ["glow", "Свечение", "#7baf8715"],
   ];
+  // AI-CHAT-STYLES-PLAN §10.4: colours of the «Вид ИИ-чата» views (not «Базовый»).
+  // ai-style-<view>.css reads --rooted-ai-<view>-<name>, then --rooted-ai-view-<name>,
+  // then the view's own colour, so an empty field keeps the view as designed.
+  const AI_VIEW_TOKENS = [
+    ["aiViewBg", "Фон вида", "#ffffff"], ["aiViewPanel", "Панели и поле ввода", "#ffffff"],
+    ["aiViewText", "Текст", "#111216"], ["aiViewMuted", "Вторичный текст", "#6b6e78"],
+    ["aiViewLine", "Разделители", "#e3e4ea"], ["aiViewAccent", "Акцент", "#7b6cf0"],
+    ["aiViewAccent2", "Второй цвет градиента", "#5ab8ff"], ["aiViewAccentInk", "Текст на акценте", "#ffffff"],
+  ];
+  // «Акцент из темы»: the views take the browser theme accent (Design API --accent).
+  const AI_VIEW_THEME_ACCENT = Object.freeze({
+    aiViewAccent: "var(--accent)", aiViewAccent2: "color-mix(in srgb,var(--accent) 72%,#ffffff)",
+    aiViewAccentInk: "var(--accent-ink)", aiViewFocus: "color-mix(in srgb,var(--accent) 45%,transparent)",
+    aiViewOrbA: "var(--accent)", aiViewOrbB: "color-mix(in srgb,var(--accent) 40%,#ffffff)",
+    aiViewOrbC: "color-mix(in srgb,var(--accent) 62%,#000000)",
+  });
+  const AI_VIEW_ACCENT_KEYS = new Set(Object.keys(AI_VIEW_THEME_ACCENT));
   const METRICS = [
     ["tabHeight", "Высота вкладки", 26, 64, " px"],
     ["toolbarHeight", "Высота адресной панели", 28, 72, " px"],
@@ -26,6 +43,11 @@
   ];
   const PRESETS = [
     { id: "rooted", name: "ROOTED", swatch: "linear-gradient(135deg,#131916,#29332d 65%,#b6e9c7)", patch: {} },
+    // UI v2 (SYSTEM-PAGES-REDESIGN-PLAN §11.2): neutral «Графит» palettes matching the
+    // redesign reference; service pages follow any theme, these just look 1:1.
+    { id: "graphite", name: "Графит", tags: ["Тёмная", "Новый дизайн"], swatch: "linear-gradient(135deg,#0c0c0d,#232325 65%,#ececed)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#0c0c0d", surface: "#161617", raised: "#232325", dialog: "#161617", text: "#f5f5f6", muted: "#94969c", subtle: "#85888e", line: "#26272b", controlLine: "#333438", accent: "#ececed", accentInk: "#0c0c0d", accentSoft: "#ffffff12", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
+    { id: "graphite-light", name: "Графит светлая", tags: ["Светлая", "Новый дизайн"], swatch: "linear-gradient(135deg,#ffffff,#f2f4f7 65%,#101828)", patch: { appearance: { theme: "light", accent: "mint" }, tokens: { bg: "#ffffff", surface: "#f9fafb", raised: "#f2f4f7", dialog: "#ffffff", text: "#101828", muted: "#475467", subtle: "#667085", line: "#eaecf0", controlLine: "#d0d5dd", accent: "#101828", accentInk: "#ffffff", accentSoft: "#1018280d", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
+    { id: "graphite-oled", name: "Графит OLED", tags: ["Тёмная", "Новый дизайн"], swatch: "linear-gradient(135deg,#000,#161617 65%,#ececed)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#000000", surface: "#0c0c0d", raised: "#1a1a1c", dialog: "#0c0c0d", text: "#f5f5f6", muted: "#94969c", subtle: "#85888e", line: "#1f2023", controlLine: "#2c2d31", accent: "#ececed", accentInk: "#000000", accentSoft: "#ffffff10", glow: "#00000000" }, shape: { radius: 12, controlRadius: 8, tabRadius: 8, shadow: "none" } } },
     { id: "oled", name: "OLED", swatch: "linear-gradient(135deg,#000,#171717 70%,#7df5ae)", patch: { appearance: { theme: "dark", accent: "mint" }, tokens: { bg: "#000000", surface: "#0b0b0b", raised: "#171717", dialog: "#0d0d0d", line: "#2b2b2b", accent: "#7df5ae", accentInk: "#07140c" }, shape: { radius: 6, controlRadius: 5, tabRadius: 5, shadow: "none" } } },
     { id: "forest", name: "Forest", swatch: "linear-gradient(135deg,#0a1712,#163c2c 65%,#d8b56a)", patch: { tokens: { bg: "#0a1712", surface: "#11231b", raised: "#193529", dialog: "#0d1e17", text: "#edf6ef", muted: "#a5bdad", line: "#2e5141", accent: "#d8b56a", accentInk: "#2b210c", glow: "#d8b56a18" }, background: { type: "gradient", gradient: "radial-gradient(circle at 70% 10%,#244c38 0,transparent 45%),linear-gradient(150deg,#07110d,#14291f)", overlay: 0 } } },
     { id: "nord", name: "Nord", swatch: "linear-gradient(135deg,#242933,#3b4252 65%,#88c0d0)", patch: { appearance: { theme: "dark", accent: "ice" }, tokens: { bg: "#242933", surface: "#2e3440", raised: "#3b4252", dialog: "#2b303b", text: "#eceff4", muted: "#b7c2d0", line: "#4c566a", accent: "#88c0d0", accentInk: "#172027", danger: "#bf616a" } } },
@@ -76,6 +98,23 @@
     if (!splitBackground()) return draft.background;
     draft.scopes ||= {}; draft.scopes[backgroundRegion] ||= {};
     return (draft.scopes[backgroundRegion].background ||= clone(draft.background));
+  }
+  // OWNER-REQUESTS-8.9.10.6 §2: «Фон в области вкладок» — global draft.background.chrome /
+  // chromeService (not the split region): defaults are removed, like normalize() does.
+  const TABS_AREA_KINDS = ["rooted", "error", "pdf", "viewSource"];
+  function renderTabsAreaBackground() {
+    const bg = draft.background || {}, mode = ["service", "never"].includes(bg.chrome) ? bg.chrome : "always";
+    $("tabsAreaBackground").value = mode;
+    for (const box of document.querySelectorAll("[data-tabs-area-kind]")) {
+      box.checked = bg.chromeService?.[box.dataset.tabsAreaKind] !== false;
+      box.disabled = mode !== "service";
+    }
+  }
+  function setTabsAreaBackground() {
+    const bg = draft.background, mode = $("tabsAreaBackground").value, off = [];
+    if (mode === "service" || mode === "never") bg.chrome = mode; else delete bg.chrome;
+    for (const box of document.querySelectorAll("[data-tabs-area-kind]")) if (!box.checked) off.push(box.dataset.tabsAreaKind);
+    if (off.length) bg.chromeService = Object.fromEntries(TABS_AREA_KINDS.map((kind) => [kind, !off.includes(kind)])); else delete bg.chromeService;
   }
   function setBackgroundMode(mode) {
     draft.scopes ||= {};
@@ -166,10 +205,44 @@
     } else delete draft.scopes.internal.background;
   }
 
-  function surfaceBackground(create=true){draft.scopes ||= {};if(create)draft.scopes[surfaceBackgroundScope] ||= {};return draft.scopes[surfaceBackgroundScope]?.background;}
-  function setSurfaceBackgroundMode(mode){draft.scopes ||= {};draft.scopes[surfaceBackgroundScope] ||= {};if(mode==="inherit"){delete draft.scopes[surfaceBackgroundScope].background;return;}const current=surfaceBackground(false)||clone(draft.background);current.type=mode;current.opacity ??= 100;if(mode==="color"){current.image="";current.video="";current.gradient="";}if(mode==="gradient"){current.image="";current.video="";current.gradientMode="stops";current.gradientSpec ||= {type:"linear",angle:135,position:"center",stops:[{color:current.color||"#131916",position:0},{color:draft.tokens.accent||"#b6e9c7",position:100}]};if(!Array.isArray(current.gradientSpec.stops)||current.gradientSpec.stops.length<2)current.gradientSpec.stops=[{color:"#131916",position:0},{color:"#b6e9c7",position:100}];}if(mode==="image")current.video="";if(mode==="video")current.image="";draft.scopes[surfaceBackgroundScope].background=current;}
-  function surfaceMotion(create=true){draft.scopes ||= {};if(create)draft.scopes[surfaceBackgroundScope] ||= {};return draft.scopes[surfaceBackgroundScope]?.panelMotion;}
-  function renderSurfaceMotion(){const supported=["menu","ai","session","downloadsPopup","shieldsPopup"].includes(surfaceBackgroundScope);$("surfaceMotionEditor").hidden=!supported;if(!supported)return;const m=surfaceMotion(false)||{},mode=m.mode||"inherit";$("surfaceMotionMode").value=mode;$("surfaceMotionDuration").value=Number.isFinite(Number(m.duration))?Number(m.duration):980;$("surfaceMotionDurationOutput").textContent=`${$("surfaceMotionDuration").value} мс`;$("surfaceMotionEasing").value=m.easing||"cubic-bezier(.22,1,.36,1)";$("surfaceMotionKeyframes").value=m.keyframes||"";$("surfaceMotionCustomRow").hidden=mode!=="custom";$("surfaceMotionDurationRow").hidden=mode==="inherit"||mode==="none";$("surfaceMotionEasingRow").hidden=mode==="inherit"||mode==="none";}
+  // 8.9.10.18 (owner: «загрузки и попап загрузок — одно и то же»): one entry per
+  // window. «Загрузки» / «Блокировщик» edit the page scope; the toolbar popups
+  // inherit its background (design-api.js effective) and keep their own
+  // animation in scopes.downloadsPopup / shieldsPopup.panelMotion (native reads it there).
+  const SURFACE_POPUP_OF={downloads:"downloadsPopup",shields:"shieldsPopup"};
+  function surfaceMotionScope(){return SURFACE_POPUP_OF[surfaceBackgroundScope]||surfaceBackgroundScope;}
+  // Editing the page background drops an old popup-only background, so the popup follows the page again.
+  function dropPopupBackground(){const popup=SURFACE_POPUP_OF[surfaceBackgroundScope];if(popup&&draft.scopes?.[popup]?.background)delete draft.scopes[popup].background;}
+  function surfaceBackground(create=true){draft.scopes ||= {};if(create){draft.scopes[surfaceBackgroundScope] ||= {};dropPopupBackground();}return draft.scopes[surfaceBackgroundScope]?.background;}
+  function setSurfaceBackgroundMode(mode){draft.scopes ||= {};draft.scopes[surfaceBackgroundScope] ||= {};dropPopupBackground();if(mode==="inherit"){delete draft.scopes[surfaceBackgroundScope].background;return;}const current=surfaceBackground(false)||clone(draft.background);current.type=mode;current.opacity ??= 100;if(mode==="color"){current.image="";current.video="";current.gradient="";}if(mode==="gradient"){current.image="";current.video="";current.gradientMode="stops";current.gradientSpec ||= {type:"linear",angle:135,position:"center",stops:[{color:current.color||"#131916",position:0},{color:draft.tokens.accent||"#b6e9c7",position:100}]};if(!Array.isArray(current.gradientSpec.stops)||current.gradientSpec.stops.length<2)current.gradientSpec.stops=[{color:"#131916",position:0},{color:"#b6e9c7",position:100}];}if(mode==="image")current.video="";if(mode==="video")current.image="";draft.scopes[surfaceBackgroundScope].background=current;}
+  function surfaceMotion(create=true){const scope=surfaceMotionScope();draft.scopes ||= {};if(create)draft.scopes[scope] ||= {};return draft.scopes[scope]?.panelMotion;}
+  // 8.9.10.13: «Анимация окна» offers what the browser really plays for the
+  // scope (native OSR catalog, OSR-PLAN §4/§10.5) — the same ids the native
+  // side parses; old ids of saved themes are shown as their native synonym.
+  const SURFACE_MOTION={
+    popup:{list:[["genie","Джинн"],["fold","Складка"],["field","Поле"],["fade","Растворение"],["slide","Выезд"]],ms:{genie:520,fold:560,field:540,fade:440,slide:420},legacy:{macos:"genie",softScale:"genie",spring:"genie",elastic:"genie",drift:"genie",lift:"genie"}},
+    confirm:{list:[["lift","Подъём"],["fade","Растворение"],["slide","Выезд"]],ms:{lift:420,fade:440,slide:420},legacy:{genie:"lift",macos:"lift",softScale:"lift",spring:"lift",elastic:"lift",drift:"lift",fold:"lift",field:"lift"}},
+    session:{list:[["genie","Круг → полоса"],["fade","Растворение"],["slide","Выезд"]],ms:{genie:900,fade:440,slide:420},legacy:{macos:"genie",softScale:"genie",spring:"genie",elastic:"genie",drift:"genie",fold:"genie",field:"genie",lift:"genie"}},
+    omnibox:{list:[["standard","Раскрытие (как сейчас)"]],ms:{standard:180},legacy:{}},
+    ai:{list:[["curtain","Шторка"],["genie","Джинн"],["slide","Выезд"],["spring","Пружина"],["jelly","Желе"],["depth","Глубина"],["drift","Дрейф"],["fade","Растворение"]],ms:{curtain:560,genie:580,slide:420,spring:760,jelly:700,depth:480,drift:540,fade:440},legacy:{macos:"genie",softScale:"depth",elastic:"jelly"}},
+  };
+  const SURFACE_CUSTOM_MS={menu:240,downloadsPopup:220,shieldsPopup:220,session:360,ai:980,confirm:980,omnibox:280};
+  function surfaceMotionCatalog(){return surfaceBackgroundScope==="ai"?SURFACE_MOTION.ai:surfaceBackgroundScope==="session"?SURFACE_MOTION.session:surfaceBackgroundScope==="confirm"?SURFACE_MOTION.confirm:surfaceBackgroundScope==="omnibox"?SURFACE_MOTION.omnibox:SURFACE_MOTION.popup;}
+  function surfaceMotionMode(mode){const c=surfaceMotionCatalog();if(!mode||mode==="inherit")return "inherit";if(mode==="none"||mode==="custom"||c.ms[mode])return mode;return c.legacy[mode]||c.list[0][0];}
+  function surfaceMotionDefaultMs(mode){return mode==="custom"?SURFACE_CUSTOM_MS[surfaceMotionScope()]||980:surfaceMotionCatalog().ms[mode]||surfaceMotionCatalog().ms[surfaceMotionCatalog().list[0][0]];}
+  function renderSurfaceMotion(){const supported=["menu","ai","session","downloadsPopup","shieldsPopup","confirm","omnibox"].includes(surfaceMotionScope());$("surfaceMotionEditor").hidden=!supported;if(!supported)return;
+    const c=surfaceMotionCatalog(),select=$("surfaceMotionMode"),m=surfaceMotion(false)||{},mode=surfaceMotionMode(m.mode);
+    select.replaceChildren(...[["inherit","Общая настройка"],...c.list,["none","Без анимации"],["custom","Свой CSS keyframes"]].map(([value,label])=>{const o=document.createElement("option");o.value=value;o.textContent=label;return o;}));
+    select.value=mode;const custom=Number.isFinite(Number(m.duration))&&m.duration!==""&&m.duration!==null&&m.duration!==undefined,ms=custom?Number(m.duration):surfaceMotionDefaultMs(mode==="inherit"?c.list[0][0]:mode);
+    $("surfaceMotionDuration").value=ms;$("surfaceMotionDurationOutput").textContent=custom?`${ms} мс`:`по умолчанию · ${ms} мс`;$("surfaceMotionDurationReset").hidden=!custom;
+    $("surfaceMotionEasing").value=m.easing||"cubic-bezier(.22,1,.36,1)";$("surfaceMotionKeyframes").value=m.keyframes||"";$("surfaceMotionCustomRow").hidden=mode!=="custom";
+    $("surfaceMotionShader").value=m.shader||"";$("surfaceMotionShaderRow").hidden=$("surfaceMotionMeshRow").hidden=mode!=="custom";
+    $("surfaceMotionMesh").value=Number.isFinite(Number(m.mesh))&&m.mesh!==""&&m.mesh!==null&&m.mesh!==undefined?Number(m.mesh):8;$("surfaceMotionOverflow").value=Number(m.overflow)||0;
+    $("surfaceMotionShaderNote").textContent=m.shader&&Number($("surfaceMotionMesh").value)<=1?" по пикселям — может быть тяжело на больших окнах":"";
+    $("surfaceMotionDurationRow").hidden=mode==="inherit"||mode==="none";$("surfaceMotionEasingRow").hidden=mode!=="custom";}
+  // 8.9.10.1 (owner notes 8.9.9.9 §3): with «Стандартная страница Chromium»
+  // the preview shows what Chromium shows instead of a dimmed ROOTED screen.
+  const CHROMIUM_PREVIEW={error:["Не удаётся получить доступ к сайту","Не удалось загрузить страницу.","ERR_FAILED"],errorOffline:["Нет подключения к интернету","Проверьте сетевые кабели, модем и маршрутизатор.","ERR_INTERNET_DISCONNECTED"],errorDns:["Не удаётся получить доступ к сайту","Не удалось найти IP-адрес сервера.","DNS_PROBE_FINISHED_NXDOMAIN"],errorTimeout:["Не удаётся получить доступ к сайту","Превышено время ожидания ответа от сайта.","ERR_CONNECTION_TIMED_OUT"],errorTls:["Подключение не защищено","Злоумышленники могут пытаться похитить ваши данные.","NET::ERR_CERT_AUTHORITY_INVALID"],errorConnection:["Не удаётся получить доступ к сайту","Сайт не позволяет установить соединение.","ERR_CONNECTION_REFUSED"],errorBlocked:["Страница заблокирована","Доступ к странице заблокирован.","ERR_BLOCKED_BY_CLIENT"],errorHttp:["Страница не работает","Сервер не может обработать этот запрос.","HTTP ERROR 500"],errorOther:["Не удаётся получить доступ к сайту","Не удалось загрузить страницу.","ERR_FAILED"]};
   const ERROR_PREVIEW={error:["!","Не удалось открыть страницу","Проверьте соединение и повторите попытку."],errorOffline:["↯","Нет подключения к интернету","Проверьте сеть и повторите попытку."],errorDns:["?","Не удалось найти сайт","Проверьте адрес или DNS-сервер."],errorTimeout:["◷","Сайт отвечает слишком долго","Попробуйте ещё раз через несколько секунд."],errorTls:["◇","Соединение не защищено","Сертификат сайта недействителен."],errorConnection:["↻","Не удалось подключиться","Сайт временно недоступен."],errorBlocked:["⊘","Загрузка заблокирована","Запрос остановлен политикой безопасности."],errorHttp:["503","Сервис временно недоступен","Сервер вер��ул HTTP 503."],errorOther:["!","Не удалось открыть страницу","Проверьте соединение и повторите попытку."]};
   function errorBackground(create=true){draft.scopes||={};if(create)draft.scopes[errorDesignScope]||={};return draft.scopes[errorDesignScope]?.background;}
   function inheritedErrorBackground(){if(errorDesignScope!=="error"&&draft.scopes?.error?.background)return draft.scopes.error.background;return draft.background;}
@@ -187,10 +260,12 @@
     }
     return errorBackground();
   }
-  function renderErrorDesign(){const custom=$("errorPageMode").value!=="chromium",b=errorBackground(false),effective=b||inheritedErrorBackground(),copy=ERROR_PREVIEW[errorDesignScope]||ERROR_PREVIEW.error;$("errorDesignControls").hidden=!custom;$("errorDesignScope").value=errorDesignScope;$("errorPreviewIcon").textContent=copy[0];$("errorPreviewTitle").textContent=copy[1];$("errorPreviewText").textContent=copy[2];$("errorDesignPreview").classList.toggle("disabled",!custom);$("errorBackgroundMode").value=b?.type||"inherit";const color=b?.color||draft.tokens.bg||"#131916";$("errorBackgroundColor").value=color;$("errorBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("errorGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("errorGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("errorGradientAngle").value=b?.gradientSpec?.angle??135;const errorMedia=String((b?.type==="video"?b.video:b?.image)||"");$("errorMediaUrl").value=errorMedia.startsWith("data:")?"":errorMedia;$("errorBackgroundFit").value=effective.fit||"cover";setRangeValue("errorBackgroundBlur",effective.blur||0,`${effective.blur||0} px`);setRangeValue("errorBackgroundOverlay",effective.overlay||0,`${effective.overlay||0}%`);$("errorColorControls").hidden=b?.type!=="color";$("errorGradientControls").hidden=b?.type!=="gradient";$("errorMediaControls").hidden=!['image','video'].includes(b?.type);previewStyle($("errorDesignPreview"),effective);}
+  function renderErrorDesign(){const custom=$("errorPageMode").value!=="chromium",chromiumCopy=CHROMIUM_PREVIEW[errorDesignScope]||CHROMIUM_PREVIEW.error,b=errorBackground(false),effective=b||inheritedErrorBackground(),copy=ERROR_PREVIEW[errorDesignScope]||ERROR_PREVIEW.error;$("errorDesignControls").hidden=!custom;$("errorDesignScope").value=errorDesignScope;$("errorPreviewIcon").textContent=copy[0];$("errorPreviewTitle").textContent=copy[1];$("errorPreviewText").textContent=copy[2];$("errorDesignPreview").classList.remove("disabled");$("errorDesignPreview").classList.toggle("chromium-mode",!custom);$("errorDesignPreview").dataset.mode=custom?"custom":"chromium";$("errorPreviewCard").hidden=!custom;$("errorPreviewChromium").hidden=custom;$("errorPreviewChromiumTitle").textContent=chromiumCopy[0];$("errorPreviewChromiumText").textContent=chromiumCopy[1];$("errorPreviewChromiumCode").textContent=chromiumCopy[2];$("errorBackgroundMode").value=b?.type||"inherit";const color=b?.color||draft.tokens.bg||"#131916";$("errorBackgroundColor").value=color;$("errorBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("errorGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("errorGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("errorGradientAngle").value=b?.gradientSpec?.angle??135;const errorMedia=String((b?.type==="video"?b.video:b?.image)||"");$("errorMediaUrl").value=errorMedia.startsWith("data:")?"":errorMedia;$("errorBackgroundFit").value=effective.fit||"cover";setRangeValue("errorBackgroundBlur",effective.blur||0,`${effective.blur||0} px`);setRangeValue("errorBackgroundOverlay",effective.overlay||0,`${effective.overlay||0}%`);$("errorColorControls").hidden=b?.type!=="color";$("errorGradientControls").hidden=b?.type!=="gradient";$("errorMediaControls").hidden=!['image','video'].includes(b?.type);previewStyle($("errorDesignPreview"),effective);}
   function openErrorElements(){selectedScope=errorDesignScope;$("scopeSelect").value=errorDesignScope;buildElementList();selectedElement="error.root";loadElement();document.querySelector(".element-editor")?.scrollIntoView({behavior:"smooth",block:"center"});}
   function openErrorCss(){$("cssScope").value=errorDesignScope;loadCssEditor();$("customCSS")?.scrollIntoView({behavior:"smooth",block:"center"});}
-  function renderSurfaceBackground(){const b=surfaceBackground(false),mode=b?.type||"inherit",effective=D.effective(draft,surfaceBackgroundScope).value.background;$("surfaceBackgroundScope").value=surfaceBackgroundScope;$("surfaceBackgroundMode").value=mode;const color=b?.color||draft.tokens.bg||"#131916";$("surfaceBackgroundColor").value=color;$("surfaceBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("surfaceGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("surfaceGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("surfaceGradientAngle").value=b?.gradientSpec?.angle??135;$("surfaceBackgroundOpacity").value=b?.opacity??100;$("surfaceBackgroundOpacityOutput").textContent=`${b?.opacity??100}%`;$("surfaceColorControls").hidden=mode!=="color";$("surfaceGradientControls").hidden=mode!=="gradient";$("surfacePhotoButton").hidden=!["image","video"].includes(mode);$("surfaceMediaRow").hidden=!["image","video"].includes(mode);const surfaceMedia=String((mode==="video"?b?.video:b?.image)||"");$("surfaceMediaUrl").value=surfaceMedia.startsWith("data:")?"":surfaceMedia;$("surfaceOpacityControls").hidden=mode==="inherit";const preview=$("surfaceBackgroundPreview"),ratios={menu:"320 / 404",downloadsPopup:"380 / 430",shieldsPopup:"360 / 470",confirm:"460 / 240",session:"430 / 230"};preview.style.aspectRatio=ratios[surfaceBackgroundScope]||"16 / 9";previewStyle(preview,effective);preview.dataset.previewLabel=`${surfaceBackgroundScope} · blur ${effective.blur||0}px · ${effective.fit||"cover"}`;renderSurfaceMotion();}
+  function renderSurfaceBackground(){const b=surfaceBackground(false),mode=b?.type||"inherit",effective=D.effective(draft,surfaceBackgroundScope).value.background;$("surfaceBackgroundScope").value=surfaceBackgroundScope;$("surfaceBackgroundMode").value=mode;const color=b?.color||draft.tokens.bg||"#131916";$("surfaceBackgroundColor").value=color;$("surfaceBackgroundColorPicker").value=/^#[0-9a-f]{6}$/i.test(color)?color:"#131916";const stops=b?.gradientSpec?.stops||[];$("surfaceGradientStart").value=/^#[0-9a-f]{6}$/i.test(stops[0]?.color||"")?stops[0].color:"#131916";$("surfaceGradientEnd").value=/^#[0-9a-f]{6}$/i.test(stops.at(-1)?.color||"")?stops.at(-1).color:"#b6e9c7";$("surfaceGradientAngle").value=b?.gradientSpec?.angle??135;$("surfaceBackgroundOpacity").value=b?.opacity??100;$("surfaceBackgroundOpacityOutput").textContent=`${b?.opacity??100}%`;$("surfaceColorControls").hidden=mode!=="color";$("surfaceGradientControls").hidden=mode!=="gradient";$("surfacePhotoButton").hidden=!["image","video"].includes(mode);$("surfaceMediaRow").hidden=!["image","video"].includes(mode);const surfaceMedia=String((mode==="video"?b?.video:b?.image)||"");$("surfaceMediaUrl").value=surfaceMedia.startsWith("data:")?"":surfaceMedia;$("surfaceOpacityControls").hidden=mode==="inherit";const preview=$("surfaceBackgroundPreview"),ratios={menu:"320 / 404",downloadsPopup:"380 / 430",shieldsPopup:"360 / 470",confirm:"460 / 240",session:"430 / 230"};preview.style.aspectRatio=ratios[surfaceBackgroundScope]||"16 / 9";previewStyle(preview,effective);preview.dataset.previewLabel=`${surfaceBackgroundScope} · blur ${effective.blur||0}px · ${effective.fit||"cover"}`;
+    // 8.9.10.16: scopes.omnibox reads only panelMotion (custom / none; the popup is styled by the chrome scope).
+    const motionOnly=surfaceBackgroundScope==="omnibox";for(const id of ["surfaceBackgroundMode","surfaceBackgroundPreview","clearSurfaceBackground"])$(id).hidden=motionOnly;if(motionOnly)for(const id of ["surfaceColorControls","surfaceGradientControls","surfacePhotoButton","surfaceMediaRow","surfaceOpacityControls"])$(id).hidden=true;renderSurfaceMotion();}
   function status(text, error = false, timeout = 0) {
     const el = $("designStatus"); el.textContent = text || ""; el.hidden = !text;
     el.className = "design-status " + (error ? "error" : "ok");
@@ -251,6 +326,64 @@
       text.onchange = () => change("token." + key, () => { const value = text.value.trim(); if (value) draft.tokens[key] = value; else delete draft.tokens[key]; setColorPair(text, picker, value, fallback); });
       pair.append(picker, text); row.append(title, pair); grid.append(row);
     }
+  }
+  function aiViewThemeAccentOn() { return draft.tokens.aiViewAccent === AI_VIEW_THEME_ACCENT.aiViewAccent; }
+  function buildAiViewTokens() {
+    const grid = $("aiViewTokenGrid"), toggle = $("aiViewThemeAccent");
+    if (!grid || !toggle) return;
+    grid.replaceChildren();
+    const themed = aiViewThemeAccentOn();
+    toggle.checked = themed;
+    for (const [key, label, fallback] of AI_VIEW_TOKENS) {
+      const row = document.createElement("div"); row.className = "token-item";
+      const title = document.createElement("label"); title.htmlFor = "token-" + key; title.textContent = label;
+      const pair = document.createElement("div"); pair.className = "design-color";
+      const picker = document.createElement("input"); picker.type = "color"; picker.title = label;
+      const text = document.createElement("input"); text.type = "text"; text.id = "token-" + key; text.placeholder = "цвет вида";
+      setColorPair(text, picker, draft.tokens[key], fallback);
+      const locked = themed && AI_VIEW_ACCENT_KEYS.has(key);
+      picker.disabled = text.disabled = locked;
+      if (locked) { text.value = ""; text.placeholder = "из темы"; }
+      picker.oninput = () => change("token." + key, () => { draft.tokens[key] = picker.value; text.value = picker.value; });
+      text.onchange = () => change("token." + key, () => { const value = text.value.trim(); if (value) draft.tokens[key] = value; else delete draft.tokens[key]; setColorPair(text, picker, value, fallback); });
+      pair.append(picker, text); row.append(title, pair); grid.append(row);
+    }
+  }
+  function bindAiViewControls() {
+    const toggle = $("aiViewThemeAccent"), reset = $("aiViewReset"), pick = $("aiViewStyle");
+    // The view itself is chosen here too (same setting as «Оформление»).
+    if (pick) {
+      const current = () => String(window.RootedPreferences?.aiChatStyle || document.documentElement.dataset.aiStyle || "base");
+      pick.value = current();
+      pick.onchange = async () => {
+        try { await R.query({ cmd: "setSetting", k: "aiChatStyle", v: pick.value }); status("Вид ИИ-чата: " + (pick.selectedOptions[0]?.textContent || pick.value), false, 1600); }
+        catch (e) { status(e.message, true); pick.value = current(); }
+      };
+      addEventListener("rooted-preferences", () => { const v = current(); if (pick.value !== v) pick.value = v; });
+    }
+    // 8.9.10.13 (OSR-PLAN stage 3): native snapshot motion of the AI chat.
+    const motionPick = $("aiViewMotion");
+    if (motionPick) {
+      const MOTIONS = ["auto", "curtain", "genie", "slide", "spring", "jelly", "depth", "drift", "fade"];
+      const currentMotion = () => { const v = String(window.RootedPreferences?.aiMotion || "auto"); return MOTIONS.includes(v) ? v : "auto"; };
+      motionPick.value = currentMotion();
+      motionPick.onchange = async () => {
+        try { await R.query({ cmd: "setSetting", k: "aiMotion", v: motionPick.value }); await R.refreshPreferences?.(); status("Анимация ИИ-чата: " + (motionPick.selectedOptions[0]?.textContent || motionPick.value), false, 1600); }
+        catch (e) { status(e.message, true); motionPick.value = currentMotion(); }
+      };
+      addEventListener("rooted-preferences", () => { const v = currentMotion(); if (motionPick.value !== v) motionPick.value = v; });
+    }
+    if (toggle) toggle.onchange = () => change("token.aiViewThemeAccent", () => {
+      for (const [key, value] of Object.entries(AI_VIEW_THEME_ACCENT)) {
+        if (toggle.checked) draft.tokens[key] = value;
+        else if (draft.tokens[key] === value) delete draft.tokens[key];
+      }
+      buildAiViewTokens();
+    });
+    if (reset) reset.onclick = () => change("token.aiViewReset", () => {
+      for (const key of Object.keys(draft.tokens)) if (/^aiView[A-Z]/.test(key)) delete draft.tokens[key];
+      buildAiViewTokens();
+    });
   }
   // BUGS-r8955 §4: the track fill is drawn from the real value (0 == empty
   // track, thumb flush left), the mouse wheel over a hovered slider steps it,
@@ -334,7 +467,7 @@
     const root = $("presets"); root.replaceChildren();
     for (const preset of PRESETS) {
       const b = document.createElement("button"); b.type = "button"; b.className = "preset"; b.title = "Использовать как основу: " + preset.name;
-      b.style.setProperty("--preset", preset.swatch); b.innerHTML = '<span class="preset-swatch"></span><strong></strong><small class="preset-tags"></small>'; b.querySelector("strong").textContent = preset.name; b.querySelector(".preset-tags").textContent = (preset.tags || []).join(" · "); if (!preset.tags?.length) b.querySelector(".preset-tags").remove();
+      b.style.setProperty("--preset", preset.swatch); b.innerHTML = '<span class="preset-swatch"></span><strong></strong><small class="preset-tags"></small>'; b.querySelector("strong").textContent = preset.name; b.querySelector(".preset-tags").textContent = (preset.tags || []).join(" · "); if (!preset.tags?.length) b.querySelector(".preset-tags").setAttribute("aria-hidden", "true");
       b.onclick = () => change("preset", () => { const revision = D.get().revision; draft = D.normalize(merge(D.defaults(), preset.patch)); draft.revision = revision; draft.meta.name = preset.name + " Custom"; }, true);
       root.append(b);
     }
@@ -471,6 +604,7 @@
     $("internalBackgroundColor").value = internalColor; $("internalBackgroundColorPicker").value = /^#[0-9a-f]{6}$/i.test(internalColor) ? internalColor : "#131916";
     $("internalBackgroundColor").disabled = $("internalBackgroundColorPicker").disabled = internalMode !== "color";
     renderSurfaceBackground(); renderErrorDesign();
+    renderTabsAreaBackground();
     const b = currentBackground(); $("backgroundType").value = b.type; $("backgroundColor").value = b.color; setColorPair($("backgroundColor"), $("backgroundColorPicker"), b.color, "#131916");
     $("backgroundGradient").value = b.gradient; $("backgroundGradientMode").value = b.gradientMode; $("gradientType").value = b.gradientSpec.type; $("gradientAngle").value = b.gradientSpec.angle; $("gradientPosition").value = b.gradientSpec.position;
     const mediaUrl=b.type==="video"?b.video:b.image;$("backgroundImage").value = (mediaUrl||"").startsWith("data:") ? "" : (mediaUrl||""); buildGradientStops(); syncGradientControls();
@@ -479,20 +613,85 @@
     const motion = draft.motion; $("motionEnabled").checked = motion.enabled; $("motionDuration").value = motion.defaultDuration; $("motionEasing").value = motion.defaultEasing; $("reducedMotion").value = motion.reducedMotion; $("keyframesEditor").value = JSON.stringify(motion.keyframes, null, 2);
     $("radius").value = draft.shape.radius; $("tabRadius").value = draft.shape.tabRadius; $("shadow").value = draft.shape.shadow;
     $("tabsPosition").value = draft.layout.tabsPosition; $("density").value = draft.density;
-    buildTokens(); buildMetrics(); orderList("toolbarOrder", "toolbarOrder"); orderList("tabOrder", "tabOrder"); buildElementList(); loadElement();
+    renderSurfaces();
+    buildTokens(); buildAiViewTokens(); buildMetrics(); orderList("toolbarOrder", "toolbarOrder"); orderList("tabOrder", "tabOrder"); buildElementList(); loadElement();
     if (resetEditors) { loadCssEditor(); refreshJson(); }
     updatePreview(); updateHistoryButtons();
   }
 
+  // 8.9.9.9 E1: «Панели поверх фона» — draft.surfaces (Design API field).
+  const SURFACE_PARTS = ["sidebar", "cards", "search", "chrome", "ai", "popups"];
+  // 8.9.10.16: blur per group (surfaces.blurGroups; null + blur:true = every group).
+  const SURFACE_BLUR_GROUPS = ["sidebar", "cards", "search", "chrome", "ai", "popups", "session"];
+  const POPUP_BORDER_TARGETS = ["menu", "downloadsPopup", "shieldsPopup", "confirm"];
+  function surfaces() { draft.surfaces ||= { opacity: 100, sidebar: null, cards: null, search: null, chrome: null, ai: null, popups: null, session: null, blur: false, blurGroups: null, blurRadius: 14 }; return draft.surfaces; }
+  function blurGroups(s) { return Array.isArray(s.blurGroups) ? s.blurGroups : s.blur ? [...SURFACE_BLUR_GROUPS] : []; }
+  function renderSurfaces() {
+    const s = surfaces(), base = Number.isFinite(Number(s.opacity)) ? Number(s.opacity) : 100;
+    const linked = SURFACE_PARTS.every((k) => s[k] === null || s[k] === undefined);
+    const blurred = blurGroups(s);
+    $("surf-opacity").value = base; $("surf-linked").checked = linked;
+    // 8.9.10.18 (owner: «нахуя отдельный пункт размывать фон»): no master switch —
+    // the group boxes are the setting (an indeterminate master looked unchecked).
+    for (const box of document.querySelectorAll("[data-surface-blur]")) box.checked = blurred.includes(box.dataset.surfaceBlur);
+    const radius = Number.isFinite(Number(s.blurRadius)) ? Number(s.blurRadius) : 14;
+    $("surf-blur-radius").value = radius; $("surfBlurRadiusRow").hidden = blurred.length === 0;
+    const radiusOut = document.querySelector('[data-surface-output="blurRadius"]'); if (radiusOut) radiusOut.textContent = radius + " px";
+    const shape = draft.shape || {}, border = shape.popupBorder || "none", targets = Array.isArray(shape.popupBorderTargets) ? shape.popupBorderTargets : POPUP_BORDER_TARGETS;
+    $("popupBorder").value = border; $("popupBorderTargets").hidden = border === "none";
+    for (const box of document.querySelectorAll("[data-popup-border]")) box.checked = targets.includes(box.dataset.popupBorder);
+    for (const k of SURFACE_PARTS) {
+      const input = $("surf-" + k), value = linked || s[k] === null || s[k] === undefined ? base : Number(s[k]);
+      input.value = value; input.disabled = linked;
+      input.closest(".design-row").hidden = linked;
+      const out = document.querySelector(`[data-surface-output="${k}"]`); if (out) out.textContent = value + " %";
+    }
+    const out = document.querySelector('[data-surface-output="opacity"]'); if (out) out.textContent = base + " %";
+    // 8.9.10.15: the restore strip has its own value (null = 100 %), not linked.
+    const session = s.session === null || s.session === undefined ? 100 : Number(s.session);
+    $("surf-session").value = session; const sessionOut = document.querySelector('[data-surface-output="session"]'); if (sessionOut) sessionOut.textContent = session + " %";
+    const values = linked ? [base] : SURFACE_PARTS.map((k) => (s[k] === null || s[k] === undefined ? base : Number(s[k])));
+    const low = Math.min(...values), noBg = (currentBackground().type || "default") === "default";
+    $("surfacesHint").textContent = noBg ? "Сейчас фон системный — выберите цвет, градиент, фото или видео в карточке «Фон», чтобы увидеть эффект." : low < 40 && !blurred.length ? "Ниже 40 % текст на светлом или пёстром фото читается хуже — включите размытие или добавьте затемнение фона." : "";
+    syncRangeFills();
+  }
+  function bindSurfaces() {
+    $("surf-opacity").addEventListener("input", () => change("surfaces.opacity", () => { surfaces().opacity = Number($("surf-opacity").value); }));
+    $("surf-opacity").addEventListener("input", renderSurfaces);
+    $("surf-linked").addEventListener("change", () => change("surfaces.linked", () => {
+      const s = surfaces();
+      for (const k of SURFACE_PARTS) s[k] = $("surf-linked").checked ? null : Number(s.opacity);
+    }, true));
+    for (const box of document.querySelectorAll("[data-surface-blur]")) box.addEventListener("change", () => change("surfaces.blurGroups", () => {
+      const s = surfaces(), set = new Set(blurGroups(s));
+      if (box.checked) set.add(box.dataset.surfaceBlur); else set.delete(box.dataset.surfaceBlur);
+      s.blurGroups = SURFACE_BLUR_GROUPS.filter((g) => set.has(g)); s.blur = s.blurGroups.length > 0;
+    }, true));
+    $("surf-blur-radius").addEventListener("input", () => { change("surfaces.blurRadius", () => { surfaces().blurRadius = Number($("surf-blur-radius").value); }); renderSurfaces(); });
+    $("popupBorder").addEventListener("change", () => change("shape.popupBorder", () => { (draft.shape ||= {}).popupBorder = $("popupBorder").value; }, true));
+    for (const box of document.querySelectorAll("[data-popup-border]")) box.addEventListener("change", () => change("shape.popupBorderTargets", () => {
+      draft.shape ||= {};
+      const set = new Set(Array.isArray(draft.shape.popupBorderTargets) ? draft.shape.popupBorderTargets : POPUP_BORDER_TARGETS);
+      if (box.checked) set.add(box.dataset.popupBorder); else set.delete(box.dataset.popupBorder);
+      draft.shape.popupBorderTargets = POPUP_BORDER_TARGETS.filter((t) => set.has(t));
+    }, true));
+    for (const k of SURFACE_PARTS) {
+      $("surf-" + k).addEventListener("input", () => { change("surfaces." + k, () => { surfaces()[k] = Number($("surf-" + k).value); }); renderSurfaces(); });
+    }
+    $("surf-session").addEventListener("input", () => { change("surfaces.session", () => { surfaces().session = Number($("surf-session").value); }); renderSurfaces(); });
+  }
   function bind(id, key, setter, event = "change") {
     $(id).addEventListener(event, () => change(key, () => setter($(id))));
   }
   function bindControls() {
+    bindSurfaces(); bindAiViewControls();
     bind("metaName", "meta.name", (e) => draft.meta.name = e.value.trim());
     bind("metaAuthor", "meta.author", (e) => draft.meta.author = e.value.trim());
     bind("baseTheme", "appearance.theme", (e) => draft.appearance.theme = e.value);
     bind("baseAccent", "appearance.accent", (e) => draft.appearance.accent = e.value);
     $("backgroundMode").onchange = () => change("background.mode", () => setBackgroundMode($("backgroundMode").value), true);
+    $("tabsAreaBackground").onchange = () => change("background.chrome", setTabsAreaBackground, true);
+    for (const box of document.querySelectorAll("[data-tabs-area-kind]")) box.onchange = () => change("background.chromeService", setTabsAreaBackground);
     $("internalBackgroundMode").onchange = () => change("background.internal.mode", () => setInternalBackgroundMode($("internalBackgroundMode").value), true);
     $("internalBackgroundColor").onchange = () => change("background.internal.color", () => { setInternalBackgroundMode("color"); draft.scopes.internal.background.color = $("internalBackgroundColor").value.trim() || "#131916"; }, true);
     $("internalBackgroundColorPicker").oninput = () => change("background.internal.color", () => { setInternalBackgroundMode("color"); draft.scopes.internal.background.color = $("internalBackgroundColorPicker").value; }, true);
@@ -520,13 +719,18 @@
     $("surfaceBackgroundColorPicker").oninput=()=>change("background.surface.color",()=>{setSurfaceBackgroundMode("color");surfaceBackground().color=$("surfaceBackgroundColorPicker").value;$("surfaceBackgroundColor").value=$("surfaceBackgroundColorPicker").value;},true);
     const surfaceGradientChange=()=>change("background.surface.gradient",()=>{setSurfaceBackgroundMode("gradient");const b=surfaceBackground(),stops=b.gradientSpec.stops;stops[0].color=$("surfaceGradientStart").value;stops[stops.length-1].color=$("surfaceGradientEnd").value;b.gradientSpec.angle=Number($("surfaceGradientAngle").value)||0;},true);
     $("surfaceGradientStart").oninput=surfaceGradientChange;$("surfaceGradientEnd").oninput=surfaceGradientChange;$("surfaceGradientAngle").oninput=surfaceGradientChange;
-    $("surfaceBackgroundOpacity").oninput=()=>change("background.surface.opacity",()=>{if(!surfaceBackground(false))setSurfaceBackgroundMode("color");surfaceBackground().opacity=Number($("surfaceBackgroundOpacity").value);$("surfaceBackgroundOpacityOutput").textContent=`${surfaceBackground().opacity}%`;},true);
+    $("surfaceBackgroundOpacity").oninput=()=>change("background.surface.opacity",()=>{if(!surfaceBackground(false)){/* 8.9.10.1: не превращать унаследованный фон в сплошной цвет */draft.scopes ||= {};draft.scopes[surfaceBackgroundScope] ||= {};draft.scopes[surfaceBackgroundScope].background=clone(D.effective(draft,surfaceBackgroundScope).value.background);}surfaceBackground().opacity=Number($("surfaceBackgroundOpacity").value);$("surfaceBackgroundOpacityOutput").textContent=`${surfaceBackground().opacity}%`;},true);
     $("surfaceBackgroundFile").onchange=async()=>{try{const media=await mediaData($("surfaceBackgroundFile").files[0]);if(media)change("background.surface.file",()=>{setSurfaceBackgroundMode(media.type);surfaceBackground()[media.type==="video"?"video":"image"]=media.value;},true);}catch(e){status(e.message,true)}finally{$("surfaceBackgroundFile").value="";}};
     $("surfaceMediaUrl").onchange=()=>useMediaUrl($("surfaceMediaUrl").value,"background.surface.media",(kind,url)=>{if(!url){const b=surfaceBackground(false);if(b){b.image="";b.video="";}return;}setSurfaceBackgroundMode(kind==="video"?"video":"image");surfaceBackground()[kind==="video"?"video":"image"]=url;},surfaceBackground(false)?.type);
     $("clearSurfaceBackground").onclick=()=>change("background.surface.clear",()=>{draft.scopes ||= {};draft.scopes[surfaceBackgroundScope] ||= {};delete draft.scopes[surfaceBackgroundScope].background;},true);
-    $("surfaceMotionMode").onchange=()=>change("motion.surface.mode",()=>{const scope=(draft.scopes[surfaceBackgroundScope] ||= {}),mode=$("surfaceMotionMode").value;if(mode==="inherit")delete scope.panelMotion;else scope.panelMotion={...(scope.panelMotion||{}),mode,duration:Number($("surfaceMotionDuration").value)||980,easing:$("surfaceMotionEasing").value.trim()||"cubic-bezier(.22,1,.36,1)",keyframes:$("surfaceMotionKeyframes").value};},true);
-    $("surfaceMotionDuration").oninput=()=>{ $("surfaceMotionDurationOutput").textContent=`${$("surfaceMotionDuration").value} мс`;change("motion.surface.duration",()=>{const m=surfaceMotion();m.mode||="macos";m.duration=Number($("surfaceMotionDuration").value);},false);};
-    $("surfaceMotionEasing").onchange=()=>change("motion.surface.easing",()=>{const m=surfaceMotion();m.mode||="macos";m.easing=$("surfaceMotionEasing").value.trim();});
+    $("surfaceMotionMode").onchange=()=>change("motion.surface.mode",()=>{const scope=(draft.scopes[surfaceMotionScope()] ||= {}),mode=$("surfaceMotionMode").value;if(mode==="inherit"){delete scope.panelMotion;return;}const m={...(scope.panelMotion||{}),mode};if(mode==="custom"){m.easing=$("surfaceMotionEasing").value.trim()||"cubic-bezier(.22,1,.36,1)";m.keyframes=$("surfaceMotionKeyframes").value;}scope.panelMotion=m;},true);
+    $("surfaceMotionDuration").oninput=()=>{ $("surfaceMotionDurationOutput").textContent=`${$("surfaceMotionDuration").value} мс`;$("surfaceMotionDurationReset").hidden=false;change("motion.surface.duration",()=>{const m=surfaceMotion();m.mode=surfaceMotionMode(m.mode)==="inherit"?surfaceMotionCatalog().list[0][0]:surfaceMotionMode(m.mode);m.duration=Number($("surfaceMotionDuration").value);},false);};
+    $("surfaceMotionDurationReset").onclick=()=>change("motion.surface.duration",()=>{const m=surfaceMotion(false);if(m)delete m.duration;},true);
+    $("surfaceMotionEasing").onchange=()=>change("motion.surface.easing",()=>{const m=surfaceMotion();m.mode="custom";m.easing=$("surfaceMotionEasing").value.trim();});
+    // 8.9.10.16: RSL shader + mesh / overflow (scopes.<scope>.panelMotion.shader, docs/CUSTOM-EFFECTS-PLAN.md).
+    $("surfaceMotionShader").onchange=()=>change("motion.surface.shader",()=>{const m=surfaceMotion();m.mode="custom";const v=$("surfaceMotionShader").value;if(v.trim())m.shader=v;else delete m.shader;},true);
+    $("surfaceMotionMesh").onchange=()=>change("motion.surface.mesh",()=>{const m=surfaceMotion();m.mode="custom";m.mesh=Math.max(0,Math.min(256,Number($("surfaceMotionMesh").value)||0));},true);
+    $("surfaceMotionOverflow").onchange=()=>change("motion.surface.overflow",()=>{const m=surfaceMotion();m.mode="custom";m.overflow=Math.max(0,Math.min(4000,Number($("surfaceMotionOverflow").value)||0));},true);
     $("surfaceMotionKeyframes").onchange=()=>change("motion.surface.keyframes",()=>{const m=surfaceMotion();m.mode="custom";m.keyframes=$("surfaceMotionKeyframes").value;},true);
     bind("backgroundType", "background.type", (e) => currentBackground().type = e.value);
     bind("backgroundColor", "background.color", (e) => { currentBackground().color = e.value.trim(); setColorPair(e, $("backgroundColorPicker"), e.value, "#131916"); });
@@ -639,7 +843,10 @@
   async function init() {
     setupDesignNavigation();
     R.hydrate(); R.sectionActive("design"); await D.load(); draft = D.get(); await refreshProfiles();
-    try{const settings=await R.json({cmd:"settingsData"});$("errorPageMode").value=settings.errorPages||"custom";}catch(_){$("errorPageMode").value="custom";}
+    try{const settings=await R.json({cmd:"settingsData"});$("errorPageMode").value=settings.errorPages==="chromium"?"chromium":"custom";}catch(_){$("errorPageMode").value="custom";}
+    // The same setting lives in rooted://settings: re-read it when Design comes
+    // back to the front, so the segment, the preview and the real page agree.
+    document.addEventListener("visibilitychange",async()=>{if(document.hidden)return;try{const settings=await R.json({cmd:"settingsData"}),mode=settings.errorPages==="chromium"?"chromium":"custom";if($("errorPageMode").value!==mode){$("errorPageMode").value=mode;renderErrorDesign();}}catch(_){}});
     $("elementCount").textContent = Object.keys(elements).length;
     buildPresets(); bindControls(); renderAll(); markDirty(false);
     $("saveDesign").onclick = () => saveNow().catch(() => {});

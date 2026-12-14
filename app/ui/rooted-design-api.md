@@ -225,6 +225,17 @@ await RootedDesign.patch({
     "tabOrder": ["favicon", "title", "audio", "close"],
     "compactLabels": false
   },
+  "surfaces": {
+    "opacity": 100,
+    "sidebar": null,
+    "cards": null,
+    "search": null,
+    "chrome": null,
+    "ai": null,
+    "popups": null,
+    "session": null,
+    "blur": false
+  },
   "elements": {},
   "customCSS": "",
   "scopes": {}
@@ -253,6 +264,26 @@ await RootedDesign.patch({
 `accent`: `mint`, `ice`, `sand`, `lilac`.
 
 Это запасная палитра. Любой её цвет можно заменить через `tokens`.
+
+### `surfaces` (8.9.9.9)
+
+Прозрачность панелей поверх своего фона (цвет, градиент, фото, GIF, видео). Действует только когда у страницы не системный фон (`background.type` не `default`); `100` и `blur: false` — обычный вид.
+
+| Поле | Значение | Что меняет |
+|---|---|---|
+| `opacity` | 0–100, по умолчанию 100 | общая непрозрачность панелей (100 — сплошные, 0 — полностью прозрачные) |
+| `sidebar` | 0–100 или `null` | боковая панель служебных страниц |
+| `cards` | 0–100 или `null` | карточки, списки, поля, сегменты и списки выбора |
+| `search` | 0–100 или `null` | поиск на новой вкладке и в разделах, адресная строка |
+| `chrome` | 0–100 или `null` | вкладки окна браузера |
+| `ai` | 0–100 или `null` | поле ввода и сообщения пользователя в панели ИИ |
+| `popups` | 0–100 или `null` | всплывающие окна: меню ☰, загрузки, щиты, «Закрыть браузер?» (8.9.10.15) |
+| `session` | 0–100 или `null` | полоса «Продолжим с того же места?» (8.9.10.15). **`null` = 100 % (сплошная), общее `opacity` не наследует**: в OSR-режиме полоса лежит поверх живой страницы, а не поверх обоев |
+| `blur` | `true` / `false` | размытие фона под панелями (`backdrop-filter`); без поддержки панели не прозрачнее 70 % |
+| `blurGroups` | массив групп или `null` | 8.9.10.16: какие группы размывать (`sidebar`, `cards`, `search`, `chrome`, `ai`, `popups`, `session`); `null` — все. Действует при `blur: true` |
+| `blurRadius` | 0–40 px, по умолчанию 14 | 8.9.10.16: сила размытия |
+
+`null` — взять общее `opacity` (кроме `session`). Цвет панели остаётся токеном темы (`--surface`, `--bg`, `--raised`), меняется только альфа: `color-mix(in srgb, var(--surface) N%, transparent)`. Поле работает в `scopes` (например, своя прозрачность только для `newtab`), в пресетах и модулях. В интерфейсе: «Дизайн → Фоны → Панели поверх фона». Ниже 40 % без размытия текст на светлом фото читается хуже — интерфейс об этом предупреждает.
 
 ---
 
@@ -599,8 +630,24 @@ await RootedDesign.deleteProfile(store.profiles[0].id);
 | `blur` | `0…40` px |
 | `brightness` | `20…180` % |
 | `overlay` | `0…90` % чёрного |
+| `chrome` | `always` (по умолчанию), `service`, `never` — фон в области вкладок (8.9.10.7) |
+| `chromeService` | `{rooted, error, pdf, viewSource}`: `false` — без фона для этого вида страниц при `chrome: "service"` |
 
 Runtime создаёт общий слой `#rooted-design-background` внутри каждой поддерживаемой внутренней страницы. Он находится над canvas-фоном и под контентом, поэтому тема видна на `newtab` и остальных внутренних поверхностях, а не только в `index.html`. Фон никогда не внедряется в открытые сайты.
+
+### Фон в области вкладок (8.9.10.7)
+
+`chrome` управляет фоном в верхней полосе (вкладки, адресная строка, панель инструментов) и в том, что из неё открывается: меню, всплывающие окна загрузок и Shields, подсказки адресной строки, полоса сессии. Остальные внутренние страницы не затрагиваются.
+
+- `always` — как раньше: фон есть всегда.
+- `service` — фон только когда активна служебная страница; виды задаются в `chromeService`: `rooted` (страницы `rooted://`, новая вкладка), `error` (экраны ошибок), `pdf`, `viewSource`. На обычных сайтах фона нет.
+- `never` — в области вкладок фона нет никогда.
+
+Вид активной вкладки оболочка пишет в `<html data-rooted-page-kind="web|rooted|error|pdf|viewSource">`; когда фон выключен, runtime ставит `data-rooted-chrome-bg="off"`, слой `#rooted-design-background` плавно (180 мс) скрывается, а под ним остаётся цвет темы `--bg`. Значения по умолчанию в нормализованной теме опускаются, поэтому старые темы и экспорт не меняются.
+
+```json
+"background": { "type": "image", "image": "data:image/webp;base64,...", "chrome": "service", "chromeService": { "rooted": true, "error": false, "pdf": true, "viewSource": true } }
+```
 
 ---
 
@@ -667,6 +714,8 @@ Google Fonts stylesheet генерирует `@import` первым CSS-прав
 | `tabRadius` | `0…24` px |
 | `borderWidth` | `0…4` px |
 | `shadow` | `none`, `soft`, `strong`, `custom` |
+| `popupBorder` | `none` (по умолчанию), `line`, `accent` — рамка всплывающих окон (8.9.10.16; раньше была всегда, бледная) |
+| `popupBorderTargets` | массив из `menu`, `downloadsPopup`, `shieldsPopup`, `confirm` — к каким окнам применять `popupBorder` (по умолчанию все) |
 
 Для своей тени используйте element override или customCSS.
 
@@ -915,6 +964,8 @@ CSS меняет представление. Нельзя вставить HTML 
 | `errorBlocked` | загрузка заблокирована |
 | `errorHttp` | HTTP-ошибка, которую Chromium превратил в сбой навигации |
 | `errorOther` | остальные ошибки CEF |
+| `menu`, `downloadsPopup`, `shieldsPopup`, `confirm`, `session` | всплывающие окна (фон, оформление и `panelMotion`) |
+| `omnibox` | 8.9.10.16: подсказки адресной строки — читается **только** `panelMotion` (`custom` / `none`); оформление подсказок задаёт scope `chrome` |
 
 Пример: OLED chrome, но светлая новая вкладка:
 
@@ -934,7 +985,29 @@ CSS меняет представление. Нельзя вставить HTML 
 
 На `error.root` выставляются `data-error-kind` и `data-error-code`. Поэтому отдельный код можно оформить без нового API, например: `#pageError[data-error-code="-105"] { ... }`.
 
-В scope разрешены `tokens`, `background`, `typography`, `motion`, `shape`, `density`, `metrics`, `layout`, `elements`, `customCSS`. Поля `api`, `revision`, `meta`, `scopes` внутри scope игнорируются.
+В scope разрешены `tokens`, `background`, `typography`, `motion`, `shape`, `density`, `metrics`, `layout`, `elements`, `surfaces`, `panelMotion`, `customCSS`. Поля `api`, `revision`, `meta`, `scopes` внутри scope игнорируются.
+
+### 13.1 `panelMotion` и свои эффекты (8.9.10.16)
+
+`scopes.<scope>.panelMotion` — анимация открытия/закрытия нативного окна (`menu`, `downloadsPopup`, `shieldsPopup`, `confirm`, `session`, `ai`, `omnibox`):
+
+| Поле | Значение |
+|---|---|
+| `mode` | встроенный эффект окна (`genie`, `fold`, `field`, `fade`, `slide`, `lift`, …), `none` или `custom` |
+| `duration` | 0–3000 мс; 0 — без анимации; нет поля — по умолчанию |
+| `keyframes`, `easing` | CSS-кадры сворачивания (открыто → закрыто) и easing; открытие проигрывает их назад |
+| `shader` | программа на RSL (до 16 КБ): для каждой точки окна — откуда брать пиксель (`sx`, `sy`), `alpha`, множители `r`, `g`, `b` |
+| `mesh` | шаг сетки, px (по умолчанию 8); 0–1 — расчёт на каждый пиксель |
+| `overflow` | запас вокруг окна, px, куда шейдер может рисовать (0–4000) |
+
+```json
+"scopes": { "menu": { "panelMotion": {
+  "mode": "custom", "duration": 520,
+  "shader": "d = length(x - ax, y - ay)\nsx = x + sin(d * 24 - u * 10) * .04 * k\nsy = y + k * .15\nalpha = e"
+} } }
+```
+
+Ошибка в шейдере не блокирует тему: `validate()` возвращает предупреждение, окно анимируется кадрами `keyframes` или обычным эффектом, причина пишется в `osr.log`. Язык RSL, переменные и ограничения — `docs/CUSTOM-EFFECTS-PLAN.md`.
 
 ---
 

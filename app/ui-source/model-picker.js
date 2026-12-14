@@ -8,6 +8,10 @@
       effortButton,
       getConfig,
       onManage,
+      getAuto,
+      onAuto,
+      getTemporary,
+      onTemporary,
     }) {
       Object.assign(this, {
         model,
@@ -16,6 +20,10 @@
         effortButton,
         getConfig,
         onManage,
+        getAuto,
+        onAuto,
+        getTemporary,
+        onTemporary,
       });
       this.provider = null;
       this.popup = document.createElement("section");
@@ -27,10 +35,13 @@
       this.popup.setAttribute("role", "dialog");
       this.popup.setAttribute("aria-label", "Выбор модели");
       this.popup.innerHTML =
-        '<header class="picker-heading"><div><small>ИИ-ПОМОЩНИК</small><strong>Выберите модель</strong></div><span>Esc · закрыть</span></header><input class="model-search" type="search" placeholder="Найти модель или провайдера…" aria-label="Поиск модели"><div class="picker-columns"><nav class="picker-providers" aria-label="Провайдеры"></nav><div class="picker-models" aria-label="Модели"></div></div><button type="button" class="manage-models">Подключения и модели <span>↗</span></button>';
+        '<header class="picker-heading"><div><small>ИИ-ПОМОЩНИК</small><strong>Выберите модель</strong></div><span>Esc · закрыть</span></header><input class="model-search" type="search" placeholder="Найти модель или провайдера…" aria-label="Поиск модели"><div class="picker-columns"><nav class="picker-providers" aria-label="Провайдеры"></nav><div class="picker-models" aria-label="Модели"></div></div><button type="button" class="picker-temp" role="switch" aria-checked="false" title="Не сохранять в историю и не писать в память"><span>Временный чат</span><i class="menu-switch" aria-hidden="true"></i></button><button type="button" class="manage-models">Подключения и модели <span>↗</span></button>';
       document.body.append(this.popup);
       this.search = this.popup.querySelector("input");
       this.search.oninput = () => this.refresh();
+      this.temp = this.popup.querySelector(".picker-temp");
+      this.temp.hidden = !onTemporary;
+      this.temp.onclick = () => { onTemporary?.(this.temp.getAttribute("aria-checked") !== "true"); this.syncTemp(); };
       this.popup.querySelector(".manage-models").onclick = () => {
         this.close();
         onManage();
@@ -42,6 +53,7 @@
         }
         this.close();
         this.reveal(this.popup);
+        this.layout();
         modelButton.setAttribute("aria-expanded", "true");
         this.refresh();
         this.position();
@@ -119,16 +131,18 @@
       });
     }
     position() {
-      for(const [popup,anchor,width] of [[this.popup,this.modelButton,460],[this.effort,this.effortButton,180]]) {
+      for(const [popup,anchor,base] of [[this.popup,this.modelButton,460],[this.effort,this.effortButton,180]]) {
         if(!this.isOpen(popup))continue;
+        // A view may set its own width and alignment (--picker-width, --picker-align: center | start).
+        const css=getComputedStyle(popup),width=parseFloat(css.getPropertyValue("--picker-width"))||base,align=css.getPropertyValue("--picker-align").trim(),center=align==="center";
         const r=anchor.getBoundingClientRect(),gap=8,pad=12;
         const w=Math.max(0,Math.min(width,innerWidth-pad*2));
         const above=Math.max(0,r.top-gap-pad),below=Math.max(0,innerHeight-r.bottom-gap-pad);
         const upward=above>=Math.min(220,below),room=upward?above:below;
-        Object.assign(popup.style,{position:"fixed",width:w+"px",left:Math.max(pad,Math.min(innerWidth-pad-w,r.right-w))+"px",right:"auto",
+        Object.assign(popup.style,{position:"fixed",width:w+"px",left:Math.max(pad,Math.min(innerWidth-pad-w,center?r.left+r.width/2-w/2:align==="start"?r.left:r.right-w))+"px",right:"auto",
           top:upward?"auto":r.bottom+gap+"px",bottom:upward?innerHeight-r.top+gap+"px":"auto",
           maxHeight:room+"px"});
-        if(popup===this.popup)popup.style.height=Math.min(390,room)+"px";
+        if(popup===this.popup)popup.style.height=this.tree?"auto":Math.min(390,room)+"px";
       }
     }
     motionOff() {
@@ -199,7 +213,17 @@
         }, 150);
       }
     }
+    // A view can ask for a single-column tree instead of two columns:
+    // providers are folders, models are their rows (--picker-layout: tree).
+    layout() {
+      this.tree = getComputedStyle(this.popup).getPropertyValue("--picker-layout").trim() === "tree";
+      this.popup.classList.toggle("picker-tree", this.tree);
+    }
+    syncTemp() {
+      this.temp?.setAttribute("aria-checked", String(!!this.getTemporary?.()));
+    }
     refresh() {
+      this.syncTemp();
       let chosen;
       try {
         chosen = JSON.parse(this.model.value);
@@ -214,6 +238,7 @@
         list = this.popup.querySelector(".picker-models");
       nav.replaceChildren();
       list.replaceChildren();
+      if (this.tree) return this.refreshTree(providers, chosen, q, list);
       for (const p of providers) {
         if (
           q &&
@@ -225,11 +250,17 @@
         b.type = "button";
         b.className = "picker-provider";
         b.setAttribute("aria-pressed", String(p.id === this.provider));
+        // §5.10: a letter badge per provider, stable hue from its name.
+        const letter = document.createElement("span");
+        letter.className = "provider-letter";
+        letter.setAttribute("aria-hidden", "true");
+        letter.textContent = (String(p.name || p.id || "?").trim()[0] || "?").toUpperCase();
+        letter.style?.setProperty?.("--prov-h", String([...String(p.name || p.id)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 11)));
         const n = document.createElement("span");
         n.textContent = p.name;
         const arrow = document.createElement("span");
         arrow.textContent = "›";
-        b.append(n, arrow);
+        b.append(letter, n, arrow);
         b.dataset.provider=p.id;
         b.onclick = () => {
           this.provider = p.id;
@@ -246,6 +277,24 @@
         ? providers
         : providers.filter((p) => p.id === this.provider);
       let count = 0;
+      // §5.10 «Авто»: keep the chosen model, but switch to a vision model
+      // for messages with images when the chosen one cannot see them.
+      if (this.onAuto && !q) {
+        const auto = document.createElement("button");
+        auto.type = "button";
+        auto.className = "picker-model picker-auto";
+        const on = !!this.getAuto?.();
+        auto.setAttribute("aria-pressed", String(on));
+        const t = document.createElement("span");
+        t.className = "picker-model-name";
+        t.textContent = "Авто";
+        const hint = document.createElement("small");
+        hint.textContent = "С фото — модель с Vision" + (on ? " · ✓" : "");
+        auto.title = "Выбранная модель остаётся основной; для сообщений с изображениями ROOTED возьмёт подключённую модель с Vision";
+        auto.append(t, hint);
+        auto.onclick = () => { this.onAuto(!on); this.refresh(); };
+        list.append(auto);
+      }
       for (const p of shown)
         for (const id of p.models) {
           const m = RootedModels.meta(p, id);
@@ -284,5 +333,58 @@
       }
     }
   }
+  Picker.prototype.refreshTree = function (providers, chosen, q, list) {
+    let count = 0;
+    const row = (cls, name, hint, pressed) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = cls;
+      b.setAttribute("aria-pressed", String(!!pressed));
+      const t = document.createElement("span");
+      t.className = "picker-model-name";
+      t.textContent = name;
+      b.append(t);
+      if (hint) { const s = document.createElement("small"); s.textContent = hint; b.append(s); }
+      return b;
+    };
+    if (this.onAuto && !q) {
+      const on = !!this.getAuto?.();
+      const auto = row("picker-model picker-auto", "Авто", "С фото — модель с Vision", on);
+      auto.title = "Выбранная модель остаётся основной; для сообщений с изображениями ROOTED возьмёт подключённую модель с Vision";
+      auto.onclick = () => { this.onAuto(!on); this.refresh(); };
+      list.append(auto);
+    }
+    for (const p of providers) {
+      const models = p.models.filter((id) => !q || `${p.name} ${id} ${RootedModels.meta(p, id).name}`.toLowerCase().includes(q));
+      if (q && !models.length) continue;
+      const open = !!q || (p.id === this.provider && !this.folded);
+      const folder = row("picker-provider picker-folder", p.name, String(p.models.length), open);
+      folder.setAttribute("aria-expanded", String(open));
+      folder.dataset.provider = p.id;
+      folder.onclick = () => { if (q) return; if (open) this.folded = true; else { this.provider = p.id; this.folded = false; } this.refresh(); this.popup.querySelector(`[data-provider="${CSS.escape(p.id)}"]`)?.focus(); };
+      list.append(folder);
+      if (!open) continue;
+      for (const id of models) {
+        const m = RootedModels.meta(p, id);
+        const selected = chosen?.[0] === p.id && chosen?.[1] === id;
+        const b = row("picker-model picker-leaf", m.name || id, (m.vision ? "Vision · " : "") + Math.round(m.context / 1000) + "K", selected);
+        b.title = id + "\n" + m.source + (m.warning ? "\n" + m.warning : "");
+        b.onclick = () => {
+          this.model.value = JSON.stringify([p.id, id]);
+          this.model.dispatchEvent(new Event("change"));
+          this.close();
+          this.modelButton.focus();
+        };
+        list.append(b);
+        count++;
+      }
+    }
+    if (!providers.length || (q && !count)) {
+      const empty = document.createElement("p");
+      empty.textContent = "Моделей нет. Откройте «Подключения и модели».";
+      list.append(empty);
+    }
+    this.position();
+  };
   root.RootedModelPicker = Picker;
 })(globalThis);

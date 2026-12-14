@@ -6,10 +6,10 @@
 
 Layout produced (what installer/rooted.iss packs as-is):
 
-    rooted.exe, rooted_module_host.exe, rooted_codec_host.exe (if built), CEF files, locales\\, ui\\, mcp\\
+    rooted.exe, rooted_module_host.exe, rooted_codec_host.exe and rooted_stt.exe (if built), CEF files, locales\\, ui\\, mcp\\
     runtime\\node\\            pinned Node.js LTS (tools/installer-runtime.json)
     transfer-extension\\       unpacked from app/transfer-extension
-    licenses\\                 CEF/Chromium + Node licenses
+    licenses\\                 Rooted and third-party licenses
     rooted-version.txt         version from app/src/version.h
     rooted-logo.ico            custom logo (installer DisplayIcon, shortcuts, ProgIDs)
     installer\\install-manifest.json   path, size, SHA-256 of every file above
@@ -46,8 +46,11 @@ REQUIRED = [
 # Copied when present (differs between CEF builds).
 OPTIONAL_GLOBS = ["*.dll", "*.bin", "*.pak", "*.dat", "vk_swiftshader_icd.json", "locales/*.pak",
                   # H.264/AAC compatibility host (built only with vcpkg, MEDIA-CODECS-PLAN §9)
-                  "rooted_codec_host.exe"]
+                  "rooted_codec_host.exe",
+                  # Local speech recognition for AI voice input (whisper.cpp, AI-CHAT-STYLES-PLAN §5.13)
+                  "rooted_stt.exe"]
 CODEC_NOTICES = REPO / "tools" / "codec" / "THIRD-PARTY-NOTICES.txt"
+STT_NOTICES = REPO / "tools" / "stt" / "THIRD-PARTY-NOTICES.txt"
 NEVER = re.compile(r"(\.pdb|\.ilk|\.lib|\.exp|\.log|\.obj|\.iobj|\.ipdb)$", re.I)
 REQUIRED_DIRS = ["ui", "mcp"]
 REQUIRED_UI = ["ui/settings.html", "ui/import.html"]
@@ -154,11 +157,16 @@ def stage_extras(out: Path, cef_root: Path | None) -> None:
     copy_tree(APP / "transfer-extension", out / "transfer-extension")
     lic = out / "licenses"
     lic.mkdir(parents=True, exist_ok=True)
+    copy_file(REPO / "LICENSE", lic / "rooted-LICENSE.txt")
+    copy_file(APP / "ui-source/vendor/markdown-it.LICENSE", lic / "markdown-it-LICENSE.txt")
+    copy_file(APP / "ui-source/assets/Inter-LICENSE.txt", lic / "Inter-LICENSE.txt")
     node_license = out / "runtime" / "node" / "LICENSE"
     if node_license.is_file():
         shutil.copy2(node_license, lic / "node-LICENSE.txt")
     if (out / "rooted_codec_host.exe").is_file() and CODEC_NOTICES.is_file():
         shutil.copy2(CODEC_NOTICES, lic / "codec-THIRD-PARTY-NOTICES.txt")
+    if (out / "rooted_stt.exe").is_file() and STT_NOTICES.is_file():
+        shutil.copy2(STT_NOTICES, lic / "stt-THIRD-PARTY-NOTICES.txt")
     if cef_root:
         for name in ("LICENSE.txt", "CREDITS.html"):
             if (cef_root / name).is_file():

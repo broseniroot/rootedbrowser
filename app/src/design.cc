@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <ctime>
 #include <fstream>
@@ -39,10 +40,11 @@ const char kDefaultDesign[] = R"ROOTEDDESIGN({
   "background":{"type":"default","color":"","gradient":"","gradientMode":"css","gradientSpec":{"type":"linear","angle":135,"position":"center","stops":[{"color":"#101915","position":0},{"color":"#274536","position":100}]},"image":"","video":"","fit":"cover","position":"center","repeat":"no-repeat","blur":0,"brightness":100,"overlay":0},
   "typography":{"family":"system","customFamily":"","fontUrl":"","fontFormat":"auto","fontDisplay":"swap","scale":100,"weight":400,"lineHeight":1.5},
   "motion":{"enabled":true,"defaultDuration":180,"defaultEasing":"cubic-bezier(.2,.8,.2,1)","reducedMotion":"respect","keyframes":{}},
-  "shape":{"radius":10,"controlRadius":7,"tabRadius":8,"borderWidth":1,"shadow":"soft"},
+  "shape":{"radius":10,"controlRadius":7,"tabRadius":8,"borderWidth":1,"shadow":"soft","popupBorder":"none","popupBorderTargets":["menu","downloadsPopup","shieldsPopup","confirm"]},
   "density":"comfortable",
   "metrics":{"tabHeight":34,"toolbarHeight":30,"bookmarksHeight":26,"chromeWidth":264,"tabMinWidth":64,"tabMaxWidth":196,"iconSize":16,"controlHeight":36,"sidebarWidth":248,"pageWidth":1120},
   "layout":{"tabsPosition":"top","toolbarOrder":["navigation","omnibox","shields","downloads","ai"],"tabOrder":["favicon","title","audio","close"],"compactLabels":false},
+  "surfaces":{"opacity":100,"sidebar":null,"cards":null,"search":null,"chrome":null,"ai":null,"popups":null,"session":null,"blur":false,"blurGroups":null,"blurRadius":14},
   "elements":{},
   "customCSS":"",
   "scopes":{}
@@ -488,7 +490,7 @@ bool Validate(CefRefPtr<CefDictionaryValue> dict, std::string* error) {
   static const std::set<std::string> allowed = {
       "api", "revision", "meta", "appearance", "tokens", "background",
       "typography", "motion", "shape", "density", "metrics", "layout", "elements",
-      "customCSS", "scopes"};
+      "customCSS", "scopes", "surfaces"};
   CefDictionaryValue::KeyList keys;
   dict->GetKeys(keys);
   for (const auto& key : keys) {
@@ -995,4 +997,29 @@ std::string RootedDesignToken(const std::string& name) {
 void RootedDesignIconPalette(std::string* foreground,std::string* background){
   const auto snapshot=Snapshot();if(!snapshot->root)return;
   if(foreground)*foreground=snapshot->icon_foreground;if(background)*background=snapshot->icon_background;
+}
+
+// E3 (8.9.9.9): interface scale. See design.h.
+double RootedUiScale() {
+  const std::string v = RootedStorage::Setting("uiScale");
+  if (v.empty() || v == "auto") return 1.0;
+  int percent = 0;
+  for (char c : v) {
+    if (c < '0' || c > '9') return 1.0;
+    percent = percent * 10 + (c - '0');
+    if (percent > 1000) return 1.0;
+  }
+  if (percent < 80 || percent > 200) return 1.0;
+  return percent / 100.0;
+}
+unsigned int RootedUiDpi(HWND__* window) {
+  UINT dpi = window ? ::GetDpiForWindow(window) : 96;
+  if (!dpi) dpi = 96;
+  const double scaled = dpi * RootedUiScale();
+  return static_cast<unsigned int>((std::max)(48.0, scaled + 0.5));
+}
+double RootedUiZoomLevel() {
+  const double scale = RootedUiScale();
+  if (scale > 0.999 && scale < 1.001) return 0.0;
+  return std::log(scale) / std::log(1.2);
 }
