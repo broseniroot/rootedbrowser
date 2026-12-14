@@ -6,6 +6,18 @@
 
 namespace rooted::linux_pilot {
 
+namespace {
+CefRect WorkArea(CefRefPtr<CefWindow> window) {
+  auto display = window && window->IsValid() && !window->IsClosed() ? window->GetDisplay() : nullptr;
+  if (!display) display = CefDisplay::GetPrimaryDisplay();
+  return display ? display->GetWorkArea() : CefRect();
+}
+}  // namespace
+
+CefSize PilotWindowMinimum(CefRefPtr<CefView> view) {
+  return PilotMinimumSize(WorkArea(view && view->IsValid() ? view->GetWindow() : nullptr));
+}
+
 void CenterPilotWindow(CefRefPtr<CefWindow> window) {
   // Use the original ICO layers for both title and task switcher. Do not
   // perform file I/O on the CEF UI thread or expose icons to web content.
@@ -19,9 +31,7 @@ void CenterPilotWindow(CefRefPtr<CefWindow> window) {
   }
   if (!title->IsEmpty()) window->SetWindowIcon(title);
   if (!app->IsEmpty()) window->SetWindowAppIcon(app);
-  auto display = window->GetDisplay();
-  if (!display) display = CefDisplay::GetPrimaryDisplay();
-  window->CenterWindow(PilotWindowSize(display ? display->GetWorkArea() : CefRect()));
+  window->CenterWindow(PilotWindowSize(WorkArea(window)));
 }
 
 }  // namespace rooted::linux_pilot

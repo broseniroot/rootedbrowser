@@ -1,0 +1,157 @@
+// Arithmetic and view bindings only. Real rendering and input need the
+// independent desktop checks; no monitor scale is set by this program.
+#include "find_scale.h"
+#include "window_layout.h"
+
+#include <cmath>
+#include <cstdio>
+#include <limits>
+#include <string>
+
+namespace {
+using rooted::linux_pilot::ApplyFindMetrics;
+using rooted::linux_pilot::FindMetrics;
+using rooted::linux_pilot::PilotWindowSize;
+using rooted::linux_pilot::UiScale;
+#define CHECK_UI(condition) do { if (!(condition)) { \
+  std::fprintf(stderr, "scale check failed at %d: %s\n", __LINE__, #condition); return false; \
+} } while (false)
+
+struct Mode { const char* key; int factor; };
+constexpr Mode modes[] = {{"auto", 100}, {"80", 80}, {"90", 90}, {"110", 110},
+                          {"125", 125}, {"150", 150}, {"175", 175}, {"200", 200}};
+
+bool Inside(const CefRect& rect, int width, int height) {
+  return !rect.IsEmpty() && rect.x >= 0 && rect.y >= 0 &&
+         rect.x <= width - rect.width && rect.y <= height - rect.height;
+}
+
+bool Inputs() {
+  for (auto key : {"", "AUTO", " auto", " 90", "90 ", "0", "79", "101", "120", "201",
+                   "200.0", "-90", "+90", "090", "1e2", "200%", "١٠٠", "2147483648"}) {
+    CHECK_UI(!UiScale::Valid(key));
+    CHECK_UI(UiScale(key).percent() == 100 && UiScale(key).ZoomLevel() == 0.0);
+  }
+  CHECK_UI(!UiScale::Valid(std::string_view("100\0x", 5)));
+  CHECK_UI(UiScale::Valid("100") && UiScale("100").ZoomLevel() == 0.0);
+  CHECK_UI(UiScale("auto").StripHeight(true) == 90);
+  CHECK_UI(UiScale().StripHeight(false) == 64);
+  CHECK_UI(UiScale().Menu(1080, 740) == CefRect(750, 38, 322, 422));
+  CHECK_UI(UiScale().Downloads(1080, 740, true) == CefRect(666, 94, 406, 450));
+  CHECK_UI(UiScale().Downloads(1080, 740, false) == CefRect(666, 68, 406, 450));
+  CHECK_UI(UiScale().Suggestions(1080, 740, 118, 60, 395, 3, 0) == CefRect(118, 64, 395, 180));
+  CHECK_UI(UiScale("125").StripHeight(true) == 113);
+  CHECK_UI(UiScale("125").Suggestions(1080, 740, 118.3, 60.3, 395.1, 3, 191) ==
+        CefRect(148, 80, 494, 239));
+  CHECK_UI(UiScale("200").Menu(640, 420) == CefRect(16, 76, 608, 328));
+  CHECK_UI(UiScale("200").Downloads(640, 420, true) == CefRect(16, 188, 608, 216));
+  const auto nan = std::numeric_limits<double>::quiet_NaN();
+  const auto inf = std::numeric_limits<double>::infinity();
+  for (double invalid : {nan, inf, -inf}) {
+    CHECK_UI(UiScale().Dip(invalid) == 0);
+    CHECK_UI(UiScale().Suggestions(1080, 740, invalid, 60, 395, 3, 0).IsEmpty());
+    CHECK_UI(UiScale().Suggestions(1080, 740, 20, invalid, 395, 3, 0).IsEmpty());
+    CHECK_UI(UiScale().Suggestions(1080, 740, 20, 60, invalid, 3, 0).IsEmpty());
+  }
+  for (int bad : {-2147483647, -1, 0}) {
+    CHECK_UI(UiScale().Menu(bad, 420).IsEmpty());
+    CHECK_UI(UiScale().Downloads(1080, bad, true).IsEmpty());
+    CHECK_UI(UiScale().Suggestions(bad, 740, 20, 60, 395, 3, 0).IsEmpty());
+    CHECK_UI(UiScale().Suggestions(1080, 740, 20, 60, bad, 3, 0).IsEmpty());
+    CHECK_UI(UiScale().Suggestions(1080, 740, 20, 60, 395, bad, 0).IsEmpty());
+  }
+  CHECK_UI(UiScale().Suggestions(1080, 740, 118, 60, 395, 13, 0).IsEmpty());
+  return true;
+}
+
+bool Window(const Mode& mode, const CefSize& view, double dpr) {
+  const UiScale scale(mode.key);
+  CHECK_UI(UiScale::Valid(mode.key) && scale.percent() == mode.factor);
+  const int w = view.width, h = view.height;
+  const double ratio = mode.factor / 100.0;
+  CHECK_UI(std::abs(std::pow(1.2, scale.ZoomLevel()) - ratio) < 1e-9);
+  const int margin = std::lround(8 * ratio);
+  const auto menu = scale.Menu(w, h);
+  CHECK_UI(Inside(menu, w, h));
+  CHECK_UI(menu.x + menu.width == w - margin && menu.y == std::lround(38 * ratio));
+  for (bool bar : {true, false}) {
+    const int strip = scale.StripHeight(bar);
+    const double painted = (bar ? 90 : 64) * ratio * dpr;
+    // Rounding up in whole DIPs may add < 1 DIP, not another display factor.
+    CHECK_UI(strip * dpr >= painted - 1e-7 && strip * dpr < painted + dpr - 1e-7);
+    const auto card = scale.Downloads(w, h, bar);
+    CHECK_UI(Inside(card, w, h));
+    CHECK_UI(card.y == strip + std::lround(4 * ratio));
+    CHECK_UI(card.x + card.width == w - margin && card.height + card.y <= h - margin);
+    CHECK_UI(strip + FindMetrics::For(scale, w).height < h);
+  }
+  for (double left : {-1.e90, -1., 0., 91.35, 1080., 1.e90}) {
+    for (int measured : {-1, 0, 1, 151, 392, 4096, 2147483647}) {
+      const auto box = scale.Suggestions(w, h, left, 61.25, 384.5, 5, measured);
+      CHECK_UI(Inside(box, w, h));
+      CHECK_UI(box.y == scale.Dip(61.25) + std::lround(4 * scale.Dip(96) / 96.0));
+      CHECK_UI(box.height <= scale.Dip(392));
+      if (measured == 1) CHECK_UI(box.height == scale.Dip(1));
+    }
+  }
+  return true;
+}
+
+bool FindStrip(const Mode& mode) {
+  // View doubles provide only the layout methods. Scaling must never write
+  // search text or selection, issue Find(), or take focus.
+  struct Field {
+    std::string font;
+    int changes = 0;
+    void SetFontList(const std::string& value) { font = value; ++changes; }
+  } field;
+  struct Button : Field {
+    CefSize min, max;
+    void SetMinimumSize(const CefSize& size) { min = size; }
+    void SetMaximumSize(const CefSize& size) { max = size; }
+  } count, previous, next, close;
+  FindMetrics old;
+  const UiScale scale(mode.key);
+  for (int width : {1080, 640, 500, 420, 320, 280, 240, 320, 500, 640, 1080}) {
+    const auto metrics = FindMetrics::For(scale, width);
+    ApplyFindMetrics(old, metrics, field, count, previous, next, close);
+    CHECK_UI(field.changes == 1 && field.font == "sans-serif, " + std::to_string(scale.Dip(14)) + "px");
+    CHECK_UI(count.max.width == metrics.status_width && count.min.width == count.max.width);
+    for (const auto* button : {&previous, &next, &close}) {
+      CHECK_UI(button->max.width == metrics.button_width && button->min.width == button->max.width);
+      CHECK_UI(button->max.height + 2 * FindMetrics::kVertical == metrics.height);
+      CHECK_UI(button->min.height >= 22 && !button->font.empty());
+    }
+    const int room = width - FindMetrics::kFixed;
+    const int edit = room - count.max.width - previous.max.width - next.max.width - close.max.width;
+    CHECK_UI(edit >= std::min(room / 3, scale.Dip(96)));
+    old = metrics;
+  }
+  CHECK_UI(old == FindMetrics::For(scale, 0));
+  return true;
+}
+}  // namespace
+
+int main() {
+  if (!Inputs()) return 1;
+  int screens = 0;
+  for (const auto& mode : modes) {
+    if (!FindStrip(mode)) return 1;
+    for (double dpr : {1., 1.25, 1.5, 1.75, 2.}) {
+      for (auto pixels : {CefSize(1280, 720), CefSize(1366, 768), CefSize(1600, 900),
+                          CefSize(1920, 1080), CefSize(2560, 1440), CefSize(3840, 2160)}) {
+        const CefRect work(-1600, 18, static_cast<int>(pixels.width / dpr),
+                           static_cast<int>(pixels.height / dpr));
+        const auto size = PilotWindowSize(work);
+        if (!Window(mode, size, dpr)) return 1;
+        ++screens;
+      }
+      for (auto narrow : {CefSize(320, 420), CefSize(500, 350), CefSize(640, 420)}) {
+        if (!Window(mode, narrow, dpr)) return 1;
+        ++screens;
+      }
+    }
+  }
+  std::printf("PASS %d layout cases, 8 interface scales, 5 simulated DPRs; no live desktop\n", screens);
+  return 0;
+}

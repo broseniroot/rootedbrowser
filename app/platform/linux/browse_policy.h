@@ -101,6 +101,7 @@ class BrowseSession {
   bool private_window() const { return private_window_; }
   const std::string& locale() const { return locale_; }
   const std::string& engine() const { return engine_; }
+  const std::string& ui_scale() const { return ui_scale_; }
   const std::string& theme() const { return theme_; }
   const std::string& accent() const { return accent_; }
   bool show_bar() const { return show_bar_; }
@@ -136,6 +137,7 @@ class BrowseSession {
   int design_revision_ = 1;
   std::string locale_;
   std::string engine_ = "ddg";
+  std::string ui_scale_ = "auto";  // session only; not an OS or website zoom preference
   bool show_bar_ = true;
   bool local_profile_ = false;
   bool private_window_ = false;

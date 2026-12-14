@@ -5,6 +5,7 @@
 
 #include "include/cef_browser.h"
 #include "include/views/cef_window.h"
+#include "ui_scale.h"
 
 namespace rooted::linux_pilot {
 
@@ -66,6 +67,7 @@ class FindBar {
  public:
   bool Attach(CefRefPtr<CefWindow> window, bool ru);
   void SetLocale(bool ru);
+  void SetScale(const UiScale& scale);
   void SetAppearance(const std::string& theme, const std::string& accent);
   void Open(CefRefPtr<CefBrowser> target);
   void Close();

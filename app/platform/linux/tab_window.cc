@@ -61,7 +61,7 @@ class TabWindow final : public CefWindowDelegate {
         script_(std::move(script)), route_(std::move(route)), opened_(opened) {}
 
   cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
-  CefSize GetMinimumSize(CefRefPtr<CefView>) override { return CefSize(640, 420); }
+  CefSize GetMinimumSize(CefRefPtr<CefView> view) override { return PilotWindowMinimum(view); }
   bool GetLinuxWindowProperties(Window, CefLinuxWindowProperties& props) override {
     constexpr char name[] = "org.rooted.LinuxPilot";
     CefString(&props.wayland_app_id) = name;

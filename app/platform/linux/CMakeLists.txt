@@ -205,6 +205,10 @@ add_executable(test_window_layout test_window_layout.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_window_layout)
 add_test(NAME linux_window_layout COMMAND test_window_layout)
 
+add_executable(test_ui_scale test_ui_scale.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_ui_scale)
+add_test(NAME linux_ui_scale COMMAND test_ui_scale)
+
 add_executable(test_browse_policy browse_policy.cc test_browse_policy.cc profile_store.cc
   browse_downloads.cc download_path.cc
   tab_model/tab_model.cc tab_model/tab_protocol.cc)

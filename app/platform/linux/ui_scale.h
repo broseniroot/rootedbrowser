@@ -1,0 +1,80 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <string_view>
+
+#include "../../src/omnibox_policy.h"
+#include "include/cef_base.h"
+
+namespace rooted::linux_pilot {
+
+// Only trusted controls use this scale. CefWindow bounds and CEF Views
+// coordinates are already DIPs. Never multiply by the monitor DPR here:
+// the compositor applies that transform once when it rasterizes the view.
+class UiScale final {
+ public:
+  static constexpr bool Valid(std::string_view value) { return Parse(value) != 0; }
+  explicit constexpr UiScale(std::string_view value = "auto")
+      : percent_(Valid(value) ? Parse(value) : 100) {}
+  constexpr int percent() const { return percent_; }
+
+  // Same conversion as Windows RootedUiZoomLevel (app/src/design.cc).
+  double ZoomLevel() const {
+    return percent_ == 100 ? 0.0 : std::log(percent_ / 100.0) / std::log(1.2);
+  }
+
+  // Bound page-supplied coordinates before rounding. Clamp only coordinates,
+  // not native window sizes, which must describe the actual desktop.
+  int Dip(double css) const {
+    if (!std::isfinite(css)) return 0;
+    return static_cast<int>(std::lround(std::clamp(css, -10000., 10000.) * percent_ / 100.));
+  }
+
+  constexpr int StripHeight(bool show_bar) const {
+    // 34 px tabs + 30 px toolbar (+ 26 px bookmarks). Round upward so a
+    // fractional last row is not clipped; avoid rounding three separate rows.
+    return ((show_bar ? 90 : 64) * percent_ + 99) / 100;
+  }
+
+  CefRect Menu(int width, int height) const {
+    return Card(width, height, Dip(34 + 4), 322, 422);
+  }
+
+  CefRect Downloads(int width, int height, bool show_bar) const {
+    return Card(width, height, StripHeight(show_bar) + Dip(4), 406, 450);
+  }
+
+  CefRect Suggestions(int width, int height, double x, double bottom, double css_width,
+                      int rows, int measured_css) const {
+    if (width <= 0 || height <= 0 || rows < 1 || rows > 12 || css_width <= 0 ||
+        !std::isfinite(x) || !std::isfinite(bottom) || !std::isfinite(css_width)) return {};
+    // Use the shared omnibox collision policy. Its DPI parameter describes
+    // CSS-to-layout scaling here, not the display's physical DPI.
+    const auto box = rooted::PlaceOmnibox(width, height, Dip(x), Dip(bottom),
+                                          Dip(css_width), Dip(96));
+    const int css = std::min(392, measured_css > 0 ? measured_css : 48 + rows * 44);
+    return CefRect(box.x, box.y, box.width, std::min(box.height, Dip(css)));
+  }
+
+ private:
+  // A saved Windows value of "100" displays as auto. Reject other numeric
+  // spellings instead of accepting an arbitrary zoom or platform flag.
+  static constexpr int Parse(std::string_view v) {
+    return v == "auto" || v == "100" ? 100 : v == "80" ? 80 : v == "90" ? 90 :
+           v == "110" ? 110 : v == "125" ? 125 : v == "150" ? 150 :
+           v == "175" ? 175 : v == "200" ? 200 : 0;
+  }
+
+  CefRect Card(int width, int height, int top, int css_width, int css_height) const {
+    const int margin = Dip(8);
+    if (width <= margin * 2 || height <= top + margin) return {};
+    const int w = std::min(Dip(css_width), width - 2 * margin);
+    const int h = std::min(Dip(css_height), height - top - margin);
+    return CefRect(width - w - margin, top, w, h);
+  }
+
+  int percent_;
+};
+
+}  // namespace rooted::linux_pilot

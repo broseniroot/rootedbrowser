@@ -24,6 +24,8 @@ import time
 
 def document(token, name):
     frame = "" if name == "frame" else '<iframe src="frame" title="Subframe"></iframe>'
+    if name in ("scale", "private-scale"):
+        frame = '<link rel="stylesheet" href="scale.css"><div id="sample"></div>'
     return f'''<!doctype html><meta charset="utf-8"><title>Fixture {name}</title>
 <h1>Page {name}</h1>{frame}<script>
 // The context-menu test clicks empty page space, not a link. Report only
@@ -46,7 +48,7 @@ addEventListener("pageshow", () => {{
     try {{
       const page = "{name}";
       const marker = page.startsWith("private-") ? "private" : "regular";
-      const pristine = page === "private-first" || page === "private-again";
+      const pristine = ["private-first", "private-again", "private-scale"].includes(page);
       const key = "rootedFixture";
       const old = localStorage.getItem(key);
       const present = document.cookie.split("; ").find(s => s.startsWith(key + "="));
@@ -63,6 +65,12 @@ addEventListener("pageshow", () => {{
         {{cache:"no-store"}});
 }});
 </script>'''.encode()
+
+
+# The sample is a fixed CSS area, the background covers the web viewport.
+# Neither is a ROOTED palette colour.
+SCALE_CSS = (b"html,body{margin:0;background:#d9edf4}h1{display:none}"
+             b"#sample{width:240px;height:30px;background:#ac3674}")
 
 
 # No HTML auto-downloads and no product option to supply a saving path.
@@ -86,6 +94,13 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         name = self.path[len(prefix):]
+        if name == "scale.css":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/css")
+            self.send_header("Content-Length", str(len(SCALE_CSS)))
+            self.end_headers()
+            self.wfile.write(SCALE_CSS)
+            return
         if name == "downloads":
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -122,7 +137,7 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if name not in ("one", "two", "three", "frame", "private-first", "private-next",
-                        "private-again"):
+                        "private-again", "scale", "private-scale"):
             self.send_error(404)
             return
         body = document(self.server.token, name)
@@ -176,6 +191,23 @@ def library_restored(before, after):
     return library_delta(before, after) <= 128
 
 
+def scale_matches(base, colors, width, percent, page_smaller=False):
+    # At default Xvfb DPR a 240 x 30 CSS rectangle should stay at 7200
+    # pixels while the trusted strip changes height. Ctrl+- is independent:
+    # its -0.5 zoom level scales a two-dimensional area by 1/1.2.
+    target = 6000 if page_smaller else 7200
+    if not 6900 <= base[0xac3674] <= 7300 or abs(colors[0xac3674] - target) > 300:
+        return False
+    if width < 640 or base[0xd9edf4] < 100000 or sum(base.values()) != sum(colors.values()):
+        return False
+
+    def area(frame):
+        return frame[0xd9edf4] + frame[0xac3674]
+
+    strip = (90 * percent + 99) // 100
+    return abs(area(base) - area(colors) - width * (strip - 90)) <= width * 2
+
+
 def xwd_test():
     for msb in (0, 1):
         # XWD metadata is always network-order, pixels use server byte order.
@@ -209,15 +241,33 @@ def xwd_test():
 
 def fixture_test(server):
     xwd_test()
+
+    def sample(height, pixels=7200):
+        return Counter({0xd9edf4: 1080 * (740 - height) - pixels, 0xac3674: pixels, 0: 1080 * height})
+
+    for scale, height in ((80, 72), (100, 90), (125, 113), (200, 180)):
+        if (not scale_matches(sample(90), sample(height), 1080, scale) or
+                not scale_matches(sample(90), sample(height, 6000), 1080, scale, True) or
+                scale_matches(sample(90), sample(height, 6000), 1080, scale) or
+                scale_matches(sample(90), sample(height + 10), 1080, scale)):
+            raise RuntimeError("Wrong separation between UI and website scaling")
     conn = HTTPConnection(*server.server_address, timeout=4)
+    conn.request("GET", "/" + server.token + "/scale.css")
+    response = conn.getresponse()
+    if (response.status != 200 or response.getheader("Content-Type") != "text/css" or
+            response.read() != SCALE_CSS):
+        raise RuntimeError("Missing scale fixture stylesheet")
     for path, code in (("one", 200), ("frame", 200), ("redirect", 302),
-                       ("two", 200), ("three", 200), ("private-first", 200),
+                       ("two", 200), ("three", 200), ("scale", 200), ("private-scale", 200),
+                       ("private-first", 200),
                        ("private-next", 200), ("private-again", 200), ("missing", 404)):
         conn.request("GET", "/" + server.token + "/" + path)
         result = conn.getresponse()
         body = result.read()
         if result.status != code or (code == 200 and b"typeof window.cefQuery" not in body):
             raise RuntimeError("Invalid local fixture: " + path)
+        if path in ("scale", "private-scale") and b'href="scale.css"><div id="sample"' not in body:
+            raise RuntimeError("Missing scale fixture")
         if path == "two" and not all(x in body for x in
                 (b"event.isTrusted", b"/seen/two/context", b"/seen/two/reloaded")):
             raise RuntimeError("Missing context menu fixture")
@@ -241,7 +291,7 @@ def fixture_test(server):
 
 def run(pilot, locale, server, home, local_profile=False, private_window=False,
         web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
-        live_data=False):
+        live_data=False, ui_scale=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -349,17 +399,17 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         focus(original)
         expect("two", lambda: key("ctrl+r"), "ordinary window after F10 menu")
 
+    def open_settings():
+        key("F10")
+        time.sleep(.8)
+        key("End")
+        key("Return")
+        time.sleep(.9)
+
     def check_settings():
         # Both pages must already be open at the time of the first change.
         # Operate strictly via the installed UI. The test has no RPC or way
         # to write settings, and only reads its own store after a clean quit.
-        def open_settings():
-            key("F10")
-            time.sleep(.8)
-            key("End")
-            key("Return")
-            time.sleep(.9)
-
         original = wid
         key("ctrl+n")
         other = wait(lambda: window(exclude=original), "second ordinary window", 15)
@@ -401,6 +451,68 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
                               capture_output=True, check=True, timeout=4).stdout
         return xwd_colors(data, content)
+
+    def check_ui_scale():
+        original = wid
+        key("ctrl+t")
+        time.sleep(.5)
+        expect("scale", lambda: navigate("scale"), "ordinary scale sample")
+        geometry = tool("getwindowgeometry", "--shell", wid)
+        width = int(next(v.split("=", 1)[1] for v in geometry.splitlines() if v.startswith("WIDTH=")))
+
+        def baseline():
+            colors = window_colors()
+            return colors if scale_matches(colors, colors, width, 100) else None
+
+        base = wait(baseline, "unscaled CSS sample")
+
+        def check(percent, page_smaller=False):
+            wait(lambda: scale_matches(base, window_colors(), width, percent, page_smaller),
+                 f"strip {percent}% and independent page zoom")
+
+        key("ctrl+n")
+        other = wait(lambda: window(exclude=original), "second scaling window", 15)
+        front(other)
+        open_settings()
+        key("Tab")  # search provider
+        key("Tab")  # enabled bookmarks switch
+        wait(lambda: window_colors()[0xb6e9c7] > 180, "visible switch at default scale")
+        key("Tab")  # interface scale
+        key("End")  # 200%
+        time.sleep(.65)
+        key("shift+Tab")  # scroll the same switch back into view
+        wait(lambda: window_colors()[0xb6e9c7] > 950, "larger rendered switch at 200%")
+        key("Tab")
+        front(original)
+        check(200)
+        key("ctrl+minus")
+        check(200, True)
+        key("ctrl+0")
+        check(200)
+        key("ctrl+shift+n")
+        child = wait(lambda: window(True), "private scaling window", 15)
+        front(child)
+        expect("private-scale", lambda: navigate("private-scale"), "private scale sample")
+        check(100)
+        key("ctrl+shift+w")
+        wait(lambda: not window(True), "private scaling window closed")
+        front(original)
+        check(200)
+        for percent, downs in ((125, 4), (80, 1), (100, 0)):
+            front(other)
+            key("Home")
+            for _ in range(downs):
+                key("Down")
+                time.sleep(.12)
+            front(original)
+            check(percent)
+        front(other)
+        key("ctrl+shift+w")
+        wait(lambda: window() == original, "second scaling window closed")
+        front(original)
+        key("ctrl+w")
+        time.sleep(.25)
+        expect("two", lambda: key("ctrl+r"), "return from interface scaling")
 
     def check_live_data():
         original = wid
@@ -562,6 +674,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")
+        if ui_scale:
+            check_ui_scale()
         if live_data:
             check_live_data()
         if design or design_profile:
@@ -642,6 +756,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
         elif state.exists() or appearance.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
+        if ui_scale:
+            print(f"ROOTED_UI_SCALE_PASS {locale} two-windows/zoom/private/return")
         if live_data:
             print(f"ROOTED_LIVE_DATA_PASS {locale} bookmarks/add/remove/two-windows/return")
         if design:
@@ -679,6 +795,8 @@ def main():
                         help="test two ordinary windows in a dedicated --local-profile run")
     mode.add_argument("--design", action="store_true",
                       help="check two ordinary windows and a private palette on isolated Xvfb")
+    mode.add_argument("--ui-scale", action="store_true",
+                      help="compare interface and website zoom in dedicated Xvfb windows")
     mode.add_argument("--live-data", action="store_true",
                       help="check live bookmarks in two temporary windows on isolated Xvfb")
     parser.add_argument("--design-profile", action="store_true",
@@ -687,6 +805,8 @@ def main():
     if args.design_profile and (not args.local_profile or args.private_window or args.web_menu or
                                 args.main_menu or args.settings):
         parser.error("--design-profile requires a dedicated --local-profile run")
+    if args.ui_scale and (args.private_window or args.web_menu or args.main_menu or args.settings):
+        parser.error("--ui-scale requires a dedicated run")
     if args.live_data and (args.private_window or args.web_menu or args.main_menu or args.settings):
         parser.error("--live-data requires a dedicated run")
     if args.design and (args.private_window or args.web_menu or args.main_menu or args.settings):
@@ -704,7 +824,7 @@ def main():
         except OSError as error:
             print("No desktop IPC:", error, file=sys.stderr)
             return 3
-        if (args.design or args.design_profile or args.live_data) and not shutil.which("xwd"):
+        if (args.design or args.design_profile or args.live_data or args.ui_scale) and not shutil.which("xwd"):
             print("Window palette test requires xwd", file=sys.stderr)
             return 3
         if not os.getenv("DISPLAY") or not shutil.which("xdotool"):
@@ -732,7 +852,7 @@ def main():
                 with tempfile.TemporaryDirectory(prefix="rooted-browse-") as home:
                     run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
                         args.private_window, args.web_menu, args.main_menu, args.settings,
-                        args.design, args.design_profile, args.live_data)
+                        args.design, args.design_profile, args.live_data, args.ui_scale)
         finally:
             server.shutdown()
             thread.join()

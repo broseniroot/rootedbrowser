@@ -11,7 +11,7 @@ import subprocess
 
 HERE = Path(__file__).resolve().parent
 NAME = "rooted-linux-pilot"
-RELEASE = "10"  # Packaging revision. Product version stays in app/src/version.h.
+RELEASE = "11"  # Packaging revision. Product version stays in app/src/version.h.
 APP_ID = "org.rooted.LinuxPilot"
 VERSION = re.search(r'^#define ROOTED_VERSION_STRING "([0-9.]+)"',
                     (HERE.parent.parent / "src/version.h").read_text(), re.M).group(1)
@@ -54,8 +54,30 @@ def settings_receipt(text):
     from stage_settings import Controls, MOUNT
     marker = '<body data-rooted-settings="1" class="" data-page="settings">'
     locale = (HERE.parent.parent / "ui-source/settings-locale.js").read_text(encoding="utf-8")
-    required = {"settings.locale.label", "settings.locale.hint", "settings.locale.error"}
-    return form_receipt(text, marker, Controls, MOUNT, required, locale), locale
+    required = {"settings.locale.label", "settings.locale.hint", "settings.locale.error",
+                "labels.settings.interfaceScale", "labels.settings.matchSystem",
+                "labels.settings.takesEffectImmediatelyNoRestartRequired"}
+    labels = form_receipt(text, marker, Controls, MOUNT, required, locale)
+    # Reading back just the values is insufficient: a visible "80 %" must
+    # not activate a different zoom. Verify both the native-select fallback
+    # and the system/temporary labels of the Linux projection.
+    fallback = labels["ru-RU"]
+    choices = "".join(f'<option value="{n}">{n} %</option>'
+                      for n in (80, 90, 110, 125, 150, 175, 200))
+    row = ('<label class="setting-label" for="uiScale">'
+           '<strong data-rl="0:labels.settings.interfaceScale">'
+           f'{fallback["labels.settings.interfaceScale"]}</strong>'
+           '<p id="uiScaleHint"></p></label><div class="appearance-control">'
+           '<select class="select" id="uiScale" data-rooted-select="off" '
+           'aria-describedby="uiScaleHint uiScaleNote">'
+           '<option data-rl="0:labels.settings.matchSystem" value="auto">'
+           f'{fallback["labels.settings.matchSystem"]}</option>{choices}</select>'
+           '<small data-rl="0:labels.settings.takesEffectImmediatelyNoRestartRequired" '
+           f'id="uiScaleNote">{fallback["labels.settings.takesEffectImmediatelyNoRestartRequired"]}'
+           '</small></div>')
+    if text.count(row) != 1:
+        raise ValueError("unexpected interface scale labels, choices or accessibility binding")
+    return labels, locale
 
 
 def design_receipt(text):

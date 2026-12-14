@@ -15,7 +15,6 @@
 #include <set>
 #include <utility>
 
-#include "../../src/omnibox_policy.h"
 #include "browse_context_menu.h"
 #include "browse_downloads.h"
 #include "browse_tab_menu.h"
@@ -23,6 +22,7 @@
 #include "browse_keys.h"
 #include "offline_view.h"
 #include "tab_cycle.h"
+#include "ui_scale.h"
 #include "window_layout.h"
 
 #include "include/cef_app.h"
@@ -122,9 +122,9 @@ class BrowseView final : public CefBrowserViewDelegate {
 class BrowseWindow final : public CefWindowDelegate {
  public:
   explicit BrowseWindow(std::shared_ptr<Workspace> shared)
-      : shared_(std::move(shared)), model_(shared_->ids) {}
+      : shared_(std::move(shared)), scale_(shared_->session->ui_scale()), model_(shared_->ids) {}
   cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
-  CefSize GetMinimumSize(CefRefPtr<CefView>) override { return CefSize(640, 420); }
+  CefSize GetMinimumSize(CefRefPtr<CefView> view) override { return PilotWindowMinimum(view); }
   bool GetLinuxWindowProperties(Window, CefLinuxWindowProperties& props) override {
     constexpr char id[] = "org.rooted.LinuxPilot";
     CefString(&props.wayland_app_id) = id;
@@ -153,9 +153,7 @@ class BrowseWindow final : public CefWindowDelegate {
     }
   }
   void OnLayoutChanged(CefRefPtr<CefView>, const CefRect&) override {
-    PositionSuggestions();
-    PositionDownloads();
-    PositionMenu();
+    LayoutOverlays();
   }
 
  private:
@@ -191,6 +189,7 @@ class BrowseWindow final : public CefWindowDelegate {
   std::optional<std::string> Query(TabId slot, S page, Browser browser, Frame frame,
                                    bool persistent, const CefString& raw);
   void Send(TabId slot, const std::string& json);
+  void ApplyUiZoom(TabId slot, Browser browser);
   void SyncSettings(TabId slot);
   void NotifyLibrary(LibraryChange change, TabId origin = kStrip);
   void SyncLibrary(TabId slot);
@@ -203,18 +202,20 @@ class BrowseWindow final : public CefWindowDelegate {
   bool ToggleAudio(TabId id);
   void RunTabAction(const TabSelection& selection, TabAction action);
   void HideSuggestions(bool grace);
-  void PositionSuggestions();
-  void PositionMenu();
+  void LayoutOverlays();
+  bool PositionSuggestions();
+  bool PositionMenu();
   bool ShowMenu(bool visible, bool return_focus = false);
   bool WithMenu() const {
     return menu_wanted_ && menu_ready_ && menu_ && menu_->IsValid() && menu_->IsVisible();
   }
-  void PositionDownloads();
+  bool PositionDownloads();
   bool ShowDownloads(bool visible);
   bool WithDownloads() const { return card_ && card_->IsValid() && card_->IsVisible(); }
   std::optional<std::string> Suggestions(Dict request);
 
   const std::shared_ptr<Workspace> shared_;
+  UiScale scale_;
   FindBar find_;
   TabModel model_;
   StripContext tab_context_;
@@ -378,6 +379,12 @@ class LocalClient final : public CommonClient, public Router::Handler {
         files_(owner->shared_->files),
         router_(Router::Create(CefMessageRouterConfig())) {
     router_->AddHandler(this, false);
+  }
+  void OnAfterCreated(Browser browser) override {
+    CommonClient::OnAfterCreated(browser);
+    // Match Windows UIClient. A CEF view that has not finished attaching
+    // yet also gets the current level at the trusted main-frame load end.
+    owner_->ApplyUiZoom(slot_, browser);
   }
   bool OnFileDialog(Browser browser, FileDialogMode mode, const CefString&, const CefString&,
                     const std::vector<CefString>&, const std::vector<CefString>&,
@@ -696,6 +703,7 @@ void BrowseWindow::OnWindowCreated(Window window) {
     Fail("cannot attach page search");
     return;
   }
+  find_.SetScale(scale_);
   find_.SetAppearance(shared_->session->theme(), shared_->session->accent());
   window->AddChildView(content_);
   layout->SetFlexForView(content_, 1);
@@ -761,7 +769,7 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
   CefRefPtr<BrowseView> delegate = new BrowseView(page);
   if (slot == kStrip) {
     strip_ = delegate;
-    strip_->height = kChromeHeight - (shared_->session->show_bar() ? 0 : 26);
+    strip_->height = scale_.StripHeight(shared_->session->show_bar());
   }
   auto view = CefBrowserView::CreateBrowserView(
       client, url, CefBrowserSettings(), local ? OfflineViewInfo() : nullptr,
@@ -773,7 +781,9 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
       auto& overlay = slot == kPopup ? popup_ : (slot == kCard ? card_ : menu_);
       overlay = window_->AddOverlayView(view, CEF_DOCKING_MODE_CUSTOM, slot != kPopup);
       if (overlay && overlay->IsValid()) {
-        overlay->SetBounds(CefRect(0, kChromeHeight, 360, 160));
+        // Hidden initial bounds, replaced with a client-clamped rectangle before showing.
+        overlay->SetBounds(CefRect(0, scale_.StripHeight(shared_->session->show_bar()),
+                                   scale_.Dip(360), scale_.Dip(160)));
         return true;
       }
     } else if (slot == kStrip) {
@@ -956,6 +966,15 @@ void BrowseWindow::Send(TabId slot, const std::string& json) {
     frame->ExecuteJavaScript(EventScript(json), url, 0);
 }
 
+void BrowseWindow::ApplyUiZoom(TabId slot, Browser browser) {
+  // A positive slot is a web browser even before its first navigation.
+  // Never apply site shortcuts to chrome or the interface setting to sites.
+  if (slot > 0 || !Owns(slot, browser) || browser->IsPopup()) return;
+  const auto host = browser->GetHost();
+  const auto zoom = scale_.ZoomLevel();
+  if (host && std::abs(host->GetZoomLevel() - zoom) > 0.001) host->SetZoomLevel(zoom);
+}
+
 void BrowseWindow::SyncSettings(TabId slot) {
   if (slot > 0 || !window_ || model_.stopping()) return;
   // Only this bounded preferences event reaches inactive local documents.
@@ -971,8 +990,10 @@ void BrowseWindow::SyncSettings(TabId slot) {
   const auto browser = Get(slot);
   const auto frame = browser ? browser->GetMainFrame() : nullptr;
   const auto url = Document(page, shared_->session->private_window());
-  if (frame && frame->IsValid() && frame->IsMain() && frame->GetURL() == url)
+  if (frame && frame->IsValid() && frame->IsMain() && frame->GetURL() == url) {
+    ApplyUiZoom(slot, browser);
     frame->ExecuteJavaScript(EventScript(shared_->session->Settings(true)), url, 0);
+  }
 }
 
 void BrowseWindow::NotifyLibrary(LibraryChange change, TabId origin) {
@@ -1029,7 +1050,12 @@ void BrowseWindow::Changed(bool settings) {
       if (window->ready_ && shared_->session->private_window())
         window->window_->SetTitle(ru ? "ROOTED Browser | Linux | Приватно" :
                                        "ROOTED Browser | Linux | Private");
-      const int height = kChromeHeight - (shared_->session->show_bar() ? 0 : 26);
+      const UiScale next(shared_->session->ui_scale());
+      if (next.percent() != window->scale_.percent()) {
+        window->scale_ = next;
+        window->find_.SetScale(next);
+      }
+      const int height = next.StripHeight(shared_->session->show_bar());
       if (window->strip_ && window->views_.count(kStrip) && window->strip_->height != height) {
         window->strip_->height = height;
         window->views_.at(kStrip)->InvalidateLayout();
@@ -1037,6 +1063,7 @@ void BrowseWindow::Changed(bool settings) {
       }
       for (const auto& entry : window->views_)
         if (entry.first <= 0) window->SyncSettings(entry.first);
+      window->LayoutOverlays();
     }
     window->Publish();
   }
@@ -1337,9 +1364,12 @@ bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
   find_.Close();
   if (!menu_ && !Attach(kMenu, S::MainMenu, Document(S::MainMenu))) return false;
   if (!menu_ || !menu_->IsValid()) return false;
+  if (!PositionMenu()) {
+    ShowMenu(false);
+    return false;
+  }
   menu_wanted_ = true;
   Send(kStrip, R"({"type":"menuState","show":true})");
-  PositionMenu();
   menu_->SetVisible(menu_ready_);
   // The button may be pressed again or the window may lose focus before
   // popupReady. A late ready event must never reopen a dismissed panel.
@@ -1369,16 +1399,22 @@ bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
   return true;
 }
 
-void BrowseWindow::PositionMenu() {
-  if (!window_ || !menu_ || !menu_->IsValid()) return;
+void BrowseWindow::LayoutOverlays() {
+  if (menu_wanted_ && !PositionMenu()) ShowMenu(false);
+  if (card_wanted_ && !PositionDownloads()) ShowDownloads(false);
+  if (suggestions_ && !PositionSuggestions()) {
+    HideSuggestions(false);
+    Send(kStrip, R"({"type":"omniboxDismiss"})");
+  }
+}
+
+bool BrowseWindow::PositionMenu() {
+  if (!window_ || !menu_ || !menu_->IsValid()) return false;
   const auto area = window_->GetClientAreaBoundsInScreen();
-  // Same 322 DIP card under a 34 DIP strip. The Linux compositor owns the
-  // window controls, so ≡ is the last control, not 3 Win32 buttons from it.
-  constexpr int top = 34 + 4;
-  if (area.width < 100 || area.height < top + 60) return;
-  const int width = std::min(322, area.width - 16);
-  const int height = std::min(422, area.height - top - 8);
-  menu_->SetBounds(CefRect(area.width - width - 8, top, width, height));
+  const auto bounds = scale_.Menu(area.width, area.height);
+  if (bounds.IsEmpty()) return false;
+  menu_->SetBounds(bounds);
+  return true;
 }
 
 bool BrowseWindow::ShowDownloads(bool visible) {
@@ -1392,20 +1428,22 @@ bool BrowseWindow::ShowDownloads(bool visible) {
   ShowMenu(false);
   if (!card_ && !Attach(kCard, S::DownloadCard, Document(S::DownloadCard))) return false;
   if (!card_ || !card_->IsValid()) return false;
+  if (!PositionDownloads()) {
+    ShowDownloads(false);
+    return false;
+  }
   card_wanted_ = true;
-  PositionDownloads();
   card_->SetVisible(card_ready_);
   return true;
 }
 
-void BrowseWindow::PositionDownloads() {
-  if (!window_ || !card_ || !card_->IsValid()) return;
+bool BrowseWindow::PositionDownloads() {
+  if (!window_ || !card_ || !card_->IsValid()) return false;
   const auto area = window_->GetClientAreaBoundsInScreen();
-  if (area.width < 100 || area.height < kChromeHeight + 40) return;
-  const int top = (strip_ ? strip_->height : kChromeHeight) + 4;
-  const int width = std::min(406, area.width - 16);
-  const int height = std::min(450, area.height - top - 8);
-  card_->SetBounds(CefRect(area.width - width - 8, top, width, height));
+  const auto bounds = scale_.Downloads(area.width, area.height, shared_->session->show_bar());
+  if (bounds.IsEmpty()) return false;
+  card_->SetBounds(bounds);
+  return true;
 }
 
 void BrowseWindow::HideSuggestions(bool grace) {
@@ -1423,20 +1461,19 @@ void BrowseWindow::HideSuggestions(bool grace) {
   if (popup_ready_) Send(kPopup, R"({"type":"omniboxHidden"})");
 }
 
-void BrowseWindow::PositionSuggestions() {
-  if (!suggestions_ || !window_ || !popup_ || !popup_->IsValid()) return;
+bool BrowseWindow::PositionSuggestions() {
+  if (!suggestions_ || !window_ || !popup_ || !popup_->IsValid()) return false;
   const auto size = window_->GetClientAreaBoundsInScreen();
-  if (size.width <= 0 || size.height <= 0) return;
   const auto number = [&](const char* name) {
-    const auto v = suggestions_->GetType(name) == VTYPE_INT ? suggestions_->GetInt(name)
-                                                          : suggestions_->GetDouble(name);
-    return static_cast<int>(std::round(std::clamp(v, -10000.0, 10000.0)));
+    return suggestions_->GetType(name) == VTYPE_INT ? suggestions_->GetInt(name)
+                                                     : suggestions_->GetDouble(name);
   };
-  const auto box = rooted::PlaceOmnibox(size.width, size.height, number("x"), number("bottom"),
-                                         number("width"));
   const auto count = static_cast<int>(suggestions_->GetList("rows")->GetSize());
-  const int height = std::min(box.height, popup_height_ > 0 ? popup_height_ : 48 + count * 44);
-  popup_->SetBounds(CefRect(box.x, box.y, box.width, height));
+  const auto bounds = scale_.Suggestions(size.width, size.height, number("x"), number("bottom"),
+                                         number("width"), count, popup_height_);
+  if (bounds.IsEmpty()) return false;
+  popup_->SetBounds(bounds);
+  return true;
 }
 
 std::optional<std::string> BrowseWindow::Suggestions(Dict d) {
@@ -1447,8 +1484,8 @@ std::optional<std::string> BrowseWindow::Suggestions(Dict d) {
   }
   if (cmd == "omniboxReady") {
     popup_ready_ = true;
+    LayoutOverlays();
     if (suggestions_) {
-      PositionSuggestions();
       Send(kPopup, Json(suggestions_->Copy(false)));
       popup_->SetVisible(true);
     }
@@ -1464,7 +1501,10 @@ std::optional<std::string> BrowseWindow::Suggestions(Dict d) {
     suggestion_owner_ = model_.active();
     suggestions_ = d->Copy(false);
     suggestions_->SetString("type", "omniboxModel");
-    PositionSuggestions();
+    if (!PositionSuggestions()) {
+      HideSuggestions(false);
+      return R"({"shown":false})";
+    }
     if (popup_ready_) {
       Send(kPopup, Json(suggestions_->Copy(false)));
       popup_->SetVisible(true);
@@ -1476,7 +1516,7 @@ std::optional<std::string> BrowseWindow::Suggestions(Dict d) {
   if (cmd == "omniboxMeasure") {
     if (live) {
       popup_height_ = std::clamp(d->GetInt("height"), 1, 392);
-      PositionSuggestions();
+      LayoutOverlays();
     }
     return "{}";
   }

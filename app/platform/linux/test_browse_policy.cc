@@ -469,6 +469,51 @@ void Appearance() {
   }
 }
 
+void InterfaceScale() {
+  BrowseSession normal("en-US");
+  REQUIRE(normal.LoadProfile("", false) && normal.LoadAppearance(""));
+  const auto baseline = normal.EncodeProfile();
+  REQUIRE(baseline && !normal.appearance_changed());
+  const auto command = [](const std::string& value) {
+    return R"({"cmd":"setSetting","k":"uiScale","v":")" + value + R"("})";
+  };
+  auto private_window = normal.NewPrivateSession();
+  for (const auto* v : {"auto", "80", "90", "100", "110", "125", "150", "175", "200"}) {
+    for (const auto page : {S::Web, S::Chrome, S::NewTab, S::History, S::Bookmarks, S::Suggestions,
+                            S::Downloads, S::DownloadCard, S::MainMenu, S::Settings, S::Design})
+      REQUIRE(!!BrowseCommand(page, command(v)) == (page == S::Settings));
+    const std::string value = std::string(v) == "100" ? "auto" : v;
+    const bool change = normal.ui_scale() != value;
+    const auto answer = Ask(normal, S::Settings, command(v), change);
+    REQUIRE(answer->GetString("uiScale") == value && normal.ui_scale() == value);
+    REQUIRE(Parse(normal.Settings(true))->GetString("uiScale") == value);
+    Ask(normal, S::Settings, command(v));  // a repeat must not reflow the workspace
+    REQUIRE(private_window->ui_scale() == "auto" && normal.NewPrivateSession()->ui_scale() == "auto");
+    REQUIRE(normal.EncodeProfile() == baseline && !normal.appearance_changed());
+    REQUIRE(Ask(normal, S::Chrome, R"({"cmd":"omniboxSources"})")->GetString("engine") == "ddg");
+  }
+  Ask(*private_window, S::Settings, command("110"), true);
+  REQUIRE(normal.ui_scale() == "200" && private_window->ui_scale() == "110");
+  REQUIRE(private_window->NewPrivateSession()->ui_scale() == "auto");
+  REQUIRE(!private_window->EncodeProfile() && !private_window->EncodeAppearance());
+  for (const auto* invalid : {"", "0", "AUTO", "+80", "080", "100.0", " 125", "125%", "180", "201"}) {
+    REQUIRE(!BrowseCommand(S::Settings, command(invalid)));
+    bool changed = true;
+    REQUIRE(!normal.Query(Parse(command(invalid)), changed) && !changed);
+  }
+  for (const auto* bad : {R"({"cmd":"setSetting","k":"uiScale","v":100})",
+                          R"({"cmd":"setSetting","k":"uiScale","v":null})",
+                          R"({"cmd":"setSetting","k":"uiScale","v":"125","v":"80"})",
+                          R"({"cmd":"setSetting","k":"uiScale","v":"125","save":true})"})
+    REQUIRE(!BrowseCommand(S::Settings, bad));
+  REQUIRE(normal.ui_scale() == "200" && normal.EncodeProfile() == baseline);
+  BrowseSession next("en-US");
+  REQUIRE(next.LoadProfile(*baseline, false) && next.ui_scale() == "auto");
+  Ask(normal, S::Settings, command("100"), true);
+  Ask(normal, S::Settings, command("auto"));
+  REQUIRE(normal.ui_scale() == "auto" && normal.engine() == "ddg" && normal.show_bar());
+}
+
 void Settings() {
   REQUIRE(LocalDocument(Document(S::Settings)) == S::Settings);
   for (auto url : {"rooted://settings", "rooted://settings/", Document(S::Settings)})
@@ -539,7 +584,8 @@ void Settings() {
   Ask(normal, S::Settings, search, true);
   Ask(normal, S::Settings, bar, true);
   const auto update = Parse(normal.Settings(true));
-  REQUIRE(update->GetSize() == 8 && update->GetString("type") == "settingsChanged");
+  REQUIRE(update->GetSize() == 9 && update->GetString("type") == "settingsChanged");
+  REQUIRE(update->GetString("uiScale") == "auto");
   REQUIRE(update->GetString("locale") == "ru-RU" && update->GetString("search") == "brave");
   REQUIRE(update->GetString("showBar") == "0" && update->GetBool("localProfile"));
   REQUIRE(!update->GetBool("privateWindow") && !update->HasKey("history") && !update->HasKey("bookmarks"));
@@ -1411,6 +1457,7 @@ int main(int argc, char** argv) {
   TabMenus();
   ApplicationMenu();
   Settings();
+  InterfaceScale();
   Appearance();
   Isolation();
   Session("en-US");

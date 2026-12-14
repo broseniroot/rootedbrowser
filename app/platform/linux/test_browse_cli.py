@@ -55,6 +55,14 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     shutil.copy2(pilot, copy)
     ui = Path(temp) / "ui"
     shutil.copytree(pilot.parent / "ui", ui)
+    # The shared app.css force-hides overflow on popup bodies. At 200%
+    # zoom on a short display this used to hide the transfer actions.
+    css = re.sub(r"/\*.*?\*/", "", (ui / "browse.css").read_text(encoding="utf-8"), flags=re.S)
+    short = re.search(r"@media\s*\(max-height:\s*190px\)\s*\{(.*?)\n\}", css, re.S)
+    panel = re.search(r'html\[data-rooted-browse\]\s+body\[data-page="downloadsPopup"\]\s*\{([^}]+)\}',
+                      short.group(1)) if short else None
+    if not panel or not re.search(r"overflow-y\s*:\s*auto\s*!important\s*;", panel.group(1)):
+        raise SystemExit("Short downloads popup must scroll over the shared overflow lock")
     for name in ("app.js", "common.js", "app.css", "data.html", "greeting.js", "browse.js",
                  "browse.css", "menu.html", "settings.html", "design.html", "downloads.js", "downloads.html", "downloads-popup.html",
                  "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
@@ -92,6 +100,11 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("settings.html", b'id="uiLocale"'),
                          ("settings.html", b'id="search"'),
                          ("settings.html", b'id="showBar"'),
+                         ("settings.html", b'id="uiScale"'),
+                         ("settings.html", b'id="uiScaleHint"'),
+                         ("settings.html", b'id="uiScaleNote"'),
+                         ("settings.html", b'value="200">200 %</option>'),
+                         ("settings.html", b'data-rl="0:labels.settings.matchSystem" value="auto"'),
                          ("settings.html", b'<script src="common.js"></script>'),
                          ("design.html", b'data-rooted-design-page="1"'),
                          ("design.html", b'id="baseTheme"'),
@@ -144,6 +157,11 @@ if policy.exists():
             if (f'data-locale="{lang}" data-rooted-browse="1"' not in page or
                     "local-tabs.js" in page or "local-page.js" in page):
                 raise SystemExit(f"Unexpected browsing template {lang}/{name}")
+            if name == "downloads-popup.html":
+                if ('data-page="downloadsPopup"' not in page or
+                        page.find('href="browse.css"') <= page.find('href="app.css"') or
+                        'href="app.css"' not in page):
+                    raise SystemExit("Incorrect downloads popup styles or load order")
             if name == "menu.html":
                 actions = re.findall(r'<button class="menu-item" type="button" data-act="([^"]+)"', page)
                 if actions != ["newtab", "newwindow", "newprivate", "history", "bookmarks", "downloads",
@@ -156,7 +174,8 @@ if policy.exists():
                 marker = 'data-rooted-settings="1"' if settings else 'data-rooted-design-page="1"'
                 body = page.split("<body " + marker, 1)[1]
                 controls = re.findall(r'<(input|select|button|textarea) [^>]*?id="([^"]+)"', body)
-                wanted = ([("select", "uiLocale"), ("select", "search"), ("button", "showBar")]
+                wanted = ([("select", "uiLocale"), ("select", "search"),
+                           ("button", "showBar"), ("select", "uiScale")]
                           if settings else [("select", "baseTheme"), ("select", "baseAccent")])
                 if controls != wanted:
                     raise SystemExit("Unbound Windows controls in " + name)

@@ -1,6 +1,6 @@
 """Stage a small, positive selection from the generated Windows settings UI.
 
-The full document is never installed. Copy three reviewed controls, their
+The full document is never installed. Copy four reviewed controls, their
 labels, the shared shell's styles and five sidebar links. Do not run the
 full settings controller or just cover unsupported forms with CSS.
 """
@@ -16,7 +16,8 @@ MOUNT = '<script>RootedI18n.mount()</script><i id="rooted-translated" hidden></i
 NAV = ("settings", "design", "history", "bookmarks", "downloads")
 IDS = {"settingsCrumb", "pageTitle", "pageSubtitle", "s-main", "uiLocaleRow",
        "uiLocaleLabel", "uiLocaleHint", "uiLocale", "uiLocaleError", "search",
-       "barLabel", "showBar", "settingsStatus"}
+       "barLabel", "showBar", "uiScale", "uiScaleNote", "uiScaleHint", "settingsStatus"}
+SCALES = ["auto", "80", "90", "110", "125", "150", "175", "200"]
 PROVIDERS = ["ddg", "google", "bing", "brave"]
 
 
@@ -45,8 +46,9 @@ def row(text, marker, opening='<div class="setting-row'):
 
 class Controls(HTMLParser):
     ids_expected = IDS
-    inputs_expected = [("select", "uiLocale"), ("select", "search"), ("button", "showBar")]
-    options_expected = {"uiLocale": ["en-US", "ru-RU"], "search": PROVIDERS}
+    inputs_expected = [("select", "uiLocale"), ("select", "search"),
+                       ("button", "showBar"), ("select", "uiScale")]
+    options_expected = {"uiLocale": ["en-US", "ru-RU"], "search": PROVIDERS, "uiScale": SCALES}
     select_mode = "off"
 
     def __init__(self):
@@ -139,6 +141,25 @@ def stage_head(head, kept, extra_labels=()):
     return head
 
 
+def scale_row(body):
+    # Keep the Windows scale choices, not its Windows-only label or claims
+    # about panels absent in this build. The session hint is set by browse.js.
+    block = row(body, 'for="uiScale"')
+    note = re.findall(r'<p data-rl="0:labels.settings.changesTabsPanelsMenusAiAnd">[^<>]+</p>', block)
+    old = '<option data-rl="0:labels.settings.matchWindows" value="auto">Как в Windows</option>'
+    mode = 'id="uiScale" data-search="off"'
+    once(block, old)
+    once(block, mode)
+    once(block, 'data-rl="0:labels.settings.interfaceScale"')
+    once(block, 'data-rl="0:labels.settings.takesEffectImmediatelyNoRestartRequired" id="uiScaleNote"')
+    check(len(note) == 1, "Windows scale explanation")
+    for value in SCALES[1:]:
+        once(block, f'<option value="{value}">{value} %</option>')
+    block = block.replace(note[0], '<p id="uiScaleHint"></p>')
+    block = block.replace(old, '<option data-rl="0:labels.settings.matchSystem" value="auto">Как в системе</option>')
+    return block.replace(mode, 'id="uiScale" data-rooted-select="off" aria-describedby="uiScaleHint uiScaleNote"')
+
+
 def stage(source):
     start = once(source, BODY)
     head, body = source[:start], source[start + len(BODY):]
@@ -151,6 +172,7 @@ def stage(source):
     kept += '<section class="panel">'
     for marker in ('id="uiLocaleRow"', 'for="search"', 'id="barLabel"'):
         kept += row(body, marker).replace("<select ", '<select data-rooted-select="off" ')
+    kept += scale_row(body)
     kept += ('</section><div id="settingsStatus" role="status" hidden></div>'
              '</section></div></div></main>')
     Controls().verify(kept)
@@ -172,9 +194,20 @@ def test(source):
                    "defaultBrowserOpen", "codecGpu", "displayName"):
         check('id="' + marker + '"' not in selected, "unsupported control")
     check("window.ROOTED_PALETTE=" not in selected, "palette")
+    check("labels.settings.matchWindows" not in selected and
+          "labels.settings.changesTabsPanelsMenusAiAnd" not in selected and
+          "labels.settings.matchSystem" in selected, "Linux-only scale label")
     tests = [('id="uiLocaleRow"', 'id="other"'), ('id="barLabel"', 'id="unknown"'),
              ('for="search"', 'for="search" onclick="unsupported"'),
              ('id="showBar"', 'id="showBar" hidden'),
+             ('id="uiScale" data-search="off"', 'id="uiScale" data-search="on"'),
+             ('for="uiScale"', 'for="uiScale" onclick="unsupported"'),
+             ('labels.settings.matchWindows" value="auto"', 'other" value="auto"'),
+             ('id="uiScaleNote"', 'id="other"'),
+             ('value="125">125 %', 'value="125">200 %'),
+             ('value="175">175 %', 'value="200">200 %'),
+             ('value="80">80 %', 'value="80" hidden>80 %'),
+             ('value="90">90 %', 'value="90">90 %</option><option value="100">100 %'),
              ('id="showBar" role="switch"', 'id="showBar" role="button"'),
              ('id="uiLocale"', 'id="uiLocale" aria-hidden="true"'),
              ('value="bing"', 'value="other"'), ('value="ddg"', 'value="ddg" disabled'),
@@ -190,7 +223,7 @@ def test(source):
         except ValueError:
             continue
         raise ValueError("Accepted altered settings template: " + marker)
-    print("PASS three Windows settings, five fixed routes, EN/RU, deterministic output,",
+    print("PASS four Windows settings, five fixed routes, EN/RU, deterministic output,",
           len(tests), "drift checks")
 
 

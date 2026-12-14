@@ -1,6 +1,7 @@
 #include "browse_find.h"
 
 #include "find_appearance.h"
+#include "find_scale.h"
 #include "include/cef_color_ids.h"
 
 #include "include/views/cef_box_layout.h"
@@ -22,6 +23,21 @@ struct FindBar::State {
   CefRefPtr<CefBrowser> browser;
   FindState model;
   FindAppearance appearance;
+  UiScale scale;
+  FindMetrics metrics;
+
+  void SizeBar(int width) {
+    if (!panel || !panel->IsValid() || !edit || !edit->IsValid() || !status || !status->IsValid() ||
+        !previous || !previous->IsValid() || !next || !next->IsValid() ||
+        !close || !close->IsValid())
+      return;
+    const auto target = FindMetrics::For(scale, width);
+    if (target == metrics) return;
+    // Cache first: changing native constraints may schedule another layout.
+    const auto old = metrics;
+    metrics = target;
+    ApplyFindMetrics(old, target, *edit, *status, *previous, *next, *close);
+  }
 
   void Paint() {
     if (!panel || !panel->IsValid() || !panel->IsAttached() || !edit || !edit->IsValid() ||
@@ -37,7 +53,14 @@ struct FindBar::State {
   class Strip final : public CefPanelDelegate {
    public:
     explicit Strip(const std::shared_ptr<State>& state) : state_(state) {}
-    CefSize GetPreferredSize(CefRefPtr<CefView>) override { return CefSize(360, 42); }
+    CefSize GetPreferredSize(CefRefPtr<CefView>) override {
+      if (auto state = state_.lock())
+        return CefSize(360, FindMetrics::For(state->scale, 0).height);
+      return CefSize(360, 42);
+    }
+    void OnLayoutChanged(CefRefPtr<CefView>, const CefRect& bounds) override {
+      if (auto state = state_.lock(); state && bounds.width > 0) state->SizeBar(bounds.width);
+    }
     void OnThemeChanged(CefRefPtr<CefView>) override {
       if (auto state = state_.lock()) state->Paint();
     }
@@ -127,8 +150,9 @@ bool FindBar::Attach(CefRefPtr<CefWindow> window, bool ru) {
   if (!state->panel) return false;
   CefBoxLayoutSettings settings;
   settings.horizontal = true;
-  settings.inside_border_insets = CefInsets(5, 10, 5, 10);
-  settings.between_child_spacing = 6;
+  settings.inside_border_insets = CefInsets(FindMetrics::kVertical, FindMetrics::kHorizontal,
+                                             FindMetrics::kVertical, FindMetrics::kHorizontal);
+  settings.between_child_spacing = FindMetrics::kGap;
   settings.cross_axis_alignment = CEF_AXIS_ALIGNMENT_STRETCH;
   auto layout = state->panel->SetToBoxLayout(settings);
   CefRefPtr<State::Events> events = new State::Events(state);
@@ -137,14 +161,12 @@ bool FindBar::Attach(CefRefPtr<CefWindow> window, bool ru) {
   if (!layout || !state->edit || !state->status) return false;
   state->panel->AddChildView(state->edit);
   layout->SetFlexForView(state->edit, 1);
-  state->status->SetMinimumSize(CefSize(80, 30));
   state->status->SetEnabled(false);
   state->panel->AddChildView(state->status);
   const auto button = [&](int id, const char* glyph, CefRefPtr<CefLabelButton>& view) {
     view = CefLabelButton::CreateLabelButton(events, glyph);
     if (!view) return false;
     view->SetID(id);
-    view->SetMinimumSize(CefSize(36, 30));
     view->SetFocusable(true);
     state->panel->AddChildView(view);
     return true;
@@ -157,6 +179,7 @@ bool FindBar::Attach(CefRefPtr<CefWindow> window, bool ru) {
   window->AddChildView(state->panel);
   state_ = state;
   SetLocale(ru);
+  state->SizeBar(window->GetClientAreaBoundsInScreen().width);
   state->Paint();
   return true;
 }
@@ -166,6 +189,13 @@ void FindBar::SetLocale(bool ru) {
       !state_->previous->IsValid() || !state_->next->IsValid() || !state_->close->IsValid())
     return;
   ApplyFindLocale(ru, *state_->edit, *state_->previous, *state_->next, *state_->close);
+}
+
+void FindBar::SetScale(const UiScale& scale) {
+  if (!state_ || !state_->panel->IsValid() || state_->scale.percent() == scale.percent()) return;
+  state_->scale = scale;
+  state_->SizeBar(state_->panel->GetSize().width);
+  state_->panel->InvalidateLayout();
 }
 
 void FindBar::SetAppearance(const std::string& theme, const std::string& accent) {

@@ -75,3 +75,63 @@ html[data-rooted-browse] .chrome #wincontrols { width: auto; }
 @media(max-width:760px) {
   html[data-rooted-browse] .chrome #url-wrap { flex: 1; margin-inline: 0; }
 }
+
+/* At 200% the minimum 640-DIP window is 320 CSS px wide. Keep all
+   navigation buttons and the native search picker on the same toolbar.
+   These are layout changes only: CEF zoom already scales the entire UI. */
+html[data-rooted-browse] body[data-rooted-settings] .appearance-control {
+  width: min(100%, 480px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  html[data-rooted-browse] .chrome #browse-session {
+    max-width: 27vw;
+    padding-inline: 3px;
+  }
+  html[data-rooted-browse] .chrome #toolbar { gap: 2px; padding-inline: 4px; }
+  html[data-rooted-browse] .chrome #toolbar > button { flex: 0 0 22px; width: 22px; }
+  html[data-rooted-browse] .chrome #browse-engine { min-width: 60px; width: 72px; }
+  html[data-rooted-browse] .chrome #browse-status { max-width: 14vw; padding-inline: 3px; }
+  html[data-rooted-browse] .chrome #url-wrap { gap: 2px; padding-inline: 2px; }
+  html[data-rooted-browse] .chrome #zoom-indicator { min-width: 32px; padding-inline: 2px; }
+  html[data-rooted-browse] .chrome #omnibox { padding-inline: 2px; }
+  html[data-rooted-browse] .setting-label { overflow-wrap: anywhere; }
+}
+@media (max-width: 360px) {
+  html[data-rooted-browse] .chrome #browse-engine { width: 60px; font-size: 11px; }
+  html[data-rooted-browse] .chrome #url-wrap :is(#star, #security-icon) { width: 19px; }
+  html[data-rooted-browse] body.menu .menu-item { padding-inline: 6px; column-gap: 6px; }
+  html[data-rooted-browse] body.menu .menu-item span { overflow-wrap: anywhere; }
+}
+@media (max-width: 300px) {
+  /* Narrower than the normal window minimum after monitor scaling. */
+  html[data-rooted-browse] .chrome #toolbar {
+    gap: 1px;
+    padding-inline: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  html[data-rooted-browse] .chrome #browse-engine { min-width: 48px; width: 48px; }
+  html[data-rooted-browse] .chrome #url-wrap { min-width: 100px; }
+}
+@media (max-width: 700px) and (max-height: 230px) {
+  /* A pinned navigation row must not cover the focused control. */
+  html[data-rooted-browse] body .sidebar { position: static; }
+}
+@media (max-height: 190px) {
+  /* The normal fixed header and footer leave no room for a row on a
+     short screen. Scroll one card instead of hiding the transfer actions. */
+  html[data-rooted-browse] body[data-page="downloadsPopup"] {
+    display: block;
+    /* Shared app.css locks popup overflow with !important. */
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+  }
+  html[data-rooted-browse] body[data-page="downloadsPopup"] #items {
+    overflow: visible;
+    min-height: 44px;
+  }
+  html[data-rooted-browse] body.menu .menu-head { padding: 0 4px 4px; }
+  html[data-rooted-browse] body.menu .popup-body { padding: 6px; }
+}

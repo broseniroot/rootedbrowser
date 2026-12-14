@@ -449,7 +449,7 @@ console.log("PASS generated EN/RU menu actions, changing tab limits, private lab
 // transport connects two active documents and one separate private document;
 // the C++ test independently checks its allowed messages and profile codec.
 const makeSession = privateWindow => ({
-  data:{locale:"en-US",search:"ddg",showBar:"1",privateWindow,localProfile:!privateWindow},
+  data:{locale:"en-US",search:"ddg",showBar:"1",uiScale:"auto",privateWindow,localProfile:!privateWindow},
   peers:[], requests:[],
   broadcast(update) {
     Object.assign(this.data, update);
@@ -548,7 +548,29 @@ async function settingsView(session) {
   assert.deepEqual(ordinary.requests, [
     ["locale","ru-RU"], ["search","brave"], ["showBar","0"], ["search","bing"], ["showBar","1"]
   ]);
+  assert.match(b.uiScaleHint.textContent,/Масштаб сайтов не меняется/);
+  assert.match(p.uiScaleHint.textContent,/Website zoom stays separate/);
+  for (const scale of ["80","90","110","125","150","175","200","auto","125"]) {
+    await a.change("uiScale",scale);
+    assert.deepEqual(ordinary.requests.at(-1),["uiScale",scale]);
+    assert.equal(a.document.activeElement,a.uiScale);
+    assert.equal(a.uiScale.value,scale);
+    assert.equal(b.uiScale.value,scale);
+    assert.equal(p.uiScale.value,"auto");
+  }
+  const added = await settingsView(ordinary);
+  assert.equal(added.uiScale.value,"125");
+  await p.change("uiScale","80");
+  assert.equal(b.uiScale.value,"125");
+  const count=ordinary.requests.length;
+  await a.change("uiScale","101");
+  assert.equal(ordinary.requests.length,count);
+  assert.equal(a.uiScale.value,"125");
+  assert.equal(a.settingsStatus.hidden,false);
   ordinary.reject = true;
+  await a.change("uiScale","200");
+  assert.equal(a.uiScale.value,"125");
+  assert.equal(a.settingsStatus.hidden,false);
   await a.change("search", "ddg");
   assert.equal(a.search.value, "bing");
   assert.equal(a.settingsStatus.hidden, false);
@@ -564,8 +586,16 @@ async function settingsView(session) {
   assert.equal(a.search.value, "ddg");
   assert.equal(b.search.value, "ddg");
   assert.equal(p.search.value, "google");
+  await a.change("uiScale","175");
+  ordinary.broadcast({uiScale:"110"});
+  ordinary.reply({...ordinary.data,uiScale:"175"});
+  await tick();
+  assert.equal(a.uiScale.value,"110");
+  assert.equal(b.uiScale.value,"110");
+  assert.equal(added.uiScale.value,"110");
+  assert.equal(p.uiScale.value,"80");
 }
-console.log("PASS staged settings: two live models, private isolation, rollback and late replies");
+console.log("PASS staged settings: live UI scale, new and private windows, rollback and late replies");
 
 // Run the actual shared colour resolver and Design API (including its native
 // revision checks) with the Linux controller. Only transport, media changes

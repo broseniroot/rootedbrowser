@@ -152,7 +152,8 @@
   }
   if (document.body.dataset.rootedSettings === "1") {
     const locale = byId("uiLocale"), search = byId("search"), bar = byId("showBar");
-    const status = byId("settingsStatus");
+    const status = byId("settingsStatus"), scale = byId("uiScale"), hint = byId("uiScaleHint");
+    const scales = new Set(["auto", "80", "90", "110", "125", "150", "175", "200"]);
     let latest, revision = 0;
     const fail = () => {
       status.hidden = false;
@@ -161,16 +162,19 @@
     function apply(data) {
       if (!["en-US", "ru-RU"].includes(data?.locale) ||
           !["ddg", "google", "bing", "brave"].includes(data.search) ||
-          !["0", "1"].includes(data.showBar)) return fail();
+          !["0", "1"].includes(data.showBar) || !scales.has(data.uiScale)) return fail();
       const first = !latest;
       latest = data;
       ++revision;
       if (window.RootedI18n.locale !== data.locale) window.RootedI18n.setLocale(data.locale);
       search.value = data.search;
+      scale.value = data.uiScale;
+      hint.textContent = tr("For this session only. Website zoom stays separate.",
+                            "Только до закрытия. Масштаб сайтов не меняется.");
       bar.setAttribute("aria-checked", String(data.showBar === "1"));
       status.hidden = true;
       if (first) {
-        locale.disabled = search.disabled = bar.disabled = false;
+        locale.disabled = search.disabled = bar.disabled = scale.disabled = false;
         if (document.activeElement === document.body) locale.focus({preventScroll:true});
       }
     }
@@ -198,7 +202,11 @@
         fail();
       }
     }
-    locale.disabled = search.disabled = bar.disabled = true;
+    locale.disabled = search.disabled = bar.disabled = scale.disabled = true;
+    scale.addEventListener("change", () => {
+      if (scales.has(scale.value)) save("uiScale", scale.value);
+      else if (latest) { apply(latest); fail(); }
+    });
     search.addEventListener("change", () => save("search", search.value));
     bar.addEventListener("click", () => save("showBar",
       bar.getAttribute("aria-checked") === "true" ? "0" : "1"));
@@ -253,8 +261,8 @@
       if (badge) badge.title = session.title;
     } else if (savedProfile) {
       session.textContent = tr("Local profile", "Локальный профиль");
-      session.title = tr("Settings, history and bookmarks are saved locally on normal exit.",
-                         "Настройки, история и закладки сохраняются на диске при штатном выходе.");
+      session.title = tr("History and bookmarks are saved locally on normal exit. UI scale is temporary.",
+                         "История и закладки сохраняются при штатном выходе. Масштаб интерфейса действует до закрытия.");
     } else {
       session.textContent = tr("Session only", "До закрытия");
       session.title = tr("History and bookmarks are kept until the last window closes.",

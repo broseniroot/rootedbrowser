@@ -11,6 +11,7 @@
 #include "profile_store.h"
 #include "setup_session.h"
 #include "tab_page.h"
+#include "ui_scale.h"
 
 namespace rooted::linux_pilot {
 namespace {
@@ -40,6 +41,7 @@ bool ValidSetting(Dict d, bool search_only) {
   const auto value = d->GetString("v");
   if (key == "search") return engines.count(value);
   if (search_only) return false;
+  if (key == "uiScale") return UiScale::Valid(value.ToString());
   if (key == "locale") return value == "en-US" || value == "ru-RU";
   return key == "showBar" && (value == "0" || value == "1");
 }
@@ -485,6 +487,11 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("settings.html"), R"(id="uiLocale")") ||
       !Once(files.at("settings.html"), R"(id="search")") ||
       !Once(files.at("settings.html"), R"(id="showBar")") ||
+      !Once(files.at("settings.html"), R"(id="uiScale")") ||
+      !Once(files.at("settings.html"), R"(id="uiScaleHint")") ||
+      !Once(files.at("settings.html"), R"(id="uiScaleNote")") ||
+      !Once(files.at("settings.html"), R"(value="200">200 %</option>)") ||
+      !Once(files.at("settings.html"), R"(data-rl="0:labels.settings.matchSystem" value="auto")") ||
       !BindDownloads(files.at("downloads.js"), files.at("common.js")) ||
       !Once(files.at("omnibox-worker.js"), "importScripts('omnibox-core.js');"))
     return false;
@@ -940,6 +947,7 @@ std::string BrowseSession::Settings(bool event) const {
   out->SetString("locale", locale_);
   out->SetString("search", engine_);
   out->SetString("showBar", show_bar_ ? "1" : "0");
+  out->SetString("uiScale", ui_scale_);
   out->SetBool("localProfile", local_profile_);
   out->SetBool("localAppearance", local_appearance());
   out->SetBool("privateWindow", private_window_);
@@ -974,6 +982,11 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
     if (key == "showBar") {
       changed = show_bar_ != (value == "1");
       show_bar_ = value == "1";
+    } else if (key == "uiScale") {
+      // Windows stores both spellings, but its control presents 100% as auto.
+      const auto canonical = value == "100" ? "auto" : value;
+      changed = ui_scale_ != canonical;
+      ui_scale_ = canonical;
     } else {
       auto& current = key == "locale" ? locale_ : engine_;
       changed = current != value;
