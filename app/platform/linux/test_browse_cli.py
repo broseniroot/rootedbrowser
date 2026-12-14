@@ -24,7 +24,8 @@ def invoke(binary, *args, code, contains=b""):
 
 for option in ("--setup", "--tabs", "--print-setup", "--print-newtab", "--version",
                "--smoke-test", "--expect-dpr=1", "--locale=de-DE", "--ozone-platform=auto",
-               "--browse=https://example.test/", "https://example.test/", "--page-error", "--confirm-close", "--confirm-wm-close", "--no-sandbox"):
+               "--browse=https://example.test/", "https://example.test/", "--page-error", "--confirm-close", "--confirm-wm-close",
+               "--last-tab-close", "--no-sandbox"):
     invoke(pilot, "--browse", option, code=2)
 
 for mode in ([], ["--tabs"], ["--smoke-test"], ["--setup"], ["--print-setup"],
@@ -103,6 +104,12 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("settings.html", b'id="uiScale"'),
                          ("settings.html", b'id="uiScaleHint"'),
                          ("settings.html", b'id="uiScaleNote"'),
+                         ("settings.html", b'id="lastTabClose"'),
+                         ("settings.html", b'id="lastTabCloseHint"'),
+                         ("settings.html", b'labels.settings.askBeforeClosingTheWindow" value="confirm"'),
+                         ("settings.html", b'labels.settings.closeTheWindowImmediately" value="close"'),
+                         ("settings.html", b'labels.settings.keepANewTabOpen" value="keep"'),
+                         ("app.js", b'for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id))'),
                          ("settings.html", b'value="200">200 %</option>'),
                          ("settings.html", b'data-rl="0:labels.settings.matchSystem" value="auto"'),
                          ("settings.html", b'<script src="common.js"></script>'),
@@ -206,7 +213,7 @@ if policy.exists():
                 body = page.split("<body " + marker, 1)[1]
                 controls = re.findall(r'<(input|select|button|textarea) [^>]*?id="([^"]+)"', body)
                 wanted = ([("select", "uiLocale"), ("select", "search"),
-                           ("button", "showBar"), ("select", "uiScale")]
+                           ("button", "showBar"), ("select", "uiScale"), ("select", "lastTabClose")]
                           if settings else [("select", "baseTheme"), ("select", "baseAccent")])
                 if controls != wanted:
                     raise SystemExit("Unbound Windows controls in " + name)

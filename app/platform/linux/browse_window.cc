@@ -221,8 +221,10 @@ class BrowseWindow final : public CefWindowDelegate {
   void Changed(bool settings = false);
   void Refresh(bool focus);
   void Location();
-  bool TabCommand(const CefString& raw, Dict d, bool refresh = true);
-  bool CloseTab(TabId id, bool refresh = true);
+  enum class TabDispatch { Direct, Bulk };
+  bool TabCommand(const CefString& raw, Dict d, TabDispatch source = TabDispatch::Direct);
+  bool CloseTab(TabId id, TabDispatch source = TabDispatch::Direct);
+  void CloseSoleWindow(TabId id);
   bool ToggleAudio(TabId id);
   void RunTabAction(const TabSelection& selection, TabAction action);
   void HideSuggestions(bool grace);
@@ -462,7 +464,8 @@ class LocalClient final : public CommonClient, public Router::Handler {
     const TabMenuInput state{web, web && view->GetHost()->IsAudioMuted(),
                              owner_->ledger_.CanCreate(), model.tabs().size() < kTabLimit,
                              model.tabs().size() > 1, model.tabs().back().id != id,
-                             !owner_->closed_.empty()};
+                             !owner_->closed_.empty(),
+                             owner_->shared_->session->last_tab_close() == LastTab::Keep};
     for (const auto& item : TabOptions(state, ru)) {
       const int command = MENU_ID_USER_FIRST + 100 + static_cast<int>(item.action);
       if ((item.separator && !menu->AddSeparator()) || !menu->AddItem(command, item.label) ||
@@ -807,6 +810,7 @@ CloseContents BrowseWindow::ClosingContents() const {
   CloseContents out;
   for (const auto& tab : model_.tabs()) out.tabs.push_back(tab.id);
   out.transfers = shared_->downloads->ActiveFor(out.tabs);
+  if (close_gate_.last_tab()) out.FromTab(shared_->session->last_tab_close());
   return out;
 }
 
@@ -894,6 +898,7 @@ void BrowseWindow::SyncConfirm() {
     data->SetInt("ticket", prompt->ticket);
     data->SetInt("count", prompt->count);
     data->SetInt("downloads", prompt->downloads);
+    data->SetBool("lastTab", close_gate_.last_tab());
     Send(kConfirm, Json(data));
   }
   if (!close_gate_.visible()) return;
@@ -1401,9 +1406,48 @@ void BrowseWindow::Location() {
   Send(kStrip, R"({"type":"focusOmnibox"})");
 }
 
-bool BrowseWindow::TabCommand(const CefString& raw, Dict d, bool refresh) {
+void BrowseWindow::CloseSoleWindow(TabId id) {
+  // A deferred "close immediately" must never target a newer tab, apply
+  // a stale preference, or skip a transfer that started during the post.
+  if (!window_ || !ready_ || close_gate_.pending() || !model_.CanChangeOrder() ||
+      model_.active() != id || !ledger_.Live(id) ||
+      shared_->session->last_tab_close() != LastTab::CloseWindow) return;
+  auto now = ClosingContents();
+  now.FromTab(LastTab::CloseWindow);
+  if (LastDecision(id, now) == LastAction::Refuse) return;
+  const auto action = close_gate_.Request(std::move(now));
+  if (action == CloseGate::Action::Allow) window_->Close();  // also runs CanClose
+  else if (action == CloseGate::Action::Show) ScheduleConfirm();
+}
+
+bool BrowseWindow::TabCommand(const CefString& raw, Dict d, TabDispatch source) {
   if (!d) return false;
   const auto closing = d->GetString("cmd") == "closeTab" ? d->GetInt("id") : 0;
+  // Ctrl+W/Ctrl+F4, strip button/middle click and the tab menu all enter
+  // here. Bulk operations, a site's window.close() and --tabs never select
+  // the window-closing policy.
+  if (closing && model_.tabs().size() == 1) {
+    if (source != TabDispatch::Direct || !ready_ || close_gate_.pending() ||
+        !model_.CanChangeOrder() || model_.active() != closing || !ledger_.Live(closing))
+      return false;
+    auto now = ClosingContents();
+    now.FromTab(shared_->session->last_tab_close());
+    switch (LastDecision(closing, now)) {
+      case LastAction::Refuse: return false;
+      case LastAction::WaitForTransfer:
+        Send(kStrip, R"({"type":"keepDownload"})");
+        return true;  // keep the actual source, not a blank replacement
+      case LastAction::Ask:
+        if (close_gate_.Request(std::move(now)) != CloseGate::Action::Show) return false;
+        ScheduleConfirm();
+        return true;
+      case LastAction::Close:
+        return Post([self = CefRefPtr<BrowseWindow>(this), closing] {
+          self->CloseSoleWindow(closing);
+        });
+      case LastAction::Replace: break;  // reserve a new tab before retiring the old
+    }
+  }
   auto reply = DispatchTab(model_, raw, ledger_.CanCreate());
   if (!reply) return false;
   if (reply->ready) {
@@ -1427,14 +1471,14 @@ bool BrowseWindow::TabCommand(const CefString& raw, Dict d, bool refresh) {
     if (closed_.size() == 20) closed_.erase(closed_.begin());
     closed_.push_back(saved);
   }
-  if (refresh) Refresh(ok && reply->focus);
+  if (source == TabDispatch::Direct) Refresh(ok && reply->focus);
   return ok;
 }
 
-bool BrowseWindow::CloseTab(TabId id, bool refresh) {
+bool BrowseWindow::CloseTab(TabId id, TabDispatch source) {
   if (!id) return false;
   const std::string raw = R"({"cmd":"closeTab","id":)" + std::to_string(id) + "}";
-  return TabCommand(raw, BrowseCommand(S::Chrome, raw), refresh);
+  return TabCommand(raw, BrowseCommand(S::Chrome, raw), source);
 }
 
 bool BrowseWindow::ToggleAudio(TabId id) {
@@ -1481,7 +1525,7 @@ void BrowseWindow::RunTabAction(const TabSelection& selection, TabAction action)
       if (others) model_.Activate(id);
       const auto before = model_.active();
       for (const auto tab : closing) {
-        if (!CloseTab(tab, false)) break;
+        if (!CloseTab(tab, TabDispatch::Bulk)) break;
       }
       Refresh(others || before != model_.active());
       break;

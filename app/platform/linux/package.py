@@ -2,6 +2,7 @@
 """Build local, unsigned Linux pilot artifacts from one isolated CMake prefix."""
 import argparse
 import hashlib
+from html import escape
 import json
 import os
 from pathlib import Path
@@ -51,12 +52,16 @@ def digest(path):
 
 def settings_receipt(text):
     """Check the staged settings page, never the full Windows controller."""
-    from stage_settings import Controls, MOUNT
+    from stage_settings import Controls, MOUNT, verify_card_head
     marker = '<body data-rooted-settings="1" class="" data-page="settings">'
     locale = (HERE.parent.parent / "ui-source/settings-locale.js").read_text(encoding="utf-8")
     required = {"settings.locale.label", "settings.locale.hint", "settings.locale.error",
                 "labels.settings.interfaceScale", "labels.settings.matchSystem",
-                "labels.settings.takesEffectImmediatelyNoRestartRequired"}
+                "labels.settings.takesEffectImmediatelyNoRestartRequired",
+                "labels.settings.settingsRooted", "labels.settings.whenTheLastTabCloses",
+                "labels.settings.chooseWhatHappensWhenYouClose",
+                "labels.settings.askBeforeClosingTheWindow",
+                "labels.settings.closeTheWindowImmediately", "labels.settings.keepANewTabOpen"}
     labels = form_receipt(text, marker, Controls, MOUNT, required, locale)
     # Reading back just the values is insufficient: a visible "80 %" must
     # not activate a different zoom. Verify both the native-select fallback
@@ -77,6 +82,35 @@ def settings_receipt(text):
            '</small></div>')
     if text.count(row) != 1:
         raise ValueError("unexpected interface scale labels, choices or accessibility binding")
+
+    # Keep the last-tab choice in its reviewed position, after UI scale.
+    # A value-only check would not detect "Ask" displayed over "Close now".
+    def setting(key):
+        return escape(fallback["labels.settings." + key], quote=False)
+
+    title = ('<title data-rl="0:labels.settings.settingsRooted">' +
+             setting("settingsRooted") + '</title>')
+    verify_card_head(text.partition(marker)[0], title)
+    actions = (("confirm", "askBeforeClosingTheWindow"),
+               ("close", "closeTheWindowImmediately"),
+               ("keep", "keepANewTabOpen"))
+    options = "".join(f'<option data-rl="0:labels.settings.{key}" value="{value}">'
+                      f'{setting(key)}</option>' for value, key in actions)
+    closing = ('<div class="setting-row"><label class="setting-label" for="lastTabClose">'
+               '<strong data-rl="0:labels.settings.whenTheLastTabCloses">' +
+               setting("whenTheLastTabCloses") + '</strong>'
+               '<p data-rl="0:labels.settings.chooseWhatHappensWhenYouClose">' +
+               setting("chooseWhatHappensWhenYouClose") + '</p>'
+               '<p id="lastTabCloseHint"></p></label>'
+               '<select data-rooted-select="off" id="lastTabClose" class="select">' +
+               options + '</select></div>')
+    controls = text.partition(marker)[2].partition(MOUNT)[0]
+    end = ('<div class="setting-row">' + row + '</div>' + closing +
+           '</section><div id="settingsStatus" role="status" hidden></div>'
+           '</section></div></div></main>')
+    if (controls.count('<section class="panel">') != 1 or '<!' in controls or
+            '<?' in controls or not controls.endswith(end)):
+        raise ValueError("unexpected settings panel, last-tab labels or default choice")
     return labels, locale
 
 

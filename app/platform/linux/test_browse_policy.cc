@@ -264,6 +264,9 @@ void TabMenus() {
     for (const auto& item : full)
       REQUIRE(item.enabled == (item.action == Action::Reload || item.action == Action::Mute ||
                                item.action == Action::Close || item.action == Action::CloseOthers));
+    const auto no_replacement = TabOptions({false, false, false, true, false, false, true, false}, ru);
+    for (const auto& item : no_replacement)
+      REQUIRE(item.enabled == (item.action == Action::Reload || item.action == Action::Close));
     const auto busy = TabOptions({false, false, false, true, false, false, true}, ru);
     for (const auto& item : busy) REQUIRE(item.enabled == (item.action == Action::Reload));
   }
@@ -683,6 +686,51 @@ void Appearance() {
   }
 }
 
+void LastTabSettings() {
+  const auto command = [](const std::string& v) {
+    return R"({"cmd":"setSetting","k":"lastTabClose","v":")" + v + R"("})";
+  };
+  for (const auto& key : {"", "yes", "Keep", "stop", "ask", "1", "keep ", "closeWindow"})
+    REQUIRE(!BrowseCommand(S::Settings, command(key)));
+  for (const auto* raw : {R"({"cmd":"setSetting","k":"lastTabClose","v":1})",
+                          R"({"cmd":"setSetting","k":"lastTabClose","v":true})",
+                          R"({"cmd":"setSetting","k":"lastTabClose","v":null})",
+                          R"({"cmd":"setSetting","k":"lastTabClose","v":"close","v":"keep"})",
+                          R"({"cmd":"setSetting","k":"lastTabClose","v":"close","id":2})"})
+    REQUIRE(!BrowseCommand(S::Settings, raw));
+  for (const auto* lang : {"en-US", "ru-RU"}) {
+    BrowseSession normal(lang);
+    REQUIRE(normal.LoadProfile("", false) && normal.LoadAppearance(""));
+    const auto saved = normal.EncodeProfile();
+    REQUIRE(saved && saved->find("lastTabClose") == std::string::npos);
+    auto other = normal.NewPrivateSession();
+    REQUIRE(normal.last_tab_close() == LastTab::Confirm);
+    REQUIRE(other->last_tab_close() == LastTab::Confirm);
+    for (const auto& [choice, mode] : std::vector<std::pair<std::string, LastTab>>{
+             {"keep", LastTab::Keep}, {"close", LastTab::CloseWindow}, {"confirm", LastTab::Confirm}}) {
+      const auto raw = command(choice);
+      for (const auto page : {S::Chrome, S::NewTab, S::History, S::Bookmarks, S::Web, S::Suggestions,
+                              S::Downloads, S::DownloadCard, S::MainMenu, S::Settings, S::Design,
+                              S::PageError, S::CloseConfirm})
+        REQUIRE(bool(BrowseCommand(page, raw)) == (page == S::Settings));
+      const auto changed = Ask(normal, S::Settings, raw, true);
+      REQUIRE(normal.last_tab_close() == mode && changed->GetString("lastTabClose") == choice);
+      REQUIRE(Parse(normal.Settings(true))->GetString("lastTabClose") == choice);
+      Ask(normal, S::Settings, raw);  // idempotent
+      REQUIRE(normal.NewPrivateSession()->last_tab_close() == LastTab::Confirm);
+      REQUIRE(other->last_tab_close() == LastTab::Confirm);
+      REQUIRE(normal.EncodeProfile() == saved && !normal.appearance_changed());
+      BrowseSession restarted(lang);
+      REQUIRE(restarted.LoadProfile(*saved, false));
+      REQUIRE(restarted.last_tab_close() == LastTab::Confirm);
+    }
+    Ask(*other, S::Settings, command("close"), true);
+    REQUIRE(other->last_tab_close() == LastTab::CloseWindow && !other->EncodeProfile());
+    REQUIRE(normal.last_tab_close() == LastTab::Confirm);
+    REQUIRE(other->NewPrivateSession()->last_tab_close() == LastTab::Confirm);
+  }
+}
+
 void InterfaceScale() {
   BrowseSession normal("en-US");
   REQUIRE(normal.LoadProfile("", false) && normal.LoadAppearance(""));
@@ -798,7 +846,8 @@ void Settings() {
   Ask(normal, S::Settings, search, true);
   Ask(normal, S::Settings, bar, true);
   const auto update = Parse(normal.Settings(true));
-  REQUIRE(update->GetSize() == 9 && update->GetString("type") == "settingsChanged");
+  REQUIRE(update->GetSize() == 10 && update->GetString("type") == "settingsChanged");
+  REQUIRE(update->GetString("lastTabClose") == "confirm");
   REQUIRE(update->GetString("uiScale") == "auto");
   REQUIRE(update->GetString("locale") == "ru-RU" && update->GetString("search") == "brave");
   REQUIRE(update->GetString("showBar") == "0" && update->GetBool("localProfile"));
@@ -1569,6 +1618,18 @@ void Downloads() {
   REQUIRE(list->ActiveFor({18}).empty() && list->ActiveFor({}).empty());
   CloseGate close;
   const auto affected = [&] { return CloseContents{{17}, list->ActiveFor({17})}; };
+  const auto last_action = [&](LastTab mode) {
+    auto snapshot = affected();
+    snapshot.FromTab(mode);
+    return LastDecision(17, snapshot);
+  };
+  const auto protected_source = [&] {
+    REQUIRE(last_action(LastTab::Keep) == LastAction::WaitForTransfer);
+    REQUIRE(last_action(LastTab::CloseWindow) == LastAction::Ask);
+    REQUIRE(last_action(LastTab::Confirm) == LastAction::Ask);
+    REQUIRE(list->ActiveFor({17}) == std::vector<int>{id});
+  };
+  protected_source();  // in the chooser
   REQUIRE(close.Request(affected()) == CloseGate::Action::Show);
   const auto question = close.Present();
   REQUIRE(question && question->count == 1 && question->downloads == 1);
@@ -1577,6 +1638,7 @@ void Downloads() {
   REQUIRE(answer->count == 1 && !answer->path.empty() && answer->path != chosen);
   REQUIRE(!fs::exists(chosen) && fs::is_directory(fs::path(answer->path).parent_path()));
   REQUIRE(list->Active() == 1 && reveals >= 1);
+  protected_source();  // running
   list->Updated(17, item, ctl);
   auto current = snapshot();
   REQUIRE(current->GetList("live")->GetSize() == 1);
@@ -1590,6 +1652,7 @@ void Downloads() {
   REQUIRE(Parse(events.back())->GetString("state") == "paused");
   REQUIRE(list->ActiveFor({18, 17, 17}) == std::vector<int>{id});
   REQUIRE(close.Review(affected()) == CloseGate::Action::Wait && close.visible());
+  protected_source();  // paused
   REQUIRE(!control(id, "pause") && control(id, "resume") && ctl->resume == 1);
   item->paused = false;
   write(answer->path, bytes);
@@ -1600,6 +1663,9 @@ void Downloads() {
   list->Updated(17, item, ctl);
   REQUIRE(list->Active() == 0 && read(chosen) == bytes && !fs::exists(answer->path));
   REQUIRE(affected().transfers.empty());
+  REQUIRE(last_action(LastTab::Keep) == LastAction::Replace);
+  REQUIRE(last_action(LastTab::CloseWindow) == LastAction::Close);
+  REQUIRE(last_action(LastTab::Confirm) == LastAction::Ask);
   REQUIRE(!close.Answer(question->ticket, true, affected()));
   REQUIRE(close.Review(affected()) == CloseGate::Action::Cancel);
   REQUIRE(!close.pending());
@@ -1695,6 +1761,7 @@ int main(int argc, char** argv) {
   ApplicationMenu();
   Settings();
   InterfaceScale();
+  LastTabSettings();
   NetworkErrors();
   Confirmation();
   Appearance();

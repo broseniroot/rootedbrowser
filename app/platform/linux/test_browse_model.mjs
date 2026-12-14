@@ -281,6 +281,52 @@ const app = script("app.js");
 assert.doesNotThrow(() => new vm.Script(app));
 assert.equal(app.includes("cmd:'beginTabDrag'"), false);
 assert.equal(app.includes("cmd:'moveTabOut'"), false);
+// Use the delivered strip's handlers and native snapshot update. Two
+// presses before the next frame can both see a two-tab strip even though
+// the second close now needs confirmation. Cancel must not hide the survivor.
+{
+  function part(from, to) {
+    const i = app.indexOf(from), j = app.indexOf(to, i + 1);
+    assert.ok(i >= 0 && j > i, from);
+    return app.slice(i, j);
+  }
+  const close = part("function closeTab(t, chip)", "// Suggestion selection");
+  const click = part("    x.onclick = (e) => {", "    if (fresh) d.append");
+  const middle = part("    d.onauxclick = e =>", "    renderedChips.set");
+  const keyboard = part('    } else if (k === "w") {', '    } else if (k === "l") {');
+  const update = part("    state.active = ev.active;", "    refreshShields();");
+  const visible = app.split("\n").find(line => line.includes("const visible = state.tabs.filter("));
+  for (const handler of ["x", "middle", "keyboard"]) {
+    const calls = [], pending = new Set(), state = {tabs:[{id:1}, {id:2}]};
+    const ctx = vm.createContext({state, closingTabIds:pending, scheduleRender(){},
+      window:{RootedUI:{query(d) { calls.push([d.cmd, d.id]); return Promise.resolve("{}"); }}},
+      e:{button:1,preventDefault(){},stopPropagation(){}},x:{},d:{}});
+    vm.runInContext(close,ctx);
+    function press(tab) {
+      state.active = tab.id;
+      ctx.t = tab;
+      vm.runInContext(handler === "x" ? click + "x.onclick(e)" :
+        handler === "middle" ? middle + "d.onauxclick(e)" :
+        'if (false) { ' + keyboard.replace('k === "w"', "true") + ' }',ctx);
+    }
+    function snapshot(ids) {
+      ctx.ev = {tabs:ids.map(id => ({id})),active:ids.at(-1)};
+      return Array.from(vm.runInContext("{ " + update + visible + " visible.map(t=>t.id); }",ctx));
+    }
+    press(state.tabs[0]); press(state.tabs[1]);
+    assert.deepEqual(calls,[["closeTab",1],["closeTab",2]]);
+    assert.deepEqual([...pending],[1,2]);
+    assert.deepEqual(snapshot([2]),[2]);
+    assert.equal(pending.size,0);
+    press(state.tabs[0]);  // still visible after cancellation
+    assert.deepEqual(calls[2],["closeTab",2]);
+    assert.equal(pending.size,0);
+    assert.deepEqual(snapshot([2]),[2]);
+    assert.deepEqual(snapshot([3]),[3]);  // successful replacement instead
+  }
+}
+console.log("PASS shared close button, middle click and Ctrl+W: rapid pending closes restore the last chip");
+
 const start = app.indexOf("function tabMotion()");
 const end = app.indexOf("// Private window", start);
 const target = app.indexOf("document.addEventListener('pointerdown',e=>{if(e.button!==2)");
@@ -391,8 +437,8 @@ for (const locale of ["en-US", "ru-RU"]) {
   const {no,yes} = nodes;
   const key = (key,repeat=false,isTrusted=true) =>
     listeners.keydown({key,repeat,isTrusted,preventDefault(){}});
-  const show = (ticket,count=2,downloads=0) => listeners["rooted-native"]({
-    detail:{type:"confirmClose",ticket,count,downloads,url:"https://ignored.test/",path:"secret-name"}});
+  const show = (ticket,count=2,downloads=0,lastTab=false) => listeners["rooted-native"]({
+    detail:{type:"confirmClose",ticket,count,downloads,lastTab,url:"https://ignored.test/",path:"secret-name"}});
   const visible = async (...args) => {
     const shown = show(...args);
     pending.at(-1).resolve("{}");
@@ -403,7 +449,7 @@ for (const locale of ["en-US", "ru-RU"]) {
   assert.equal(nodes[".popup-body"].role,"alertdialog");
   assert.equal(nodes[".popup-copy h1"].textContent,locale === "en-US" ? "Close this window?" : "Закрыть это окно?");
   await yes.click({isTrusted:true});
-  for (const data of [[0],[1,1],[1,0,1],[1,13],[1,2,-1],[1,2,"3"],[1,2.5],[true]])
+  for (const data of [[0],[1,1],[1,1,0,"true"],[1,2,1,true],[1,0,1],[1,13],[1,2,-1],[1,2,"3"],[1,2.5],[true]])
     await show(...data);
   assert.equal(calls.length,0);
   const obsolete = show(1,2);
@@ -464,6 +510,16 @@ for (const locale of ["en-US", "ru-RU"]) {
   pending.at(-1).resolve("{}");
   await cancel;
   assert.deepEqual(calls.at(-1),{cmd:"closeNo",ticket:5});
+  await visible(6,1,0,true);
+  assert.equal(nodes.count.textContent,"1");
+  assert.equal(nodes.downloadsNote.hidden,true);
+  key("Enter");
+  assert.deepEqual(calls.at(-1),{cmd:"closeNo",ticket:6});
+  await visible(7,1,1,true);
+  assert.equal(nodes.downloadsNote.hidden,false);
+  key("Tab");
+  key("Enter");
+  assert.deepEqual(calls.at(-1),{cmd:"closeYes",ticket:7});
   assert.equal(yes.disabled && no.disabled,true);
   for (const node of Object.values(nodes))
     assert.doesNotMatch(node.textContent || "",/secret-name|ignored|https:/);
@@ -624,7 +680,7 @@ console.log("PASS generated EN/RU menu actions, changing tab limits, private lab
 // transport connects two active documents and one separate private document;
 // the C++ test independently checks its allowed messages and profile codec.
 const makeSession = privateWindow => ({
-  data:{locale:"en-US",search:"ddg",showBar:"1",uiScale:"auto",privateWindow,localProfile:!privateWindow},
+  data:{locale:"en-US",search:"ddg",showBar:"1",uiScale:"auto",lastTabClose:"confirm",privateWindow,localProfile:!privateWindow},
   peers:[], requests:[],
   broadcast(update) {
     Object.assign(this.data, update);
@@ -723,6 +779,18 @@ async function settingsView(session) {
   assert.deepEqual(ordinary.requests, [
     ["locale","ru-RU"], ["search","brave"], ["showBar","0"], ["search","bing"], ["showBar","1"]
   ]);
+  assert.match(b.lastTabCloseHint.textContent,/активной загрузке/);
+  assert.match(p.lastTabCloseHint.textContent,/download in progress/);
+  for (const mode of ["confirm","keep","close","confirm","keep"]) {
+    await a.change("lastTabClose",mode);
+    assert.deepEqual(ordinary.requests.at(-1),["lastTabClose",mode]);
+    assert.equal(a.document.activeElement,a.lastTabClose);
+    assert.equal(a.lastTabClose.value,mode);
+    assert.equal(b.lastTabClose.value,mode);
+    assert.equal(p.lastTabClose.value,"confirm");
+  }
+  await p.change("lastTabClose","close");
+  assert.equal(b.lastTabClose.value,"keep");
   assert.match(b.uiScaleHint.textContent,/Масштаб сайтов не меняется/);
   assert.match(p.uiScaleHint.textContent,/Website zoom stays separate/);
   for (const scale of ["80","90","110","125","150","175","200","auto","125"]) {
@@ -735,14 +803,21 @@ async function settingsView(session) {
   }
   const added = await settingsView(ordinary);
   assert.equal(added.uiScale.value,"125");
+  assert.equal(added.lastTabClose.value,"keep");
   await p.change("uiScale","80");
   assert.equal(b.uiScale.value,"125");
   const count=ordinary.requests.length;
+  await a.change("lastTabClose","unexpected");
+  assert.equal(ordinary.requests.length,count);
+  assert.equal(a.lastTabClose.value,"keep");
   await a.change("uiScale","101");
   assert.equal(ordinary.requests.length,count);
   assert.equal(a.uiScale.value,"125");
   assert.equal(a.settingsStatus.hidden,false);
   ordinary.reject = true;
+  await a.change("lastTabClose","close");
+  assert.equal(a.lastTabClose.value,"keep");
+  assert.equal(a.settingsStatus.hidden,false);
   await a.change("uiScale","200");
   assert.equal(a.uiScale.value,"125");
   assert.equal(a.settingsStatus.hidden,false);
@@ -761,6 +836,12 @@ async function settingsView(session) {
   assert.equal(a.search.value, "ddg");
   assert.equal(b.search.value, "ddg");
   assert.equal(p.search.value, "google");
+  await a.change("lastTabClose","close");
+  ordinary.broadcast({lastTabClose:"confirm"});
+  ordinary.reply({...ordinary.data,lastTabClose:"close"});
+  await tick();
+  for (const window of [a,b,added]) assert.equal(window.lastTabClose.value,"confirm");
+  assert.equal(p.lastTabClose.value,"close");
   await a.change("uiScale","175");
   ordinary.broadcast({uiScale:"110"});
   ordinary.reply({...ordinary.data,uiScale:"175"});
@@ -770,7 +851,7 @@ async function settingsView(session) {
   assert.equal(added.uiScale.value,"110");
   assert.equal(p.uiScale.value,"80");
 }
-console.log("PASS staged settings: live UI scale, new and private windows, rollback and late replies");
+console.log("PASS staged settings: live UI scale and last-tab mode, new and private windows, rollback and late replies");
 
 // Run the actual shared colour resolver and Design API (including its native
 // revision checks) with the Linux controller. Only transport, media changes

@@ -31,6 +31,7 @@ struct TabMenuInput {
   bool more;
   bool right;
   bool reopen;
+  bool keep_last = true;  // only replacement requires a spare browser
 };
 
 inline std::vector<TabMenuItem> TabOptions(const TabMenuInput& state, bool ru) {
@@ -41,7 +42,7 @@ inline std::vector<TabMenuItem> TabOptions(const TabMenuInput& state, bool ru) {
       {TabAction::Duplicate, ru ? "Дублировать" : "Duplicate tab", create},
       {TabAction::Mute, state.muted ? (ru ? "Включить звук на вкладке" : "Unmute tab") :
                                 (ru ? "Отключить звук на вкладке" : "Mute tab"), state.web},
-      {TabAction::Close, ru ? "Закрыть" : "Close", state.more || state.spare, true, 'W'},
+      {TabAction::Close, ru ? "Закрыть" : "Close", state.more || state.spare || !state.keep_last, true, 'W'},
       {TabAction::CloseOthers, ru ? "Закрыть другие вкладки" : "Close other tabs", state.more},
       {TabAction::CloseRight, ru ? "Закрыть вкладки справа" : "Close tabs to the right", state.right},
       {TabAction::Reopen, ru ? "Открыть закрытую вкладку" : "Reopen closed tab",

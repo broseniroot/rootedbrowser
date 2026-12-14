@@ -67,6 +67,8 @@ echo "Native X11 UI scale: two windows, independent page zoom and private isolat
 marked_scenario 185s --ui-scale 'ROOTED_UI_SCALE_PASS en-US two-windows/zoom/private/return'
 echo "Native X11 error card: switch tabs, explicitly retry a failed loopback GET and recover"
 marked_scenario 170s --page-error 'ROOTED_PAGE_ERROR_PASS en-US fail/switch/retry/recover'
+echo "Native X11 last tab: ask, close, keep and private-window separation"
+marked_scenario 200s --last-tab-close 'ROOTED_LAST_TAB_CLOSE_PASS en-US confirm/close/keep/private'
 echo "Native X11 close: keyboard, cancel, repeat, accept"
 marked_scenario 200s --confirm-close 'ROOTED_CONFIRM_CLOSE_PASS en-US cancel/repeat/window/accept'
 if [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then

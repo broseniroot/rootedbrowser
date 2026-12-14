@@ -1,6 +1,6 @@
 """Stage a small, positive selection from the generated Windows settings UI.
 
-The full document is never installed. Copy four reviewed controls, their
+The full document is never installed. Copy five reviewed controls, their
 labels, the shared shell's styles and five sidebar links. Do not run the
 full settings controller or just cover unsupported forms with CSS.
 """
@@ -16,7 +16,9 @@ MOUNT = '<script>RootedI18n.mount()</script><i id="rooted-translated" hidden></i
 NAV = ("settings", "design", "history", "bookmarks", "downloads")
 IDS = {"settingsCrumb", "pageTitle", "pageSubtitle", "s-main", "uiLocaleRow",
        "uiLocaleLabel", "uiLocaleHint", "uiLocale", "uiLocaleError", "search",
-       "barLabel", "showBar", "uiScale", "uiScaleNote", "uiScaleHint", "settingsStatus"}
+       "barLabel", "showBar", "uiScale", "uiScaleNote", "uiScaleHint",
+       "lastTabClose", "lastTabCloseHint", "settingsStatus"}
+LAST_TAB = ["confirm", "close", "keep"]
 SCALES = ["auto", "80", "90", "110", "125", "150", "175", "200"]
 PROVIDERS = ["ddg", "google", "bing", "brave"]
 
@@ -47,8 +49,9 @@ def row(text, marker, opening='<div class="setting-row'):
 class Controls(HTMLParser):
     ids_expected = IDS
     inputs_expected = [("select", "uiLocale"), ("select", "search"),
-                       ("button", "showBar"), ("select", "uiScale")]
-    options_expected = {"uiLocale": ["en-US", "ru-RU"], "search": PROVIDERS, "uiScale": SCALES}
+                       ("button", "showBar"), ("select", "uiScale"), ("select", "lastTabClose")]
+    options_expected = {"uiLocale": ["en-US", "ru-RU"], "search": PROVIDERS,
+                        "uiScale": SCALES, "lastTabClose": LAST_TAB}
     select_mode = "off"
 
     def __init__(self):
@@ -177,6 +180,24 @@ def scale_row(body):
     return block.replace(mode, 'id="uiScale" data-rooted-select="off" aria-describedby="uiScaleHint uiScaleNote"')
 
 
+def last_tab_row(body):
+    block = row(body, 'for="lastTabClose"')
+    # A swapped label can change a harmless Keep into a destructive Close.
+    # Check both the source and the translation keys, not just select values.
+    once(block, '<label class="setting-label" for="lastTabClose">')
+    once(block, '<strong data-rl="0:labels.settings.whenTheLastTabCloses">Закрытие последней вкладки</strong>')
+    once(block, '<p data-rl="0:labels.settings.chooseWhatHappensWhenYouClose">'
+                'Что делать, когда закрывается единственная вкладка окна</p></label>')
+    once(block, '<select id="lastTabClose" class="select">')
+    options = (("askBeforeClosingTheWindow", "Закрыть окно, но сначала спросить"),
+               ("closeTheWindowImmediately", "Закрыть окно сразу"),
+               ("keepANewTabOpen", "Оставить новую вкладку"))
+    for value, (key, label) in zip(LAST_TAB, options):
+        once(block, f'<option data-rl="0:labels.settings.{key}" value="{value}">{label}</option>')
+    block = block.replace("</label>", '<p id="lastTabCloseHint"></p></label>')
+    return block.replace("<select ", '<select data-rooted-select="off" ')
+
+
 def stage(source):
     start = once(source, BODY)
     head, body = source[:start], source[start + len(BODY):]
@@ -190,6 +211,7 @@ def stage(source):
     for marker in ('id="uiLocaleRow"', 'for="search"', 'id="barLabel"'):
         kept += row(body, marker).replace("<select ", '<select data-rooted-select="off" ')
     kept += scale_row(body)
+    kept += last_tab_row(body)
     kept += ('</section><div id="settingsStatus" role="status" hidden></div>'
              '</section></div></div></main>')
     Controls().verify(kept)
@@ -216,6 +238,13 @@ def test(source):
           "labels.settings.matchSystem" in selected, "Linux-only scale label")
     tests = [('id="uiLocaleRow"', 'id="other"'), ('id="barLabel"', 'id="unknown"'),
              ('for="search"', 'for="search" onclick="unsupported"'),
+             ('for="lastTabClose"', 'for="lastTabClose" onclick="unsupported"'),
+             ('id="lastTabClose"', 'id="lastTabClose" hidden'),
+             ('askBeforeClosingTheWindow" value="confirm"', 'closeTheWindowImmediately" value="confirm"'),
+             ('closeTheWindowImmediately" value="close"', 'closeTheWindowImmediately" value="keep"'),
+             ('value="keep">Оставить новую вкладку', 'value="keep">Закрыть окно сразу'),
+             ('value="confirm">Закрыть окно, но сначала спросить',
+              'value="confirm">Спросить</option><option value="skip">Пропустить'),
              ('id="showBar"', 'id="showBar" hidden'),
              ('id="uiScale" data-search="off"', 'id="uiScale" data-search="on"'),
              ('for="uiScale"', 'for="uiScale" onclick="unsupported"'),
@@ -240,7 +269,7 @@ def test(source):
         except ValueError:
             continue
         raise ValueError("Accepted altered settings template: " + marker)
-    print("PASS four Windows settings, five fixed routes, EN/RU, deterministic output,",
+    print("PASS five Windows settings, five fixed routes, EN/RU, deterministic output,",
           len(tests), "drift checks")
 
 

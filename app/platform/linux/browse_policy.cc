@@ -36,6 +36,13 @@ const std::map<std::string, std::string> engines = {
     {"bing", "https://www.bing.com/search?q="},
     {"brave", "https://search.brave.com/search?q="}};
 
+std::optional<LastTab> DecodeLastTab(const std::string& value) {
+  if (value == "confirm") return LastTab::Confirm;
+  if (value == "close") return LastTab::CloseWindow;
+  if (value == "keep") return LastTab::Keep;
+  return std::nullopt;
+}
+
 bool ValidSetting(Dict d, bool search_only) {
   if (!d || d->GetSize() != 3 || d->GetType("k") != VTYPE_STRING ||
       d->GetType("v") != VTYPE_STRING) return false;
@@ -44,6 +51,7 @@ bool ValidSetting(Dict d, bool search_only) {
   if (key == "search") return engines.count(value);
   if (search_only) return false;
   if (key == "uiScale") return UiScale::Valid(value.ToString());
+  if (key == "lastTabClose") return DecodeLastTab(value.ToString()).has_value();
   if (key == "locale") return value == "en-US" || value == "ru-RU";
   return key == "showBar" && (value == "0" || value == "1");
 }
@@ -79,6 +87,13 @@ bool Once(const std::string& html, const std::string& mark) {
 // animation and accessible keyboard path. Only the native Win32 drag/drop
 // transport is removed from the in-memory copy. Leaving the strip cancels.
 bool BindStrip(std::string& js) {
+  const std::string reconcile =
+      "for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id)) closingTabIds.delete(id);";
+  if (!Once(js, reconcile)) return false;
+  // A pair of rapid clicks can both see two tabs. When the native model
+  // reports a single survivor, it may still be waiting for confirmation.
+  // Never leave its chip hidden behind the older optimistic close.
+  js.insert(js.find(reconcile), "if (state.tabs.length === 1) closingTabIds.clear();\n    ");
   const std::string native = " if(window.RootedUI.native){\n   ctx.native=true;";
   const std::string after = "\n }\n}\nfunction paintTabDrag(ctx)";
   const std::string detach = "cmd({cmd:'moveTabOut',id:ctx.id,x:Math.round(ctx.screenX),y:Math.round(ctx.screenY)});";
@@ -511,6 +526,11 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("settings.html"), R"(id="uiScale")") ||
       !Once(files.at("settings.html"), R"(id="uiScaleHint")") ||
       !Once(files.at("settings.html"), R"(id="uiScaleNote")") ||
+      !Once(files.at("settings.html"), R"(id="lastTabClose")") ||
+      !Once(files.at("settings.html"), R"(id="lastTabCloseHint")") ||
+      !Once(files.at("settings.html"), R"(labels.settings.askBeforeClosingTheWindow" value="confirm")") ||
+      !Once(files.at("settings.html"), R"(labels.settings.closeTheWindowImmediately" value="close")") ||
+      !Once(files.at("settings.html"), R"(labels.settings.keepANewTabOpen" value="keep")") ||
       !Once(files.at("settings.html"), R"(value="200">200 %</option>)") ||
       !Once(files.at("settings.html"), R"(data-rl="0:labels.settings.matchSystem" value="auto")") ||
       !BindDownloads(files.at("downloads.js"), files.at("common.js")) ||
@@ -980,6 +1000,8 @@ std::string BrowseSession::Settings(bool event) const {
   out->SetString("search", engine_);
   out->SetString("showBar", show_bar_ ? "1" : "0");
   out->SetString("uiScale", ui_scale_);
+  out->SetString("lastTabClose", last_tab_close_ == LastTab::Keep ? "keep" :
+      last_tab_close_ == LastTab::CloseWindow ? "close" : "confirm");
   out->SetBool("localProfile", local_profile_);
   out->SetBool("localAppearance", local_appearance());
   out->SetBool("privateWindow", private_window_);
@@ -1014,6 +1036,10 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed) {
     if (key == "showBar") {
       changed = show_bar_ != (value == "1");
       show_bar_ = value == "1";
+    } else if (key == "lastTabClose") {
+      const auto mode = *DecodeLastTab(value);  // required by ValidSetting above
+      changed = mode != last_tab_close_;
+      last_tab_close_ = mode;
     } else if (key == "uiScale") {
       // Windows stores both spellings, but its control presents 100% as auto.
       const auto canonical = value == "100" ? "auto" : value;

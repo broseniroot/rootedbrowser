@@ -59,7 +59,8 @@
           !Number.isInteger(detail.count) || detail.count < 1 ||
           detail.count > Number(document.documentElement.dataset.rootedTabLimit) ||
           !Number.isInteger(detail.downloads) || detail.downloads < 0 ||
-          (detail.count < 2 && !detail.downloads)) return;
+          (detail.lastTab === true && detail.count !== 1) ||
+          (detail.count < 2 && !detail.downloads && detail.lastTab !== true)) return;
       const serial = ticket = detail.ticket;
       yes.disabled = no.disabled = true;
       byId("count").textContent = String(detail.count);
@@ -281,6 +282,8 @@
   if (document.body.dataset.rootedSettings === "1") {
     const locale = byId("uiLocale"), search = byId("search"), bar = byId("showBar");
     const status = byId("settingsStatus"), scale = byId("uiScale"), hint = byId("uiScaleHint");
+    const last = byId("lastTabClose"), lastHint = byId("lastTabCloseHint");
+    const closing = new Set(["confirm", "close", "keep"]);
     const scales = new Set(["auto", "80", "90", "110", "125", "150", "175", "200"]);
     let latest, revision = 0;
     const fail = () => {
@@ -290,19 +293,24 @@
     function apply(data) {
       if (!["en-US", "ru-RU"].includes(data?.locale) ||
           !["ddg", "google", "bing", "brave"].includes(data.search) ||
-          !["0", "1"].includes(data.showBar) || !scales.has(data.uiScale)) return fail();
+          !["0", "1"].includes(data.showBar) || !scales.has(data.uiScale) ||
+          !closing.has(data.lastTabClose)) return fail();
       const first = !latest;
       latest = data;
       ++revision;
       if (window.RootedI18n.locale !== data.locale) window.RootedI18n.setLocale(data.locale);
       search.value = data.search;
       scale.value = data.uiScale;
+      last.value = data.lastTabClose;
+      lastHint.textContent = tr(
+        "This session only. With a download in progress, closing the window requires confirmation. Keep leaves the source tab open.",
+        "Только до закрытия браузера. При активной загрузке ROOTED спросит перед закрытием окна. В режиме «Оставить» сохранится исходная вкладка.");
       hint.textContent = tr("For this session only. Website zoom stays separate.",
                             "Только до закрытия. Масштаб сайтов не меняется.");
       bar.setAttribute("aria-checked", String(data.showBar === "1"));
       status.hidden = true;
       if (first) {
-        locale.disabled = search.disabled = bar.disabled = scale.disabled = false;
+        locale.disabled = search.disabled = bar.disabled = scale.disabled = last.disabled = false;
         if (document.activeElement === document.body) locale.focus({preventScroll:true});
       }
     }
@@ -330,7 +338,11 @@
         fail();
       }
     }
-    locale.disabled = search.disabled = bar.disabled = scale.disabled = true;
+    locale.disabled = search.disabled = bar.disabled = scale.disabled = last.disabled = true;
+    last.addEventListener("change", () => {
+      if (closing.has(last.value)) save("lastTabClose", last.value);
+      else if (latest) { apply(latest); fail(); }
+    });
     scale.addEventListener("change", () => {
       if (scales.has(scale.value)) save("uiScale", scale.value);
       else if (latest) { apply(latest); fail(); }
@@ -506,6 +518,13 @@
         status.textContent = tr("Choose a new file in Home", "Укажите новое имя в домашней папке");
         status.title = status.textContent;
       }
+      return;
+    }
+    if (detail?.type === "keepDownload") {
+      const message = tr("Wait for the download or cancel it in Downloads (Ctrl+J).",
+                         "Дождитесь окончания загрузки или отмените её в разделе «Загрузки» (Ctrl+J).");
+      status.title = status.textContent = message;
+      R.toast(message);
       return;
     }
     if (detail?.type === "closeUnavailable") {

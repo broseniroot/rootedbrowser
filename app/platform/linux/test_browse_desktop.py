@@ -336,7 +336,7 @@ def fixture_test(server):
 def run(pilot, locale, server, home, local_profile=False, private_window=False,
         web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
         live_data=False, ui_scale=False, page_error=False,
-        confirm_close=False, confirm_wm_close=False):
+        confirm_close=False, confirm_wm_close=False, last_tab_close=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -503,6 +503,69 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
                               capture_output=True, check=True, timeout=4).stdout
         return xwd_colors(data, content)
+
+    def check_last_tab_close():
+        original = wid
+        key("ctrl+n")
+        child = wait(lambda: window(exclude=original), "single-tab window", 15)
+        front(child)
+
+        def prompt():
+            return window_colors()[0x963b33] > 640
+
+        def ask():
+            if prompt():
+                raise RuntimeError("Stale prompt before the last-tab request")
+            key("ctrl+w")
+            wait(prompt, "last-tab question", 12)
+            time.sleep(.3)
+            if not prompt():
+                raise RuntimeError("Last-tab question disappeared")
+
+        # The settings control is in a different, already open ordinary
+        # window. Use no test IPC. Confirm is the Windows default.
+        expect("scale", lambda: navigate("scale"), "last-tab web sample")
+        wait(lambda: window_colors()[0xac3674] > 6000, "visible source tab")
+        ask()
+        key("Return")
+        wait(lambda: not prompt(), "last-tab default cancel")
+        expect("scale", lambda: key("ctrl+r"), "same tab after cancel")
+        front(original)
+        open_settings()
+        for _ in range(4):  # language -> provider -> bar -> UI scale -> last tab
+            key("Tab")
+        key("End")  # Keep
+        time.sleep(.6)
+        front(child)
+        wait(lambda: window_colors()[0xac3674] > 6000, "web sample before replacement")
+        key("ctrl+F4")  # same command via the alternate shortcut
+
+        def replaced():
+            screen = window_colors()
+            return not screen[0xac3674] and screen[0x131916] > 4000 and screen[0x963b33] < 100
+
+        wait(replaced, "new-tab replacement in the same window")
+        expect("three", lambda: navigate("three"), "usable replacement")
+        front(original)
+        key("Up")  # Keep -> Close
+        time.sleep(.6)
+        front(child)
+        key("ctrl+w")
+        wait(lambda: window() == original, "close ordinary window without a prompt")
+
+        # An ordinary Close preference must not suppress a private prompt.
+        front(original)
+        key("ctrl+shift+n")
+        private = wait(lambda: window(True), "new private window for last-tab mode", 15)
+        front(private)
+        expect("private-first", lambda: navigate("private-first"), "isolated last-tab window")
+        ask()
+        key("Tab")
+        key("Return")
+        wait(lambda: not window(True), "confirmed private last-tab close")
+        front(original)
+        close_extra_tab()
+        expect("two", lambda: key("ctrl+r"), "first window survived other tab closures")
 
     def check_confirm_close():
         original = wid
@@ -819,6 +882,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")
+        if last_tab_close:
+            check_last_tab_close()
         if confirm_close or confirm_wm_close:
             check_confirm_close()
         if page_error:
@@ -907,6 +972,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
                 print(f"ROOTED_SETTINGS_PASS {locale} two-windows/locale/search/bar/reopen")
         elif state.exists() or appearance.exists():
             raise RuntimeError("Default browsing unexpectedly created a persistent profile")
+        if last_tab_close:
+            print(f"ROOTED_LAST_TAB_CLOSE_PASS {locale} confirm/close/keep/private")
         if confirm_close:
             print(f"ROOTED_CONFIRM_CLOSE_PASS {locale} cancel/repeat/window/accept")
         if confirm_wm_close:
@@ -952,6 +1019,8 @@ def main():
                         help="test two ordinary windows in a dedicated --local-profile run")
     mode.add_argument("--design", action="store_true",
                       help="check two ordinary windows and a private palette on isolated Xvfb")
+    mode.add_argument("--last-tab-close", action="store_true",
+                      help="check three last-tab modes in ordinary and private windows on isolated Xvfb")
     mode.add_argument("--confirm-close", action="store_true",
                       help="check Ctrl+Shift+W in dedicated Xvfb windows")
     mode.add_argument("--confirm-wm-close", action="store_true",
@@ -968,7 +1037,7 @@ def main():
     if args.design_profile and (not args.local_profile or args.private_window or args.web_menu or
                                 args.main_menu or args.settings):
         parser.error("--design-profile requires a dedicated --local-profile run")
-    confirm = args.confirm_close or args.confirm_wm_close
+    confirm = args.confirm_close or args.confirm_wm_close or args.last_tab_close
     if confirm and (args.private_window or args.web_menu or args.main_menu or args.settings):
         parser.error("close checks require a dedicated run")
     if args.confirm_wm_close and os.environ.get("ROOTED_CI_WM") != "xvfb-openbox":
@@ -1039,7 +1108,7 @@ def main():
                         run(args.pilot.resolve(), args.locale, server, home, args.local_profile,
                             args.private_window, args.web_menu, args.main_menu, args.settings,
                             args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
-                            args.confirm_close, args.confirm_wm_close)
+                            args.confirm_close, args.confirm_wm_close, args.last_tab_close)
         finally:
             server.shutdown()
             thread.join()

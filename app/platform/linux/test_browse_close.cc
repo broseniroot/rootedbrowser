@@ -79,6 +79,70 @@ void Lifetime() {
   }
 }
 
+void LastTabDecisions() {
+  using L = LastAction;
+  const CloseContents direct{{9}, {}};
+  REQUIRE(LastDecision(9, direct) == L::Refuse);
+  for (const auto mode : {LastTab::Confirm, LastTab::CloseWindow, LastTab::Keep}) {
+    for (const auto& transfers : {std::vector<int>{}, std::vector<int>{18}, std::vector<int>{18, 19}}) {
+      const CloseContents current{{9}, transfers, true, mode};
+      const auto planned = LastDecision(9, current);
+      REQUIRE(LastDecision(8, current) == L::Refuse);
+      REQUIRE(LastDecision(0, {{0}, transfers, true, mode}) == L::Refuse);
+      REQUIRE(LastDecision(9, {{8, 9}, transfers, true, mode}) == L::Refuse);
+      REQUIRE(LastDecision(9, {{}, transfers, true, mode}) == L::Refuse);
+      CloseGate gate;
+      if (mode == LastTab::Keep) {
+        REQUIRE(planned == (transfers.empty() ? L::Replace : L::WaitForTransfer));
+        REQUIRE(gate.Request(current) == Action::Cancel && !gate.pending());
+        continue;
+      }
+      if (mode == LastTab::CloseWindow && transfers.empty()) {
+        REQUIRE(planned == L::Close);
+        REQUIRE(gate.Request(current) == Action::Allow && !gate.pending());
+        continue;
+      }
+      REQUIRE(planned == L::Ask);
+      for (const auto& updated : std::vector<CloseContents>{
+          current, direct, {{7}, transfers, true, mode}, {{8, 9}, transfers, true, mode}, {{}, transfers, true, mode},
+          {{9}, transfers, true, LastTab::Keep}, {{9}, transfers, true, LastTab::Confirm},
+          {{9}, transfers, true, LastTab::CloseWindow}, {{9}, {23}, true, mode}, {{9}, {}, true, mode}}) {
+        for (const bool grant : {false, true}) {
+          gate.Cancel();
+          REQUIRE(gate.Request(current) == Action::Show && gate.last_tab());
+          const auto first = gate.Present();
+          REQUIRE(first && first->count == 1 && first->downloads == static_cast<int>(transfers.size()));
+          REQUIRE(gate.Presented(first->ticket) && gate.visible());
+          REQUIRE(gate.Request(current) == Action::Wait);
+          if (grant) REQUIRE(gate.Answer(first->ticket, true, current));
+          const auto status = gate.Review(updated);
+          if (updated.Same(current)) {
+            REQUIRE(status == Action::Wait);
+            if (grant) REQUIRE(gate.Request(current) == Action::Allow);
+            else REQUIRE(gate.Answer(first->ticket, false, current));
+            REQUIRE(!gate.pending() && !gate.last_tab());
+          } else {
+            const bool renew = updated.from_tab && updated.mode == current.mode &&
+                               updated.tabs == current.tabs &&
+                               updated.Risk();
+            REQUIRE(status == (renew ? Action::Show : Action::Cancel));
+            REQUIRE(!gate.Answer(first->ticket, true, updated));
+            REQUIRE(!gate.approved(first->ticket));
+            REQUIRE(gate.pending() == renew && gate.last_tab() == renew);
+            if (renew) {
+              const auto fresh = gate.Present();
+              REQUIRE(fresh && fresh->ticket > first->ticket);
+              REQUIRE(gate.Presented(fresh->ticket));
+              REQUIRE(gate.Answer(fresh->ticket, false, updated));
+            }
+          }
+          REQUIRE(gate.Request(direct) == Action::Allow);  // WM close is still distinct
+        }
+      }
+    }
+  }
+}
+
 void Orderings() {
   // The independent oracle uses only positions of events in the trace.
   // The affected set changes once; either this happens after the native
@@ -105,7 +169,10 @@ void Orderings() {
         case Ack: gate.Presented(ticket); break;
         case Yes: gate.Answer(ticket, true, contents); break;
         case No: gate.Answer(ticket, false, contents); break;
-        case Change: contents = {{1, 4}, {8}}; break;
+        case Change:
+          contents.tabs.back() = 4;
+          contents.transfers.push_back(8);
+          break;
         case Review: REQUIRE(gate.Review(contents) != Action::Allow); break;
         case Escape: gate.Cancel(); break;
         case Close: {
@@ -125,6 +192,7 @@ void Orderings() {
 
 int main() {
   Lifetime();
+  LastTabDecisions();
   Orderings();
   std::cout << "PASS " << checks << " close checks; 40320 orderings, 103 exact approvals\n";
 }
