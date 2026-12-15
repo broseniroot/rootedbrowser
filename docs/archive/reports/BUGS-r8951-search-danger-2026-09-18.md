@@ -1,4 +1,4 @@
-> **АРХИВ — было, но не актуально.** Причина: баг-репорт закрыт в своей ревизии (r8949–r8954). Текущий — reports/BUGS-r8955-owner-2026-09-26.md.
+> **Historical regression record.** This report describes an earlier revision. See the [subsequent Windows regression catalogue](../../../reports/BUGS-r8955-owner-2026-09-26.md) for follow-up.
 > Актуальное: [`PROJECT-GUIDE.md`](../../../PROJECT-GUIDE.md) и [`docs/PROJECT-STATUS.md`](../../PROJECT-STATUS.md). Прежний путь: `reports/BUGS-r8951-search-danger-2026-09-18.md`.
 
 # БАГ-РЕПОРТ к r8951 — поиск ломает «Опасную зону», переименование в «Сброс», анимация крестика

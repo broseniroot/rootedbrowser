@@ -1,18 +1,10 @@
-# Замечания владельца по сборке 8.9.10.13 (2026-10-11)
+# 8.9.10.13 UI regression checklist
 
-Сборка CI из PR #32 (`stage/osr-full-8.9.10.13`), OSR этапы 0–4. Общая оценка: «попапы нормально так плавные». Скриншотов нет.
+Historical Windows UI observations, not a Linux runtime result.
 
-Дословно: «подсказка омнибокса куда-то ушла, её тупо нет; вокруг восстановления сессии полупрозрачное квадратное нечто; при открытом ИИ-чате багается newtab; в меню почему-то выделены „дизайн“ и „настройки“; ИИ-чаты чутка дёрганные какие-то, и при спаме (даже если не при спаме, а просто если анимация не до конца проиграется) закрыть/включить — багается анимация, клонирует под собой фон; анимации открытия/закрытия ИИ-чата чутка дёрганные, а вот попапы нормально так плавные».
+- Check native omnibox placement when the available screen area changes. The first valid popup frame should appear at the final position, without jumping between provisional positions.
+- Verify that design settings do not leak the configured background or blur to unrelated system surfaces. Check New Tab and the workspace separately.
+- Reverse the AI panel animation from its current progress when opening and closing are requested in quick succession. Keep the final open and closed states consistent.
+- Recheck focus, keyboard navigation and page layout after a popup or panel closes.
 
-Уточнения владельца: прямоугольник вокруг полосы сессии был и в 8.9.10.12 (не сообщил тогда); в меню два пункта выделены постоянно, другим фоном, чем при наведении, и курсор на это не влияет.
-
-| # | Замечание | Причина | Исправлено в 8.9.10.14 (ветка `stage/osr-fixes-8.9.10.14`, PR #33) |
-|---|---|---|---|
-| 1 | Подсказок омнибокса нет | `omnibox.cc` `Position()` выходил по `!s->host`; у OSR окна-хоста нет | проверка хоста только для оконного пути |
-| 2 | Полупрозрачный прямоугольник вокруг полосы сессии (с 8.9.10.12) | правило «Панели поверх фона» (`design-api.js`, `body[data-page=session]`) красило всё OSR-окно полосы с полями под свечение | правило не действует в OSR; `backdrop-filter:none` у html/body |
-| 3 | Новая вкладка ломается при открытом ИИ-чате | подсказка «Ctrl+L / Ctrl+T» по центру подвала наезжала на «Настройки» | скрыта при ширине ≤ 1120 px (`newtab-base.html`) |
-| 4 | В меню выделены «Дизайн» и «Настройки» | давнее правило `workspace.css`: постоянный фон `--accent-soft` у этих двух пунктов | правило удалено; плюс сброс `:hover` при скрытии OSR-окна |
-| 5 | Анимации ИИ-чата дёрганные | сцена снимка была размером со всё окно (полный кадр каждый vsync) | сцена = карточка + якорь + поле эффекта |
-| 6 | Прерванная анимация ИИ-чата багается, «клонирует фон» | повторное нажатие: стоп → живой чат → новый снимок недорисованного окна → анимация с начала | `RootedAiStage::Reverse`: разворот с текущего кадра на том же снимке |
-
-Статус: ждёт сборки CI и проверки владельцем (чек-лист — `PROJECT-STATUS.md` §5, пункт 8.9.10.14).
+See the [OSR plan](../../OSR-PLAN.md) for the architecture and separate runtime checks.

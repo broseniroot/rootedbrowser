@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/CEF-144-585172" alt="CEF 144">
 </p>
 
-**Current version [8.9.10.19](app/src/version.h) · [main](https://github.com/broseniroot/rootedbrowser/tree/main)** · [Source code](app/) · [Русский](README.ru.md) · [Build on Windows](#building-from-source)
+**Current version [8.9.10.19](app/src/version.h) · [main](https://github.com/broseniroot/rootedbrowser/tree/main)** · [Source code](app/) · [Build on Windows](#building-from-source)
 
 [Getting started](#getting-started) · [Tabs and search](#everyday-browsing) · [Privacy and data](#privacy-and-local-data) · [Design](#design-your-workspace) · [Media](#sound-and-video) · [AI](#work-with-an-agent)
 
@@ -18,7 +18,7 @@
 
 ROOTED is a Chromium-based browser for Windows. Give a research project a wide vertical tab list, keep a compact toolbar for writing, and switch between the two with saved design profiles. You can make these changes in the editor, in code, or by asking an AI agent.
 
-![New Tab with the Vertical Arc theme, tabs and bookmarks on the left](docs/images/tabs.png)
+
 
 *UI preview · [Vertical Arc](app/docs/examples/vertical-arc.rooted-theme.json) with sample tabs and bookmarks. The screenshots show the Russian interface. All images on this page use the local preview with simulated browser data.*
 
@@ -85,7 +85,7 @@ Open `rooted://design`. A design profile changes the browser’s look, not the i
 3. **Set backgrounds separately.** The tab area and individual internal pages can use colors, gradients, images, GIFs or video. Remote assets require network requests. Choose a custom error screen or Chromium’s standard page under **Основное**. `F5` retries the original address.
 4. **Share a theme.** Export the theme as JSON. To try [Vertical Arc](app/docs/examples/vertical-arc.rooted-theme.json), [Forest](app/docs/examples/forest.rooted-theme.json) or [OLED Glass](app/docs/examples/oled-glass.rooted-theme.json), choose **Импорт** in the JSON editor. **Применить JSON** replaces the whole `rooted.design/v1` document. Review custom CSS, embedded images and remote URLs before sharing.
 
-![Design editor with saved profiles, theme controls and color presets](docs/images/design.png)
+
 
 *UI preview · The Design page, including the profile controls and preset library.*
 
@@ -118,7 +118,7 @@ Attach selected text, ask for a summary or translation, compare tabs or supply a
 
 > Move my tabs to the left, give the toolbar a darker background, and save this layout as ‘Focus’.
 
-![AI panel beside a new tab with an unsent design request in Ask first mode](docs/images/assistant.png)
+
 
 *UI preview · An unsent request in Ask first mode. No provider was contacted.*
 

@@ -1,30 +1,7 @@
-# 8.9.10.17 — срочное исправление 8.9.10.16
+# 8.9.10.17 shared UI startup hotfix
 
-## Что сломалось в 8.9.10.16 (отзыв владельца 2026-10-13)
+The 8.9.10.16 shared preference initialization could try to log through the native bridge before that bridge was initialized. The resulting early exception could prevent the remaining startup code and popup callbacks from running.
 
-Меню ☰ — пустая тёмная карточка, щиты и загрузки не открываются, Design не видит темы, на newtab нет имени в приветствии («Добрый день.» без «, root»), подсказки омнибокса появились, но дёргаются.
+Defer the log call until the bridge exists. Verify preferences and popup readiness reach the shared UI; test opening and closing a menu, the omnibox and the download panel. Check both default and edited settings.
 
-**Причина (одна строка JS).** В `common.js` диагностика OSR (`osrLog`, 8.9.10.16) стояла во **втором** блоке `(() => { … })()`, а проверяла переменную `native` из **первого** блока. В рантайме: `ReferenceError: native is not defined` на каждой странице `rooted://app`. Ошибка обрывала весь второй блок: не выполнялись `apply(prefs)` (нет `RootedPreferences` → нет имени на newtab, нет режима анимации), подписка на `rooted-native` (`panelMotion`, `toolbarMotion`, `settingsChanged`) и `popupReady` → попапы не получали команду показа / не сообщали о готовности.
-
-**Исправление.** `R.native` / `R.send` вместо `native` / `send` (`app/ui-source/common.js`).
-
-**Подсказки омнибокса дёргались** ещё и из-за журнала: 8.9.10.16 пишет в `osr.log` каждое решение показа/скрытия, и каждая строка открывала, писала и закрывала файл **в UI-потоке** (антивирус проверяет каждое открытие). Теперь `RootedOsrLog` только кладёт строку в очередь, пишет фоновый поток (`osr_surface.cc`); в строках журнала — миллисекунды.
-
-## Новая проверка
-
-`app/tests/ui_pages_browser.mjs` — открывает каждую собранную страницу `app/ui/*.html` в headless Chromium с заглушкой `cefQuery` (ветка «внутри браузера» в `common.js`) и падает при любой необработанной ошибке страницы или если не появился `window.RootedPreferences`. На 8.9.10.16 падает (`menu.html … native is not defined`), на 8.9.10.17 — 23/23 без ошибок. В CI: workflow `checks` (`.github/workflows/checks.yml`), шаг «Browser UI (Playwright)» — группа `browser` в `run_revision_checks.py` подхватывает все `*_browser.mjs`, новая ошибка JS на любой странице валит проверку. Локально: `node app/tests/ui_pages_browser.mjs` (пути — `PLAYWRIGHT_MODULE`, `CHROMIUM`).
-
-## Не подтверждено (ждёт проверки 8.9.10.17 с `osr.log`)
-
-Владелец воспроизвёл на 8.9.10.15 «блокировку» попапов (видно только кадр анимации, клики не доходят) двумя способами:
-1. сменить тип анимации в настройках («Анимация панелей и меню») → открыть любой попап;
-2. открыть попап загрузок и почти сразу — ИИ-чат.
-
-Исправление остановки кадров из 8.9.10.16 (без `WasHidden`, `WasResized`+`Invalidate` при показе, сторож кадров) на эти сценарии рассчитано, но в 8.9.10.16 его нельзя было проверить из-за ошибки выше. Если на 8.9.10.17 повторится — прислать `osr.log` сразу после повтора.
-
-## Что проверить
-
-1. Меню ☰, щиты, загрузки, «Закрыть браузер?» открываются, содержимое на месте, клики работают.
-2. Newtab: «Добрый день, root.»; Design видит темы.
-3. Подсказки омнибокса — плавно, без рывков при наборе.
-4. Сценарии 1 и 2 выше; при «блокировке» — `osr.log`.
+Browser fixtures cover the JavaScript startup order. Native first-frame rendering and compositor interaction remain separate checks on a supported Windows desktop.

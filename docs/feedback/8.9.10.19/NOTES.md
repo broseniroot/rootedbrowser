@@ -1,48 +1,18 @@
-# 8.9.10.19 — подсказки омнибокса снова на старой системе
+# 8.9.10.19 omnibox suggestions on older Windows environments
 
-Ветка `stage/osr-fixes-8.9.10.19` (от `stage/osr-fixes-8.9.10.18`), черновой PR в `stage/osr-fixes-8.9.10.18` — только для CI.
+## Symptoms and scope
+An older Windows environment could show ordinary OSR popups smoothly while the suggestion dropdown failed to appear or update consistently. The two paths are not equivalent: a suggestion list is remeasured and updated as its rows and selection change.
 
-## Замечание владельца к 8.9.10.18 (2026-10-13)
+## Changes
+The omnibox path coordinates the first popup, measurement, position and model delivery. Keep the native size and selection consistent between EnsurePopup, Position and DeliverModel. The renderer should select the reported row without making every pointer-move event re-present the popup.
 
-Подсказки омнибокса через OSR всё ещё лагают (неплавно и медленно). Решение владельца: вернуть подсказки омнибокса на старую систему — **только их**.
+## Verify
+- On an affected Windows environment, enter a query, wait for the real suggestion frame, select an item with the keyboard and dismiss it.
+- Reopen the list, move over multiple rows, resize the window and switch between ordinary and internal pages. Look for an empty first frame, jumping geometry or a selection that no longer matches the rows.
+- Verify that downloads and blocking popups still use their own surface behavior and remain smooth. Record OSR diagnostics separately from the visible outcome.
 
-## Что сделано
+This is a historical Windows case, not evidence that the full interface or Wayland has been tested. See the [OSR plan](../../OSR-PLAN.md) for the native verification boundaries.
 
-- `app/src/omnibox.cc` (`EnsurePopup`): OSR-окно подсказок больше не создаётся — карточка всегда идёт старым оконным путём, как в проверенной 8.9.10.12: дочерний браузер CEF в окне-хосте, раскрытие/сворачивание по кадрам DWM (`omnibox_policy.h`). Код OSR-варианта оставлен в файле, но не используется.
-- Меню ☰, загрузки, щиты, «Закрыть браузер?», ИИ-чат, полоса сессии — без изменений, остаются на OSR.
-- Исправление наведения из 8.9.10.18 (подсветка строки сразу, без очереди запросов) — в странице подсказок, работает и в старом пути.
-- Версия 8.9.10.19.
+## Native suggestion route
 
-## Что изменилось для пользователя
-
-- «Дизайн → Анимация окна → Подсказки адресной строки» (свои эффекты/шейдеры для омнибокса) на подсказки сейчас не действует: у старого пути своя короткая анимация (зависит от общей настройки «Анимации»). Убрать этот пункт из списка или вернуть эффекты — по решению владельца.
-
-## Что проверить
-
-1. Подсказки появляются сразу при вводе, раскрываются плавно, без рывков и задержек.
-2. Наведение мышью и стрелки — подсветка без отставания; клик по подсказке открывает её.
-3. Ввод (строки добавляются/убираются) — без задержки; закрытие по Esc / клику мимо.
-4. Вкладки снизу — подсказки вверх; масштаб 100/125/150 %.
-5. Остальные попапы (меню, загрузки, щиты, «Закрыть браузер?», ИИ-чат) работают как в 8.9.10.18.
-
-## Проверка владельцем 8.9.10.18: попапы OSR — идеально плавные
-
-Владелец (2026-10-13): попап загрузок (OSR) — «всё идеально плавно», наведение и курсор срабатывают моментально. Попапы (меню ☰, загрузки, щиты, «Закрыть браузер?») остаются на OSR — менять не нужно.
-
-### Почему загрузки на OSR плавные, а подсказки омнибокса — нет (исправлено 2026-10-13)
-
-Владелец: лаг виден, когда подсказки уже открыты и просто водишь мышью — анимация и смена высоты тут ни при чём (прошлое объяснение было неверным).
-
-Оба окна — один класс `RootedOsrSurface`. Разница — в том, кто рисует подсветку строки под курсором:
-
-- **Загрузки:** мышь → страница попапа → Chromium сам рисует `:hover` → кадр. Один процесс, один шаг.
-- **Подсказки:** выбранная строка общая для мыши и стрелок и хранится не в окне подсказок, а в адресной строке (`omnibox.js` главного окна). Наведение: страница подсказок → `omniboxHover` в C++ → событие в страницу адресной строки → она ставит `selected` и на следующем кадре шлёт `omniboxPresent` со всей моделью → C++ (`Position`, `DeliverModel`, в OSR ещё сборка кадра и строка в `osr.log`) → страница подсказок перерисовывает выбор. Это круг через два процесса рендера на каждую смену строки.
-- В 8.9.10.18 строка подсвечивается сразу на месте, но ответ по кругу приходит позже и **перезаписывает подсветку старым индексом**: при быстром движении подсветка прыгает назад на прежнюю строку и только потом догоняет курсор — это и выглядит как отставание. Ошибка в `omnibox-popup.js` (`render` → `select(data.selected)`), она есть и в старом оконном пути 8.9.10.19.
-
-Исправление (следующий шаг): ответ на наведение не трогает подсветку, если мышь уже на другой строке (подсветку под мышью ведёт только страница подсказок; модель адресной строки нужна для Enter/стрелок).
-
-## Решение владельца (2026-10-13)
-
-Подсказки омнибокса остаются на старой проверенной (оконной) системе. На OSR их не возвращаем: там лагали и наведение, и анимации, выгода от OSR для подсказок не стоит такой работы. Код OSR-варианта в `omnibox.cc` не используется; попапы (меню, загрузки, щиты, «Закрыть браузер?») остаются на OSR.
-
-Перезапись подсветки ответом адресной строки (см. выше) — исправлять, только если на 8.9.10.19 наведение в подсказках всё ещё отстаёт.
+For this revision, omnibox suggestions remain on the pre-OSR native route. Download, menu and blocking popups may keep their separate OSR paths. A smooth download transition does not establish that the suggestion frame has appeared. Compare the suggestion fallback and popup checks independently.

@@ -9,7 +9,7 @@
 
 **Сейчас это пилот.** [Сборка, запуск и проверка](linux-pilot.md) ·
 [Браузерный режим и его ограничения](linux-browse.md) ·
-[Функции Windows](../README.ru.md) · [Контракты команд](../app/api/rooted-api.catalog.json).
+[Функции Windows](../README.md) · [Контракты команд](../app/api/rooted-api.catalog.json).
 
 | Сценарий Windows | Состояние Linux и условие зачёта |
 |---|---|

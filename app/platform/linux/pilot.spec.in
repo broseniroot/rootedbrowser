@@ -4,7 +4,7 @@ Release: @RELEASE@
 Summary: ROOTED Linux pilot (experimental browser, opt-in local data)
 License: MIT AND BSD-3-Clause AND OFL-1.1
 ExclusiveArch: x86_64
-Requires: wayland-libs gtk3 libdrm
+Requires: libwayland-client.so.0()(64bit) gtk3 libdrm
 
 # Keep the vendor libraries byte-identical, private and unrelated to system CEF.
 %global _build_id_links none
