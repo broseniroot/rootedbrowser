@@ -1,0 +1,12 @@
+{
+  "id": "example.tab-budget",
+  "name": "Web Tab Budget",
+  "version": "1.0.0",
+  "minApi": 2,
+  "entry": "main.js",
+  "description": "Shows HTTP(S) tabs reported by ROOTED against a soft limit. It never closes a tab.",
+  "permissions": ["events", "tabs", "settings", "ui"],
+  "settings": [
+    {"key": "budget", "type": "number", "label": "Web tab budget", "description": "Soft limit from 1 to 99; no tabs are closed.", "default": 6}
+  ]
+}
