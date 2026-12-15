@@ -180,10 +180,19 @@ bool BindStrip(std::string& js) {
 };)JS");
   const std::string reconcile =
       "for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id)) closingTabIds.delete(id);";
-  if (!Once(js, reconcile)) return false;
-  // A pair of rapid clicks can both see two tabs. When the native model
-  // reports a single survivor, it may still be waiting for confirmation.
-  // Never leave its chip hidden behind the older optimistic close.
+  const std::string visible =
+      "const visible = state.tabs.filter(t => !t._closing && !closingTabIds.has(t.id));";
+  const std::string closing = "window.RootedUI.query({cmd:'closeTab',id:t.id})";
+  if (!Once(js, reconcile) || !Once(js, visible) || !Once(js, closing)) return false;
+  // A successful native reply can mean "kept the download source". Pending
+  // IDs debounce repeated requests, not visibility: only a native snapshot
+  // may remove a chip. Never slide a neighbour under a second close click.
+  js.replace(js.find(visible), visible.size(),
+             "const visible = state.tabs.filter(t => !t._closing);");
+  js.insert(js.find(closing) + closing.size(),
+            ".then(() => closingTabIds.delete(t.id))");
+  // Two rapid closes can both see a multi-tab strip. A sole survivor
+  // waiting for confirmation must not inherit a stale pending close.
   js.insert(js.find(reconcile), "if (state.tabs.length === 1) closingTabIds.clear();\n    ");
   const std::string native = " if(window.RootedUI.native){\n   ctx.native=true;";
   const std::string after = "\n }\n}\nfunction paintTabDrag(ctx)";

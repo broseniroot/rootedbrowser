@@ -41,6 +41,12 @@ class BrowseDownloads final : public std::enable_shared_from_this<BrowseDownload
   bool Choosing(TabId source) const;
   // Do not replace a source between CanDownload and the destination picker.
   bool Busy(TabId source, Clock::time_point now = Clock::now()) const;
+  // Retiring a CEF source cancels its transfers. With other tabs present
+  // keep it visible in the strip; the last tab has a separate close policy.
+  // A grant alone cannot pin a tab before any actual download exists.
+  bool KeepSourceOnClose(TabId source, size_t tab_count) const {
+    return source > 0 && tab_count > 1 && !ActiveFor({source}).empty();
+  }
   void Leave(TabId source);   // switched away before a picker returned
   void Detach(TabId source);  // source tab closed
   std::optional<std::string> Query(Dict command);

@@ -178,6 +178,13 @@ class BrowseWindow final : public CefWindowDelegate {
     // A native Find textfield is outside CefKeyboardHandler.
     const auto key = BrowseShortcut(event, ChatEnabled());
     if (!find_.visible() || key == Key::Pass || key == Key::Stop) return false;
+    if (key == Key::NextTab || key == Key::PreviousTab) {
+      // A visible Find bar can coexist with a focused page or chat. Never
+      // turn a key declined by either one into a second tab switch.
+      if (!find_.HasFocus()) return false;
+      return Cycle(model_.active(), event);
+    }
+    if (key == Key::Consume) return find_.HasFocus();
     return Action(key, event.windows_key_code);
   }
   bool CanClose(Window window) override;
@@ -285,6 +292,7 @@ class BrowseWindow final : public CefWindowDelegate {
   bool GoHome(TabId id);
   bool Navigate(const std::string& target);
   bool Action(Key key, int code = 0);
+  bool Cycle(TabId source, const CefKeyEvent& event);
   bool Shortcut(TabId slot, Browser browser, const CefKeyEvent& key);
   void Follow(TabId id, Browser browser, const CefString& url, bool foreground);
   std::optional<std::string> Query(TabId slot, S page, Browser browser, Frame frame,
@@ -309,6 +317,7 @@ class BrowseWindow final : public CefWindowDelegate {
   bool PositionSuggestions();
   bool PositionMenu();
   bool ShowMenu(bool visible, bool return_focus = false);
+  void DismissMenuFor(Key action);
   bool WithMenu() const {
     return menu_wanted_ && menu_ready_ && menu_ && menu_->IsValid() && menu_->IsVisible();
   }
@@ -2393,6 +2402,13 @@ bool BrowseWindow::TabCommand(const CefString& raw, Dict d, TabDispatch source) 
   // Ctrl+W/Ctrl+F4, strip button/middle click and the tab menu all enter
   // here. Bulk operations, a site's window.close() and --tabs never select
   // the window-closing policy.
+  if (closing && shared_->downloads->KeepSourceOnClose(closing, model_.tabs().size())) {
+    if (!ready_ || close_gate_.pending() || !ledger_.Live(closing)) return false;
+    // Do not let DispatchTab retire the source (or add it to closed_).
+    // A bulk close still processes the unrelated tabs in its snapshot.
+    Send(kStrip, R"({"type":"keepDownload"})");
+    return true;
+  }
   if (closing && model_.tabs().size() == 1) {
     if (source != TabDispatch::Direct || !ready_ || close_gate_.pending() ||
         !model_.CanChangeOrder() || model_.active() != closing || !ledger_.Live(closing))
@@ -2596,18 +2612,21 @@ bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& even
   }
   auto key = BrowseShortcut(event, ChatEnabled());
   if (key == Key::Pass || (key == Key::Stop && slot == kStrip)) return false;
-  if (menu_wanted_ && key != Key::MainMenu && key != Key::Consume) ShowMenu(false);
-  if (key == Key::NextTab || key == Key::PreviousTab) {
-    const auto result = CycleShortcut(model_, ledger_, slot == 0 ? 0 : model_.active(),
-                                      ready_, true, event);
-    if (result == TabCycle::Switched) {
-      Refresh(true);
-      LoadSaved(model_.active(), SavedGesture::Shortcut);
-    }
-    return result != TabCycle::Pass;
-  }
+  if (menu_wanted_ && key != Key::MainMenu && key != Key::Consume) DismissMenuFor(key);
+  if (key == Key::NextTab || key == Key::PreviousTab)
+    return Cycle(slot == kStrip ? 0 : model_.active(), event);
   Action(key, event.windows_key_code);
   return true;
+}
+
+bool BrowseWindow::Cycle(TabId source, const CefKeyEvent& event) {
+  if (!window_ || model_.stopping() || restore_seed_ || close_gate_.pending()) return false;
+  const auto result = CycleShortcut(model_, ledger_, source, ready_, true, event);
+  if (result == TabCycle::Switched) {
+    Refresh(true);  // retires native Find and focuses the selected content
+    LoadSaved(model_.active(), SavedGesture::Shortcut);
+  }
+  return result != TabCycle::Pass;
 }
 
 bool BrowseWindow::Action(Key key, int code) {
@@ -2747,6 +2766,14 @@ bool BrowseWindow::Action(Key key, int code) {
   }
   Refresh(true);
   return true;
+}
+
+void BrowseWindow::DismissMenuFor(Key action) {
+  ShowMenu(false);
+  // New windows are posted asynchronously. Give the opener's visible page
+  // keyboard focus now, not the hidden menu, while the opener is still active.
+  // Never refocus a window from a delayed child-close callback.
+  if (action == Key::NewWindow || action == Key::NewPrivateWindow) Refresh(true);
 }
 
 bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
@@ -3034,7 +3061,7 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
     }
     if (const auto key = MenuShortcut(request)) {
       if (!ready_ || !WithMenu() || !window_->IsActive()) return std::nullopt;
-      ShowMenu(false);  // consume the open panel before dispatch
+      DismissMenuFor(*key);  // consume the open panel before dispatch
       if (!Action(*key)) {
         Refresh(true);
         return std::nullopt;

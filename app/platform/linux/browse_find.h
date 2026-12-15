@@ -127,6 +127,7 @@ class FindBar {
   void Close();
   void Forget(int browser);
   bool visible() const;
+  bool HasFocus() const;
   void Result(CefRefPtr<CefBrowser> target, int count, int active,
               bool final_update, int identifier);
 

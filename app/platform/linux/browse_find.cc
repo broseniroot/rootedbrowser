@@ -206,6 +206,14 @@ bool FindBar::visible() const {
   return state_ && state_->browser && state_->panel->IsValid() && state_->panel->IsVisible();
 }
 
+bool FindBar::HasFocus() const {
+  const auto focused = [](const auto& view) {
+    return view && view->IsValid() && view->HasFocus();
+  };
+  return visible() && (focused(state_->edit) || focused(state_->previous) ||
+                       focused(state_->next) || focused(state_->close));
+}
+
 void FindBar::Open(CefRefPtr<CefBrowser> target) {
   if (!state_ || !target || !target->IsValid() || !state_->edit->IsValid()) return;
   if (state_->browser && !state_->browser->IsSame(target)) Close();

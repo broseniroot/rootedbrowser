@@ -2885,6 +2885,7 @@ void Downloads() {
   const auto now = D::Clock::now();
   REQUIRE(list->Offer(17, item->url, "GET", now));
   REQUIRE(list->Busy(17, now) && !list->Busy(18, now));
+  REQUIRE(!list->KeepSourceOnClose(17, 2));  // unconsumed offer
   REQUIRE(!list->Busy(17, now + std::chrono::seconds(31)));
   REQUIRE(!list->Before(17, item, "file", answer, choose, now + std::chrono::seconds(31)));
   REQUIRE(list->Offer(17, item->url, "GET"));
@@ -2929,6 +2930,12 @@ void Downloads() {
   };
   const auto protected_source = [&] {
     REQUIRE(list->Busy(17) && !list->Busy(18));
+    REQUIRE(!list->KeepSourceOnClose(17, 1));  // last-tab policy instead
+    for (const size_t tabs : {2, 3, 12}) {
+      REQUIRE(list->KeepSourceOnClose(17, tabs));
+      REQUIRE(!list->KeepSourceOnClose(18, tabs));       // neighbour
+      REQUIRE(!separate->KeepSourceOnClose(17, tabs));   // isolated workspace
+    }
     REQUIRE(last_action(LastTab::Keep) == LastAction::WaitForTransfer);
     REQUIRE(last_action(LastTab::CloseWindow) == LastAction::Ask);
     REQUIRE(last_action(LastTab::Confirm) == LastAction::Ask);
@@ -2968,6 +2975,7 @@ void Downloads() {
   list->Updated(17, item, ctl);
   REQUIRE(list->Active() == 0 && read(chosen) == bytes && !fs::exists(answer->path));
   REQUIRE(affected().transfers.empty());
+  REQUIRE(!list->KeepSourceOnClose(17, 2));  // committed
   REQUIRE(last_action(LastTab::Keep) == LastAction::Replace);
   REQUIRE(last_action(LastTab::CloseWindow) == LastAction::Close);
   REQUIRE(last_action(LastTab::Confirm) == LastAction::Ask);
@@ -2993,12 +3001,14 @@ void Downloads() {
   item->path = answer->path;
   list->Updated(17, item, ctl);
   REQUIRE(!fs::exists(other) && list->Active() == 0);
+  REQUIRE(!list->KeepSourceOnClose(17, 2));  // explicit cancellation
   next();
   picker->OnFileDialogDismissed({other});
   write(answer->path, "partial");
   item->interrupted = true;
   list->Updated(17, item, ctl);
   REQUIRE(Parse(events.back())->GetString("reason") == "network");
+  REQUIRE(!list->KeepSourceOnClose(17, 2));  // interrupted
   REQUIRE(!fs::exists(other) && !fs::exists(answer->path));
   next();
   picker->OnFileDialogDismissed({other});
@@ -3021,6 +3031,8 @@ void Downloads() {
   REQUIRE(!list->Offer(5, item->url, "GET"));
   REQUIRE(list->Query(clear) && list->Active() == 4);
   REQUIRE(list->ActiveFor({1, 3}) == first);
+  for (const TabId id : {1, 2, 3, 4}) REQUIRE(list->KeepSourceOnClose(id, 5));
+  REQUIRE(!list->KeepSourceOnClose(5, 5));
   REQUIRE(list->ActiveFor({4, 2}) == second);
   REQUIRE(list->ActiveFor({17}).empty());
   list->Detach(1);

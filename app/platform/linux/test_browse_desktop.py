@@ -1419,6 +1419,17 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         key("ctrl+Tab")
         time.sleep(.20)
         expect("three", lambda: key("ctrl+r"), "next tab")
+        if main_menu:
+            # Repeat both directions from the native Find field, not a
+            # CefBrowserView. No click, Escape or refocus before reloading:
+            # the shortcut must retire Find and give focus to the new tab.
+            for shortcut, page in (("ctrl+shift+Tab", "two"), ("ctrl+Tab", "three")):
+                key("ctrl+f")
+                time.sleep(.35)
+                send("type", "--clearmodifiers", "--delay", "35", "Page")
+                key(shortcut)
+                time.sleep(.35)
+                expect(page, lambda: key("ctrl+r"), "tab from Find: " + shortcut)
         key("ctrl+w")
         time.sleep(.20)
         expect("two", lambda: key("ctrl+r"), "close tab")

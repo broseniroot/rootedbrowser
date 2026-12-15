@@ -199,6 +199,8 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
                          ("settings.html", b'labels.settings.closeTheWindowImmediately" value="close"'),
                          ("settings.html", b'labels.settings.keepANewTabOpen" value="keep"'),
                          ("app.js", b'for (const id of closingTabIds) if (!state.tabs.some(t => t.id === id))'),
+                         ("app.js", b'const visible = state.tabs.filter(t => !t._closing && !closingTabIds.has(t.id));'),
+                         ("app.js", b"window.RootedUI.query({cmd:'closeTab',id:t.id})"),
                          ("settings.html", b'value="200">200 %</option>'),
                          ("settings.html", b'data-rl="0:labels.settings.matchSystem" value="auto"'),
                          ("settings.html", b'<script src="common.js"></script>'),

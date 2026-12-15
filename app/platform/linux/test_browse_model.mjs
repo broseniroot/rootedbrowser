@@ -382,6 +382,16 @@ assert.equal(app.includes("cmd:'moveTabOut'"), false);
       ctx.ev = {tabs:ids.map(id => ({id})),active:ids.at(-1)};
       return Array.from(vm.runInContext("{ " + update + visible + " visible.map(t=>t.id); }",ctx));
     }
+    // Kept download source: no optimistic disappearance (including before
+    // the native promise resolves), no adjacent chip moving under the user.
+    press(state.tabs[0]); press(state.tabs[0]);
+    assert.deepEqual(calls,[["closeTab",1]]);
+    assert.deepEqual([...pending],[1]);
+    assert.deepEqual(snapshot([1,2]),[1,2]);
+    await Promise.resolve();  // success with the original two tabs still live
+    assert.equal(pending.size,0);
+    assert.deepEqual(snapshot([1,2]),[1,2]);
+    calls.length=0;
     press(state.tabs[0]); press(state.tabs[1]);
     assert.deepEqual(calls,[["closeTab",1],["closeTab",2]]);
     assert.deepEqual([...pending],[1,2]);
@@ -394,7 +404,7 @@ assert.equal(app.includes("cmd:'moveTabOut'"), false);
     assert.deepEqual(snapshot([3]),[3]);  // successful replacement instead
   }
 }
-console.log("PASS shared close button, middle click and Ctrl+W: rapid pending closes restore the last chip");
+console.log("PASS shared close button, middle click and Ctrl+W: pending downloads keep their chip and retry after the native reply");
 
 const start = app.indexOf("function tabMotion()");
 const end = app.indexOf("// Private window", start);
