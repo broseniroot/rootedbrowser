@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "bookmark_html.h"
+#include "bookmark_picker.h"
 #include "browse_close.h"
 #include "chat_approval.h"
 #include "chat_transport.h"
@@ -325,6 +326,7 @@ class BrowseWindow final : public CefWindowDelegate {
   // token and never own a window, browser, JS callback or profile.
   ClearRequest clearing_;
   std::shared_ptr<ImportTicket> importing_;
+  BookmarkPicker bookmark_picker_;
   TabId restore_seed_ = 0;
   CefRefPtr<CefOverlayController> restore_bar_;
   std::set<TabId> restore_disabled_;
@@ -529,12 +531,12 @@ class LocalClient final : public CommonClient, public Router::Handler {
     // yet also gets the current level at the trusted main-frame load end.
     owner_->ApplyUiZoom(slot_, browser);
   }
-  bool OnFileDialog(Browser browser, FileDialogMode mode, const CefString&, const CefString& path,
+  bool OnFileDialog(Browser browser, FileDialogMode mode, const CefString& title, const CefString& path,
                     const std::vector<CefString>& filters, const std::vector<CefString>&,
                     const std::vector<CefString>&, CefRefPtr<CefFileDialogCallback> cb) override {
-    if (page_ == S::Import && mode == FILE_DIALOG_OPEN && path.empty() &&
-        filters.size() == 2 && filters[0] == ".html" && filters[1] == ".htm" &&
-        owner_->AllowPicker(slot_, browser)) return false;
+    if (page_ == S::Import && owner_->AllowPicker(slot_, browser) &&
+        owner_->bookmark_picker_.Accept(owner_->importing_->number, mode, title, path, filters))
+      return false;
     // Only the native picker we explicitly requested on this trusted host.
     // The web view itself inherits the unconditional denial for all dialogs.
     if (page_ == S::Chrome && slot_ == kStrip && mode == FILE_DIALOG_SAVE &&
@@ -1402,7 +1404,7 @@ void BrowseWindow::LaunchPicker(ImportTicket ticket) {
   }
   const bool ru = shared_->session->locale() == "ru-RU";
   browser->GetHost()->RunFileDialog(
-      FILE_DIALOG_OPEN, ru ? "ROOTED · Выбрать HTML-закладки" : "ROOTED · Choose HTML bookmarks",
+      FILE_DIALOG_OPEN, bookmark_picker_.Arm(ticket.number, ru),
       "", {".html", ".htm"},
       new ImportChoice([self = CefRefPtr<BrowseWindow>(this), ticket](const auto& paths) {
         self->ChosenFile(ticket, paths);

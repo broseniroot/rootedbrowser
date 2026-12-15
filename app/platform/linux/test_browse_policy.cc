@@ -2,6 +2,7 @@
 // real user profile, HTTP listener or external connection is used by this test.
 #include "browse_policy.h"
 #include "bookmark_html.h"
+#include "bookmark_picker.h"
 #include "browse_profile.h"
 #include "browse_downloads.h"
 #include "browse_close.h"
@@ -660,6 +661,32 @@ void ImportPreview() {
     REQUIRE(old && !session.PickerAllowed(a));
     const auto first = *session.BeginImport(a);
     REQUIRE(session.PickerAllowed(a) && session.PickerAllowed(a));  // same chooser, MIME expansion
+    // Reproduce both native callbacks, including the directory hint that
+    // previously caused an unconditional cancel on Linux before GTK opened.
+    const int id = first.number;
+    const bool ru = session.locale() == "ru-RU";
+    const CefString title = ru ? "ROOTED · Выбрать HTML-закладки" : "ROOTED · Choose HTML bookmarks";
+    const std::vector<CefString> html = {".html", ".htm"};
+    for (const auto* directory : {"", "/home/test/Downloads", "/home/test/Закладки"}) {
+      BookmarkPicker picker;
+      REQUIRE(!picker.Accept(id, FILE_DIALOG_OPEN, title, "", html));
+      REQUIRE(title == picker.Arm(id, ru));
+      REQUIRE(!picker.Accept(id, FILE_DIALOG_OPEN, title, "/home/test/Downloads", html));
+      REQUIRE(picker.Accept(id, FILE_DIALOG_OPEN, title, "", html));
+      REQUIRE(!picker.Accept(id + 1, FILE_DIALOG_OPEN, title, directory, html));
+      REQUIRE(!picker.Accept(id, FILE_DIALOG_OPEN, "", directory, html));
+      REQUIRE(!picker.Accept(id, FILE_DIALOG_OPEN, title, "relative", html));
+      for (const auto mode : {FILE_DIALOG_SAVE, FILE_DIALOG_OPEN_FOLDER, FILE_DIALOG_OPEN_MULTIPLE})
+        REQUIRE(!picker.Accept(id, mode, title, directory, html));
+      for (const std::vector<CefString>& filters : std::vector<std::vector<CefString>>{
+          {}, {".html"}, {".htm", ".html"}, {".html", ".pdf"}, {".html", ".htm", ".txt"}})
+        REQUIRE(!picker.Accept(id, FILE_DIALOG_OPEN, title, directory, filters));
+      REQUIRE(picker.Accept(id, FILE_DIALOG_OPEN, title, directory, html));
+      REQUIRE(!picker.Accept(id, FILE_DIALOG_OPEN, title, directory, html));
+      picker.Arm(id + 1, ru);
+      REQUIRE(!picker.Accept(id, FILE_DIALOG_OPEN, title, "", html));
+      REQUIRE(picker.Accept(id + 1, FILE_DIALOG_OPEN, title, "", html));
+    }
     REQUIRE(!session.PickerAllowed(b) && !session.BeginImport(b) && !session.BeginImport(a));
     REQUIRE(!privacy->BeginRead(first) && !privacy->ImportPending(first));
     REQUIRE(Parse(*session.ImportStatus(a))->GetString("phase") == "choosing");
