@@ -1,171 +1,23 @@
-# Запросы владельца после 8.9.10.6 — сделано в 8.9.10.7, проверено владельцем на сборке 8.9.10.10 (2026-10-10)
+# Appearance regressions after 8.9.10.6
 
-> **Статус 2026-10-08:** все 4 пункта сделаны в ветке `stage/owner-requests-8.9.10.7` (от `stage/8999-owner-notes-fix`),
-> PR в `feature/media-codecs`, версия 8.9.10.7. Ресурсы пересобраны `build.py`, офлайн-тесты — как до правок.
-> **Статус 2026-10-10:** собрано в CI, проверено владельцем на сборке 8.9.10.10 (2026-10-10) — всё работает. Пункт 4 позже дополнен переключателем «Учитывать громкость»
-> (8.9.10.9, `audioVizVolume`). Ниже — исходный план, под каждым пунктом — что сделано.
+Historical engineering record. The changes were tracked for 8.9.10.7 and the original record links the follow-up to 8.9.10.10. This summary does not certify the current Linux build.
 
-*Исходная запись (2026-10-08, до начала работы):* работа отложена, правок в коде нет. Делать отдельной итерацией
-(своя ветка `stage/<что>` → PR в `feature/media-codecs`, версия выше текущей, один запуск CI — промежуточные
-коммиты с `[skip ci]`). Перед стартом — короткий отчёт владельцу и его «ок».
+## Password manager
+Use the shared radius token for site rows without changing the table layout. Check normal, focused and selected rows and verify that the update survives generation from the UI sources.
 
-Состояние на момент записи: PR #25 (`stage/8999-owner-notes-fix`, 8.9.10.6) открыт, ждёт сборки и проверки.
-Если PR #25 ещё не влит — новую ветку делать от `stage/8999-owner-notes-fix`, иначе от `feature/media-codecs`.
+## Browser chrome background
+Keep the configured chrome background on internal pages only when that option is enabled. Recheck New Tab and system pages, ordinary sites, and transitions between them. The background choice must not affect tab layout or site content. The relevant controls are background.chrome and background.chromeService in the design settings.
 
----
+## Audio visualization
+Use the shared corner treatment on the visualizer cards. Support the audioVizVolume preference independently of the frequency response: keeping volume sensitivity enabled should not flatten the frequency visualization, and turning it off should not disable the visualization. Verify the preference survives a restart and does not change audio playback.
 
-## 1. Пароли: скруглить строки сайтов
+## Regression checks
+Regenerate the shared UI; inspect both default and customized themes. Test one ordinary page and one internal page before inspecting settings and shared popup styles.
 
-**Сделано:** `ui-v2.css` — `.pm-site` стали карточками: рамка `--line`, радиус `--rooted-radius` (12 px), фон `--surface`,
-лёгкая тень, отступ 8 px между строками, высота от 64 px; при наведении — рамка `--control-line` и чуть приподнятый фон.
+## Acceptance details
 
-**Что видит владелец:** список сайтов в `rooted://passwords` — прямоугольные «панели» во всю ширину с
-прямыми углами, между ними тонкая линия; с фоном оформления выглядит угловато (скриншот в чате 2026-10-08).
+- In the password manager, add several local synthetic sites. Check the first and last site rows, switching selection, and keyboard focus at the default radius and at a non-default radius. Keep the existing border token and the shared radius fallback. View the generated page, not just the source fragment.
+- With background.chrome configured and background.chromeService off, navigate from an internal page to a normal page and back, then switch between tabs. Toggle background.chromeService and repeat. Recheck the menu, download, shield and session surfaces so the scope change does not leak into unrelated overlays.
+- In the audio visualizer, compare quiet and louder sections with comparable spectral content, first with audioVizVolume enabled, then disabled. With weighting disabled the spectrum must still react to frequencies. Repeat after reloading the same settings, confirm that radius changes apply to the visualizer cards, and check that disabled weighting does not affect playback.
 
-**Причина:** `ui-v2.css` (~стр. 523) — `body[data-page="passwords"] .pm-site{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent}`
-(строки задуманы как плоский список), а с 8.9.10.3 `design-api.js` (`SURFACE_GROUPS.cards`,
-`.password-manager button:not(.pm-primary)`) даёт каждой строке полупрозрачную подложку — получаются
-квадратные плитки.
-
-**Сделать:** `.pm-site` — карточки: `border:1px solid var(--line)`, `border-radius:var(--rooted-radius,12px)`,
-зазор между строками (`.pm-list{gap:8px}` уже есть — проверить, что он не обнулён), hover как у остальных
-карточек; иконка сайта (`.pm-site-icon`, radius 10px) остаётся. Проверить: светлая/тёмная тема, свой фон
-с «Панели поверх фона» 40/100 %, размытие, ширина 650 px (`@media` в `password-manager.css`).
-Проба — `/data/probe9.cjs`/`probe10.cjs` (мок `cefQuery` + `password-manager.js`).
-
----
-
-## 2. Фон в области вкладок только на служебных страницах
-
-**Сделано:** «Дизайн → Фон → Фон в области вкладок»: «Всегда» / «Только на служебных» / «Никогда» + галочки видов
-(страницы ROOTED, экраны ошибок, PDF, исходный код). Поля темы `background.chrome` (`always|service|never`) и
-`background.chromeService` (`{rooted,error,pdf,viewSource}`), значения по умолчанию в теме не пишутся. Оболочка
-(`shell.cc` `ActivePageKind`) пишет вид активной вкладки в `html[data-rooted-page-kind]` полосы вкладок, а
-`omnibox.cc` — в подсказки; меню, «Загрузки», «Щиты», полоса сессии берут его оттуда же. `design-api.js` ставит
-`data-rooted-chrome-bg="off"` → слой фона плавно (180 мс) скрывается, под ним цвет темы. Документировано в
-`app/docs/ROOTED-DESIGN-API.md` §7 и схеме. PDF определяется по URL (`.pdf` / `data:application/pdf`).
-
-Обсуждено 2026-10-08, решения владельца приняты.
-
-**Сейчас:** фон оформления (фото/видео/градиент) непрерывно идёт через верхнюю панель (вкладки + тулбар,
-`ui_browser_`) и через страницу; на обычных сайтах страница его закрывает, а верх остаётся с фоном.
-
-**Нужно:** настройка в «Дизайн → Фоны» — «Фон в области вкладок»:
-- **всегда** (как сейчас, по умолчанию);
-- **только на служебных страницах** — на обычных сайтах в области вкладок цвет темы (`--surface`/`--bg`
-  панели), на служебных — фон;
-- **никогда**.
-
-**Решения владельца:**
-- **Меню, «Загрузки», «Щиты»** (и подсказки омнибокса, панель сессии) повторяют состояние верхней панели:
-  на сайте — цвет темы, на служебной — фон.
-- **Что считать служебной:** все `rooted://…` (newtab, настройки, дизайн, пароли, история…), экраны ошибок,
-  PDF, `view-source:`. У каждого типа свой выключатель (список галочек под настройкой) — владелец может
-  отключить фон для отдельных типов.
-
-**Как сделать (оценка):**
-- Верхняя панель уже знает активную вкладку и её URL (`app.js`, состояние вкладок от `shell.cc`). Добавить
-  на `<html>` атрибут, например `data-rooted-chrome-bg="on|off"`, вычисляемый по URL активной вкладки и
-  настройке; CSS (`common.css`/`design-api.js`) скрывает `#rooted-design-background` в chrome и попапах при `off`
-  плавно (opacity 150–200 мс).
-- Попапам (`menu`, `downloadsPopup`, `shieldsPopup`, `omnibox-popup`, `session`) состояние передаётся
-  событием (как `settingsChanged`) из `shell.cc` при смене активной вкладки / навигации, либо через уже
-  существующий `set_surface_geometry` (добавить CSS-переменную/атрибут).
-- **Когда переключать:** при смене вкладки — сразу; при навигации внутри вкладки — когда страница
-  закоммичена (`OnLoadStart`/`addressChange` главного фрейма), а не при начале загрузки — иначе фон пропадёт
-  раньше времени.
-- Design API: ключ в схеме (`background.chrome: "always"|"service"|"never"`, `background.chromeService:
-  {rooted:true,error:true,pdf:true,viewSource:true}`), валидация в `design-api.js` (`normalize`),
-  `docs/ROOTED-DESIGN-API.md`, `rooted-design-theme.schema.json`, справка ИИ (`browser-help.source.json`).
-- Приватное окно и тема модуля — уточнить у владельца при старте (по умолчанию — та же логика).
-
----
-
-## 3. Визуализация звука: скругление «Полосок» и «Столбиков»
-
-**Сделано:** настройка «Скругление» (Нет / Сверху / С обеих сторон; только для «Полосок» и «Столбиков»), ключ
-`audioVizRound`; тема — `--rooted-audio-viz-round`, `--rooted-audio-viz-radius` (3 px); модули — `info.round`,
-`info.radius`, `info.drawBar()`, `info.roundRect()`. Описано в [`AUDIO-VISUALIZER-API.md`](AUDIO-VISUALIZER-API.md).
-
-**Сейчас:** `app.js` → `window.RootedAudioViz` → `BUILTIN.bars` / `BUILTIN.columns` рисуют `fillRect`
-(острые углы). Стиль самих типов владельца **полностью устраивает — менять только углы**.
-
-**Нужно (решение владельца):**
-- В «Настройки → Визуализация звука» (`pages.js`, блок `audioVizStyle`): если выбран тип «Полоски» или
-  «Столбики», ниже появляется пункт **«Скругление»** с выбором:
-  - **нет** (как сейчас);
-  - **сверху** — скруглён только верхний конец (у «Столбиков» — верх; у «Полосок», растущих от центра, —
-    верхний конец);
-  - **с обеих сторон** — оба конца (у «Полосок» — капсулы, как пример владельца: белые «таблетки»/точки).
-  - «Снизу» не нужно.
-  Для остальных типов пункт скрыт.
-- Радиус: половина ширины полоски, но не больше ~3 CSS px (`min(bw/2, h/2, 3*dpr)`), чтобы широкие полоски
-  не становились овалами. Отрисовка — `CanvasRenderingContext2D.roundRect` (есть в CEF 144) с массивом
-  радиусов `[tl,tr,br,bl]`; на 30 кадрах/с и ~100 полосках производительность не меняется.
-- Хранение: новая настройка `audioVizRound` = `none|top|both` — добавить в `storage.cc` (список `allowed`
-  ~стр. 972, валидация как у `audioVizFade`, функция вида `RootedAudioVizRoundId`), `VIZ_DEFAULTS` в
-  `pages.js`, сброс настроек.
-- **Design API:** CSS-переменная `--rooted-audio-viz-round: none|top|both` и
-  `--rooted-audio-viz-radius: <px>` на `chrome.audioViz(.left/.right/.single)` (читать в `readConfig`, как
-  `--rooted-audio-viz-step`/`-bar`). Приоритет: явная настройка пользователя > тема > «нет». Описать в
-  `docs/ROOTED-DESIGN-API.md` (раздел chrome.audioViz) и `docs/AUDIO-VISUALIZER-API.md`.
-- **Module API:** модули работают с визуализацией через `window.RootedAudioViz`
-  (`registerStyle(id,{label,draw(ctx,info),fullHeight})`, `subscribe`, см. `docs/AUDIO-VISUALIZER-API.md`)
-  и через Design API (CSS-переменные выше в своей теме). Добавить в `info`, который получает `draw()`:
-  `round: "none"|"top"|"both"` и `radius`, и хелпер `info.bar(x,y,w,h)` / `info.roundRect(...)`, рисующий
-  полоску с текущим скруглением, чтобы стили модулей могли следовать настройке. Обновить справку ИИ и
-  пример модуля в `app/docs/examples` (если есть пример визуализации).
-
----
-
-## 4. Визуализация звука: учитывать громкость, не теряя реакции на частоты
-
-**Сделано:** громкость учитывается **всегда, без настроек** (решение владельца 2026-10-08 — ползунок и переключатель из
-первого варианта убраны). Форма по частотам прежняя, высота × max(0,28; L). L — RMS сигнала из `audio_visualizer.cc`
-(поле `level` события `audioViz`; в режиме «вкладка» — из `__rootedVizTap` с учётом громкости `<audio>/<video>`) × громкость
-Windows — `IAudioEndpointVolume` × `ISimpleAudioVolume` сессий процессов ROOTED (поле `win`); выключенный звук → полосы гаснут.
-Монитор громкости — отдельный поток, останов через 5 с без кадров.
-
-**Сейчас (C++ `src/audio_visualizer.cc`, `BandAnalyzer`):** process loopback звука браузера → FFT 1024 →
-24 логарифмические полосы 40 Гц…16 кГц → **АРУ**: опорный уровень = самая громкая полоса (атака мгновенная,
-спад 0,2 дБ/кадр ≈ 6 дБ/с, пределы −42…+6 дБ), диапазон 54 дБ → значения 0..1 (`{"type":"audioViz","bands":[…]}`,
-~30/с). Поэтому самая громкая полоса всегда ≈ 0,9 высоты — тихий и громкий звук выглядят одинаково
-(это сделано, чтобы тихие вкладки тоже двигали полосы).
-
-**Идея (владелец согласен):** разделить «форму» и «размер».
-- **Форма** — какие частоты громче — остаётся на текущей АРУ (реакция на весь диапазон не теряется).
-- **Размер** — второй показатель, общая громкость: RMS/LUFS-подобный уровень всего сигнала, сглаженный
-  (атака ~50 мс, спад ~300 мс). Добавить в событие `"level":0..1`. В `app.js` высота =
-  `форма × (1 − s + s × L)`, где `s` — «Сила» (0–100 %), `L` — громкость, с нижним пределом ~25–30 %, чтобы
-  на тихом звуке полосы не исчезали; тишина — пусто, как сейчас (гейт −90 дБ не трогать).
-- Шкала `L`: от −50 до −6 dBFS → 0..1 (подобрать на живых пробах: музыка, речь, YouTube с ползунком 20/50/100 %).
-- ~~**Настройка:**~~ *(отменено владельцем 2026-10-08: без настроек, громкость учитывается всегда)* «Учитывать громкость» + «Сила» 0–100 %, **по умолчанию 0 %** (поведение как сейчас).
-  Хранение `audioVizVolume` (0–100) — `storage.cc`, `pages.js`; Design API: `--rooted-audio-viz-volume`
-  (тема может включить); Module API: `info.level` и `info.volumeWeight` в `draw()`.
-
-**Громкость Windows — решение владельца: «если можно сделать хорошо, без багов, визуализация не пострадает
-и есть смысл — за».** Анализ:
-- Loopback процесса захватывает звук **до** микшера Windows: громкость плеера на сайте и самого трека в
-  сигнале есть, а ползунок ROOTED в микшере громкости и общая громкость системы — нет.
-- Смысл есть: при выключенном/убавленном звуке Windows визуализация сейчас скачет на полную.
-- Как: `ISimpleAudioVolume` (громкость/mute сессии ROOTED в микшере) и `IAudioEndpointVolume`
-  (общая громкость + mute устройства вывода, с `IAudioEndpointVolumeCallback` на изменения, без опроса).
-  Итоговый множитель `L_win = session × master` (в «воспринимаемой» шкале — брать скаляр, не дБ) домножает `L`.
-  Mute → полосы гаснут плавно.
-- Риски и как избежать: смена устройства вывода (наушники ↔ колонки) — пересоздавать `IAudioEndpointVolume`
-  по `IMMNotificationClient::OnDefaultDeviceChanged`; COM-объекты только в потоке захвата
-  (`audio_visualizer.cc` уже инициализирует COM в своём потоке); при любой ошибке API множитель = 1 (как сейчас),
-  визуализация не ломается. *(Отменено владельцем: галочки нет, громкость Windows учитывается всегда.)* Отдельная галочка «С учётом громкости Windows» (по умолчанию вкл., если
-  «Учитывать громкость» > 0).
-- Проверка на Windows: громкость системы 10/50/100 %, mute, ползунок ROOTED в микшере, смена устройства
-  посреди песни, Bluetooth-наушники, режим визуализации «только вкладка» (`audioVizScope=tab`, loopback
-  через страницу — там громкость Windows так же домножается).
-
----
-
-## Порядок и проверка
-
-1. Пароли (CSS) → 2. скругление визуализации (JS + настройки + API) → 3. громкость (C++ + JS) →
-4. фон в области вкладок (самое большое).
-Перед пушем — `python app/ui-source/build.py app`, Playwright-пробы страниц (пароли, настройки визуализации,
-дизайн), обновить `docs/PROJECT-STATUS.md` §0 и этот файл (отметить сделанное). C++ проверяет только CI.
+[Audio visualizer API](AUDIO-VISUALIZER-API.md)

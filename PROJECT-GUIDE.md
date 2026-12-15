@@ -10,7 +10,7 @@
 | OSR (всплывающие окна без окна Chromium) и нативные анимации: как устроено, план, проверка | [`docs/OSR-PLAN.md`](docs/OSR-PLAN.md), эталоны анимаций — [`docs/osr-demos/`](docs/osr-demos/README.md) |
 | План установщика | [`docs/INSTALLER-PLAN.md`](docs/INSTALLER-PLAN.md) |
 | **Где проект сейчас, что тестировать** | [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) — состояние и приёмка на Windows |
-| Замечания владельца | [Проверка 8.9.10.19](docs/feedback/8.9.10.19/NOTES.md) и [история замечаний](docs/feedback/) |
+| Регрессионные проверки | [Проверка 8.9.10.19](docs/feedback/8.9.10.19/NOTES.md) и [история замечаний](docs/feedback/) |
 | Виды ИИ-чата: референсы и требования к переделке (§9) | [`docs/AI-CHAT-STYLES-PLAN.md`](docs/AI-CHAT-STYLES-PLAN.md) |
 | Редизайн служебных страниц | [`docs/SYSTEM-PAGES-REDESIGN-PLAN.md`](docs/SYSTEM-PAGES-REDESIGN-PLAN.md) |
 | Документы по темам (открывать, когда берёшься за тему) | кодеки — [`docs/MEDIA-CODECS-PLAN.md`](docs/MEDIA-CODECS-PLAN.md), загрузки — [`docs/DOWNLOADS-STALL-ANALYSIS.md`](docs/DOWNLOADS-STALL-ANALYSIS.md), память — [`docs/MEMORY-USAGE-ANALYSIS.md`](docs/MEMORY-USAGE-ANALYSIS.md), модули — [`docs/MODULES-FREEDOM-PLAN.md`](docs/MODULES-FREEDOM-PLAN.md), визуализатор — [`docs/AUDIO-VISUALIZER-API.md`](docs/AUDIO-VISUALIZER-API.md) |
@@ -98,7 +98,7 @@ python app/tests/run_revision_checks.py --group browser
 │   ├── INSTALLER-PLAN.md   ← установщик (Inno Setup 6)
 │   ├── AI-CHAT-STYLES-PLAN.md, SYSTEM-PAGES-REDESIGN-PLAN.md, *-PLAN.md, *-ANALYSIS.md ← планы и разборы по темам
 │   ├── BUGS-8.9.9.8.md     ← прошлый баг-репорт (закрыт в 8.9.9.9)
-│   ├── feedback/<версия>/  ← замечания владельца по сборке + скриншоты (.svg с картинкой внутри)
+│   ├── feedback/<версия>/  ← сводки по версиям и регрессионные проверки
 │   ├── archive/            ← «было, но не актуально» (в т.ч. записи по версиям 8.9.6.0–8.9.9.8)
 │   └── revisions/, notes/, drafts/ ← старьё r8933–r8955 (на него ссылаются комментарии в коде и тестах; не опираться)
 ├── reports/                ← отчёты r8949–r8955 и снимки
@@ -229,5 +229,5 @@ Inno Setup 6, один полный офлайн-установщик со св�
 - Что-то сделали → правка `docs/PROJECT-STATUS.md` (сводка и ссылка на проверку версии).
 - Поменялось устройство (новый файл, правило, команда сборки) → правка этого проводника.
 - Документ устарел → переносим в `docs/archive/` с плашкой «было, но не актуально» и строкой в `docs/archive/README.md`. Не удаляем молча и не оставляем рядом с актуальными.
-- Новые замечания владельца → пункт в `docs/PROJECT-STATUS.md` и подробно в `docs/feedback/<версия>/` (скриншоты рядом); большой список — отдельный `docs/BUGS-<версия>.md`.
+- Новые регрессии → краткая запись в `docs/PROJECT-STATUS.md` и воспроизводимый сценарий в `docs/feedback/<версия>/`. Публикуемые заметки не включают сырые журналы и личные материалы.
 

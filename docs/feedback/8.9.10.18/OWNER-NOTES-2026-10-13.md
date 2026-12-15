@@ -1,19 +1,5 @@
-# Замечания владельца — 2026-10-13 (до проверки 8.9.10.18)
+# 8.9.10.18 design form checks
 
-Статус сборки: **8.9.10.18** (ветка `stage/osr-fixes-8.9.10.18`, PR #37) — **владельцем ещё не проверялась**. Пункты ниже пока только записаны, код не меняли; исправлять вместе с замечаниями к 8.9.10.18.
+Use descriptive labels and examples for user-facing design fields. Keep implementation names in the [Design API reference](../../../app/docs/ROOTED-DESIGN-API.md) and [custom effects plan](../../CUSTOM-EFFECTS-PLAN.md), rather than making users infer behavior from internal keys.
 
-## 1. Технический текст в описаниях интерфейса (повторное замечание)
-
-«Дизайн → Фон конкретной страницы → Анимация окна», подпись под редактором (`app/ui-source/design.html`, строка ~30):
-
-> «Эффекты — нативные, как в «Анимации панелей и меню» … Шейдер работает поверх кадров (или вместо них): переменные x, y, u, k, e, ax, ay, w, h, dur; результат sx, sy, alpha, r, g, b — docs/CUSTOM-EFFECTS-PLAN.md. Сетка 0–1 — расчёт на каждый пиксель (тяжелее). Ошибка в шейдере — в osr.log, окно откроется своими кадрами или обычной анимацией.»
-
-Владелец уже просил так не писать. В подписи — путь к файлу документации, имя лог-файла, внутренние переменные и слово «нативные».
-
-**Правило (для всех описаний в интерфейсе):** только понятный пользователю текст — что делает настройка и как её использовать. Без путей к файлам и `docs/…`, без логов (`osr.log`), без внутренних имён, переменных, API-полей и терминов разработки. Техническое — в справку/документацию Design API (кнопки «Документация»), а не в подписи.
-
-**Что исправить:**
-- `design.html` — подпись «Анимация окна» (переписать коротко и по-пользовательски; список переменных шейдера — в документацию/подсказку редактора, без пути к файлу);
-- `design-page.js` (~стр. 722) — упоминание `docs/CUSTOM-EFFECTS-PLAN.md` в видимом тексте;
-- пройти все видимые строки UI (`app/ui-source/*.html|*.js`: `<small>`, `title`, `placeholder`, тексты статусов/ошибок) на `osr.log`, `docs/`, `.md`, `%LOCALAPPDATA%`, имена полей API — убрать из пользовательского текста (комментарии в коде не трогать);
-- добавить в тест/проверку UI поиск таких строк, чтобы не возвращалось.
+Test the descriptions, titles and placeholder text in the Design form with and without a custom effect, and verify that saving a setting does not change an unrelated popup surface. Native popup visibility remains a separate desktop check.

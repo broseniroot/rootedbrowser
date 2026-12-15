@@ -1,4 +1,4 @@
-> **АРХИВ — было, но не актуально.** Причина: баг-репорт закрыт в своей ревизии (r8949–r8954). Текущий — reports/BUGS-r8955-owner-2026-09-26.md.
+> **Historical regression record.** This report describes an earlier revision. See the [subsequent Windows regression catalogue](../../../reports/BUGS-r8955-owner-2026-09-26.md) for follow-up.
 > Актуальное: [`PROJECT-GUIDE.md`](../../../PROJECT-GUIDE.md) и [`docs/PROJECT-STATUS.md`](../../PROJECT-STATUS.md). Прежний путь: `reports/BUGS-r8952-flash-chips-2026-09-18.md`.
 
 # БАГ-РЕПОРТ к r8952 — мигание не ушло, чипы ИИ-чата не починены (не тот контейнер), анимации выбора модели нет
@@ -42,7 +42,7 @@ Pre-paint инжект (`RootedThemeBootStyle` + `InjectThemeBoot`) в дере�
 min-width:0; max-width:100%; gap:6px; padding-inline:8px}`; шеврон (`.chip-chevron`)
 примыкает к подписи, длинная подпись — эллипсис; `.model-bar` не растягивает чипы
 (`align-items:center; justify-content:flex-start`). Проверить оба чипа (модель И доступ) —
-скриншот владельца показывает именно «Full access», но «Выбрать модель» наверняка так же.
+Воспроизведение подтверждает один экран; поведение соседнего экрана нужно проверить отдельно.
 
 ## 3. Выбор модели — без анимации
 

@@ -8,7 +8,7 @@
 `app/src/process_lifecycle.cc` (`RootedArmExitDeadline`), `app/src/rooted_main.cc` (single instance),
 `app/ui-source/downloads.js`.
 
-## Симптомы (от владельца)
+## Наблюдаемые симптомы
 
 1. Закрыл вкладку, с которой началась загрузка (например, ссылка на артефакт GitHub Actions) →
    прогресс замирает, визуально ничего не меняется, помогает только перезапуск.

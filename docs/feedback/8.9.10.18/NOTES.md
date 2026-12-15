@@ -1,18 +1,9 @@
-# 8.9.10.18 — замечания владельца к 8.9.10.17 (2026-10-13)
+# 8.9.10.18 popup and design follow-up
 
-8.9.10.17 исправила меню, попапы, приветствие и темы. Остались:
+Historical Windows UI change record.
 
-1. **Подсказки омнибокса: наведение отстаёт от курсора на 0,5–1 с, анимация неплавная.**
-   Причина отставания (`omnibox-popup.js`): на каждый `pointermove` страница отправляла `omniboxHover`, пока выбор не вернётся через страницу тулбара (подсказки → нативный код → тулбар → новая модель → подсказки). Движение мыши по строке ставило в очередь десятки запросов, каждый возвращал полную модель и заново мерил карточку (`omniboxMeasure` → `Position`/`Animate`). Теперь строка подсвечивается сразу на странице, запрос один на смену строки, модель, где поменялся только выбор, карточку не перемеряет. Проверено в headless Chromium: 30 движений по строке → 1 запрос (было по запросу на движение), модель «только выбор» → 0 запросов.
-   Неплавное раскрытие: часть — тот же поток запросов и журнал в UI-потоке (исправлен в 8.9.10.17). Если раскрытие и на 8.9.10.18 дёргается — нужен `osr.log` (строки `omnibox:` теперь с миллисекундами).
-2. **Обводка у меню ☰** (не та, что в Design). Базовое правило `.popup{border:1px solid var(--line)}` давало `<body class="popup menu">` рамку 1 px; у щитов/загрузок её снимало своё правило, у меню — нет. Теперь `body[data-page="menu"]{border:0!important}` (`common.css`). Обводка по желанию — `shape.popupBorder`.
-3. **«Загрузки» и «Попап загрузок», «Блокировщик» и «Попап блокировщика» — дубли** в «Фон конкретной страницы». Пункты попапов убраны. «Загрузки» / «Блокировщик» правят фон страницы — попап наследует его (`design-api.js` `effective`; правка фона страницы снимает старый отдельный фон попапа), а «Анимация окна» у этих пунктов пишется в `scopes.downloadsPopup` / `scopes.shieldsPopup.panelMotion` (там её читает нативный код). Формат темы не менялся.
-4. **Лишний флажок «Размывать фон под панелями»** (и баг: при выборе группы общий флажок становился «неопределённым» и выглядел снятым). Флажок убран: настройка — сами группы. `surfaces.blur` по-прежнему ставится, когда выбрана хоть одна группа (совместимость).
+- Recheck repeated pointer motion over an unchanged omnibox row. Avoid redundant hover, measuring and native positioning when the selection has not changed.
+- Verify popup geometry and the animation boundary between the native surface and content. Check whether configured popup borders and blur scale apply only to the intended menu, downloads or blocking popup.
+- Keep the Design form labels understandable without knowledge of the underlying API. Verify custom-effect previews and the session restore surface independently.
 
-## Что проверить
-
-1. Подсказки: наведение мышью — без отставания; раскрытие/свёртывание; при рывках — `osr.log`.
-2. Меню ☰ без пиксельной рамки по краю.
-3. Design → «Фон конкретной страницы»: нет пунктов «Попап …»; у «Загрузки» / «Блокировщик» есть «Анимация окна», она действует на попап; фон страницы виден и в попапе.
-4. Design → «Размытие под панелями»: только группы, флажки не сбрасываются.
-5. Всё из `feedback/8.9.10.17/NOTES.md` (блокировка попапов после смены анимации / загрузки → ИИ-чат).
+Acceptance: open and close each popup at least twice, exercise keyboard selection, and compare the default and custom themes in a real window. A UI fixture does not establish native animation or menu visibility.
