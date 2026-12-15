@@ -18,6 +18,7 @@
 #include "bookmark_html.h"
 #include "bookmark_picker.h"
 #include "browse_close.h"
+#include "cold_web_gate.h"
 #include "chat_approval.h"
 #include "chat_transport.h"
 #include "browse_context_menu.h"
@@ -26,13 +27,17 @@
 #include "browse_tab_menu.h"
 #include "browse_find.h"
 #include "browse_keys.h"
+#include "browse_presentation.h"
 #include "offline_view.h"
+#include "browser_backdrop.h"
+#include "include/cef_color_ids.h"
 #include "tab_cycle.h"
 #include "ui_scale.h"
 #include "window_layout.h"
 
 #include "include/cef_app.h"
 #include "include/cef_client.h"
+#include "include/cef_frame_handler.h"
 #include "include/cef_request_context.h"
 #include "include/cef_task.h"
 #include "include/views/cef_box_layout.h"
@@ -168,6 +173,9 @@ class BrowseWindow final : public CefWindowDelegate {
     return true;
   }
   void OnWindowCreated(Window window) override;
+  void OnThemeChanged(CefRefPtr<CefView> view) override {
+    if (window_ && view.get() == window_.get()) PaintBackdrop();
+  }
   void OnWindowFullscreenTransition(Window window, bool completed) override {
     LayoutChat();
     auto active = Get(ActiveSlot());
@@ -291,6 +299,30 @@ class BrowseWindow final : public CefWindowDelegate {
             TabId after = 0);
   bool GoHome(TabId id);
   bool Navigate(const std::string& target);
+  struct ColdRecord {
+    ColdWebGate gate;
+    ColdWebKey key;
+    std::string target;
+    bool started = false, failed = false;
+  };
+  void ArmCold(TabId id, Browser browser, Frame frame, const std::string& target);
+  bool AllowColdBrowse(TabId id, Browser browser, Frame frame, const std::string& url,
+                       bool direct, bool redirect);
+  void RebindCold(TabId id, Browser browser, Frame old_frame, Frame fresh);
+  void CommitCold(TabId id, Browser browser, Frame frame);
+  void ColdBrowserError(TabId id, Browser browser, Frame frame, const std::string& failed_url,
+                        bool protected_card);
+  void CancelCold(TabId id);
+  void ExpireCold(TabId id, int browser_id, uint64_t generation);
+  bool ColdCovered(TabId id) const;
+  bool ShowColdCover(TabId selected);
+  bool ColdMaskVisible() const;
+  bool PositionColdOverlay();
+  bool OwnsCold(const ColdRecord& state, Browser browser, Frame frame) const;
+  std::map<TabId, ColdRecord> cold_;
+  uint64_t cold_serial_ = 0;
+  CefRefPtr<CefPanel> cold_cover_;
+  CefRefPtr<CefOverlayController> cold_overlay_;
   bool Action(Key key, int code = 0);
   bool Cycle(TabId source, const CefKeyEvent& event);
   bool Shortcut(TabId slot, Browser browser, const CefKeyEvent& key);
@@ -303,6 +335,8 @@ class BrowseWindow final : public CefWindowDelegate {
   void NotifyLibrary(LibraryChange change, TabId origin = kStrip);
   void SyncLibrary(TabId slot);
   void Publish();
+  cef_color_t Canvas() const;
+  void PaintBackdrop();
   void Changed(bool settings = false);
   void Refresh(bool focus);
   void Location();
@@ -794,18 +828,30 @@ class LocalClient final : public CommonClient, public Router::Handler {
 };
 
 // No router, scheme handler, app assets, script injection or message consumer.
-class WebClient final : public CommonClient, public CefDisplayHandler {
+class WebClient final : public CommonClient, public CefDisplayHandler, public CefFrameHandler {
  public:
   WebClient(CefRefPtr<BrowseWindow> owner, TabId slot) : CommonClient(owner, slot) {}
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+  CefRefPtr<CefFrameHandler> GetFrameHandler() override { return this; }
+  void OnMainFrameChanged(Browser browser, Frame prior, Frame fresh) override {
+    owner_->RebindCold(slot_, browser, prior, fresh);
+  }
+  bool OnSetFocus(Browser browser, FocusSource source) override {
+    return owner_->ColdCovered(slot_) || CommonClient::OnSetFocus(browser, source);
+  }
+  void OnLoadStart(Browser browser, Frame frame, TransitionType) override {
+    owner_->CommitCold(slot_, browser, frame);
+  }
   void OnBeforeContextMenu(Browser browser, Frame frame, CefRefPtr<CefContextMenuParams> params,
                            CefRefPtr<CefMenuModel> menu) override {
+    if (owner_->ColdCovered(slot_)) { if (menu) menu->Clear(); return; }
     context_.Prepare(browser, frame, params, menu, MenuActive(browser),
                      owner_->shared_->session->locale() == "ru-RU");
   }
   bool OnContextMenuCommand(Browser browser, Frame frame, CefRefPtr<CefContextMenuParams> params,
                             int command, EventFlags) override {
-    context_.Execute(browser, frame, params, command, MenuActive(browser));
+    if (!owner_->ColdCovered(slot_))
+      context_.Execute(browser, frame, params, command, MenuActive(browser));
     return true;
   }
   void OnContextMenuDismissed(Browser, Frame) override { context_.Clear(); }
@@ -842,7 +888,10 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
     const auto url = HttpURL(request->GetURL());
     if (!url) return true;
     if (!frame || !frame->IsMain()) return false;
-    if (owner_->model_.Replacing(slot_)) return true;
+    if (owner_->model_.Replacing(slot_) ||
+        !owner_->AllowColdBrowse(slot_, browser, frame, *url,
+                                request->GetMethod() == "GET" && !request->GetPostData(), redirect))
+      return true;
     if (auto* page = owner_->Page(slot_, browser)) {
       page->direct_get = false;
       page->failed = false;
@@ -920,12 +969,14 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
     const auto url = HttpURL(failed_url);
     if (!url) return;
     const auto result = owner_->errors_.Fail(slot_, error, *url);
+    owner_->ColdBrowserError(slot_, browser, frame, *url, result == PageErrors::Result::Card);
     if (result == PageErrors::Result::Ignore) return;
     Error(browser);
     if (result == PageErrors::Result::Card) owner_->RefreshError();
   }
   void OnRenderProcessTerminated(Browser browser, TerminationStatus, int, const CefString&) override {
     if (!owner_->Page(slot_, browser)) return;
+    owner_->CancelCold(slot_);
     owner_->errors_.Forget(slot_);
     owner_->RefreshError();
     Error(browser);  // explicit reload only
@@ -949,8 +1000,24 @@ class WebClient final : public CommonClient, public CefDisplayHandler {
   IMPLEMENT_REFCOUNTING(WebClient);
 };
 
+cef_color_t BrowseWindow::Canvas() const {
+  return BrowseCanvas(shared_->session->theme(),
+                      window_->GetThemeColor(CEF_ColorPrimaryBackground));
+}
+
+void BrowseWindow::PaintBackdrop() {
+  const auto canvas = Canvas();
+  // Only the native planes under the renderers. No changes to visibility,
+  // focus, layout, website CSS, or the renderer's chosen content colour.
+  window_->SetBackgroundColor(canvas);
+  if (content_) content_->SetBackgroundColor(canvas);
+  if (cold_cover_) cold_cover_->SetBackgroundColor(canvas);
+  if (dock_) dock_->SetBackgroundColor(canvas);
+}
+
 void BrowseWindow::OnWindowCreated(Window window) {
   window_ = window;
+  PaintBackdrop();
   window_id_ = shared_->lifetime->Register(shared_->session->private_window());
   shared_->windows.insert(this);
   if (!shared_->session->pending_welcome()) return StartBrowser(window);
@@ -1020,7 +1087,29 @@ void BrowseWindow::StartBrowser(Window window) {
     window->AddChildView(content_);
     layout->SetFlexForView(content_, 1);
   }
-  if (!Open("") || !Attach(kPopup, S::Suggestions, Document(S::Suggestions))) {
+  // Panel attachment can reset per-View colours. Paint the actual
+  // attached viewport before opening the first tab or showing the window.
+  PaintBackdrop();
+  if (!Open("")) {
+    Fail("cannot attach initial browser views");
+    return;
+  }
+  {
+    // All content goes into the earlier dock/content subtree. This host
+    // order keeps the overlay above Aura's BrowserView and below later
+    // window-owned suggestions, menu, downloads and modal overlays.
+    auto panel = CefPanel::CreatePanel(nullptr);
+    if (panel) {
+      panel->SetFocusable(false);
+      auto controller = window->AddOverlayView(panel, CEF_DOCKING_MODE_CUSTOM, false);
+      if (controller && controller->IsValid()) {
+        cold_cover_ = panel;
+        cold_overlay_ = controller;
+        cold_cover_->SetBackgroundColor(Canvas());
+      }
+    }
+  }
+  if (!Attach(kPopup, S::Suggestions, Document(S::Suggestions))) {
     Fail("cannot attach initial browser views");
     return;
   }
@@ -1810,6 +1899,7 @@ void BrowseWindow::Stop() {
   close_gate_.Cancel();
   disabled_views_.clear();
   errors_ = PageErrors();
+  cold_.clear();
   for (const auto& [id, page] : pages_) shared_->downloads->Detach(id);
   ledger_.Stop();
   model_.Shutdown();
@@ -1830,6 +1920,8 @@ void BrowseWindow::OnWindowDestroyed(Window) {
   window_ = nullptr;
   restore_bar_ = nullptr;
   content_ = nullptr;
+  cold_overlay_ = nullptr;
+  cold_cover_ = nullptr;
   dock_ = nullptr;
   popup_ = nullptr;
   card_ = nullptr;
@@ -1876,6 +1968,7 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
     strip_->height = scale_.StripHeight(shared_->session->show_bar());
   }
   CefBrowserSettings settings;
+  settings.background_color = BrowseFirstFrame(local, Overlay(slot), Canvas());
   if (page == S::Chat) {
     chat_view_ = delegate;
     chat_width_ = delegate->width = ChatWidth();
@@ -1906,7 +1999,8 @@ bool BrowseWindow::Attach(TabId slot, S page, const std::string& url) {
     } else if (slot == kStrip || slot == kWelcome) {
       window_->AddChildView(view);
     } else {
-      view->SetVisible(slot == ActiveSlot());
+      // Refresh alone reveals content from the latest selection after attach.
+      view->SetVisible(false);
       content_->AddChildView(view);
     }
     if (!Overlay(slot) && view->IsAttached()) {
@@ -1950,6 +2044,7 @@ void BrowseWindow::Drop(TabId slot) {
 
 void BrowseWindow::Retire(TabId id) {
   if (id <= 0 || model_.stopping() || !ledger_.Retire(id)) return;
+  cold_.erase(id);
   if (clearing_ && clearing_->source.tab == id) DiscardBookmarkClear(false);
   AbandonImport(id);
   shared_->downloads->Detach(id);
@@ -1967,6 +2062,7 @@ void BrowseWindow::Closed(TabId slot) {
   if (clearing_ && (slot == clearing_->source.tab || slot == -clearing_->source.tab))
     DiscardBookmarkClear(false);
   if (slot > 0) {
+    cold_.erase(slot);
     AbandonImport(slot);
     shared_->downloads->Detach(slot);
     errors_.Forget(slot);
@@ -2115,6 +2211,175 @@ bool BrowseWindow::GoHome(TabId id) {
   return true;
 }
 
+bool BrowseWindow::OwnsCold(const ColdRecord& state, Browser browser, Frame frame) const {
+  if (!browser || !frame || !frame->IsMain() || !frame->IsValid() ||
+      state.key.browser != browser->GetIdentifier() || !Owns(state.key.tab, browser) ||
+      frame->GetIdentifier().ToString() != state.key.frame) return false;
+  const auto current = browser->GetMainFrame();
+  return current && current->IsValid() && current->GetIdentifier() == frame->GetIdentifier();
+}
+
+void BrowseWindow::ArmCold(TabId id, Browser browser, Frame frame, const std::string& target) {
+  if (error_disabled_ || cold_.count(id) ||
+      cold_serial_ == std::numeric_limits<uint64_t>::max() || !frame->IsMain() || !Owns(id, browser) ||
+      !PositionColdOverlay()) return;
+  const auto previous = frame->GetURL();
+  if (!previous.empty() && previous != "about:blank") return;
+  ColdRecord state{};
+  state.key = {id, browser->GetIdentifier(), frame->GetIdentifier().ToString(), ++cold_serial_};
+  state.target = target;
+  if (!state.gate.Arm(state.key, target, false, false)) return;
+
+  // A visual watchdog, not a browsing timeout. A slow first Web response
+  // is still allowed to finish under Chromium's ordinary network policy.
+  const auto key = state.key;
+  if (!CefPostDelayedTask(TID_UI, new Later([self = CefRefPtr<BrowseWindow>(this),
+                                           id, browser_id = key.browser, generation = key.generation] {
+        self->ExpireCold(id, browser_id, generation);
+      }), 20000)) return;
+  cold_.emplace(id, std::move(state));
+}
+
+bool BrowseWindow::AllowColdBrowse(TabId id, Browser browser, Frame frame, const std::string& url,
+                                   bool direct, bool redirect) {
+  auto it = cold_.find(id);
+  if (it == cold_.end()) return true;
+  if (!cold_overlay_ || !cold_overlay_->IsValid()) {
+    CancelCold(id);
+    return true;
+  }
+  auto& state = it->second;
+  if (state.failed || !OwnsCold(state, browser, frame) || !direct) return false;
+  if (!state.started) {
+    if (redirect || url != state.target) return false;
+    state.started = true;
+    return true;
+  }
+  // With no load-callback request ID, a second independent request cannot
+  // be authorised to overlap the first callback lineage.
+  if (!redirect || !state.gate.Redirect(state.key, state.target, url)) return false;
+  state.target = url;
+  return true;
+}
+
+void BrowseWindow::RebindCold(TabId id, Browser browser, Frame prior, Frame fresh) {
+  auto it = cold_.find(id);
+  if (it == cold_.end() || !prior || !fresh || !fresh->IsMain() || !fresh->IsValid()) return;
+  auto& state = it->second;
+  if (!state.started || state.failed || !browser || state.key.browser != browser->GetIdentifier() ||
+      !Owns(id, browser) || state.key.frame != prior->GetIdentifier().ToString()) return;
+  auto main = browser->GetMainFrame();
+  if (!main || main->GetIdentifier() != fresh->GetIdentifier()) return;
+  auto next = fresh->GetIdentifier().ToString();
+  if (state.gate.RebindMainFrame(state.key, next)) state.key.frame = std::move(next);
+}
+
+void BrowseWindow::CommitCold(TabId id, Browser browser, Frame frame) {
+  auto it = cold_.find(id);
+  if (it == cold_.end()) return;
+  auto& state = it->second;
+  if (!state.started || state.failed || !OwnsCold(state, browser, frame)) return;
+  const auto url = HttpURL(frame->GetURL());
+  if (!url || *url != state.target || !state.gate.Matches(state.key)) return;
+
+  // Losing the overlay is a presentation failure, never a request failure.
+  if (!cold_overlay_ || !cold_overlay_->IsValid() || (id == ShownSlot() && !ColdMaskVisible())) {
+    CancelCold(id);
+    return;
+  }
+  if (state.gate.Commit(state.key, *url, model_.active(), false) == ColdWebCommit::Ignored)
+    return;
+  // This is a main document commit, not a paint signal.
+  cold_.erase(it);
+  ShowColdCover(ShownSlot());
+}
+
+bool BrowseWindow::ColdCovered(TabId id) const {
+  auto it = cold_.find(id);
+  return it != cold_.end() && id == ShownSlot() &&
+      (it->second.failed || it->second.gate.ShouldCover(it->second.key, id));
+}
+
+bool BrowseWindow::ColdMaskVisible() const {
+  return cold_overlay_ && cold_overlay_->IsValid() && cold_overlay_->IsVisible();
+}
+
+bool BrowseWindow::PositionColdOverlay() {
+  if (!window_ || !content_ || !content_->IsValid() || !cold_cover_ || !cold_cover_->IsValid() ||
+      !cold_overlay_ || !cold_overlay_->IsValid() ||
+      cold_overlay_->GetDockingMode() != CEF_DOCKING_MODE_CUSTOM) return false;
+  const auto host = cold_overlay_->GetWindow();
+  const auto panel = cold_overlay_->GetContentsView();
+  if (!host || !host->IsSame(window_) || !panel || !panel->IsSame(cold_cover_)) return false;
+  const auto area = window_->GetClientAreaBoundsInScreen();
+  const auto pane = content_->GetBounds();
+  CefPoint origin(0, 0);
+  if (area.IsEmpty() || pane.IsEmpty() || !content_->ConvertPointToWindow(origin)) return false;
+  // Convert the content origin, not its parent-relative bounds. Contents may
+  // be nested within a dock. All these coordinates are window DIPs.
+  const int left = std::max(origin.x, 0);
+  const int top = std::max(origin.y, 0);
+  const int right = static_cast<int>(std::min<int64_t>(area.width, int64_t{origin.x} + pane.width));
+  const int bottom = static_cast<int>(std::min<int64_t>(area.height, int64_t{origin.y} + pane.height));
+  if (right <= left || bottom <= top) return false;
+  const CefRect clip(left, top, right - left, bottom - top);
+  if (cold_overlay_->GetBounds() != clip) cold_overlay_->SetBounds(clip);
+  return cold_overlay_->IsValid() && cold_overlay_->GetBounds() == clip;
+}
+
+bool BrowseWindow::ShowColdCover(TabId selected) {
+  if (!cold_overlay_) return false;
+  // If the optional protected error surface itself fails, fall back to
+  // the existing stock CEF failure path rather than trapping the tab.
+  const auto pending = cold_.find(ActiveSlot());
+  if (pending != cold_.end() && pending->second.failed && (selected == kError || error_disabled_))
+    cold_.erase(pending);
+  bool cover = selected > 0 && ColdCovered(selected);
+  if (cover && !PositionColdOverlay()) {
+    // Invalid geometry must not freeze or alter the navigation.
+    const auto it = cold_.find(selected);
+    if (it != cold_.end()) {
+      it->second.gate.Cancel(it->second.key);
+      cold_.erase(it);
+    }
+    cover = false;
+  }
+  if (cold_overlay_->IsValid() && cover != ColdMaskVisible()) {
+    if (cover) cold_cover_->SetBackgroundColor(Canvas());
+    cold_overlay_->SetVisible(cover);
+  }
+  return cover && ColdMaskVisible();
+}
+
+void BrowseWindow::CancelCold(TabId id) {
+  const auto it = cold_.find(id);
+  if (it == cold_.end()) return;
+  it->second.gate.Cancel(it->second.key);
+  cold_.erase(it);
+  ShowColdCover(ShownSlot());
+}
+
+void BrowseWindow::ColdBrowserError(TabId id, Browser browser, Frame frame,
+                                    const std::string& failed_url, bool protected_card) {
+  auto it = cold_.find(id);
+  if (it == cold_.end() || it->second.failed || it->second.target != failed_url ||
+      !OwnsCold(it->second, browser, frame)) return;
+  if (protected_card) {
+    it->second.failed = true;
+    it->second.gate.Cancel(it->second.key);
+  } else {
+    // ERR_ABORTED can be normal cancellation or native download handoff;
+    // leave the stock dispatch untouched, without inventing a retry.
+    CancelCold(id);
+  }
+}
+
+void BrowseWindow::ExpireCold(TabId id, int browser_id, uint64_t generation) {
+  const auto it = cold_.find(id);
+  if (it == cold_.end() || !it->second.key.SameNavigation(id, browser_id, generation)) return;
+  CancelCold(id);  // exact visual teardown only; do not stop the Web request
+}
+
 bool BrowseWindow::Navigate(const std::string& target) {
   if (LocalDocument(target) != S::Web) return Open(target);
   const auto url = HttpURL(target);
@@ -2124,11 +2389,15 @@ bool BrowseWindow::Navigate(const std::string& target) {
   if (!browser || !id || model_.Replacing(id)) return false;
   auto frame = browser->GetMainFrame();
   if (!frame || !frame->IsValid()) return false;
+  // A second explicit address supersedes the first page under ordinary CEF.
+  // Never reuse its visual generation or delay a valid command.
+  if (cold_.count(id)) CancelCold(id);
   errors_.LeaveFailure(id);
   pages_.at(id).direct_get = false;
   const bool leaving_local = pages_.at(id).surface != S::Web;
   if (leaving_local) {
     auto& page = pages_.at(id);
+    if (page.surface == S::NewTab) ArmCold(id, browser, frame, *url);
     if (clearing_ && clearing_->source.tab == id) DiscardBookmarkClear(false);
     AbandonImport(id);
     page.ForgetReturn();
@@ -2143,6 +2412,7 @@ bool BrowseWindow::Navigate(const std::string& target) {
   // until OnAddressChange. A blocked load must not relabel the old document.
   HideSuggestions(false);
   find_.Close();
+  if (leaving_local) ShowColdCover(ShownSlot());
   frame->LoadURL(*url);
   Refresh(true);
   return true;
@@ -2276,6 +2546,7 @@ void BrowseWindow::Changed(bool settings) {
     if (window->model_.stopping() || !window->window_) continue;
     if (settings) {
       window->DiscardReview();
+      window->PaintBackdrop();
       const bool ru = shared_->session->locale() == "ru-RU";
       window->find_.SetLocale(ru);
       window->find_.SetAppearance(shared_->session->theme(), shared_->session->accent());
@@ -2361,16 +2632,20 @@ void BrowseWindow::Refresh(bool focus) {
     if (active < 0 && pages_.count(-active) && pages_.at(-active).surface == S::Downloads)
       Send(active, R"({"type":"download"})");
   }
-  for (const auto& [slot, view] : views_) {
-    if (Overlay(slot) || slot == kStrip || slot == kChat) continue;
-    const bool visible = slot == active && ledger_.Live(model_.active());
-    if (view->IsVisible() != visible) view->SetVisible(visible);
-  }
+  // Visibility may dispatch focus callbacks. Keep presentation after the
+  // existing review/menu cleanup, but before layout and any request for focus.
+  const bool cover = ShowColdCover(active);
+  const bool shown = PresentBrowseSlot(
+      views_, active, ledger_.Live(model_.active()) && !!Get(active),
+      [](TabId slot) { return !Overlay(slot) && slot != kStrip && slot != kChat && slot != kWelcome; });
   window_->Layout();
   if (showing_import) Send(active, R"({"type":"bookmarkImportChanged"})");
   SyncLibrary(active);
   if (restore_seed_) ShowRestore();
-  if (focus && active && !restore_seed_ && !close_gate_.pending() && Get(active)) views_.at(active)->RequestFocus();
+  if (focus && shown && !restore_seed_ && !close_gate_.pending() && ShownSlot() == active && Get(active)) {
+    if (cover) views_.at(kStrip)->RequestFocus();
+    else views_.at(active)->RequestFocus();
+  }
   Publish();
 }
 
@@ -2611,6 +2886,8 @@ bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& even
     if (importing_ && slot == -importing_->source.tab) return false;
   }
   auto key = BrowseShortcut(event, ChatEnabled());
+  // The trusted strip's Escape belongs to the omnibox before any page stop.
+  // Its explicit Stop command still follows the normal CEF cancellation path.
   if (key == Key::Pass || (key == Key::Stop && slot == kStrip)) return false;
   if (menu_wanted_ && key != Key::MainMenu && key != Key::Consume) DismissMenuFor(key);
   if (key == Key::NextTab || key == Key::PreviousTab)
@@ -2749,7 +3026,11 @@ bool BrowseWindow::Action(Key key, int code) {
       if (errors_.Failed(slot) && !error_disabled_) return RetryError(slot, errors_.TicketFor(slot));
       browser->Reload();
       break;
-    case Key::Stop: browser->StopLoad(); break;
+    case Key::Stop:
+      // Stop is cancellation, not a network error or a Retry receipt.
+      CancelCold(id);
+      if (Owns(slot, browser)) browser->StopLoad();
+      break;
     case Key::ZoomIn:
     case Key::ZoomOut:
     case Key::ZoomReset: {
@@ -2832,6 +3113,7 @@ bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
 }
 
 void BrowseWindow::LayoutOverlays() {
+  if (cold_overlay_ && ColdMaskVisible()) ShowColdCover(ShownSlot());
   LayoutChat();
   if (restore_seed_ && restore_bar_ && restore_bar_->IsValid() && restore_bar_->IsVisible() &&
       !PositionRestore()) DecideRestore(false);

@@ -339,6 +339,14 @@ add_executable(test_browse_keys test_browse_keys.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_keys)
 add_test(NAME linux_browse_keys COMMAND test_browse_keys)
 
+add_executable(test_browse_presentation test_browse_presentation.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_presentation)
+add_test(NAME linux_browse_presentation COMMAND test_browse_presentation)
+
+add_executable(test_cold_web_gate test_cold_web_gate.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_cold_web_gate)
+add_test(NAME linux_cold_web_gate COMMAND test_cold_web_gate)
+
 add_test(NAME linux_user_install
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_user_install.py")
 set_tests_properties(linux_user_install PROPERTIES TIMEOUT 60)
