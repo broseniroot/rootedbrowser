@@ -17,6 +17,7 @@
 #include "../../src/version.h"
 #include "browse_profile.h"
 #include "browse_window.h"
+#include "browser_scratch.h"
 #include "offline_view.h"
 #include "pilot_route.h"
 #include "profile_store.h"
@@ -568,23 +569,21 @@ int main(int argc, char** argv) {
   if (browse)
     app->browse_session->BeginWelcome(explicit_welcome, store && store->Fresh(), explicit_locale);
   // Never give CEF the store path, even in explicit local profile mode.
-  char profile[] = "/tmp/rooted-linux-pilot-XXXXXX";
-  if (!mkdtemp(profile)) {
-    std::perror("Cannot create isolated profile");
+  rooted::linux_pilot::BrowserScratch profile;
+  if (!profile.Create()) {
+    std::cerr << "Cannot prepare private CEF storage. Check /tmp and use a short TMPDIR.\n";
     return 1;
   }
   CefSettings settings;
   settings.command_line_args_disabled = true;
   settings.no_sandbox = false;
-  CefString(&settings.root_cache_path) = profile;
+  CefString(&settings.root_cache_path) = profile.path();
   // The explicit external-chat mode does not keep a CEF file log either.
   if (chat_mode == ChatMode::Manual) settings.log_severity = LOGSEVERITY_DISABLE;
-  else CefString(&settings.log_file) = std::string(profile) + "/cef.log";
+  else CefString(&settings.log_file) = std::string(profile.path()) + "/cef.log";
   // On Linux CEF uses process-local LANGUAGE instead of CefSettings.locale.
   if (setenv("LANGUAGE", locale == "ru-RU" ? "ru_RU" : "en_US", 1) != 0) {
     std::perror("Cannot select CEF language");
-    std::error_code error;
-    std::filesystem::remove_all(profile, error);
     return 1;
   }
   std::cerr << (browse ? "ROOTED Linux browsing session: " : "ROOTED Linux offline pilot: ")
@@ -604,8 +603,5 @@ int main(int argc, char** argv) {
     code = CefGetExitCode();
     if (!code) code = 1;
   }
-  std::error_code error;
-  std::filesystem::remove_all(profile, error);
-  if (error) std::cerr << "Cannot remove temporary profile: " << error.message() << '\n';
   return code;
 }

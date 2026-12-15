@@ -349,6 +349,10 @@ add_test(NAME linux_launcher
     "$<TARGET_FILE:rooted-linux-pilot>")
 set_tests_properties(linux_launcher PROPERTIES TIMEOUT 45)
 
+add_executable(test_browser_scratch test_browser_scratch.cc)
+SET_EXECUTABLE_TARGET_PROPERTIES(test_browser_scratch)
+add_test(NAME linux_browser_scratch COMMAND test_browser_scratch)
+
 add_executable(test_profile_store profile_store.cc test_profile_store.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_profile_store)
 add_test(NAME linux_profile_store COMMAND test_profile_store)
