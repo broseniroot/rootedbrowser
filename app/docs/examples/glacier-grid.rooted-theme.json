@@ -1,0 +1,34 @@
+{
+  "api": "rooted.design/v1",
+  "meta": {
+    "name": "Glacier Grid",
+    "author": "ROOTED example",
+    "description": "A cool workbench with a technical grid, clear blue accents and crisp focus outlines."
+  },
+  "appearance": { "theme": "dark", "accent": "ice" },
+  "tokens": {
+    "bg": "#101923", "surface": "#172737", "raised": "#263c51", "dialog": "#182b3d",
+    "text": "#eef7ff", "muted": "#b6c9db", "line": "#3e5771", "controlLine": "#62809b",
+    "accent": "#a6d8fc", "accentInk": "#0c2032", "glow": "#91ccff3b"
+  },
+  "background": {
+    "type": "gradient",
+    "color": "#101923",
+    "gradient": "radial-gradient(ellipse at 76% 26%, #16324966, transparent 62%), repeating-linear-gradient(0deg, #91ccff11 0px 1px, transparent 1px 40px), repeating-linear-gradient(90deg, #91ccff11 0px 1px, transparent 1px 40px), linear-gradient(145deg, #142231, #0c151f)"
+  },
+  "shape": { "radius": 12, "controlRadius": 8, "tabRadius": 8, "borderWidth": 1, "shadow": "soft" },
+  "density": "comfortable",
+  "elements": {
+    "chrome.tab.active": { "style": { "box-shadow": "inset 0 -2px var(--accent)" } },
+    "chrome.omnibox": { "style": { "border-color": "var(--control-line)" } }
+  },
+  "scopes": {
+    "internal": { "background": { "type": "color", "color": "#101923" } },
+    "newtab": {
+      "elements": {
+        "newtab.search": { "style": { "border": "1px solid #759dbb", "box-shadow": "0 10px 38px #060e1699" } },
+        "newtab.tile": { "style": { "box-shadow": "inset 0 1px #b6d9ff16" } }
+      }
+    }
+  }
+}
