@@ -1,0 +1,894 @@
+{
+  "baseline": {
+    "branch": "main",
+    "commit": "da141fce4a1af2cfee774661d7c0ae3cff1fa289",
+    "original_tree": "936e219db2d0746cc55a84bd0950a3974e8d2d4c",
+    "cleaned_tree": "326d024b8026d96d1749b0535d1023b1cc55faeb",
+    "source_manifest_sha256": "0d529796768f19f2ce9ac49ea32d2b1c58a9cdc245fba115742569f7bbc3cc64",
+    "preview_html_sha256": "9856622f0c7e3970e0efb6c140e1219bb38d2686e21b80efe9cbcc49925f689a"
+  },
+  "status": "read-only local collection; no publication",
+  "qa": {
+    "decision": "independent controls handed off with these exact manifest hashes",
+    "groups": {
+      "02": "2a64450375d6c88274147b9f3d27cc7cbc20727d14d2d406f531f65c3e206f38",
+      "05": "ad7d9317424e5cab5f180c26885a964cba8df1a956c1cce36d7dc46877dbe42f",
+      "06": "3e54b9fddfdcbd1a7ba30115e6078031edca20c610f34fe986d675373f75df7f"
+    }
+  },
+  "screenshots": [
+    {
+      "file": "02/01-settings-general.png",
+      "sha256": "ac82b103851e87c86838762207eec8b6edf5522585b3de334a4441a0edbd713a",
+      "bytes": 125454,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "settings",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/01b-settings-search-and-pages.png",
+      "sha256": "cb4aa999b56e59a62512b89c1a96c8ecaeb50dbc0c42a515eb6ef8a737803291",
+      "bytes": 128590,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "settings",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/02-settings-ai-and-modules.png",
+      "sha256": "fbac4f5fa02d708f70ee5f153e5c3ff1acc2433c36b703ce8aa31322c3e6b38c",
+      "bytes": 129753,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "settings",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/03-settings-module-controls.png",
+      "sha256": "400fd9c03df38c6f078aa48bcd1ba74527551f5ea1a45cffa368597d50f60573",
+      "bytes": 118766,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "settings",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/04-settings-ai-notifications.png",
+      "sha256": "ca0832509b9c294d87835a68a66850169e08956ba01d628d4485bbeca48dc41f",
+      "bytes": 131428,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "settings",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/05-settings-mcp-servers.png",
+      "sha256": "1841cd5915b293577904f746a9a238430dbb1ba3265b5e28e84bc2ae0ee720d1",
+      "bytes": 132345,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "settings",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/06-settings-mcp-custom.png",
+      "sha256": "529307aaf9a83d7b0f4fdef6fcd706d543c5d3f252205d501b73c8bb19c66e10",
+      "bytes": 106522,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "settings",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/07-settings-browser-and-data.png",
+      "sha256": "77b8befdee30c38300e3b6b334f2444d72d461b1bcd2fc51124981baf043081a",
+      "bytes": 133605,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "settings",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/08-settings-reset.png",
+      "sha256": "2f203d0ccf078b235c320a9837ee8aab3678f28946190c890a212e66fbb3e34c",
+      "bytes": 86408,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "settings",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/09-modules-overview.png",
+      "sha256": "a12a38e6817a4fc3d33b9d6f374a2b16333a08491ee5323190e4df8b28846b1c",
+      "bytes": 134037,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "modules",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/10-modules-settings.png",
+      "sha256": "d3f3568645fb7643b4b2940c69dcf334cadce4c3d7f048e4a518a5d94672664d",
+      "bytes": 116894,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "modules",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/11-automation-controls.png",
+      "sha256": "e1fc735e8fd7e4487056c935ec2e1c4aed36bbc82f73b0899949518df74159e7",
+      "bytes": 110753,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "automation",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/12-ai-providers.png",
+      "sha256": "77d6c773bc8b178b9401d47db978368649829cc44985044dd27ba0895bfbb46c",
+      "bytes": 137466,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "providers",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/13-ai-provider-model.png",
+      "sha256": "cbe9f20963dceae406c8d1d20206e1d973d9a41ede0f96c90102b87f63be0faa",
+      "bytes": 112644,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "providers",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/14-ai-chat-sample.png",
+      "sha256": "d0381663d352d9428622b50324ebeb87590665b69226ad5a621a5d67825252f0",
+      "bytes": 263055,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "newtab",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/15-ai-model-picker.png",
+      "sha256": "45e8713ee9aac9a19c33a3b5b69bb6f79d12551af7683f0345e13bda1e702b36",
+      "bytes": 283508,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "newtab",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/16-ai-agent-settings.png",
+      "sha256": "25132b8230f17f0c2aee44086c95acdb6be71d7f0374e8fa241f65e53094b650",
+      "bytes": 312450,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "newtab",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "02/17-ai-agent-settings-advanced.png",
+      "sha256": "4ef4b1f14470ef03e8a5b2454c121de450c045631b0cb048ac6b63e97e188f27",
+      "bytes": 307713,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "newtab",
+      "scenario": "True",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "05/01-setup-language.png",
+      "sha256": "7b98579fd795e57273d280cd59783887dec79d0f3a57653eaa3755f3603661b2",
+      "bytes": 82162,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "welcome",
+      "scenario": "First launch: language, English selected",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "05/02-setup-theme.png",
+      "sha256": "a580b235109b5b1b14e1c7bb96d574e70f9162d54d8baa9ee59d43b305b9596a",
+      "bytes": 84556,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "welcome",
+      "scenario": "First launch: dark, light and system theme options",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "05/03-setup-import-choice.png",
+      "sha256": "51b906999ac8c51446350d2ff0ba5e7ac1809bbc9e885e1bc0aad388d7f8669f",
+      "bytes": 90272,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "welcome",
+      "scenario": "First launch: option to review import or skip; no import performed",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "05/04-import-review.png",
+      "sha256": "6b031b3bdb49bb2e8145382ec9e9ea438dc942cfce59403d7f610358471bd2bd",
+      "bytes": 146425,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "import",
+      "scenario": "Data import view, fresh preview with no local profiles scanned and no import performed",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "05/05-new-tab.png",
+      "sha256": "36fbd7fe3c5bc56044293212dc818b85cf45167460c78846838a157bd86f2049",
+      "bytes": 279677,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "newtab",
+      "scenario": "New Tab and browser chrome with synthetic bookmarks; not a native window",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "05/06-design-themes.png",
+      "sha256": "a0998a4a3fa98ed22a62fb9445e474f7a68e10e0b664bab9482bd29729549ade",
+      "bytes": 143808,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "design",
+      "scenario": "Design editor: theme presets and profile controls",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "05/07-design-background.png",
+      "sha256": "dc0a990ece4a2be0d7b0f9bb48a721226fd2a88a3379257c534820f470254603",
+      "bytes": 140924,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "design",
+      "scenario": "Design editor: background controls (built-in resources only)",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "05/08-design-layout.png",
+      "sha256": "f22bb3cf2b048162b24e39e4e73701aed8b769628d26b1b9addfebdadb5ff08d",
+      "bytes": 93292,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "design",
+      "scenario": "Design editor: tab position, density and shell arrangement controls",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "05/09-design-advanced.png",
+      "sha256": "52890776a2b17b080451c2ed339d924649f7d5cf71679399bd971f372ac2c678",
+      "bytes": 180596,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "design",
+      "scenario": "Generated Design API CSS in the Design editor (partial view)",
+      "native_status": "pending",
+      "native_limit": "Not exercised in UI preview"
+    },
+    {
+      "file": "06/01-bookmarks-library.png",
+      "sha256": "8d600460fdc2410ce801ddacc6a261d7824dff0a2cad0c8efbf57d5a7e9b63e6",
+      "bytes": 89995,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "01-bookmarks-library",
+      "scenario": "RootedPreview.bookmarksList with four reserved .invalid sites",
+      "native_status": "pending",
+      "native_limit": "Persistence and live bookmark sync not checked"
+    },
+    {
+      "file": "06/02-history-library.png",
+      "sha256": "aae367f9a1d75b2f0aa797269c0c768909040801a2831a2be1f2909ae0d16a7c",
+      "bytes": 103718,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "02-history-library",
+      "scenario": "RootedPreview.historyList with four timestamped .invalid visits",
+      "native_status": "pending",
+      "native_limit": "Live history, privacy and storage not checked"
+    },
+    {
+      "file": "06/03-downloads-library.png",
+      "sha256": "624df2998d02c28a51a0542e0a772f35cd7a3a733ade3ffd0473ed7a9ec7fe04",
+      "bytes": 105785,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "03-downloads-library",
+      "scenario": "RootedPreview.downloadsList with simulated progress and completed files",
+      "native_status": "pending",
+      "native_limit": "No actual download, disk access, pauses or OS folder tested"
+    },
+    {
+      "file": "06/04-downloads-quick-panel.png",
+      "sha256": "edf15126eed1f8a43860ac0ce1a00fe52cf47faceeac9df20cb16b60a1daee3e",
+      "bytes": 270623,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "04-downloads-quick-panel",
+      "scenario": "downloadsToggle + downloadsList with synthetic progress",
+      "native_status": "pending",
+      "native_limit": "Native popup position/focus and transfer not checked"
+    },
+    {
+      "file": "06/05-import-data.png",
+      "sha256": "dcf1b8bec6a67216e45414543285ab1c7453a8bdfe7619babbfb04a3c8042570",
+      "bytes": 151648,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "05-import-data",
+      "scenario": "Import page, no browsers or local files queried",
+      "native_status": "pending",
+      "native_limit": "Browser detection, desktop chooser, no import or profile access tested"
+    },
+    {
+      "file": "06/06-keyboard-shortcuts.png",
+      "sha256": "50899ecad38cbf299468bacfc564a1a3e28b6961de4109eb4d15259b23af8fab",
+      "bytes": 115661,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "06-keyboard-shortcuts",
+      "scenario": "Hotkeys list from official preview, no changes to system bindings",
+      "native_status": "pending",
+      "native_limit": "Native keystroke routing and global account settings not checked"
+    },
+    {
+      "file": "06/07-password-manager.png",
+      "sha256": "01d49f6be547aaff13ad570d3b2f0a6c1b8782f159c5c6853fe6a9335c2dd5cf",
+      "bytes": 90504,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "07-password-manager",
+      "scenario": "Password manager, offline preview; native storage unavailable",
+      "native_status": "pending",
+      "native_limit": "DPAPI, autofill, storage and export not tested"
+    },
+    {
+      "file": "06/08-shields-settings.png",
+      "sha256": "98895c87476847b9fc20c1cc520d98e56c0ac8925ebdc735a397ed23c2073fb2",
+      "bytes": 80286,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "08-shields-settings",
+      "scenario": "Shields settings fallback (requires ROOTED)",
+      "native_status": "pending",
+      "native_limit": "Live filtering, protected profile and persistency not checked"
+    },
+    {
+      "file": "06/09-shields-quick-panel.png",
+      "sha256": "c7afae62926cceda6df1f7313cb84f8120c6f1074c79bd641d85d7ed2915491f",
+      "bytes": 113809,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "09-shields-quick-panel",
+      "scenario": "Popup shieldsState reply with twelve synthetic requests for .invalid site",
+      "native_status": "pending",
+      "native_limit": "No live blocking, DNS lookup or connection"
+    },
+    {
+      "file": "06/10-browser-menu.png",
+      "sha256": "5efe11341d251c8dc1d43a354699aa43e33d6ef979b4bcbf4cce9354fffe4e25",
+      "bytes": 128584,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "10-browser-menu",
+      "scenario": "Official browser toolbar and menuToggle",
+      "native_status": "pending",
+      "native_limit": "No real native window creation or private profile"
+    },
+    {
+      "file": "06/11-close-confirmation.png",
+      "sha256": "0add0f5b35ae55f399cf663cde4171016c645f608c336dc111dfd14c3f42f10b",
+      "bytes": 113853,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "11-close-confirmation",
+      "scenario": "closeWindow with three synthetic tabs",
+      "native_status": "pending",
+      "native_limit": "No native closing, pending saves or download interruption"
+    },
+    {
+      "file": "06/12-session-restore.png",
+      "sha256": "cada2897843742e7dd45c8be769a00401fccb6e4d8e6094e1954177ea2510bdc",
+      "bytes": 284125,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "12-session-restore",
+      "scenario": "Official session banner with synthetic .invalid tabs",
+      "native_status": "pending",
+      "native_limit": "Profile persistence and live restore not checked"
+    },
+    {
+      "file": "06/13-omnibox-suggestions.png",
+      "sha256": "a6b24110895b6146a708f674529284c3f7784740d398e75aa799907ae09ae03f",
+      "bytes": 118913,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "13-omnibox-suggestions",
+      "scenario": "Official omnibox renderer with synthetic omniboxModel (bookmark/history/search)",
+      "native_status": "pending",
+      "native_limit": "No native address completion, browser network or keys tested"
+    },
+    {
+      "file": "06/14-page-load-error.png",
+      "sha256": "4a5116983b46e328c3a49914862de936c9d39d70627430d23228bea2a99bd42e",
+      "bytes": 294338,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "14-page-load-error",
+      "scenario": "Generated error page, no request made",
+      "native_status": "pending",
+      "native_limit": "No actual network failure, retry or CEF error tested"
+    },
+    {
+      "file": "06/15-browser-data-controls.png",
+      "sha256": "70f34fc5b8c66bda8eeb6a63ab519fe048274d70360bdb6700c5dc9d430b17e2",
+      "bytes": 86365,
+      "mode": "offline UI preview",
+      "viewport": [
+        1440,
+        900
+      ],
+      "deviceScaleFactor": 1,
+      "locale": "en-US",
+      "route_or_scene": "15-browser-data-controls",
+      "scenario": "Settings data subsection, no clear/import changes executed",
+      "native_status": "pending",
+      "native_limit": "No real account data, state or storage affected"
+    }
+  ],
+  "coverage": [
+    {
+      "document": "ai.html",
+      "captures": [
+        "02/14-ai-chat-sample.png",
+        "02/15-ai-model-picker.png",
+        "02/16-ai-agent-settings.png",
+        "02/17-ai-agent-settings-advanced.png"
+      ],
+      "boundary": "Rendered chat, model picker, agent interaction and settings; no real inference or browser/tool execution"
+    },
+    {
+      "document": "automation.html",
+      "captures": [
+        "02/11-automation-controls.png"
+      ],
+      "boundary": "Controls only; native server, CDP and permissions not exercised"
+    },
+    {
+      "document": "bookmarks.html",
+      "captures": [
+        "06/01-bookmarks-library.png"
+      ],
+      "boundary": "Redirect to data.html?tab=bookmarks; no separate interface"
+    },
+    {
+      "document": "confirm.html",
+      "captures": [
+        "06/11-close-confirmation.png"
+      ],
+      "boundary": "Official close prompt; no actual window closure or active transfer"
+    },
+    {
+      "document": "data.html",
+      "captures": [
+        "06/01-bookmarks-library.png",
+        "06/02-history-library.png"
+      ],
+      "boundary": "Both tabs rendered with non-personal fixture data; profile persistence not tested"
+    },
+    {
+      "document": "design.html",
+      "captures": [
+        "05/06-design-themes.png",
+        "05/07-design-background.png",
+        "05/08-design-layout.png",
+        "05/09-design-advanced.png"
+      ],
+      "boundary": "Themes, background, layout and generated Design API CSS (partial editor view); native drawing not verified"
+    },
+    {
+      "document": "downloads-popup.html",
+      "captures": [
+        "06/04-downloads-quick-panel.png"
+      ],
+      "boundary": "Quick panel with fixture progress"
+    },
+    {
+      "document": "downloads.html",
+      "captures": [
+        "06/03-downloads-library.png"
+      ],
+      "boundary": "History and progress fixtures, no real file transfer"
+    },
+    {
+      "document": "error.html",
+      "captures": [
+        "06/14-page-load-error.png"
+      ],
+      "boundary": "Default error UI, no network error generated"
+    },
+    {
+      "document": "history.html",
+      "captures": [
+        "06/02-history-library.png"
+      ],
+      "boundary": "Redirect to data.html?tab=history; no separate interface"
+    },
+    {
+      "document": "hotkeys.html",
+      "captures": [
+        "06/06-keyboard-shortcuts.png"
+      ],
+      "boundary": "Keyboard shortcuts page, native system routing not tested"
+    },
+    {
+      "document": "import.html",
+      "captures": [
+        "05/04-import-review.png",
+        "06/05-import-data.png"
+      ],
+      "boundary": "Setup review plus import page; no profile access, secrets or real file chooser"
+    },
+    {
+      "document": "index.html",
+      "captures": [
+        "05/05-new-tab.png",
+        "06/10-browser-menu.png"
+      ],
+      "boundary": "Browser chrome (tabs, toolbar, omnibox, bookmark bar) in browser preview"
+    },
+    {
+      "document": "menu.html",
+      "captures": [
+        "06/10-browser-menu.png"
+      ],
+      "boundary": "Menu UI; new/close/private windows not executed in native shell"
+    },
+    {
+      "document": "modules.html",
+      "captures": [
+        "02/09-modules-overview.png",
+        "02/10-modules-settings.png"
+      ],
+      "boundary": "Module controls and sample data; no real module or permissions execution"
+    },
+    {
+      "document": "newtab.html",
+      "captures": [
+        "05/05-new-tab.png"
+      ],
+      "boundary": "English new tab with synthetic bookmarks"
+    },
+    {
+      "document": "omnibox-popup.html",
+      "captures": [
+        "06/13-omnibox-suggestions.png"
+      ],
+      "boundary": "Official popup with local fixture suggestions; not native layout/focus or live search"
+    },
+    {
+      "document": "password-manager.html",
+      "captures": [
+        "06/07-password-manager.png"
+      ],
+      "boundary": "Empty/native-only view; no credential storage, reveal or autofill"
+    },
+    {
+      "document": "providers.html",
+      "captures": [
+        "02/12-ai-providers.png",
+        "02/13-ai-provider-model.png"
+      ],
+      "boundary": "Provider/model controls only; no key, account or model catalog access"
+    },
+    {
+      "document": "session.html",
+      "captures": [
+        "06/12-session-restore.png"
+      ],
+      "boundary": "Restore prompt; no real profile/session restored"
+    },
+    {
+      "document": "settings.html",
+      "captures": [
+        "02/01-settings-general.png",
+        "02/01b-settings-search-and-pages.png",
+        "02/02-settings-ai-and-modules.png",
+        "02/03-settings-module-controls.png",
+        "02/04-settings-ai-notifications.png",
+        "02/05-settings-mcp-servers.png",
+        "02/06-settings-mcp-custom.png",
+        "02/07-settings-browser-and-data.png",
+        "02/08-settings-reset.png",
+        "06/15-browser-data-controls.png"
+      ],
+      "boundary": "Settings and sample connections; no external service or actual reset"
+    },
+    {
+      "document": "shields-popup.html",
+      "captures": [
+        "06/09-shields-quick-panel.png"
+      ],
+      "boundary": "Per-site controls with synthetic counters; no network blocking exercised"
+    },
+    {
+      "document": "shields.html",
+      "captures": [
+        "06/08-shields-settings.png"
+      ],
+      "boundary": "Shields settings fallback (requires ROOTED); no live filtering verified"
+    },
+    {
+      "document": "welcome.html",
+      "captures": [
+        "05/01-setup-language.png",
+        "05/02-setup-theme.png",
+        "05/03-setup-import-choice.png"
+      ],
+      "boundary": "Three first-run steps, no real profile or external import"
+    }
+  ],
+  "native_pending": [
+    "Windows/CEF and desktop Linux/X11/Wayland behavior, window focus and product sandbox",
+    "Live sites, remote search, transport, real downloads or file associations",
+    "Native profile persistence, DPAPI, actual imports/exports or startup restore",
+    "CEF browser playback, codecs, streaming, audio devices and voice transcription",
+    "Actual model responses, MCP, notification deliveries, Automation server, CDP and permissions",
+    "Native module host, executable installation, update, rollback or removal"
+  ],
+  "build_reproduction": "On a copy of main v3: python -B app/ui-source/build.py app; SHA and platform pinned independently; no external services."
+}

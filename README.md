@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/CEF-144-585172" alt="CEF 144">
 </p>
 
-**Current version [8.9.10.19](app/src/version.h) · [main](https://github.com/broseniroot/rootedbrowser/tree/main)** · [Source code](app/) · [Русский](README.ru.md) · [Build on Windows](#building-from-source)
+**Current version [8.9.10.19](app/src/version.h) · [main](https://github.com/broseniroot/rootedbrowser/tree/main)** · [Source code](app/) · [Build on Windows](#building-from-source)
 
 [Getting started](#getting-started) · [Tabs and search](#everyday-browsing) · [Privacy and data](#privacy-and-local-data) · [Design](#design-your-workspace) · [Media](#sound-and-video) · [AI](#work-with-an-agent)
 
@@ -18,9 +18,7 @@
 
 ROOTED is a Chromium-based browser for Windows. Give a research project a wide vertical tab list, keep a compact toolbar for writing, and switch between the two with saved design profiles. You can make these changes in the editor, in code, or by asking an AI agent.
 
-![New Tab with the Vertical Arc theme, tabs and bookmarks on the left](docs/images/tabs.png)
-
-*UI preview · [Vertical Arc](app/docs/examples/vertical-arc.rooted-theme.json) with sample tabs and bookmarks. The screenshots show the Russian interface. All images on this page use the local preview with simulated browser data.*
+[Browse the English screenshot gallery](docs/screenshots/en/README.md) for the setup, browsing, design, modules, MCP and AI screens. The screenshots use the offline interface preview with sample data, not a native Windows or Linux window.
 
 ## Getting started
 
@@ -30,11 +28,15 @@ ROOTED is a Chromium-based browser for Windows. Give a research project a wide v
 4. The first regular launch with a new profile starts in English. Choose **English** or **Русский**, then select **Continue**. Choose **Dark**, **Light** or **System** and select **Continue** (**Продолжить** in Russian).
 5. **Choose data** only opens the import page. To transfer data from a browser profile, review the selected profiles and data types, then confirm with **Start import**. **Skip** opens a new tab without importing anything. You can return to `rooted://import` later.
 
-**Change the language.** Press `Ctrl+L`, enter `rooted://settings` and go to **Settings → General → Interface language**. ROOTED applies the saved language before drawing its pages. Existing profiles without a language choice keep Russian and skip setup. This changes browser controls, not websites. System dialogs, native errors and some less common screens may still appear in another language. The labels below follow the Russian screenshots.
+**Change the language.** Press `Ctrl+L`, enter `rooted://settings` and go to **Settings → General → Interface language**. ROOTED applies the saved language before drawing its pages. Existing profiles without a language choice keep Russian and skip setup. This changes browser controls, not websites. System dialogs, native errors and some less common screens may still appear in another language.
 
 **Try the wizard locally.** Run `python app/ui-source/build.py app` from the repository root and open `app/preview.html` in a desktop browser. Append `?page=welcome` to the address in the browser, so it ends in `app/preview.html?page=welcome`. Do not rename the file. The Chromium preview uses sample data and a simulated native bridge. It does not verify Windows startup, module execution or service connections. Reloading the preview restarts the wizard; the installed browser remembers when you’ve finished setup.
 
 Normal browsing requires no AI model, module or MCP server.
+
+![English selected in the language step of first-run setup](docs/screenshots/en/05/01-setup-language.png)
+
+*First-run preview: choose your language before choosing a theme or reviewing import options.*
 
 ## Everyday browsing
 
@@ -85,9 +87,9 @@ Open `rooted://design`. A design profile changes the browser’s look, not the i
 3. **Set backgrounds separately.** The tab area and individual internal pages can use colors, gradients, images, GIFs or video. Remote assets require network requests. Choose a custom error screen or Chromium’s standard page under **Основное**. `F5` retries the original address.
 4. **Share a theme.** Export the theme as JSON. To try [Vertical Arc](app/docs/examples/vertical-arc.rooted-theme.json), [Forest](app/docs/examples/forest.rooted-theme.json) or [OLED Glass](app/docs/examples/oled-glass.rooted-theme.json), choose **Импорт** in the JSON editor. **Применить JSON** replaces the whole `rooted.design/v1` document. Review custom CSS, embedded images and remote URLs before sharing.
 
-![Design editor with saved profiles, theme controls and color presets](docs/images/design.png)
+![Design editor with profile controls and theme presets](docs/screenshots/en/05/06-design-themes.png)
 
-*UI preview · The Design page, including the profile controls and preset library.*
+*Design preview: profile controls and editable theme presets. See the gallery for background, layout and generated CSS views.*
 
 **Quick adjustments.** Settings → **Внешний вид** offers dark, light and system themes, an accent color, eight chat styles and UI scaling independent of page zoom. Under **Загрузки и данные**, let the window and taskbar logo follow the active theme, custom colors, the time of day or download activity.
 
@@ -118,9 +120,7 @@ Attach selected text, ask for a summary or translation, compare tabs or supply a
 
 > Move my tabs to the left, give the toolbar a darker background, and save this layout as ‘Focus’.
 
-![AI panel beside a new tab with an unsent design request in Ask first mode](docs/images/assistant.png)
-
-*UI preview · An unsent request in Ask first mode. No provider was contacted.*
+The [screenshot gallery](docs/screenshots/en/README.md) also shows the AI chat preview with sample data. No provider was contacted.
 
 Review the action and arguments on each confirmation card. Allow once, allow that tool for the task, or decline. Task-wide permission can cover different arguments later. If the preview is truncated and you cannot tell what will happen, decline.
 
@@ -143,69 +143,90 @@ Review the action and arguments on each confirmation card. Allow once, allow tha
 
 ### Local modules
 
-A module is a local script, not a Chrome extension or a chat skill. It can subscribe to events, update a badge, store its own settings or add a temporary style, depending on its permissions. **Only enable code you trust.** The separate `rooted_module_host.exe` helps isolate crashes. It is not a security sandbox.
+![Modules page showing two sample modules and their controls](docs/screenshots/en/02/09-modules-overview.png)
 
-**Try a reversible example.**
+*Modules preview: sample module cards, permissions and status. No module code ran; the status is simulated.*
 
-1. Review the [newtab-night files](app/examples/modules/newtab-night/). Open `rooted://modules` → **Открыть папку** and copy the entire `newtab-night` directory directly into `%LOCALAPPDATA%\Rooted\modules`. The two files should be `newtab-night\manifest.json` and `newtab-night\main.js`.
-2. Choose **Пересканировать**. This reloads modules and can restart their shared host. **Обновить** only refreshes status. New or changed code, including AI-generated code, starts disabled pending review.
-3. Check the ID, version, script and permission list on the card and in the files. This example only needs `design.scoped`. If you trust the code, switch it on and confirm the risk acknowledgment. Never grant extra access just to dismiss a warning.
-4. Open a new tab. Its colors should change while the module is active. Disable the module to remove the temporary style without changing the saved theme. **Удалить** asks to move the module to the Recycle Bin.
+A module adds behavior on Windows: it can react to events, keep its own settings and storage, update a badge, or mount a small panel on a supported internal page. It is not a Chrome extension, a chat skill, or an MCP server. The separate `rooted_module_host.exe` runs synchronous **Windows JScript (ES5/CommonJS)**, not Node.js. The process boundary helps isolate crashes; it is **not** a security sandbox for untrusted scripts.
 
-**What the manifest means.** The [example manifest](app/examples/modules/newtab-night/manifest.json) names the entry point and requests one permission:
+**Install and review.** In `rooted://modules`, choose **Open folder** and put a module folder with `manifest.json` and its entry file directly inside. Choose **Rescan**, review the code and permissions, then enable it and confirm the warning. **Refresh** only reloads the displayed state. New or changed modules, including AI-generated ones, start disabled pending your approval. The manifest requires `id`, `name`, `version`, `entry` and `permissions`; `minApi`, `description` and `settings` are optional. Declared settings can be booleans, strings, numbers, selections or colors. Values belong to the module, not to individual pages.
+
+**Example: a note at the bottom of New Tab.** With only the `ui` permission, these two files mount static text. The example does not read page content, send requests or change the saved theme.
 
 ```json
 {
-  "id": "newtab-night",
-  "name": "Newtab night (scoped only)",
+  "id": "example.reading-note",
+  "name": "Reading note",
   "version": "1.0.0",
   "minApi": 2,
   "entry": "main.js",
-  "description": "Temporary newtab colors. Disable to restore your unchanged theme.",
-  "permissions": ["design.scoped"]
+  "permissions": ["ui"]
 }
 ```
 
-- Required: `id`, `name`, `version`, `entry` and `permissions`. Use a unique ID. Optional: `minApi`, `description` and `settings`. Prefer a folder with explicit permissions to a standalone `.js` file, which receives a generated manifest.
-- The host uses **synchronous Windows JScript (ES5/CommonJS)**, not Node.js. Use `rooted.system.list()` for the installed method catalog and `rooted.call(name, params)` to invoke a permitted method. Check its required inputs and status: `limited`, `experimental` and `unavailable` are not promises of full support. Browser memory access requires a separate grant.
-- Study [hello-world](app/examples/modules/hello-world/) for navigation events and a badge, [page-title-badge](app/examples/modules/page-title-badge/) for a configurable limit or [settings-counter](app/examples/modules/settings-counter/) for `bool`, `string`, `number`, `select` and `color` controls. Settings appear on the module card and under **ИИ и модули** when declared. Values apply to the module, not just one page.
-- **No change?** Check folder depth, entry filename, minimum API and the card’s error message. Inspect host status and the last 200 lines of `modules.log` on the modules page. Logs can contain URLs. See the [Module API v2 manual](app/docs/MODULE-API.md), [manifest schema](app/docs/rooted-module-manifest.schema.json) and [examples](app/examples/).
-
-### MCP servers
-
-**Model Context Protocol (MCP)** lets a tool-capable chat model use tools advertised by another program. ROOTED is the **MCP client for AI chat**. It includes two service-specific servers, not a general-purpose MCP endpoint for controlling the browser. External browser clients should use [Automation](#connect-a-local-client).
-
-| Preset | How it works | Example use |
-| --- | --- | --- |
-| GitHub | Remote Streamable HTTP | Review an issue or pull request. |
-| Gmail, Mail.ru | Local Node.js package via `npx` | Find a message or prepare a draft. |
-| Telegram, Discord | Local packages via `npx` | Work with a Telegram account or a Discord bot, respectively. |
-| [Steam](app/mcp/steam-mcp.mjs) | Included Node.js server over standard input/output (`stdio`) | Inspect installed games or downloads. Some tools need the Steam client or a web service. |
-| [ZCode](app/mcp/zcode-mcp.mjs) | Included Node.js bridge from MCP to ACP | Delegate a coding task to a separately installed, configured ZCode agent. It can run commands and modify files in the chosen folder. |
-
-These are connection options, not preconnected accounts. A local process can still contact external services. Check the required software, account rights and service policies first.
-
-1. **Choose a server.** Go to `rooted://settings` → **MCP-серверы**. Select a preset or **Свой сервер**. For `stdio`, review the command, one argument per line and any environment settings. It runs under your Windows account. For Streamable HTTP, check the endpoint and any required headers. Keep private values in the settings form, not in chat or examples.
-2. **Choose a confirmation policy.** Start with **Для всех вызовов** (all calls). **Для изменяющих действий** relies on how the server labels read-only tools. **Не спрашивать** skips the MCP prompt. Review any launch consent separately. An AI setup suggestion is not permission to run a server.
-3. **Test only when ready.** **Сохранить и проверить** starts the local process or contacts the endpoint immediately. An `npx` preset may download a package on first use. Check connection status, tool count and names. If no tools appear, check that the server is enabled, Node.js is available where required and the selected model supports tools. Use **Изменить** and **Проверить** after corrections.
-4. **Pick the account.** Use **+ Аккаунт** for additional accounts. The active one is used by chat. Letting the AI switch accounts is a separate option.
-5. **Review calls.** For a first question, try *“Which MCP servers are configured? Report their status only. Do not run any service actions.”* Before allowing an action, check the server, active account, tool and arguments. **Разрешать в этой задаче** covers that server and tool for the current task, potentially with other arguments. Use **Отклонить** if unsure.
-6. **Stop access.** Turn the server off or remove its saved configuration. This does not undo a completed action or revoke permissions at the service. Windows DPAPI protects stored secret fields, not data you authorize a tool to send.
-
-### Preview a layout
-
-On a trusted internal page exposing `RootedDesign`, this [Design API](app/docs/ROOTED-DESIGN-API.md) example previews a layout without saving the profile. The native browser controls window geometry.
-
 ```js
-const before = RootedDesign.get();
-RootedDesign.patch({
-  layout: { tabsPosition: "left" },
-  metrics: { chromeWidth: 286, tabHeight: 42 },
-  elements: { "chrome.toolbar": { style: { "background-color": "#191722" } } }
+// main.js
+rooted.ui.mount({
+  page: "newtab",
+  slot: "bottom",
+  html: "<p>Choose one article for the next reading session.</p>"
 });
 ```
 
-Run `RootedDesign.apply(before)` in the same context to restore the preview. For custom themes, see the [theme schema](app/docs/rooted-design-theme.schema.json), [CSS recipes](app/docs/examples/design-recipes.css) and [sample themes](app/docs/examples/).
+Disable the module to remove the note. For a style-only alternative, [newtab-night](app/examples/modules/newtab-night/) uses only `design.scoped` to recolor New Tab until disabled. It cannot replace the saved theme. [Settings Counter](app/examples/modules/settings-counter/) demonstrates the five control types, a badge and module storage; unlike the note, it reads text from a page.
+
+Use `rooted.system.list()` to inspect the installed contract and `rooted.call(name, params)` for a permitted method. The [Module API v2 guide](app/docs/MODULE-API.md), [manifest schema](app/docs/rooted-module-manifest.schema.json) and [API catalog](app/rooted-api.catalog.json) list the accepted arguments and required permissions. Treat `limited`, `experimental` and `unavailable` as distinct from fully available features. The module cards in the preview are sample data; they do not start a host or run a module.
+
+### MCP servers
+
+![MCP settings with an inactive sample server and connection presets](docs/screenshots/en/02/05-settings-mcp-servers.png)
+
+*MCP preview: a disabled sample server and connection presets. No server was contacted and no account connected.*
+
+**Model Context Protocol (MCP)** gives a tool-capable model in ROOTED’s AI chat access to tools advertised by a configured server. ROOTED is the **client**, not a general-purpose MCP server for browser control. [Automation API](#connect-a-local-client) serves external clients via local WebSocket/JSON-RPC; CDP is a separate opt-in browser protocol. Local modules have their own permissions and do not become MCP tools simply by being installed.
+
+In `rooted://settings` → **MCP servers**, choose a preset or **Custom server**:
+
+| Connection | What it connects to |
+| --- | --- |
+| Local command (`stdio`) | A program under your Windows account. Review the executable, arguments and environment. Node.js is needed for Node-based presets; a first `npx` run may download a package. |
+| Streamable HTTP | A remote HTTPS server or a local loopback endpoint. Review the destination, headers and what the server can access. |
+
+The presets cover GitHub (remote HTTP), Gmail, Mail.ru, Telegram and Discord (local packages), plus included Node.js bridges for [Steam](app/mcp/steam-mcp.mjs) and [ZCode](app/mcp/zcode-mcp.mjs). A preset is not a connected account. Some services require their own sign-in or local software. Even a local MCP process can use the network.
+
+Review launch consent before using **Save and test**: this starts the process or contacts the endpoint and attempts tool discovery. For a new server, start with **For all calls**. **For actions that make changes** depends on the server’s read-only hint; it is not an independent audit. **Don’t ask** skips the MCP confirmation. Check the active account and tool arguments before approving a call. Allowing a tool for the task can cover different arguments later, and disabling a server does not undo actions already completed. On Windows, saved secret fields are protected by DPAPI; that does not prevent an authorized call from sharing data with the model provider or service.
+
+**Example: a read-only catalog tool (illustrative metadata only).** An independently implemented tool could expose a fixed sample collection with this declaration. The JSON is not a ROOTED configuration file and does not start or connect to anything.
+
+```json
+{
+  "name": "list_topics",
+  "description": "List topic names from a fixed sample reading catalog.",
+  "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+  "annotations": {"readOnlyHint": true}
+}
+```
+
+In a real test environment with that trusted tool already configured, the narrowly scoped task would be “List the sample topics; do not change the catalog.” The preview shows the settings and an inert sample configuration. It does not discover, start or call a real MCP server. See the [native MCP client](app/src/mcp.cc) and [settings implementation](app/ui-source/mcp-settings.js) for the actual protocol and controls.
+
+### Preview a layout
+
+**Design API** changes what ROOTED looks like, not what its controls do. In `rooted://design`, adjust palette, typography, spacing, corners, tab placement, toolbar order and backgrounds. Set different styles for internal pages and stable elements, or keep named design profiles for different workflows. For example, put tabs on the left for long titles, keep a plain background on Settings and choose a different accent for New Tab.
+
+Themes are `rooted.design/v1` JSON. Import and export in the editor; keep a copy before applying a whole document. Review any custom CSS and explicitly configured remote media or fonts. For an offline theme, use colors, gradients or embedded local assets. The theme format cannot run JavaScript, replace click handlers or restyle arbitrary websites.
+
+**Example: try a warmer accent without saving.** On a trusted internal document exposing `RootedDesign`, get an independent draft and use `preview()`. This changes the current document’s visual preview, not the native profile or window geometry.
+
+```js
+const before = RootedDesign.get();
+const draft = RootedDesign.get();
+draft.tokens.accent = "#ffb78d";
+draft.shape.radius = 14;
+RootedDesign.preview(draft);
+// Later, to restore the original: RootedDesign.preview(before);
+```
+
+For a lasting change, use the native editor or `RootedDesign.save(draft)` in a trusted native context. `RootedDesign.import(text)` validates a theme without saving it, and `RootedDesign.export()` returns JSON for the current design. `RootedDesign.elements()` and `RootedDesign.scopes()` list the named targets. Start from the [Forest theme](app/docs/examples/forest.rooted-theme.json), then consult the [Design API guide](app/docs/ROOTED-DESIGN-API.md), [theme schema](app/docs/rooted-design-theme.schema.json) and [CSS recipes](app/docs/examples/design-recipes.css). A browser preview illustrates the UI; it does not demonstrate native window placement, persistent profiles or availability in the [Linux pilot](docs/linux-pilot.md).
 
 ### Connect a local client
 
@@ -250,7 +271,9 @@ After following the linked guide, run `"$prefix/bin/rooted-linux-pilot" --setup`
 
 To try local tabs, run `"$prefix/bin/rooted-linux-pilot" --tabs` instead of `--setup`. This mode starts with two offline tabs and supports up to 12 at a time. Use **+** to add a tab or **×** to close one. Closing the last tab creates a blank replacement. [Tab strip tests ran without a CEF window](docs/linux-pilot.md#локальные-вкладки-экспериментальный-режим).
 
-Earlier local packaging tests based on `8e513a6` produced DEB, RPM, Arch and AppImage packages. The Arch package was built on Debian without checking dependencies on Arch. The unpacked AppImage was checked with `AppRun --version`, not launched through FUSE. Flatpak reached `build-finish` only; there is no bundle. Installation and window display under X11 or Wayland remain unverified.
+Earlier local packaging tests based on `8e513a6` produced DEB, RPM, Arch and AppImage packages. The Arch package was built on Debian without checking dependencies on Arch. The unpacked AppImage was checked with `AppRun --version`, not launched through FUSE. Flatpak reached `build-finish` only; there is no bundle. That packaging run did not verify installation or window display under X11 or Wayland.
+
+**Separate Linux parity check.** The desktop smoke test passed in English and Russian on Debian 13 x86-64 under X11/Xvfb, offline, as a non-root user and with the standard sandbox enabled. The team ran it from the extracted [Linux parity](https://github.com/broseniroot/rootedbrowser/commit/f493660895bc7f7c259cd1fbf9a13ee7f92521f0) RPM payload (SHA-256 `729bbf751b8e392fcad72f253d02820c5f7c4dfbf1decb9b741f07c131d262e2`), not the earlier pilot above. This does not verify RPM installation on Fedora, Wayland, live sites, external services or the full native interface.
 
 ## Development and testing
 

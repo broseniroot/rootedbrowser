@@ -20,9 +20,9 @@
 | Node.js 18+ | `node --version` | для `.mjs`-тестов |
 | Git Bash | — | все команды ниже в его синтаксисе |
 
-Всё живёт в `C:\Users\tobol\Desktop\SenoOS\`. Работать из корня репозитория:
+В примерах ниже используйте путь к корню вашей копии ROOTED. В Git Bash сначала задайте переменную, например: `export ROOTED_WORKSPACE="/c/path/to/rootedbrowser"` (подставьте свой путь).
 ```bash
-cd "C:/Users/tobol/Desktop/SenoOS"
+cd "${ROOTED_WORKSPACE:?Укажите путь к локальной копии ROOTED}"
 ```
 
 ---
@@ -44,7 +44,7 @@ unzip -l newdesign/senoos-r8944-summary.zip | grep REVISION # какие рев�
 ## 2. БЭКАП текущих исходников (ОБЯЗАТЕЛЬНО перед установкой)
 
 ```bash
-cd "C:/Users/tobol/Desktop/SenoOS" && python - <<'EOF'
+cd "${ROOTED_WORKSPACE:?Укажите путь к локальной копии ROOTED}" && python - <<'EOF'
 import zipfile, os, hashlib
 FULL='backups/app-KNOWN-GOOD-PRE-<метка>-2026-09-16.zip'   # имя с причиной, напр. PRE-r8944
 with zipfile.ZipFile(FULL,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as zf:
@@ -167,7 +167,7 @@ cd build/Release && (./rooted.exe &)
 ## 9. Финальный архив для работника (review)
 
 ```bash
-cd "C:/Users/tobol/Desktop/SenoOS" && python - <<'EOF'
+cd "${ROOTED_WORKSPACE:?Укажите путь к локальной копии ROOTED}" && python - <<'EOF'
 import zipfile, os, hashlib
 OUT='backups/senoos-rXXXX-integration-for-review-YYYY-MM-DD.zip'
 with zipfile.ZipFile(OUT,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as zf:

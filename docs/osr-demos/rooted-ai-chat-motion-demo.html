@@ -100,7 +100,7 @@ h1.title{font-size:17px;font-weight:650;margin:0;letter-spacing:-.02em}
   <div class="tabs"><div class="tab"><i></i>GitHub</div><div class="tab dim">Новая вкладка</div><div class="winctl"><button>–</button><button>□</button><button class="x">✕</button></div></div>
   <div class="toolbar">
     <button class="tb">ICON:back</button><button class="tb">ICON:fwd</button><button class="tb">ICON:reload</button>
-    <div class="omni"><span>github.com/smsana/rootedbrowser</span><button class="tb">ICON:shield</button></div>
+    <div class="omni"><span>github.com/broseniroot/rootedbrowser</span><button class="tb">ICON:shield</button></div>
     <button class="tb">ICON:down</button><button class="tb" id="bAi" title="ИИ">ICON:spark</button><button class="tb">ICON:menu</button>
   </div>
   <div class="content"><div class="ghost"><div></div><div></div><div></div><div></div><div></div><div></div></div></div>
@@ -240,7 +240,7 @@ const chat=`<div class="u">Сравни OSR и обычные окна для а
 function fill(){
   const v=VIEWS.find(x=>x[0]===view),shape=v[2];ai.dataset.view=view;ai.dataset.shape=shape;
   const head=`<div class="ai-h"><div class="orb"></div><b>ROOTED AI · ${v[1]}</b><span class="chip">Авто</span></div>`,comp=`<div class="ai-c"><span>Спросите что-нибудь…</span><div class="send">↑</div></div>`;
-  ai.innerHTML=view==='studio'?head+`<div class="cols"><div class="side"><div class="on">OSR и окна</div><div>План релиза 8.9.11</div><div>Кодеки H.264</div><div>Тема «Неон»</div></div><div class="main"><div class="ai-b">${chat}</div>${comp}</div><div class="ctx"><b>Контекст</b>github.com/smsana/rootedbrowser<br><br><b>Вкладки</b>3 страницы</div></div>`:head+`<div class="ai-b">${chat}</div>`+comp;
+  ai.innerHTML=view==='studio'?head+`<div class="cols"><div class="side"><div class="on">OSR и окна</div><div>План релиза 8.9.11</div><div>Кодеки H.264</div><div>Тема «Неон»</div></div><div class="main"><div class="ai-b">${chat}</div>${comp}</div><div class="ctx"><b>Контекст</b>github.com/broseniroot/rootedbrowser<br><br><b>Вкладки</b>3 страницы</div></div>`:head+`<div class="ai-b">${chat}</div>`+comp;
   place();
 }
 function place(){
