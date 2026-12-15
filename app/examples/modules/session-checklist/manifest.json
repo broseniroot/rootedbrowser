@@ -1,0 +1,9 @@
+{
+  "id": "example.session-checklist",
+  "name": "Session Checklist",
+  "version": "1.0.0",
+  "minApi": 2,
+  "entry": "main.js",
+  "description": "Adds an offline, per-page checklist to New Tab.",
+  "permissions": ["ui"]
+}
