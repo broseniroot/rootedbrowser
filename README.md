@@ -151,29 +151,16 @@ A module adds behavior on Windows: it can react to events, keep its own settings
 
 **Install and review.** In `rooted://modules`, choose **Open folder** and put a module folder with `manifest.json` and its entry file directly inside. Choose **Rescan**, review the code and permissions, then enable it and confirm the warning. **Refresh** only reloads the displayed state. New or changed modules, including AI-generated ones, start disabled pending your approval. The manifest requires `id`, `name`, `version`, `entry` and `permissions`; `minApi`, `description` and `settings` are optional. Declared settings can be booleans, strings, numbers, selections or colors. Values belong to the module, not to individual pages.
 
-**Example: a note at the bottom of New Tab.** With only the `ui` permission, these two files mount static text. The example does not read page content, send requests or change the saved theme.
+**Two Windows examples to try in a test profile:**
 
-```json
-{
-  "id": "example.reading-note",
-  "name": "Reading note",
-  "version": "1.0.0",
-  "minApi": 2,
-  "entry": "main.js",
-  "permissions": ["ui"]
-}
-```
+| Example | What to try | Permissions |
+| --- | --- | --- |
+| [Session Checklist](app/examples/modules/session-checklist/) | Open New Tab and check an item with the mouse or keyboard. The checklist resets when the page or widget reloads. Disable it to remove the checklist without changing the theme. | `ui`: `ui.mount` adds static HTML and CSS. No script runs in the widget. |
+| [Web Tab Budget](app/examples/modules/tab-budget/) | Set **Web tab budget** to 2 on the module card and open 3 HTTP(S) tabs. Return to **Modules** and choose **Refresh** to see **Badge: 3 / 2 (over)**. Close a web tab and refresh again to see **2 / 2**. | `tabs` and `events` get the count and track changes; `settings` reads the limit; `ui` updates the badge. |
 
-```js
-// main.js
-rooted.ui.mount({
-  page: "newtab",
-  slot: "bottom",
-  html: "<p>Choose one article for the next reading session.</p>"
-});
-```
+Web Tab Budget ignores internal pages and uses the size of the returned tab list, not individual titles or URLs. Its limit takes effect on the next tab change. Neither example makes network requests. The budget does not close tabs, and the checklist does not store its state.
 
-Disable the module to remove the note. For a style-only alternative, [newtab-night](app/examples/modules/newtab-night/) uses only `design.scoped` to recolor New Tab until disabled. It cannot replace the saved theme. [Settings Counter](app/examples/modules/settings-counter/) demonstrates the five control types, a badge and module storage; unlike the note, it reads text from a page.
+For a style-only alternative, [newtab-night](app/examples/modules/newtab-night/) uses only `design.scoped` to recolor New Tab until disabled. [Settings Counter](app/examples/modules/settings-counter/) demonstrates five control types, a badge and module storage; unlike the examples above, it reads page text.
 
 Use `rooted.system.list()` to inspect the installed contract and `rooted.call(name, params)` for a permitted method. The [Module API v2 guide](app/docs/MODULE-API.md), [manifest schema](app/docs/rooted-module-manifest.schema.json) and [API catalog](app/rooted-api.catalog.json) list the accepted arguments and required permissions. Treat `limited`, `experimental` and `unavailable` as distinct from fully available features. The module cards in the preview are sample data; they do not start a host or run a module.
 
@@ -214,6 +201,15 @@ In a real test environment with that trusted tool already configured, the narrow
 **Design API** changes what ROOTED looks like, not what its controls do. In `rooted://design`, adjust palette, typography, spacing, corners, tab placement, toolbar order and backgrounds. Set different styles for internal pages and stable elements, or keep named design profiles for different workflows. For example, put tabs on the left for long titles, keep a plain background on Settings and choose a different accent for New Tab.
 
 Themes are `rooted.design/v1` JSON. Import and export in the editor; keep a copy before applying a whole document. Review any custom CSS and explicitly configured remote media or fonts. For an offline theme, use colors, gradients or embedded local assets. The theme format cannot run JavaScript, replace click handlers or restyle arbitrary websites.
+
+**Two offline themes for the Windows Design editor:**
+
+| Theme | What it changes |
+| --- | --- |
+| [Glacier Grid](app/docs/examples/glacier-grid.rooted-theme.json) | A cool blue palette, a layered CSS grid behind New Tab, and an underline on the active tab. |
+| [After Hours](app/docs/examples/after-hours.rooted-theme.json) | Violet gradients with rounded search and shortcut controls. |
+
+In `rooted://design`, use **Save as** to make a copy of your current layout first. Open **Developer tools → Theme document · JSON → Import** and select a theme file. The editor saves the import to the active design profile. Open New Tab to see the result; switch back to the previous profile to restore your layout. Both themes use local colors and gradients, with no remote assets.
 
 **Example: try a warmer accent without saving.** On a trusted internal document exposing `RootedDesign`, get an independent draft and use `preview()`. This changes the current document’s visual preview, not the native profile or window geometry.
 
