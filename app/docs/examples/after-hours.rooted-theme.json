@@ -1,0 +1,33 @@
+{
+  "api": "rooted.design/v1",
+  "meta": {
+    "name": "After Hours",
+    "author": "ROOTED example",
+    "description": "Soft violet light on a near-black background, with rounded controls."
+  },
+  "appearance": { "theme": "dark", "accent": "lilac" },
+  "tokens": {
+    "bg": "#16121d", "surface": "#241d2e", "raised": "#352942", "dialog": "#251e31",
+    "text": "#fcf4ff", "muted": "#cdbed7", "line": "#5d4b6c", "controlLine": "#806c93",
+    "accent": "#f1b9df", "accentInk": "#30182d", "glow": "#f1b9df35"
+  },
+  "background": {
+    "type": "gradient",
+    "color": "#16121d",
+    "gradient": "radial-gradient(ellipse at 14% 12%, #593044 0%, transparent 62%), radial-gradient(ellipse at 85% 94%, #432f65 0%, transparent 58%), linear-gradient(140deg, #211525, #15121f 63%)"
+  },
+  "shape": { "radius": 20, "controlRadius": 12, "tabRadius": 12, "borderWidth": 1, "shadow": "soft" },
+  "density": "spacious",
+  "elements": {
+    "chrome.omnibox": { "style": { "border-radius": "999px", "background-color": "#201725" } }
+  },
+  "scopes": {
+    "internal": { "background": { "type": "color", "color": "#16121d" } },
+    "newtab": {
+      "elements": {
+        "newtab.search": { "style": { "border-radius": "24px", "box-shadow": "0 10px 42px #10091db3" } },
+        "newtab.tile": { "style": { "border-radius": "16px", "background-color": "#2d223a" } }
+      }
+    }
+  }
+}
