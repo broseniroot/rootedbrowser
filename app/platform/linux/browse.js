@@ -429,6 +429,17 @@
     const design = window.RootedDesign;
     const theme = byId("baseTheme"), accent = byId("baseAccent"), dock = byId("tabsPosition");
     const note = byId("designNote"), status = byId("designStatus");
+    const recipe = byId("designRecipe"), recipeRead = byId("recipeRead"), recipeApply = byId("recipeApply");
+    const recipeNote = byId("recipeNote");
+    let applyingRecipe = false;
+    const recipeLabels = () => {
+      if (!recipeNote) return;
+      recipeNote.textContent = tr("Copy or paste the Linux design subset: theme, accent and tab position. No CSS, URLs or full Windows themes.",
+                                  "Скопируйте или вставьте настройки Linux: тему, акцент и положение вкладок. Без CSS, URL и полных тем Windows.");
+      recipeRead.textContent = tr("Load current design", "Загрузить текущие настройки");
+    };
+    recipeLabels();
+    addEventListener("rooted-locale", recipeLabels);
     let saveLocally = false, unavailable = false, dockLocal = false, dockUnavailable = false;
     const annotate = () => {
       const duration = saveLocally
@@ -461,6 +472,8 @@
     function reflect() {
       if (!designPage) return;
       const current = design.get();
+      recipeRead.disabled = current.revision < 1;
+      recipeApply.disabled = current.revision < 1 || applyingRecipe || !recipe.value.trim();
       // A local choice has already moved the radio and its focus. Only a
       // different value (e.g. from another window) needs a group refresh.
       for (const [field, value] of [[theme, current.appearance.theme], [accent, current.appearance.accent],
@@ -496,6 +509,42 @@
       }
     }
     if (designPage) {
+      const currentRecipe = () => {
+        const {appearance:{theme, accent}, layout:{tabsPosition}} = design.get();
+        return JSON.stringify({api:"rooted.design/v1", appearance:{theme, accent},
+                               layout:{tabsPosition}}, null, 2);
+      };
+      recipeRead.addEventListener("click", () => {
+        recipe.value = currentRecipe();
+        status.hidden = true;
+        reflect();
+      });
+      recipe.addEventListener("input", reflect);
+      recipeApply.addEventListener("click", async () => {
+        if (recipeApply.disabled || applyingRecipe) return;
+        const submitted = recipe.value, id = ++attempt;
+        applyingRecipe = true;
+        status.hidden = true;
+        reflect();
+        try {
+          const result = await R.json({cmd:"designRecipeApply", document:submitted});
+          design.apply(result, {source:"native"});
+          if (id === attempt) {
+            if (recipe.value === submitted) recipe.value = currentRecipe();
+            status.textContent = tr("Design applied.", "Дизайн применён.");
+            status.hidden = false;
+          }
+        } catch (_) {
+          if (id === attempt) {
+            status.textContent = tr("Not applied. Use the supported Linux format from Load current design.",
+                                    "Не применено. Загрузите текущие настройки, чтобы увидеть формат Linux.");
+            status.hidden = false;
+          }
+        } finally {
+          applyingRecipe = false;
+          reflect();
+        }
+      });
       theme.addEventListener("change", () => choose("theme", theme.value));
       accent.addEventListener("change", () => choose("accent", accent.value));
       dock.addEventListener("change", () => choose("tabsPosition", dock.value));

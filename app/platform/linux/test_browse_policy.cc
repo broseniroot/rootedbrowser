@@ -1822,6 +1822,49 @@ void ChromeDockPolicy() {
   }
 }
 
+void DesignRecipePolicy() {
+  const auto command = [](const std::string& raw) {
+    auto request = CefDictionaryValue::Create();
+    request->SetString("cmd", "designRecipeApply");
+    request->SetString("document", raw);
+    return Json(request);
+  };
+  const auto good = R"({"api":"rooted.design/v1","appearance":{"theme":"light","accent":"ice"},
+                        "layout":{"tabsPosition":"right"}})";
+  const auto apply = command(good);
+  for (auto page : {S::Web, S::NewTab, S::Chrome, S::History, S::Settings, S::Chat, S::Design})
+    REQUIRE(!!BrowseCommand(page, apply) == (page == S::Design));
+  BrowseSession session("en-US");
+  REQUIRE(session.LoadProfile("", false) && session.LoadAppearance("") && session.LoadChromeDock(""));
+  const auto original = session.EncodeProfile();
+  auto private_window = session.NewPrivateSession();
+  const auto data = Ask(session, S::Design, apply, true);
+  REQUIRE(data->GetInt("revision") == 2 && session.theme() == "light" && session.accent() == "ice" &&
+          session.chrome_dock() == ChromeDock::Right);
+  REQUIRE(session.EncodeProfile() == original && session.EncodeAppearance() && session.EncodeChromeDock());
+  REQUIRE(private_window->chrome_dock() == ChromeDock::Top && private_window->theme() == "dark");
+  for (auto raw : {"", "{}", R"({"api":"rooted.design/v2","appearance":{"theme":"light","accent":"ice"},
+                                "layout":{"tabsPosition":"right"}})",
+                   R"JSON({"api":"rooted.design/v1","appearance":{"theme":"light","accent":"url(x)"},
+                       "layout":{"tabsPosition":"right"}})JSON",
+                   R"({"api":"rooted.design/v1","appearance":{"theme":"light","accent":"mint"},
+                       "layout":{"tabsPosition":"right","tabsPosition":"left"}})",
+                   R"({"api":"rooted.design/v1","appearance":{"theme":"light","accent":"mint","theme":"dark"},
+                       "layout":{"tabsPosition":"right"}})",
+                   R"({"api":"rooted.design/v1","appearance":{"theme":"light","accent":"mint"},
+                       "layout":{"tabsPosition":"right"},"customCSS":"body{}"})",
+                   R"({"api":"rooted.design/v1","appearance":{"theme":"light","accent":"mint"},
+                       "layout":{"tabsPosition":"right"},"revision":0})"}) {
+    const auto rejected = command(raw);
+    bool changed = true;
+    REQUIRE(!BrowseCommand(S::Design, rejected) &&
+            !session.Query(Parse(rejected), changed) && !changed);
+  }
+  REQUIRE(!BrowseCommand(S::Design, command(std::string(512, ' ') + good)));
+  REQUIRE(Ask(session, S::Design, apply)->GetInt("revision") == 2);
+  REQUIRE(session.theme() == "light" && session.accent() == "ice" && session.chrome_dock() == ChromeDock::Right);
+}
+
 void LastTabSettings() {
   const auto command = [](const std::string& v) {
     return R"({"cmd":"setSetting","k":"lastTabClose","v":")" + v + R"("})";
@@ -3165,6 +3208,7 @@ int main(int argc, char** argv) {
   InterfaceScale();
   LastTabSettings();
   ChromeDockPolicy();
+  DesignRecipePolicy();
   REQUIRE(SearchSelectionTarget("  Russian Ё and + plus  ", "ddg") ==
           "https://duckduckgo.com/?q=Russian%20%D0%81%20and%20%2B%20plus");
   REQUIRE(SearchSelectionTarget("https://example.test/x", "ddg") ==

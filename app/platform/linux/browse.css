@@ -123,6 +123,13 @@ html[data-rooted-browse] body[data-rooted-error] .error-overlay {
   html[data-rooted-browse] body[data-rooted-error] .button { min-width: 0; }
 }
 /* The session note doubles as a live sample of the shared accent token. */
+body[data-rooted-design-page] #designRecipe {
+  display:block; min-height:10em; margin:10px 0;
+  max-width:100%; overflow-wrap:anywhere; white-space:pre-wrap;
+}
+body[data-rooted-design-page] #recipeNote {
+  font-size:12px; color:var(--muted); line-height:1.55;
+}
 body[data-rooted-design-page] #designNote::before {
   content: "";
   display: inline-block;

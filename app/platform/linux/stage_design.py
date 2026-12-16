@@ -21,6 +21,16 @@ DOCK_ROW = ('<div class="design-row"><label data-rl="0:labels.design.tabPosition
             '<option data-rl="0:labels.design.right" value="right">Справа</option>'
             '</select>')
 DOCK_CONTROL = DOCK_ROW + '</div></div>'
+RECIPE = ('<section class="design-card wide"><div class="design-body">'
+          '<label for="designRecipe" data-rl="0:labels.design.themeDocumentJson">Документ темы · JSON</label>'
+          '<p id="recipeNote"></p>'
+          '<textarea id="designRecipe" class="code-editor" rows="8" maxlength="512" spellcheck="false" '
+          'aria-describedby="recipeNote"></textarea>'
+          '<div class="editor-toolbar">'
+          '<button class="button" id="recipeRead" type="button" disabled></button>'
+          '<button class="button" id="recipeApply" type="button" disabled '
+          'data-rl="0:labels.design.applyJson">Применить JSON</button>'
+          '</div></div></section>')
 
 
 class Controls(forms.Controls):
@@ -31,6 +41,10 @@ class Controls(forms.Controls):
                         "tabsPosition": ["top", "bottom", "left", "right"]}
     # Keep Windows' accessible segmented controls (RootedSelect).
     select_mode = None
+
+    def verify(self, text):
+        once(text, RECIPE)
+        super().verify(text.replace(RECIPE, ""))
 
 
 def stage(source):
@@ -49,7 +63,7 @@ def stage(source):
         kept += row
     once(body, 'id="tabsPosition"')
     once(body, DOCK_ROW)
-    kept += DOCK_CONTROL + '</div></section></div></main>'
+    kept += DOCK_CONTROL + '</div></section>' + RECIPE + '</div></main>'
     Controls().verify(kept)
     staged_body = BODY.replace("<body ", '<body data-rooted-design-page="1" ')
     return forms.stage_head(head, kept) + staged_body + kept + MOUNT + "</body></html>"

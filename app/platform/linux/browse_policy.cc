@@ -435,6 +435,32 @@ size_t Members(const std::string& json, bool nested = false) {
   return count;
 }
 
+struct DesignRecipe {
+  std::string theme, accent;
+  ChromeDock dock;
+};
+
+std::optional<DesignRecipe> ParseDesignRecipe(const std::string& input) {
+  // Partial, portable Design v1 only: no CSS, geometry, URLs, profile data
+  // or actions. Parse the original bytes so there is no duplicate-key ambiguity.
+  if (input.empty() || input.size() > 512 || input.find('\0') != std::string::npos ||
+      CefString(input).ToString() != input) return std::nullopt;
+  const auto json = CefParseJSON(input, JSON_PARSER_RFC);
+  if (!json || json->GetType() != VTYPE_DICTIONARY || Members(input, true) != 6) return std::nullopt;
+  const auto doc = json->GetDictionary();
+  if (doc->GetSize() != 3 || doc->GetType("api") != VTYPE_STRING ||
+      doc->GetString("api") != "rooted.design/v1") return std::nullopt;
+  const auto colors = doc->GetDictionary("appearance"), layout = doc->GetDictionary("layout");
+  if (!colors || colors->GetSize() != 2 || !layout || layout->GetSize() != 1 ||
+      colors->GetType("theme") != VTYPE_STRING || colors->GetType("accent") != VTYPE_STRING ||
+      layout->GetType("tabsPosition") != VTYPE_STRING) return std::nullopt;
+  const auto theme = colors->GetString("theme").ToString();
+  const auto accent = colors->GetString("accent").ToString();
+  const auto dock = ParseChromeDock(layout->GetString("tabsPosition").ToString());
+  if (!ValidTheme(theme) || !ValidAccent(accent) || !dock) return std::nullopt;
+  return DesignRecipe{theme, accent, *dock};
+}
+
 std::wstring Fold(const std::string& value) {
   auto out = CefString(value).ToWString();
   for (auto& c : out) {
@@ -750,6 +776,9 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("design.html"), R"(id="baseTheme")") ||
       !Once(files.at("design.html"), R"(id="baseAccent")") ||
       !Once(files.at("design.html"), R"(id="tabsPosition")") ||
+      !Once(files.at("design.html"), R"(id="designRecipe")") ||
+      !Once(files.at("design.html"), R"(id="recipeRead" type="button" disabled)") ||
+      !Once(files.at("design.html"), R"(id="recipeApply" type="button" disabled)") ||
       !Once(files.at("settings.html"), R"(<body data-rooted-settings="1" class="" data-page="settings">)") ||
       !Once(files.at("settings.html"), R"(<script src="common.js"></script>)") ||
       !Once(files.at("settings.html"), R"(id="uiLocale")") ||
@@ -1034,6 +1063,8 @@ Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, b
     return ValidAppearance(d) ? d : nullptr;
   if (cmd == "tabDockSet" && page == Surface::Design && n == 2 && str("position", 6) &&
       ParseChromeDock(d->GetString("position").ToString())) return d;
+  if (cmd == "designRecipeApply" && page == Surface::Design && n == 2 && str("document", 512) &&
+      ParseDesignRecipe(d->GetString("document").ToString())) return d;
   if (page == Surface::Settings || page == Surface::Design) {
     if (page == Surface::Settings && cmd == "setSetting" && ValidSetting(d, false)) return d;
     if (page == Surface::Settings && raw.size() <= 128) {
@@ -1835,6 +1866,19 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed,
       if (design_revision_ == std::numeric_limits<int>::max()) return std::nullopt;
       theme_ = theme;
       accent_ = accent;
+      ++design_revision_;
+      changed = true;
+    }
+    return Json(Design());
+  } else if (cmd == "designRecipeApply") {
+    if (d->GetSize() != 2 || d->GetType("document") != VTYPE_STRING) return std::nullopt;
+    const auto recipe = ParseDesignRecipe(d->GetString("document").ToString());
+    if (!recipe) return std::nullopt;
+    if (recipe->theme != theme_ || recipe->accent != accent_ || recipe->dock != chrome_dock_) {
+      if (design_revision_ == std::numeric_limits<int>::max()) return std::nullopt;
+      theme_ = recipe->theme;
+      accent_ = recipe->accent;
+      chrome_dock_ = recipe->dock;
       ++design_revision_;
       changed = true;
     }

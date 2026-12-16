@@ -21,6 +21,8 @@ for old, new in [
         ('id="baseTheme"', 'id="other"'),
         ('id="baseAccent"', 'id="other"'),
         ('id="tabsPosition"', 'id="other"'),
+        ('id="recipeApply" type="button" disabled', 'id="recipeApply" type="submit"'),
+        ('maxlength="512"', 'maxlength="65536"'),
         ('labels.design.right" value="right">Справа',
          'labels.design.right" value="right">Слева'),
         ('<select ', '<input type="file"><select '),

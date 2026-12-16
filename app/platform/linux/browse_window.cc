@@ -3399,7 +3399,8 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
     }
     return std::nullopt;
   }
-  if (cmd == "tabDockSet" && (!ready_ || !window_->IsActive() || slot != ShownSlot()))
+  if ((cmd == "tabDockSet" || cmd == "designRecipeApply") &&
+      (!ready_ || !window_->IsActive() || slot != ShownSlot()))
     return std::nullopt;
   if (page == S::Settings && cmd.rfind("bookmarksClear", 0) == 0) {
     if (slot >= 0 || Overlay(slot)) return std::nullopt;
@@ -3469,7 +3470,8 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
       } else if (cmd == "bookmarkToggle" || cmd == "bookmarkRemove" || cmd == "bookmarkAdd") {
         NotifyLibrary(LibraryChange::Bookmarks, slot);
         Changed();  // visible star and bookmarks bar in every ordinary window
-      } else if (cmd == "setSetting" || cmd == "appearanceSet" || cmd == "tabDockSet") {
+      } else if (cmd == "setSetting" || cmd == "appearanceSet" ||
+                 cmd == "tabDockSet" || cmd == "designRecipeApply") {
         Changed(true);
       }
     }

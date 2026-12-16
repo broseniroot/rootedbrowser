@@ -1404,7 +1404,9 @@ async function designPage() {
   };
   const elements = {baseTheme:field(["dark","light","system"]),
                     baseAccent:field(["mint","ice","sand","lilac"]),
-                    tabsPosition:field(["top","bottom","left","right"]), designNote:{}, designStatus:{}};
+                    tabsPosition:field(["top","bottom","left","right"]), designNote:{}, designStatus:{},
+                    designRecipe:{...handlers(),value:""},
+                    recipeRead:{...handlers()}, recipeApply:{...handlers()}, recipeNote:{}};
   const video = {hidden:true, style:{}};
   const node = () => ({...handlers(), dataset:{}, style:{removeProperty(){}},
                        classList:{add(){},remove(){},contains(){return false;}},
@@ -1435,6 +1437,8 @@ async function designPage() {
   return {
     requests, elements,
     change(id, value) { elements[id].value = value; elements[id].dispatchEvent({type:"change"}); },
+    inputRecipe(value) { elements.designRecipe.value = value; elements.designRecipe.dispatchEvent({type:"input"}); },
+    click(id) { elements[id].dispatchEvent({type:"click"}); },
     broadcast(design, preferences = {}) {
       env.dispatchEvent({type:"rooted-native",detail:{type:"settingsChanged",design,...preferences}});
     },
@@ -1488,5 +1492,28 @@ async function designPage() {
   assert.equal(b.elements.tabsPosition.value, "right");
   assert.equal(privatePage.elements.tabsPosition.value, "top");
   assert.equal(privatePage.requests.length, 0);
+
+  assert.equal(a.elements.recipeApply.disabled, true);
+  a.click("recipeRead");
+  assert.deepEqual(JSON.parse(a.elements.designRecipe.value), {api:"rooted.design/v1",
+                   appearance:{theme:"light",accent:"sand"}, layout:{tabsPosition:"right"}});
+  const personal = '{"api":"rooted.design/v1","appearance":{"theme":"dark","accent":"ice"},"layout":{"tabsPosition":"left"}}';
+  a.inputRecipe(personal);
+  a.click("recipeApply");
+  assert.equal(a.elements.recipeApply.disabled, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(a.requests[2].message)), {cmd:"designRecipeApply",document:personal});
+  a.requests[2].resolve(designData(6,"dark","ice","left"));
+  await tick();
+  a.expect("dark","ice");
+  assert.equal(a.elements.tabsPosition.value, "left");
+  assert.equal(a.elements.recipeApply.disabled, false);
+  assert.equal(privatePage.elements.tabsPosition.value, "top");
+  a.inputRecipe('{"layout":{"tabsPosition":"not-valid"}}');
+  a.click("recipeApply");
+  a.requests[3].reject(new Error("unsupported"));
+  await tick();
+  assert.equal(a.elements.tabsPosition.value, "left");
+  assert.equal(a.elements.designStatus.hidden, false);
+  assert.match(a.elements.designStatus.textContent, /^Not applied/);
 }
 console.log("PASS shared Design API: live system colours, explicit override, late reply, rollback and isolation");

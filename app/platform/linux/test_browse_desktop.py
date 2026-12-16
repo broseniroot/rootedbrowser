@@ -181,7 +181,7 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def xwd_colors(data, content=False, *, chat=False):
+def xwd_frame(data):
     """Read xwd v7 TrueColor pixels from a single Xvfb test window, in memory."""
     if len(data) < 100:
         raise ValueError("Missing XWD header")
@@ -193,8 +193,11 @@ def xwd_colors(data, content=False, *, chat=False):
             hdr[11:17] != (32, width * 4, 4, 0xff0000, 0xff00, 0xff) or
             len(data) != start + width * height * 4):
         raise ValueError("Expected Xvfb XWD v7 24-bit TrueColor ZPixmap")
-    pixels = memoryview(data)[start:]
-    order = ">I" if hdr[7] else "<I"
+    return width, height, memoryview(data)[start:], ">I" if hdr[7] else "<I"
+
+
+def xwd_colors(data, content=False, *, chat=False):
+    width, height, pixels, order = xwd_frame(data)
     if chat:
         # Default Xvfb DPR, 410-DIP dock, 100% UI. Exclude the header,
         # activity/stop row, blinking caret, composer and window borders.
@@ -220,6 +223,20 @@ def xwd_colors(data, content=False, *, chat=False):
                        for (rgb,) in struct.iter_unpack(order, pixels[(y * width + 240) * 4:
                                                                      (y + 1) * width * 4]))
     return Counter(rgb & 0xffffff for (rgb,) in struct.iter_unpack(order, pixels))
+
+
+def chrome_dock_insets(data, color=0xd9edf4):
+    # The loopback fixture paints the full site a unique solid colour.
+    # Scan its centerlines, away from the sample, URL controls and title.
+    width, height, pixels, order = xwd_frame(data)
+    unpack = struct.Struct(order).unpack_from
+    horizontal = [x for x in range(width)
+                  if unpack(pixels, 4 * (width * (height // 2) + x))[0] & 0xffffff == color]
+    vertical = [y for y in range(height)
+                if unpack(pixels, 4 * (width * y + width // 2))[0] & 0xffffff == color]
+    if not horizontal or not vertical:
+        return None
+    return horizontal[0], vertical[0], width - 1 - horizontal[-1], height - 1 - vertical[-1]
 
 
 def chat_ink(panel):
@@ -302,6 +319,11 @@ def xwd_test():
         hdr[12] = 1080 * 4
         header = struct.pack(">25I", *hdr) + b"win\0" + bytes(12)
         pixel = struct.Struct(">I" if msb else "<I").pack
+        dark = pixel(0x131916)
+        page = pixel(0xd9edf4)
+        sample = header + dark * 1080 * 20 + (dark * 30 + page * 1000 + dark * 50) * 680 + dark * 1080 * 40
+        if chrome_dock_insets(sample) != (30, 20, 50, 40):
+            raise RuntimeError("Incorrect XWD viewport insets")
         row = pixel(0xd9edf4) * 670 + pixel(0x131916) * 390 + pixel(0xedf1ec) * 20
         image = header + row * 175 + row[:-200] + pixel(0xedf1ec) * 50 + row * 564
         if (chat_ink(xwd_colors(image, chat=True)) != 26 or
@@ -406,7 +428,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
         live_data=False, ui_scale=False, page_error=False,
         confirm_close=False, confirm_wm_close=False, last_tab_close=False, ui_prefs_profile=False,
-        home_key=False, first_run=False, restore_tabs=False, chat_fixture=False):
+        home_key=False, first_run=False, restore_tabs=False, chat_fixture=False, design_dock=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -576,14 +598,16 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         focus(target)
         tool("windowraise", wid)
 
-    def window_colors(content=False, *, chat=False):
+    def window_pixels():
         # Only this process, its ephemeral HOME and dedicated Xvfb. Do not
         # capture the root window, save a screenshot or inject any IPC.
         if tool("getwindowpid", wid) != str(proc.pid) or tool("getwindowfocus", "-f") != wid:
             raise RuntimeError("Lost the fixture window; refusing to read pixels")
-        data = subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
+        return subprocess.run(["xwd", "-id", wid, "-silent", "-nobdrs"],
                               capture_output=True, check=True, timeout=4).stdout
-        return xwd_colors(data, content, chat=chat)
+
+    def window_colors(content=False, *, chat=False):
+        return xwd_colors(window_pixels(), content, chat=chat)
 
     def check_chat():
         expect("scale", lambda: navigate("scale"), "isolated chat control page")
@@ -1357,6 +1381,62 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         time.sleep(.35)
         expect("two", lambda: key("ctrl+r"), "ordinary page after design")
 
+    def check_chrome_dock():
+        # A regular CEF content tab in one window must stay live while the
+        # active Design page in another window moves both native Chrome views.
+        original = wid
+        key("ctrl+t")
+        expect("scale", lambda: navigate("scale"), "ordinary dock viewport")
+        count = server.seen["get/scale"]
+
+        def layout(expected):
+            def matches():
+                actual = chrome_dock_insets(window_pixels())
+                return actual and all(abs(x - y) <= 3 for x, y in zip(actual, expected))
+            wait(matches, f"content viewport with insets {expected}")
+
+        layout((0, 90, 0, 0))
+        key("ctrl+n")
+        control = wait(lambda: window(exclude=original), "design controls window", 15)
+        front(control)
+        key("F10")
+        time.sleep(.8)
+        key("End")
+        key("Up")
+        key("Return")
+        wait(lambda: window_colors()[0x131916] > 15000, "Design page")
+        time.sleep(.5)
+        key("Tab")  # Theme -> Accent
+        key("Tab")  # Accent -> Tab position
+        for position, shortcut, insets in (
+                ("bottom", "Right", (0, 0, 0, 90)),
+                ("left", "Right", (264, 0, 0, 0)),
+                ("right", "Right", (0, 0, 264, 0)),
+                ("top", "Home", (0, 90, 0, 0))):
+            front(control)
+            key(shortcut)
+            front(original)
+            layout(insets)
+            if server.seen["get/scale"] != count:
+                raise RuntimeError("Changing tab position reloaded the page")
+            if position == "left":
+                key("ctrl+shift+n")
+                private = wait(lambda: window(True), "private dock window", 15)
+                front(private)
+                expect("private-scale", lambda: navigate("private-scale"), "isolated dock viewport")
+                layout((0, 90, 0, 0))
+                key("ctrl+shift+w")
+                wait(lambda: not window(True), "private dock window closed")
+                front(original)
+                layout(insets)
+        front(control)
+        close_extra_tab()
+        key("ctrl+shift+w")
+        wait(lambda: window() == original, "design controls window closed")
+        front(original)
+        key("ctrl+w")
+        expect("two", lambda: key("ctrl+r"), "back from dock sample")
+
     def check_private_windows():
         original = wid
         key("ctrl+shift+n")
@@ -1447,6 +1527,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             check_ui_scale()
         if live_data:
             check_live_data()
+        if design_dock:
+            check_chrome_dock()
         if design or design_profile:
             check_design()
         if settings:
@@ -1577,6 +1659,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             print(f"ROOTED_LIVE_DATA_PASS {locale} bookmarks/add/remove/two-windows/return")
         if design:
             print(f"ROOTED_DESIGN_PASS {locale} two-windows/light/lilac/private/return")
+        if design_dock:
+            print(f"ROOTED_DESIGN_DOCK_PASS {locale} four-positions/two-windows/no-reload/private")
         if private_window:
             print(f"ROOTED_PRIVATE_PASS {locale} new/switch/cookies/storage/reopen/both-close-orders")
         if main_menu:
@@ -1612,6 +1696,8 @@ def main():
                         help="test two ordinary windows in a dedicated --local-profile run")
     mode.add_argument("--design", action="store_true",
                       help="check two ordinary windows and a private palette on isolated Xvfb")
+    mode.add_argument("--design-dock", action="store_true",
+                      help="check the native viewport in all four tab positions on dedicated Xvfb")
     mode.add_argument("--home", action="store_true",
                       help="check Alt+Home and an explicit Back in isolated normal and private windows")
     mode.add_argument("--last-tab-close", action="store_true",
@@ -1665,8 +1751,8 @@ def main():
         parser.error("--ui-scale requires a dedicated run")
     if args.live_data and (args.private_window or args.web_menu or args.main_menu or args.settings):
         parser.error("--live-data requires a dedicated run")
-    if args.design and (args.private_window or args.web_menu or args.main_menu or args.settings):
-        parser.error("--design requires a dedicated run")
+    if (args.design or args.design_dock) and (args.private_window or args.web_menu or args.main_menu or args.settings):
+        parser.error("--design/--design-dock requires a dedicated run")
     if args.settings and (not args.local_profile or args.private_window or args.web_menu or args.main_menu):
         parser.error("--settings requires a dedicated --local-profile run")
     if (args.private_window or args.web_menu or args.main_menu) and (args.fixture_only or args.serve_downloads):
@@ -1683,7 +1769,7 @@ def main():
         if args.confirm_wm_close and not shutil.which("xprop"):
             print("Window-manager check requires xprop", file=sys.stderr)
             return 3
-        if ((args.chat_fixture or args.design or args.design_profile or args.ui_prefs_profile or args.live_data or
+        if ((args.chat_fixture or args.design or args.design_dock or args.design_profile or args.ui_prefs_profile or args.live_data or
              args.ui_scale or args.home or args.first_run or args.restore_tabs or args.page_error or confirm)
                 and not shutil.which("xwd")):
             print("Window palette test requires xwd", file=sys.stderr)
@@ -1734,7 +1820,7 @@ def main():
                             args.private_window, args.web_menu, args.main_menu, args.settings,
                             args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
                             args.confirm_close, args.confirm_wm_close, args.last_tab_close, args.ui_prefs_profile,
-                            args.home, args.first_run, args.restore_tabs, args.chat_fixture)
+                            args.home, args.first_run, args.restore_tabs, args.chat_fixture, args.design_dock)
         finally:
             server.shutdown()
             thread.join()
