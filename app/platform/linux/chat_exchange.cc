@@ -104,16 +104,23 @@ bool ValidChatKey(std::string_view key) {
 namespace chat_detail {
 
 CefRefPtr<CefRequest> MakePost(const std::string& model, const std::string& key,
-                              const std::string& text) {
-  if (!ValidChatModel(model) || !ValidChatKey(key) || !Text(text) ||
+                              const std::string& text, ChatEffort effort) {
+  const auto* option = ChatEffortDetails(effort);
+  if (!option || !ValidChatModel(model) || !ValidChatKey(key) || !Text(text) ||
       text.find(key) != std::string::npos || model.find(key) != std::string::npos)
     return nullptr;
   const auto fields = CefDictionaryValue::Create();
   const auto value = CefValue::Create();
   if (!fields || !value || !fields->SetString("model", model) ||
       !fields->SetString("input", text) || !fields->SetBool("store", false) ||
-      !fields->SetBool("stream", false) || !fields->SetInt("max_output_tokens", kOutputTokens) ||
-      !value->SetDictionary(fields)) return nullptr;
+      !fields->SetBool("stream", false) || !fields->SetInt("max_output_tokens", kOutputTokens))
+    return nullptr;
+  if (effort != ChatEffort::Default) {
+    const auto reasoning = CefDictionaryValue::Create();
+    if (!reasoning || !reasoning->SetString("effort", option->wire) ||
+        !fields->SetDictionary("reasoning", reasoning)) return nullptr;
+  }
+  if (!value->SetDictionary(fields)) return nullptr;
   const auto body = CefWriteJSON(value, JSON_WRITER_DEFAULT).ToString();
   auto request = CefRequest::Create();
   auto post = CefPostData::Create();

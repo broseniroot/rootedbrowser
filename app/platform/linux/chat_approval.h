@@ -3,6 +3,7 @@
 #include <functional>
 #include <string>
 
+#include "chat_effort.h"
 #include "include/views/cef_browser_view.h"
 #include "ui_scale.h"
 
@@ -13,7 +14,7 @@ namespace rooted::linux_pilot {
 // message router. An empty decision is cancellation, not authorization.
 class ChatApproval final {
  public:
-  using Decision = std::function<void(std::string, std::string&&)>;
+  using Decision = std::function<void(std::string, std::string&&, ChatEffort)>;
 
   ChatApproval();
   ~ChatApproval();

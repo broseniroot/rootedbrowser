@@ -69,11 +69,12 @@ void Start(const std::weak_ptr<Operation>& weak, CefRefPtr<CefRequestContext> co
 
 ChatTransport::~ChatTransport() { Cancel(); }
 
-bool ChatTransport::Send(std::string model, std::string key, std::string text, Completion done,
+bool ChatTransport::Send(std::string model, std::string key, std::string text, ChatEffort effort,
+                         Completion done,
                          CefRefPtr<CefRequestContext> panel, CefRefPtr<CefRequestContext> local,
                          CefRefPtr<CefRequestContext> network) {
   const bool eligible = done && panel && local && network && CefCurrentlyOn(TID_UI) && !busy();
-  auto post = eligible ? chat_detail::MakePost(model, key, text) : nullptr;
+  auto post = eligible ? chat_detail::MakePost(model, key, text, effort) : nullptr;
   if (!key.empty()) explicit_bzero(key.data(), key.size());
   if (!post) return false;
   auto context = CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr);

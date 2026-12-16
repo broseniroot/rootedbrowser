@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "chat_effort.h"
 #include "include/cef_request_context.h"
 
 namespace rooted::linux_pilot {
@@ -41,7 +42,7 @@ class ChatTransport final {
   // Call only from native approval, not from a renderer query. On success
   // completion runs asynchronously once, unless Cancel or destruction wins.
   // False means no request was started and completion will not be called.
-  bool Send(std::string model, std::string key, std::string text, Completion done,
+  bool Send(std::string model, std::string key, std::string text, ChatEffort effort, Completion done,
             CefRefPtr<CefRequestContext> panel, CefRefPtr<CefRequestContext> local,
             CefRefPtr<CefRequestContext> network);
   void Cancel();

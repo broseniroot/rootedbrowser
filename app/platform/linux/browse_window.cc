@@ -247,7 +247,7 @@ class BrowseWindow final : public CefWindowDelegate {
   Frame ManualFrame(const std::string& frame_id) const;
   void ReviewChat(const ChatTicket& ticket, const std::string& frame_id);
   void ReviewedChat(const ChatTicket& ticket, const std::string& frame_id,
-                    std::string model, std::string&& key);
+                    std::string model, std::string&& key, ChatEffort effort);
   void CompleteChat(const ChatTicket& ticket, const std::string& frame_id, ChatResult result);
   void FinishWelcome();
   bool VisibleDocument(const LocalSource& source, S expected) const;
@@ -1373,15 +1373,15 @@ void BrowseWindow::ReviewChat(const ChatTicket& ticket, const std::string& frame
   if (!consent_.Show(views_.at(kChat), message->text, scale_, session->locale() == "ru-RU",
                      session->theme(), session->accent(),
                      [self = CefRefPtr<BrowseWindow>(this), ticket, frame_id](
-                         std::string model, std::string&& key) {
-                       self->ReviewedChat(ticket, frame_id, std::move(model), std::move(key));
+                         std::string model, std::string&& key, ChatEffort effort) {
+                       self->ReviewedChat(ticket, frame_id, std::move(model), std::move(key), effort);
                      })) FailChat(413);
 }
 
 // Sole send site. A renderer can only queue a review. Only the native
 // approval button supplies the transient fields, never a posted UI task.
 void BrowseWindow::ReviewedChat(const ChatTicket& ticket, const std::string& frame_id,
-                                std::string model, std::string&& key) {
+                                std::string model, std::string&& key, ChatEffort effort) {
   if (!chat_.Current(ticket)) return;
   auto frame = ManualFrame(frame_id);
   if (!frame || model.empty() || key.empty() || !views_.at(kChat)->IsDrawn() ||
@@ -1389,7 +1389,7 @@ void BrowseWindow::ReviewedChat(const ChatTicket& ticket, const std::string& fra
     return FailChat(409);
   auto text = chat_.Approve(ticket);
   if (!text) return;
-  if (!transport_.Send(std::move(model), std::move(key), std::move(*text),
+  if (!transport_.Send(std::move(model), std::move(key), std::move(*text), effort,
           [self = CefRefPtr<BrowseWindow>(this), ticket, frame_id](ChatResult response) {
             self->CompleteChat(ticket, frame_id, std::move(response));
           }, chat_context_, shared_->local, shared_->network))

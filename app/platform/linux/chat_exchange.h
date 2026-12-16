@@ -20,7 +20,7 @@ inline constexpr size_t kMaxReplyBytes = 1024 * 1024;
 inline constexpr int64_t kTimeoutMs = 60000;
 
 CefRefPtr<CefRequest> MakePost(const std::string& model, const std::string& key,
-                              const std::string& text);
+                              const std::string& text, ChatEffort effort = ChatEffort::Default);
 
 // Exactly one request and one delivery. This part is also exercised by an
 // in-process test adapter; the network starter is not linked into its test.

@@ -103,6 +103,34 @@ void RequestBytes() {
   ASSERT_LOCAL(object->GetType("stream") == VTYPE_BOOL && !object->GetBool("stream"));
   ASSERT_LOCAL(object->GetType("store") == VTYPE_BOOL && !object->GetBool("store"));
   ASSERT_LOCAL(object->GetInt("max_output_tokens") == 2048);
+  ASSERT_LOCAL(!object->HasKey("reasoning"));
+
+  const std::vector<std::pair<ChatEffort, std::string>> explicit_efforts{
+      {ChatEffort::None, "none"}, {ChatEffort::Minimal, "minimal"}, {ChatEffort::Low, "low"},
+      {ChatEffort::Medium, "medium"}, {ChatEffort::High, "high"}, {ChatEffort::ExtraHigh, "xhigh"},
+      {ChatEffort::Max, "max"},
+  };
+  ASSERT_LOCAL(kChatEfforts.size() == explicit_efforts.size() + 1);
+  ASSERT_LOCAL(kChatEfforts.front().value == ChatEffort::Default);
+  for (const auto& [effort, expected] : explicit_efforts) {
+    const auto request = MakePost(model, synthetic, prompt, effort);
+    ASSERT_LOCAL(request && request->GetURL() == kEndpoint && request->GetFlags() == post->GetFlags());
+    ASSERT_LOCAL(request->GetHeaderByName("Authorization") == post->GetHeaderByName("Authorization"));
+    CefPostData::ElementVector parts;
+    request->GetPostData()->GetElements(parts);
+    ASSERT_LOCAL(parts.size() == 1 && parts.front()->GetType() == PDE_TYPE_BYTES);
+    std::string bytes(parts.front()->GetBytesCount(), '\0');
+    ASSERT_LOCAL(parts.front()->GetBytes(bytes.size(), bytes.data()) == bytes.size());
+    ASSERT_LOCAL(bytes.find(synthetic) == std::string::npos);
+    const auto data = CefParseJSON(bytes, JSON_PARSER_RFC);
+    ASSERT_LOCAL(data && data->GetType() == VTYPE_DICTIONARY);
+    auto fields = data->GetDictionary()->Copy(false);
+    ASSERT_LOCAL(fields && fields->GetSize() == 6);
+    const auto reasoning = fields->GetDictionary("reasoning");
+    ASSERT_LOCAL(reasoning && reasoning->GetSize() == 1 && reasoning->GetString("effort") == expected);
+    ASSERT_LOCAL(fields->Remove("reasoning") && fields->IsEqual(object));
+  }
+  ASSERT_LOCAL(!MakePost(model, synthetic, prompt, static_cast<ChatEffort>(999)));
 }
 
 // One in-memory adapter per test. No URL-constructing entry point exists.

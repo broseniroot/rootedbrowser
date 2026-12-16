@@ -9,7 +9,8 @@
 #include "find_appearance.h"
 #include "include/cef_color_ids.h"
 #include "include/views/cef_box_layout.h"
-#include "include/views/cef_button_delegate.h"
+#include "include/cef_menu_model_delegate.h"
+#include "include/views/cef_menu_button.h"
 #include "include/views/cef_label_button.h"
 #include "include/views/cef_textfield.h"
 #include "include/views/cef_textfield_delegate.h"
@@ -21,12 +22,15 @@ namespace {
 using Window = CefRefPtr<CefWindow>;
 using Field = CefRefPtr<CefTextfield>;
 using Label = CefRefPtr<CefLabelButton>;
-enum { kRecipient = 930, kNote, kPreview, kModel, kSecret, kStatus, kCancel, kSend };
+enum { kRecipient = 930, kNote, kPreview, kModel, kEffort, kSecret, kStatus, kCancel, kSend };
+constexpr int kEffortFirst = MENU_ID_USER_FIRST + 32;
+constexpr int kReviewHeight = 336;
 }  // namespace
 
 class ChatApproval::Dialog final : public CefWindowDelegate,
                                    public CefTextfieldDelegate,
-                                   public CefButtonDelegate {
+                                   public CefMenuButtonDelegate,
+                                   public CefMenuModelDelegate {
  public:
   Dialog(Window parent, int scale, int width, bool ru, const std::string& theme,
          const std::string& accent) : parent_(parent), scale_(scale), width_(width), ru_(ru) {
@@ -70,7 +74,7 @@ class ChatApproval::Dialog final : public CefWindowDelegate,
 
   CefSize GetPreferredSize(CefRefPtr<CefView> view) override {
     const int id = view->GetID();
-    if (id < kRecipient || id > kSend) return CefSize(width_, Dip(300));
+    if (id < kRecipient || id > kSend) return CefSize(width_, Dip(kReviewHeight));
     return CefSize(width_ - 2 * Dip(10), Dip(id == kNote || id == kStatus ? 22 : 32));
   }
 
@@ -113,6 +117,14 @@ class ChatApproval::Dialog final : public CefWindowDelegate,
                                "One message · API charges may apply");
     preview_ = field(kPreview, ru_ ? "Текст для отправки" : "Message to send");
     model_ = field(kModel, ru_ ? "ID модели OpenAI" : "OpenAI model ID");
+    effort_ = CefMenuButton::CreateMenuButton(this, EffortText());
+    if (!effort_) return;
+    effort_->SetID(kEffort);
+    effort_->SetAccessibleName(EffortText());
+    effort_->SetTooltipText(ru_ ? "Поддержка зависит от модели" : "Support depends on the model");
+    effort_->SetFontList(Font(14));
+    effort_->SetFocusable(true);
+    window->AddChildView(effort_);
     key_ = field(kSecret, ru_ ? "Ключ API на один запрос" : "API key for this request only");
     status_ = label(kStatus, ru_ ? "Ключ не сохраняется · Esc: отменить" :
                                   "Key not saved · Esc to cancel");
@@ -143,6 +155,7 @@ class ChatApproval::Dialog final : public CefWindowDelegate,
     window_ = nullptr;
     parent_ = nullptr;
     key_ = model_ = preview_ = nullptr;
+    effort_ = nullptr;
     recipient_ = note_ = status_ = cancel_ = send_ = nullptr;
     Resolve(true);
   }
@@ -158,6 +171,27 @@ class ChatApproval::Dialog final : public CefWindowDelegate,
     // Enter in a textfield is never consent. Only the explicit send button
     // (including its own keyboard activation) can release a message.
     return true;
+  }
+  void OnMenuButtonPressed(CefRefPtr<CefMenuButton> button, const CefPoint& point,
+                           CefRefPtr<CefMenuButtonPressedLock>) override {
+    if (!ready_ || !done_ || !effort_ || !button || !button->IsSame(effort_)) return;
+    const auto menu = CefMenuModel::CreateMenuModel(this);
+    if (!menu) return;
+    for (size_t i = 0; i < kChatEfforts.size(); ++i) {
+      const auto& option = kChatEfforts[i];
+      const int id = kEffortFirst + static_cast<int>(i);
+      if (!menu->AddRadioItem(id, ru_ ? option.ru : option.en, 1) ||
+          (option.value == selected_effort_ && !menu->SetChecked(id, true))) return;
+    }
+    button->ShowMenu(menu, point, CEF_MENU_ANCHOR_TOPLEFT);
+  }
+  void ExecuteCommand(CefRefPtr<CefMenuModel>, int id, cef_event_flags_t) override {
+    if (!ready_ || !done_ || !effort_ || !effort_->IsDrawn() || id < kEffortFirst ||
+        id >= kEffortFirst + static_cast<int>(kChatEfforts.size())) return;
+    selected_effort_ = kChatEfforts[id - kEffortFirst].value;
+    effort_->SetText(EffortText());
+    effort_->SetAccessibleName(EffortText());
+    // Changing a choice never reads the key, releases a prompt or starts a request.
   }
   void OnButtonPressed(CefRefPtr<CefButton> button) override {
     if (!ready_ || !done_ || !button) return;
@@ -181,6 +215,11 @@ class ChatApproval::Dialog final : public CefWindowDelegate,
  private:
   int Dip(int value) const { return (value * scale_ + 50) / 100; }
   std::string Font(int size) const { return "sans-serif, " + std::to_string(Dip(size)) + "px"; }
+  std::string EffortText() const {
+    const auto* option = ChatEffortDetails(selected_effort_);
+    return std::string(ru_ ? "Режим рассуждений: " : "Reasoning effort: ") +
+           (ru_ ? option->ru : option->en);
+  }
   void Paint() {
     auto palette = appearance_.Resolve(window_->GetThemeColor(CEF_ColorPrimaryBackground));
     window_->SetBackgroundColor(palette.surface);
@@ -199,6 +238,8 @@ class ChatApproval::Dialog final : public CefWindowDelegate,
     send_->SetBackgroundColor(palette.accent);
     cancel_->SetEnabledTextColors(palette.text);
     cancel_->SetBackgroundColor(palette.raised);
+    effort_->SetEnabledTextColors(palette.text);
+    effort_->SetBackgroundColor(palette.raised);
   }
   void Invalid(Field field, const char* message) {
     status_->SetText(message);
@@ -224,7 +265,7 @@ class ChatApproval::Dialog final : public CefWindowDelegate,
     ready_ = false;
     Clear();
     if (!closing && window_ && window_->IsValid() && !window_->IsClosed()) window_->Close();
-    done(std::move(model), std::move(key));
+    done(std::move(model), std::move(key), selected_effort_);
   }
 
   Window parent_, window_;
@@ -234,6 +275,8 @@ class ChatApproval::Dialog final : public CefWindowDelegate,
   FindAppearance appearance_;
   Field key_, model_, preview_;
   Label recipient_, note_, status_, cancel_, send_;
+  CefRefPtr<CefMenuButton> effort_;
+  ChatEffort selected_effort_ = ChatEffort::Default;
   Decision done_;
   IMPLEMENT_REFCOUNTING(Dialog);
 };
@@ -253,9 +296,9 @@ bool ChatApproval::Show(CefRefPtr<CefBrowserView> panel, const std::string& text
   const auto parent = panel->GetWindow();
   if (!parent || !parent->IsValid() || parent->IsClosed() || !parent->IsActive()) return false;
   const auto size = panel->GetSize();
-  if (size.width < 256 || size.height < 264) return false;
+  if (size.width < 256 || size.height < 293) return false;
   const int fit = std::min({scale.percent(), (size.width - 12) * 100 / 304,
-                             (size.height - 24) * 100 / 300});
+                             (size.height - 24) * 100 / kReviewHeight});
   if (fit < 80) return false;
   const int width = std::min(size.width - 12, 388 * fit / 100);
   CefRefPtr<Dialog> dialog = new Dialog(parent, fit, width, ru, theme, accent);
