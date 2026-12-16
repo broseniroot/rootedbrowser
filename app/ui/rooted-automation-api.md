@@ -1,48 +1,43 @@
-# ROOTED Automation API v1
+# ROOTED Automation API
 
-> Ниже сохранено руководство по базовому v1. Текущая сборка поддерживает v2: точный список методов, required-параметров, ограничений и событий возвращает `app.apiSchema` (params `{}`). В ответе есть `apiRevision`. Для модульного контракта передайте `{"surface":"module"}`; тот же контракт возвращает `system.list`.
->
-> Единственный машинный источник — `api/rooted-api.source.json`; из него с проверкой native dispatch генерируются `api/rooted-api.catalog.json`, `rooted://app/rooted-api.catalog.json`, OpenAPI и справка. Старые текстовые примеры ниже не являются источником списка методов v2. OpenAPI описывает JSON-RPC в расширении `x-rooted-methods`, не обещает HTTP POST endpoint. Модульные permissions не требуются внешнему аутентифицированному клиенту; для расширенного чтения v2 отдельно нужны advanced external rights.
+This guide preserves the v1 examples. For current v2 methods, limits, events and required parameters, call `app.apiSchema` with `{}` and inspect `apiRevision`. Pass `{"surface":"module"}` for the module contract exposed by `system.list`.
 
-## Оглавление
+The build checks `api/rooted-api.source.json` against native dispatch and generates the catalog, help and OpenAPI. The catalog is available at `rooted://app/rooted-api.catalog.json`. The OpenAPI extension `x-rooted-methods` describes JSON-RPC over WebSocket. There is no HTTP POST endpoint. External clients do not use module permissions. Extended v2 reads require advanced external rights.
 
-1. [Архитектура и модель угроз](#1-архитектура-и-модель-угроз)
-2. [Включение, порт и токен](#2-включение-порт-и-токен)
-3. [Быстрый старт: JavaScript и Python](#3-быстрый-старт-javascript-и-python)
-4. [Соединение и аутентификация](#4-соединение-и-аутентификация)
+## Contents
+
+1. [Architecture and threat model](#1-architecture-and-threat-model)
+2. [Port and token](#2-port-and-token)
+3. [Quick start](#3-quick-start)
+4. [Connection and authentication](#4-connection-and-authentication)
 5. [JSON-RPC 2.0](#5-json-rpc-20)
-6. [Справочник методов](#6-справочник-методов)
-7. [Push-события и фильтры](#7-push-события-и-фильтры)
+6. [Method reference](#6-method-reference)
+7. [Push events](#7-push-events)
 8. [CDP / Playwright](#8-cdp--playwright)
-9. [Надёжность и жизненный цикл](#9-надёжность-и-жизненный-цикл)
+9. [Reliability and lifecycle](#9-reliability-and-lifecycle)
 10. [Troubleshooting](#10-troubleshooting)
-11. [Известные ограничения](#11-известные-ограничения)
+11. [Known limitations](#11-known-limitations)
 
-## 1. Архитектура и модель угроз
+## 1. Architecture and threat model
 
 ```text
 external script ── WebSocket/JSON-RPC ──> 127.0.0.1:19377+ ──> ROOTED UI-thread dispatcher ──> tab/DOM/network/AI tools
 rooted_module_host.exe ── token + private nonce ────────────────┘
 ```
 
-Сервер bind'ится только на IPv4 loopback и проверяет peer address. Это не удалённый API. Но любой процесс текущего компьютера, получивший Automation token, может управлять web-вкладками, cookies и DOM. Храните токен как пароль, не пишите его в репозиторий и меняйте после подозрения на утечку.
+The server binds to IPv4 loopback and checks the peer address. Any local process holding the token can control web tabs, cookies and the DOM. Keep it out of source control and rotate it if exposed. Automation defaults to off. A valid token authenticates a client but disabled Automation still returns `-32001`. The internal module transport also requires a one-time nonce hidden from UI and module scripts.
 
-Automation выключен по умолчанию. Аутентификация и тумблер — разные проверки: валидный token устанавливает личность клиента, а выключенный тумблер возвращает `-32001` для внешнего вызова. Внутренний module transport дополнительно требует одноразовый nonce, который UI и модульный JS не видят.
+## 2. Port and token
 
-## 2. Включение, порт и токен
+Open `rooted://automation`, enable the WebSocket server and save. Restart after changing the preferred port. Read the actual endpoint from the status card. If needed, ROOTED tries up to 256 additional ports and stores the selected port in the DPAPI-protected automation.json under the local Rooted profile.
 
-1. Откройте `rooted://automation` или Настройки → Automation API.
-2. Включите WebSocket-сервер и сохраните. Изменение preferred port применяется после перезапуска ROOTED.
-3. Нажмите **Показать** только когда копируете token. Страница не получает token до этого действия.
-4. Используйте фактический endpoint из карточки статуса. Если preferred port занят, ROOTED пробует до 256 следующих портов и сохраняет выбранный `port` в DPAPI-защищённый `%LOCALAPPDATA%\Rooted\automation.json`.
+Use **Show** only when copying the token. Rotation saves a replacement atomically and closes external connections with code 1008.
 
-Кнопка **Сменить токен** атомарно сохраняет новый token и закрывает все внешние клиенты close-frame `1008`; внутренний host продолжает работать только с актуальной конфигурацией текущего запуска.
+## 3. Quick start
 
-## 3. Быстрый старт: JavaScript и Python
+### JavaScript
 
-### JavaScript (Node 22+)
-
-Сохраните как `quickstart.mjs`, задайте `ROOTED_TOKEN`, затем `node quickstart.mjs`. Код использует first-message auth, поэтому ему не нужен нестандартный WebSocket header.
+Set ROOTED_TOKEN, save as quickstart.mjs and run `node quickstart.mjs`. First-message authentication works without a custom header.
 
 ```javascript
 const port = Number(process.env.ROOTED_PORT || 19377);
@@ -61,11 +56,11 @@ console.log(await call('tabs.list'));
 ws.close();
 ```
 
-Полная версия с timeout, push-events и корректным close: `examples/automation/node-jsonrpc.mjs`.
+For timeouts, push events and orderly shutdown, see `examples/automation/node-jsonrpc.mjs`.
 
-### Python 3.11+ без внешних пакетов
+### Python 3.11+
 
-Файл `rooted_rpc.py` реализует handshake, masking, ping/pong, close и лимит 8 МиБ стандартной библиотекой. Сценарий использования:
+The standard-library client in `examples/automation/rooted_rpc.py` handles the handshake, masking, ping/pong, close and the 8 MiB limit. Run `python rooted_rpc.py` in its directory for a smoke test.
 
 ```python
 import os
@@ -81,26 +76,18 @@ with RootedRpc('127.0.0.1', port, token, timeout=10) as rooted:
         print(tab['id'], tab['title'], tab['url'])
 ```
 
-Запускайте из `examples/automation`: `python rooted_rpc.py` выполняет собственный smoke scenario.
+## 4. Connection and authentication
 
-## 4. Соединение и аутентификация
-
-- Endpoint: `ws://127.0.0.1:{port}`; protocol: `WebSocket + JSON-RPC 2.0`.
-- Одновременно не более 4 внешних соединений. Пятый HTTP Upgrade отклоняется статусом `429 Too Many Requests`.
-- Максимальный text message: 8388608 bytes. Fragmentation и binary messages в v1 не поддерживаются.
-- Вариант A: отправьте `X-Rooted-Token` в HTTP Upgrade header. Вариант B: первым text frame отправьте `auth` не позже 3000 мс.
-- Неверный/пропущенный token: JSON-RPC `-32002`, затем close `1008`. Partial frame также ограничен auth deadline.
-- Клиентские frames обязаны быть masked, FIN=1, RSV=0. Сервер отвечает unmasked frames, поддерживает ping/pong и close. После auth idle-соединение остаётся открытым, но недописанный frame ограничен 10 секундами.
-- Reconnect не автоматический: перечитайте фактический port, используйте exponential backoff и повторите auth. Не повторяйте mutating call автоматически без собственного idempotency guard.
-
-Header-аутентификация (например, пакет `ws`):
+Allow up to four external connections. A fifth upgrade receives HTTP 429. Supply X-Rooted-Token during upgrade or send auth as the first text frame within 3000 ms. Invalid or missing credentials return -32002 followed by close code 1008. Partial frames share the authentication deadline.
 
 ```javascript
 import WebSocket from 'ws';
 const ws = new WebSocket('ws://127.0.0.1:19377', {headers:{'X-Rooted-Token':process.env.ROOTED_TOKEN}});
 ```
 
-First-message auth:
+Client frames must be masked with FIN=1 and RSV=0. Server replies are unmasked. Ping, pong and close are supported. Authenticated idle sockets may stay open, but incomplete frames time out after ten seconds. On disconnect, reread the endpoint, use exponential backoff and authenticate again. Reconcile state before retrying writes.
+
+### Authentication in the first message
 
 ```json
 {
@@ -115,7 +102,19 @@ First-message auth:
 
 ## 5. JSON-RPC 2.0
 
-Запрос содержит `jsonrpc: "2.0"`, уникальный для соединения string/integer `id`, method и object `params`. `params` другого типа даёт `-32602`. Batch arrays не поддерживаются. Вызов без `id` — notification: операция выполняется, ответ не отправляется.
+Supply `jsonrpc: "2.0"`, a string or integer ID unique on this connection, a method and an object for params. Omitting the ID sends a notification with no reply. Malformed envelopes return -32600 INVALID_REQUEST.
+
+| Code | Name | Cause |
+|---:|---|---|
+| -32601 | `METHOD_NOT_FOUND` | Unknown method |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
+
+### Request and possible replies
+
+Request
 
 ```json
 {
@@ -128,6 +127,8 @@ First-message auth:
 }
 ```
 
+Success
+
 ```json
 {
   "jsonrpc": "2.0",
@@ -137,6 +138,8 @@ First-message auth:
   }
 }
 ```
+
+Invalid parameters
 
 ```json
 {
@@ -149,62 +152,52 @@ First-message auth:
 }
 ```
 
-| Код | Имя | Типовые причины |
-|---:|---|---|
-| -32601 | `METHOD_NOT_FOUND` | метод отсутствует в API v1 |
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+## 6. Method reference
 
-Malformed envelope получает стандартный `-32600 INVALID_REQUEST`. Это transport-level дополнение к согласованным пяти API error codes.
-
-## 6. Справочник методов
-
-| Метод | Назначение |
+| Method | Purpose |
 |---|---|
-| [`ping`](#ping) | Проверить доступность API. |
-| [`app.info`](#appinfo) | Получить версию приложения, API и активные порты. |
-| [`tabs.list`](#tabslist) | Получить HTTP(S)-вкладки всех окон без внутренних страниц. |
-| [`tabs.open`](#tabsopen) | Открыть HTTP(S)-вкладку; по умолчанию в фоне. |
-| [`tabs.close`](#tabsclose) | Закрыть вкладку по устойчивому tabId. |
-| [`tabs.activate`](#tabsactivate) | Активировать вкладку и её окно. |
-| [`nav.navigate`](#navnavigate) | Перейти на HTTP(S)-адрес в указанной вкладке. |
-| [`nav.back`](#navback) | Перейти назад. |
-| [`nav.forward`](#navforward) | Перейти вперёд. |
-| [`nav.reload`](#navreload) | Перезагрузить вкладку. |
-| [`dom.snapshot`](#domsnapshot) | Получить безопасный снимок DOM, текста и ID элементов. |
-| [`dom.query`](#domquery) | Найти элементы CSS-селектором с пагинацией. |
-| [`dom.inspect`](#dominspect) | Прочитать один элемент и его безопасное состояние. |
-| [`dom.findText`](#domfindText) | Найти буквальный текст в документе. |
-| [`dom.waitFor`](#domwaitFor) | Ждать selector/text/state локально до 6000 мс. |
-| [`dom.click`](#domclick) | Нажать существующий элемент. |
-| [`dom.fill`](#domfill) | Заполнить обычное текстовое поле; password/file запрещены. |
-| [`dom.select`](#domselect) | Выбрать значение native select. |
-| [`dom.scroll`](#domscroll) | Прокрутить документ или элемент не более чем на 3000 px за вызов. |
-| [`page.extract`](#pageextract) | Извлечь текст элемента с пагинацией. |
-| [`page.source`](#pagesource) | Прочитать live HTML без password-значений. |
-| [`page.screenshot`](#pagescreenshot) | Снять редактированный viewport; поля и iframe замаскированы. |
-| [`net.start`](#netstart) | Начать ограниченный мониторинг сети/console/scripts. |
-| [`net.log`](#netlog) | Прочитать события сети, полученные после net.start. |
-| [`net.responseBody`](#netresponseBody) | Прочитать тело уже захваченного ответа. |
-| [`cookies.list`](#cookieslist) | Прочитать cookies текущего URL, включая HttpOnly. |
-| [`cookies.set`](#cookiesset) | Установить cookie в области текущего URL. |
-| [`cookies.delete`](#cookiesdelete) | Удалить cookie текущего URL. |
-| [`ai.chat`](#aichat) | Открыть ROOTED AI и подставить текст без автоматической отправки. |
-| [`ai.status`](#aistatus) | Получить состояние панели/задачи AI без содержимого диалога. |
-| [`events.subscribe`](#eventssubscribe) | Подписаться на push-события текущего WebSocket. |
-| [`events.unsubscribe`](#eventsunsubscribe) | Отменить подписку текущего WebSocket. |
+| [`ping`](#ping) | Check API availability. |
+| [`app.info`](#appinfo) | Read the browser version, API version and active ports. |
+| [`tabs.list`](#tabslist) | List HTTP and HTTPS tabs across windows, excluding internal pages. |
+| [`tabs.open`](#tabsopen) | Open an HTTP or HTTPS tab in the background by default. |
+| [`tabs.close`](#tabsclose) | Close a tab by stable tabId. |
+| [`tabs.activate`](#tabsactivate) | Activate a tab and its window. |
+| [`nav.navigate`](#navnavigate) | Navigate a specific tab to an HTTP or HTTPS URL. |
+| [`nav.back`](#navback) | Go back. |
+| [`nav.forward`](#navforward) | Go forward. |
+| [`nav.reload`](#navreload) | Reload a tab. |
+| [`dom.snapshot`](#domsnapshot) | Read a filtered snapshot of DOM content, text and element IDs. |
+| [`dom.query`](#domquery) | Query a CSS selector with pagination. |
+| [`dom.inspect`](#dominspect) | Read one element and its safe state. |
+| [`dom.findText`](#domfindText) | Find literal text in a document. |
+| [`dom.waitFor`](#domwaitFor) | Wait locally for a selector, text or state for up to 6000 ms. |
+| [`dom.click`](#domclick) | Click an existing element. |
+| [`dom.fill`](#domfill) | Fill a regular text field. Password and file inputs are excluded. |
+| [`dom.select`](#domselect) | Select a value in a native select control. |
+| [`dom.scroll`](#domscroll) | Scroll the document or an element by up to 3000 pixels per call. |
+| [`page.extract`](#pageextract) | Extract element text with pagination. |
+| [`page.source`](#pagesource) | Read live HTML with password values removed. |
+| [`page.screenshot`](#pagescreenshot) | Capture the viewport with fields and frames masked. |
+| [`net.start`](#netstart) | Start bounded network, console and script monitoring. |
+| [`net.log`](#netlog) | Read network events recorded since net.start. |
+| [`net.responseBody`](#netresponseBody) | Read the body of a previously captured response. |
+| [`cookies.list`](#cookieslist) | Read cookies for the current URL, including HttpOnly cookies. |
+| [`cookies.set`](#cookiesset) | Set a cookie within the current URL's scope. |
+| [`cookies.delete`](#cookiesdelete) | Delete a cookie for the current URL. |
+| [`ai.chat`](#aichat) | Open ROOTED AI with a draft without sending it. |
+| [`ai.status`](#aistatus) | Read panel and task status without conversation content. |
+| [`events.subscribe`](#eventssubscribe) | Subscribe to events on this socket. |
+| [`events.unsubscribe`](#eventsunsubscribe) | Unsubscribe on this WebSocket connection. |
 
 ### `ping`
 
-Проверить доступность API.
+Check API availability.
 
-Сигнатура: `ping(params) -> result`.
+Signature: `ping(params) -> result`.
 
-Параметры: пустой объект `{}`. Другой тип `params` возвращает `-32602`.
+Parameters: empty object `{}`. Non-object params return `-32602`.
 
-Запрос:
+Request:
 
 ```json
 {
@@ -215,7 +208,7 @@ Malformed envelope получает стандартный `-32600 INVALID_REQUE
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -228,7 +221,7 @@ Malformed envelope получает стандартный `-32600 INVALID_REQUE
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -241,28 +234,28 @@ Malformed envelope получает стандартный `-32600 INVALID_REQUE
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Не обращается к вкладкам; доступен после auth и проверки тумблера Automation.
+- Requires authentication and enabled Automation. No tab access.
 
 ### `app.info`
 
-Получить версию приложения, API и активные порты.
+Read the browser version, API version and active ports.
 
-Сигнатура: `app.info(params) -> result`.
+Signature: `app.info(params) -> result`.
 
-Параметры: пустой объект `{}`. Другой тип `params` возвращает `-32602`.
+Parameters: empty object `{}`. Non-object params return `-32602`.
 
-Запрос:
+Request:
 
 ```json
 {
@@ -273,7 +266,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -289,7 +282,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -302,28 +295,28 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Не раскрывает токен, nonce или содержимое профиля.
+- Excludes tokens, nonces and profile data.
 
 ### `tabs.list`
 
-Получить HTTP(S)-вкладки всех окон без внутренних страниц.
+List HTTP and HTTPS tabs across windows, excluding internal pages.
 
-Сигнатура: `tabs.list(params) -> result`.
+Signature: `tabs.list(params) -> result`.
 
-Параметры: пустой объект `{}`. Другой тип `params` возвращает `-32602`.
+Parameters: empty object `{}`. Non-object params return `-32602`.
 
-Запрос:
+Request:
 
 ```json
 {
@@ -334,7 +327,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -354,7 +347,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -367,31 +360,31 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Возвращает только web-вкладки; `rooted://`, `chrome://`, `file://` и служебные поверхности исключены.
+- Web tabs only. Internal, file and service pages are excluded.
 
 ### `tabs.open`
 
-Открыть HTTP(S)-вкладку; по умолчанию в фоне.
+Open an HTTP or HTTPS tab in the background by default.
 
-Сигнатура: `tabs.open(params) -> result`.
+Signature: `tabs.open(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `url` | string | да | — | regex `^https?://` |
-| `background` | boolean | нет | `true` | — |
+| `url` | string | Yes | — | regex `^https?://` |
+| `background` | boolean | No | `true` | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -405,7 +398,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -417,7 +410,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -430,31 +423,31 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Только HTTP(S), без username/password в URL.
-- Если `background` не передан, Automation v1 принудительно использует `true`; навигация асинхронна.
+- HTTP(S) only. Omit credentials from URLs.
+- Omitting background selects true in v1.
 
 ### `tabs.close`
 
-Закрыть вкладку по устойчивому tabId.
+Close a tab by stable tabId.
 
-Сигнатура: `tabs.close(params) -> result`.
+Signature: `tabs.close(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
+| `tabId` | integer | Yes | — | ≥ 1 |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -467,7 +460,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -479,7 +472,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -492,30 +485,30 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- `tabId` должен существовать; stale/закрытая вкладка даёт `INVALID_PARAMS`.
+- A closed or stale tabId returns INVALID_PARAMS.
 
 ### `tabs.activate`
 
-Активировать вкладку и её окно.
+Activate a tab and its window.
 
-Сигнатура: `tabs.activate(params) -> result`.
+Signature: `tabs.activate(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
+| `tabId` | integer | Yes | — | ≥ 1 |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -528,7 +521,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -540,7 +533,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -553,31 +546,31 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Активируется окно-владелец; внутренние вкладки не адресуются API.
+- Activates the owning window. Internal tabs are excluded.
 
 ### `nav.navigate`
 
-Перейти на HTTP(S)-адрес в указанной вкладке.
+Navigate a specific tab to an HTTP or HTTPS URL.
 
-Сигнатура: `nav.navigate(params) -> result`.
+Signature: `nav.navigate(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `url` | string | да | — | regex `^https?://` |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `url` | string | Yes | — | regex `^https?://` |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -591,7 +584,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -603,7 +596,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -616,30 +609,30 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Только HTTP(S) без credentials; внутренние схемы и `file://` отклоняются.
+- HTTP(S) without credentials only. Internal schemes and file URLs are rejected.
 
 ### `nav.back`
 
-Перейти назад.
+Go back.
 
-Сигнатура: `nav.back(params) -> result`.
+Signature: `nav.back(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
+| `tabId` | integer | Yes | — | ≥ 1 |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -652,7 +645,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -664,7 +657,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -677,30 +670,30 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- История должна принадлежать указанной web-вкладке.
+- History belongs to the specified web tab.
 
 ### `nav.forward`
 
-Перейти вперёд.
+Go forward.
 
-Сигнатура: `nav.forward(params) -> result`.
+Signature: `nav.forward(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
+| `tabId` | integer | Yes | — | ≥ 1 |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -713,7 +706,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -725,7 +718,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -738,30 +731,30 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Возвращает `INVALID_PARAMS`, если `tabId` закрыт или не является web-вкладкой.
+- Closed or non-web tabs return INVALID_PARAMS.
 
 ### `nav.reload`
 
-Перезагрузить вкладку.
+Reload a tab.
 
-Сигнатура: `nav.reload(params) -> result`.
+Signature: `nav.reload(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
+| `tabId` | integer | Yes | — | ≥ 1 |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -774,7 +767,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -786,7 +779,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -799,38 +792,38 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Не подменяет `tabId` активной вкладкой при закрытии цели.
+- Closing the target never redirects this operation to the active tab.
 
 ### `dom.snapshot`
 
-Получить безопасный снимок DOM, текста и ID элементов.
+Read a filtered snapshot of DOM content, text and element IDs.
 
-Сигнатура: `dom.snapshot(params) -> result`.
+Signature: `dom.snapshot(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `offset` | integer | нет | `0` | — |
-| `limit` | integer | нет | `18000` | — |
-| `elementOffset` | integer | нет | `0` | — |
-| `elementsLimit` | integer | нет | `100` | — |
-| `includeHTML` | boolean | нет | `true` | — |
-| `htmlOffset` | integer | нет | `0` | — |
-| `htmlLimit` | integer | нет | `16000` | — |
-| `frameId` | string | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `offset` | integer | No | `0` | — |
+| `limit` | integer | No | `18000` | — |
+| `elementOffset` | integer | No | `0` | — |
+| `elementsLimit` | integer | No | `100` | — |
+| `includeHTML` | boolean | No | `true` | — |
+| `htmlOffset` | integer | No | `0` | — |
+| `htmlLimit` | integer | No | `16000` | — |
+| `frameId` | string | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -846,7 +839,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -860,7 +853,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -873,35 +866,35 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Credential/file-поля редактируются; скрытые секретные узлы не сериализуются.
-- Результаты пагинируются; HTML и элементы имеют отдельные offsets/limits.
+- Credential and file fields are redacted. Hidden secret nodes are omitted.
+- HTML and elements have independent offsets and limits.
 
 ### `dom.query`
 
-Найти элементы CSS-селектором с пагинацией.
+Query a CSS selector with pagination.
 
-Сигнатура: `dom.query(params) -> result`.
+Signature: `dom.query(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `selector` | string | да | — | — |
-| `offset` | integer | нет | `0` | — |
-| `limit` | integer | нет | `20` | — |
-| `frameId` | string | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `selector` | string | Yes | — | — |
+| `offset` | integer | No | `0` | — |
+| `limit` | integer | No | `20` | — |
+| `frameId` | string | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -917,7 +910,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -930,7 +923,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -943,35 +936,35 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- CSS selector исполняется внутри выбранного frame; результат ограничен и содержит transient element IDs.
+- CSS selectors run inside the selected frame with bounded results and transient IDs.
 
 ### `dom.inspect`
 
-Прочитать один элемент и его безопасное состояние.
+Read one element and its safe state.
 
-Сигнатура: `dom.inspect(params) -> result`.
+Signature: `dom.inspect(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `id` | integer | да | — | — |
-| `includeValue` | boolean | нет | `false` | — |
-| `offset` | integer | нет | `0` | — |
-| `limit` | integer | нет | `6000` | — |
-| `frameId` | string | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `id` | integer | Yes | — | — |
+| `includeValue` | boolean | No | `false` | — |
+| `offset` | integer | No | `0` | — |
+| `limit` | integer | No | `6000` | — |
+| `frameId` | string | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -986,7 +979,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1000,7 +993,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1013,36 +1006,36 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Element ID действителен только для текущего документа; после навигации получите новый snapshot/query.
-- Значение password/file никогда не возвращается.
+- Refresh the snapshot or query after navigation. IDs belong to one document.
+- Password and file values are never returned.
 
 ### `dom.findText`
 
-Найти буквальный текст в документе.
+Find literal text in a document.
 
-Сигнатура: `dom.findText(params) -> result`.
+Signature: `dom.findText(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `text` | string | да | — | — |
-| `caseSensitive` | boolean | нет | `false` | — |
-| `offset` | integer | нет | `0` | — |
-| `limit` | integer | нет | `20` | — |
-| `frameId` | string | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `text` | string | Yes | — | — |
+| `caseSensitive` | boolean | No | `false` | — |
+| `offset` | integer | No | `0` | — |
+| `limit` | integer | No | `20` | — |
+| `frameId` | string | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1057,7 +1050,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1070,7 +1063,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1083,35 +1076,35 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Ищется буквальный текст, не регулярное выражение; выдача пагинируется.
+- Literal text search with pagination. Regular expressions are unsupported.
 
 ### `dom.waitFor`
 
-Ждать selector/text/state локально до 6000 мс.
+Wait locally for a selector, text or state for up to 6000 ms.
 
-Сигнатура: `dom.waitFor(params) -> result`.
+Signature: `dom.waitFor(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `selector` | string | нет | не задан | — |
-| `text` | string | нет | не задан | — |
-| `state` | enum(visible, hidden, present, absent, ready) | нет | не задан | одно из: `visible`, `hidden`, `present`, `absent`, `ready` |
-| `timeoutMs` | integer | нет | `4000` | ≥ 0; ≤ 6000 |
-| `frameId` | string | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `selector` | string | No | unset | — |
+| `text` | string | No | unset | — |
+| `state` | enum(visible, hidden, present, absent, ready) | No | unset | one of: `visible`, `hidden`, `present`, `absent`, `ready` |
+| `timeoutMs` | integer | No | `4000` | ≥ 0; ≤ 6000 |
+| `frameId` | string | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1127,7 +1120,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1140,7 +1133,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1153,32 +1146,32 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Локальный таймаут жёстко ограничен 6000 мс; один из selector/text/state должен задавать условие.
+- Specify a selector, text or state. The local timeout cannot exceed 6000 ms.
 
 ### `dom.click`
 
-Нажать существующий элемент.
+Click an existing element.
 
-Сигнатура: `dom.click(params) -> result`.
+Signature: `dom.click(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `id` | integer | да | — | — |
-| `frameId` | string | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `id` | integer | Yes | — | — |
+| `frameId` | string | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1192,7 +1185,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1204,7 +1197,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1217,33 +1210,33 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Stale element и опасные служебные поверхности отклоняются; действие не ретаргетится автоматически.
+- Stale elements and protected surfaces are rejected without retargeting the action.
 
 ### `dom.fill`
 
-Заполнить обычное текстовое поле; password/file запрещены.
+Fill a regular text field. Password and file inputs are excluded.
 
-Сигнатура: `dom.fill(params) -> result`.
+Signature: `dom.fill(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `id` | integer | да | — | — |
-| `value` | string | да | — | — |
-| `frameId` | string | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `id` | integer | Yes | — | — |
+| `value` | string | Yes | — | — |
+| `frameId` | string | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1258,7 +1251,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1270,7 +1263,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1283,34 +1276,34 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- `password` и `file` запрещены; только обычный редактируемый text-like control.
-- После навигации element ID считается stale.
+- Only editable text controls are supported. Password and file fields are excluded.
+- Navigation invalidates element IDs.
 
 ### `dom.select`
 
-Выбрать значение native select.
+Select a value in a native select control.
 
-Сигнатура: `dom.select(params) -> result`.
+Signature: `dom.select(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `id` | integer | да | — | — |
-| `value` | string | да | — | — |
-| `frameId` | string | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `id` | integer | Yes | — | — |
+| `value` | string | Yes | — | — |
+| `frameId` | string | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1325,7 +1318,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1337,7 +1330,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1350,33 +1343,33 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Только native `<select>` и существующее значение option.
+- Choose an existing option in a native select control.
 
 ### `dom.scroll`
 
-Прокрутить документ или элемент не более чем на 3000 px за вызов.
+Scroll the document or an element by up to 3000 pixels per call.
 
-Сигнатура: `dom.scroll(params) -> result`.
+Signature: `dom.scroll(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `id` | integer | нет | не задан | — |
-| `y` | integer | да | — | — |
-| `frameId` | string | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `id` | integer | No | unset | — |
+| `y` | integer | Yes | — | — |
+| `frameId` | string | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1390,7 +1383,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1402,7 +1395,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1415,34 +1408,34 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Один вызов ограничивается 3000 px; `id` опционально задаёт контейнер.
+- Limit each call to 3000 px. An optional id selects the container.
 
 ### `page.extract`
 
-Извлечь текст элемента с пагинацией.
+Extract element text with pagination.
 
-Сигнатура: `page.extract(params) -> result`.
+Signature: `page.extract(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `id` | integer | да | — | — |
-| `offset` | integer | нет | `0` | — |
-| `limit` | integer | нет | `6000` | — |
-| `frameId` | string | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `id` | integer | Yes | — | — |
+| `offset` | integer | No | `0` | — |
+| `limit` | integer | No | `6000` | — |
+| `frameId` | string | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1458,7 +1451,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1471,7 +1464,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1484,34 +1477,34 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Текст ограничен и пагинируется; credential-значения не входят в результат.
+- Text is bounded and paginated. Credential values are excluded.
 
 ### `page.source`
 
-Прочитать live HTML без password-значений.
+Read live HTML with password values removed.
 
-Сигнатура: `page.source(params) -> result`.
+Signature: `page.source(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `id` | integer | нет | не задан | — |
-| `offset` | integer | нет | `0` | — |
-| `limit` | integer | нет | `16000` | — |
-| `frameId` | string | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `id` | integer | No | unset | — |
+| `offset` | integer | No | `0` | — |
+| `limit` | integer | No | `16000` | — |
+| `frameId` | string | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1526,7 +1519,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1538,7 +1531,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1551,30 +1544,30 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Только live HTML web-вкладки; secret/password/file данные удаляются или редактируются.
+- Live web tab HTML only. Sensitive values are removed or masked.
 
 ### `page.screenshot`
 
-Снять редактированный viewport; поля и iframe замаскированы.
+Capture the viewport with fields and frames masked.
 
-Сигнатура: `page.screenshot(params) -> result`.
+Signature: `page.screenshot(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
+| `tabId` | integer | Yes | — | ≥ 1 |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1587,7 +1580,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1600,7 +1593,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1613,31 +1606,31 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Только viewport; text inputs и iframe маскируются перед захватом.
-- Ответ может быть бинарным callback и нормализуется в base64 JSON.
+- Viewport only. Text inputs and frames are masked before capture.
+- Binary callback data is encoded as base64 in JSON.
 
 ### `net.start`
 
-Начать ограниченный мониторинг сети/console/scripts.
+Start bounded network, console and script monitoring.
 
-Сигнатура: `net.start(params) -> result`.
+Signature: `net.start(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
+| `tabId` | integer | Yes | — | ≥ 1 |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1650,7 +1643,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1662,7 +1655,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1675,32 +1668,32 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Наблюдение начинается только после вызова; прошлый трафик не восстанавливается.
+- Monitoring starts on request. Earlier traffic is unavailable.
 
 ### `net.log`
 
-Прочитать события сети, полученные после net.start.
+Read network events recorded since net.start.
 
-Сигнатура: `net.log(params) -> result`.
+Signature: `net.log(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `offset` | integer | нет | `0` | — |
-| `limit` | integer | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `offset` | integer | No | `0` | — |
+| `limit` | integer | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1715,7 +1708,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1728,7 +1721,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1741,33 +1734,33 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Только события, захваченные после `net.start`; объём ответа ограничен.
+- Only bounded events recorded after net.start are available.
 
 ### `net.responseBody`
 
-Прочитать тело уже захваченного ответа.
+Read the body of a previously captured response.
 
-Сигнатура: `net.responseBody(params) -> result`.
+Signature: `net.responseBody(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `requestId` | string | да | — | — |
-| `offset` | integer | нет | `0` | — |
-| `limit` | integer | нет | не задан | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `requestId` | string | Yes | — | — |
+| `offset` | integer | No | `0` | — |
+| `limit` | integer | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1783,7 +1776,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1796,7 +1789,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1809,30 +1802,30 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Только уже захваченный `requestId`; нет произвольного сетевого запроса или чтения ФС.
+- Supply a captured requestId. The method cannot fetch arbitrary resources or files.
 
 ### `cookies.list`
 
-Прочитать cookies текущего URL, включая HttpOnly.
+Read cookies for the current URL, including HttpOnly cookies.
 
-Сигнатура: `cookies.list(params) -> result`.
+Signature: `cookies.list(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
+| `tabId` | integer | Yes | — | ≥ 1 |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1845,7 +1838,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1857,7 +1850,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1870,36 +1863,36 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Область — URL выбранной web-вкладки; токены Automation/DPAPI не связаны с этим методом.
+- Scope is the selected web tab URL. Automation tokens and DPAPI data are excluded.
 
 ### `cookies.set`
 
-Установить cookie в области текущего URL.
+Set a cookie within the current URL's scope.
 
-Сигнатура: `cookies.set(params) -> result`.
+Signature: `cookies.set(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `name` | string | да | — | — |
-| `value` | string | да | — | — |
-| `path` | string | нет | не задан | — |
-| `secure` | boolean | нет | `false` | — |
-| `httpOnly` | boolean | нет | `false` | — |
-| `sameSite` | enum(Strict, Lax, None) | нет | не задан | одно из: `Strict`, `Lax`, `None` |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `name` | string | Yes | — | — |
+| `value` | string | Yes | — | — |
+| `path` | string | No | unset | — |
+| `secure` | boolean | No | `false` | — |
+| `httpOnly` | boolean | No | `false` | — |
+| `sameSite` | enum(Strict, Lax, None) | No | unset | one of: `Strict`, `Lax`, `None` |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1917,7 +1910,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1929,7 +1922,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -1942,31 +1935,31 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Cookie ограничивается origin/URL вкладки; недопустимые SameSite/secure комбинации отклоняются Chromium.
+- Chromium enforces tab URL scope and rejects invalid SameSite and Secure combinations.
 
 ### `cookies.delete`
 
-Удалить cookie текущего URL.
+Delete a cookie for the current URL.
 
-Сигнатура: `cookies.delete(params) -> result`.
+Signature: `cookies.delete(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `tabId` | integer | да | — | ≥ 1 |
-| `name` | string | да | — | — |
+| `tabId` | integer | Yes | — | ≥ 1 |
+| `name` | string | Yes | — | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -1980,7 +1973,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -1992,7 +1985,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -2005,30 +1998,30 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Удаляется имя cookie в области текущего URL, не весь профиль.
+- Deletes the named cookie within the current URL scope.
 
 ### `ai.chat`
 
-Открыть ROOTED AI и подставить текст без автоматической отправки.
+Open ROOTED AI with a draft without sending it.
 
-Сигнатура: `ai.chat(params) -> result`.
+Signature: `ai.chat(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `text` | string | да | — | длина 0…16000 |
+| `text` | string | Yes | — | length 0…16000 |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -2036,12 +2029,12 @@ Guard'ы и ограничения:
   "id": 29,
   "method": "ai.chat",
   "params": {
-    "text": "Сравни открытые вкладки и составь краткий итог"
+    "text": "Compare the open tabs and summarize them."
   }
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -2054,7 +2047,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -2067,28 +2060,28 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Текст до 16000 байт только помещается в composer; автоматической отправки нет.
+- Inserts up to 16000 bytes into the composer without sending.
 
 ### `ai.status`
 
-Получить состояние панели/задачи AI без содержимого диалога.
+Read panel and task status without conversation content.
 
-Сигнатура: `ai.status(params) -> result`.
+Signature: `ai.status(params) -> result`.
 
-Параметры: пустой объект `{}`. Другой тип `params` возвращает `-32602`.
+Parameters: empty object `{}`. Non-object params return `-32602`.
 
-Запрос:
+Request:
 
 ```json
 {
@@ -2099,7 +2092,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -2113,7 +2106,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -2126,31 +2119,31 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Возвращает состояние и счётчики, но не сообщения, provider token или историю чата.
+- Returns state and counters without messages, provider tokens or chat history.
 
 ### `events.subscribe`
 
-Подписаться на push-события текущего WebSocket.
+Subscribe to events on this socket.
 
-Сигнатура: `events.subscribe(params) -> result`.
+Signature: `events.subscribe(params) -> result`.
 
-| Имя | Тип | Обяз. | Default | Ограничения |
+| Name | Type | Required | Default | Constraints |
 |---|---|:---:|---|---|
-| `events` | array<string> | да | — | элементов 1…32 |
-| `filters` | object | нет | не задан | — |
+| `events` | array<string> | Yes | — | entries 1…32 |
+| `filters` | object | No | unset | — |
 
-Запрос:
+Request:
 
 ```json
 {
@@ -2169,7 +2162,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -2181,7 +2174,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -2194,29 +2187,29 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- 1–32 известных имени; новый вызов заменяет подписку этого соединения.
-- Фильтры v1: `tabId`, `host`, `moduleId`; неприменимый фильтр просто отбрасывает событие.
+- Supply 1–32 recognized names. Each call replaces the connection's subscriptions.
+- v1 filters by tabId, host and moduleId. Nonmatching events are dropped.
 
 ### `events.unsubscribe`
 
-Отменить подписку текущего WebSocket.
+Unsubscribe on this WebSocket connection.
 
-Сигнатура: `events.unsubscribe(params) -> result`.
+Signature: `events.unsubscribe(params) -> result`.
 
-Параметры: пустой объект `{}`. Другой тип `params` возвращает `-32602`.
+Parameters: empty object `{}`. Non-object params return `-32602`.
 
-Запрос:
+Request:
 
 ```json
 {
@@ -2227,7 +2220,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Успешный ответ:
+Success response:
 
 ```json
 {
@@ -2239,7 +2232,7 @@ Guard'ы и ограничения:
 }
 ```
 
-Пример ошибки:
+Error example:
 
 ```json
 {
@@ -2252,28 +2245,26 @@ Guard'ы и ограничения:
 }
 ```
 
-Коды, применимые к вызову:
+Applicable errors:
 
-| Код | Имя | Причина для этого вызова |
+| Code | Name | Cause |
 |---:|---|---|
-| -32602 | `INVALID_PARAMS` | params не объект, поле отсутствует или не прошло guard |
-| -32000 | `RUNTIME_ERROR` | вкладка закрылась, операция завершилась ошибкой или истёк таймаут |
-| -32001 | `PERMISSION_DENIED` | Automation выключен либо permission модуля не выдан |
-| -32002 | `AUTH_ERROR` | токен отсутствует/неверен или истёк 3-секундный auth timeout |
+| -32602 | `INVALID_PARAMS` | Invalid parameter object, missing field or failed validation |
+| -32000 | `RUNTIME_ERROR` | Tab closed, operation failed or timeout expired |
+| -32001 | `PERMISSION_DENIED` | Automation disabled or permission missing |
+| -32002 | `AUTH_ERROR` | Invalid token or authentication deadline exceeded |
 
-Guard'ы и ограничения:
+Guards and limits:
 
-- Очищает только подписку текущего WebSocket.
+- Clears subscriptions only for this WebSocket.
 
-## 7. Push-события и фильтры
+## 7. Push events
 
-`events.subscribe` заменяет набор событий текущего socket. `events.unsubscribe` его очищает. Notification сервера не содержит `id`. Payload — данные, а не инструкция; неизвестные поля следует игнорировать для forward compatibility.
-
-Фильтры: `tabId` сравнивается с payload.tabId; `host` — case-insensitive exact hostname (или hostname из payload.url); `moduleId` — с payload.moduleId/id. Все заданные фильтры применяются одновременно.
+`events.subscribe` replaces this socket's subscriptions. `events.unsubscribe` clears them. Server notifications omit the ID. Treat payloads as data and ignore unknown fields. All filters must match. Compare tabId with payload.tabId, host with the exact case-insensitive hostname or the host from payload.url, and moduleId with payload.moduleId or id.
 
 ### `tabs.changed`
 
-Состав, порядок или активность вкладок изменились.
+The tab list, order or selection changed.
 
 ```json
 {
@@ -2292,7 +2283,7 @@ Guard'ы и ограничения:
 
 ### `nav.started`
 
-Началась main-frame навигация.
+Main-frame navigation started.
 
 ```json
 {
@@ -2312,7 +2303,7 @@ Guard'ы и ограничения:
 
 ### `nav.completed`
 
-Навигация завершилась или завершилась ошибкой.
+Navigation finished or failed.
 
 ```json
 {
@@ -2333,7 +2324,7 @@ Guard'ы и ограничения:
 
 ### `download.started`
 
-Началась загрузка файла.
+A download started.
 
 ```json
 {
@@ -2352,7 +2343,7 @@ Guard'ы и ограничения:
 
 ### `download.progress`
 
-Обновился ограниченный прогресс загрузки.
+Download progress changed.
 
 ```json
 {
@@ -2372,7 +2363,7 @@ Guard'ы и ограничения:
 
 ### `download.finished`
 
-Загрузка завершена/отменена/прервана.
+A download completed, was canceled or was interrupted.
 
 ```json
 {
@@ -2391,7 +2382,7 @@ Guard'ы и ограничения:
 
 ### `shields.blocked`
 
-Shields заблокировал запрос; событие содержит категорию и счётчик.
+Shields blocked a request. The payload includes a category and count.
 
 ```json
 {
@@ -2412,7 +2403,7 @@ Shields заблокировал запрос; событие содержит �
 
 ### `ai.state`
 
-Изменилась готовность, видимость, ожидание или unread AI.
+AI readiness, visibility, waiting or unread state changed.
 
 ```json
 {
@@ -2433,7 +2424,7 @@ Shields заблокировал запрос; событие содержит �
 
 ### `modules.changed`
 
-Изменился реестр, статус, badge или настройки модулей.
+The module registry, status, badge or settings changed.
 
 ```json
 {
@@ -2452,7 +2443,7 @@ Shields заблокировал запрос; событие содержит �
 
 ### `module.crashed`
 
-Worker модуля завершился или превысил init timeout.
+A module worker exited or exceeded its initialization timeout.
 
 ```json
 {
@@ -2471,7 +2462,7 @@ Worker модуля завершился или превысил init timeout.
 
 ### `page.click`
 
-Клик по элементу на наблюдаемой странице (page.observe). Событие адресовано модулю-владельцу правила (`targetModule`).
+The observing module received a click on a monitored page.
 
 ```json
 {
@@ -2484,7 +2475,7 @@ Worker модуля завершился или превысил init timeout.
       "url": "https://shop.example/item",
       "selector": "#buy",
       "tag": "button",
-      "text": "Купить",
+      "text": "Buy",
       "x": 120,
       "y": 340,
       "observerId": "obs-1",
@@ -2496,7 +2487,7 @@ Worker модуля завершился или превысил init timeout.
 
 ### `page.input`
 
-Ввод в поле (с задержкой throttleMs); пароли маскируются. Событие адресовано модулю-владельцу правила (`targetModule`).
+The observing module received throttled input. Passwords are masked.
 
 ```json
 {
@@ -2508,7 +2499,7 @@ Worker модуля завершился или превысил init timeout.
       "tabId": 17,
       "selector": "input[name=q]",
       "name": "q",
-      "value": "ноутбук",
+      "value": "laptop",
       "observerId": "obs-1"
     }
   }
@@ -2517,7 +2508,7 @@ Worker модуля завершился или превысил init timeout.
 
 ### `page.change`
 
-Изменение значения поля/чекбокса/select. Событие адресовано модулю-владельцу правила (`targetModule`).
+The observing module received a field, checkbox or selection change.
 
 ```json
 {
@@ -2536,7 +2527,7 @@ Worker модуля завершился или превысил init timeout.
 
 ### `page.submit`
 
-Отправка формы: action, method и поля. Событие адресовано модулю-владельцу правила (`targetModule`).
+The observing module received a form action, method and fields.
 
 ```json
 {
@@ -2561,7 +2552,7 @@ Worker модуля завершился или превысил init timeout.
 
 ### `page.resource`
 
-Загружен ресурс страницы (картинка, скрипт, XHR…). Событие адресовано модулю-владельцу правила (`targetModule`).
+The observing module received a resource load event.
 
 ```json
 {
@@ -2583,7 +2574,7 @@ Worker модуля завершился или превысил init timeout.
 
 ### `page.mutation`
 
-Изменился текст элементов watch-селектора (например, цена). Событие адресовано модулю-владельцу правила (`targetModule`).
+Text matching a watched selector changed, such as a displayed price.
 
 ```json
 {
@@ -2607,7 +2598,7 @@ Worker модуля завершился или превысил init timeout.
 
 ### `popup.opened`
 
-Сайт открывает попап/новую вкладку; action — решение перехватчика. Событие адресовано модулю-владельцу правила (`targetModule`).
+A site requested a popup or tab. The action records the interceptor decision.
 
 ```json
 {
@@ -2628,7 +2619,7 @@ Worker модуля завершился или превысил init timeout.
 
 ### `shields.overridden`
 
-Модуль переопределил решение блокировщика. Событие адресовано модулю-владельцу правила (`targetModule`).
+The owning module overrode a blocker decision.
 
 ```json
 {
@@ -2648,7 +2639,7 @@ Worker модуля завершился или превысил init timeout.
 
 ### `cookies.changed`
 
-Изменились cookies наблюдаемого URL (cookies.watch). Событие адресовано модулю-владельцу правила (`targetModule`).
+Cookies changed for a URL tracked with cookies.watch.
 
 ```json
 {
@@ -2670,72 +2661,6 @@ Worker модуля завершился или превысил init timeout.
   }
 }
 ```
-
-## 8. CDP / Playwright
-
-CDP — отдельный opt-in switch, выключенный по умолчанию. ROOTED выбирает свободный `9222+`, добавляет `--remote-debugging-address=127.0.0.1` и применяет изменение только после перезапуска. **На CDP нет Automation token: локальный клиент получает полный DevTools-доступ.**
-
-```javascript
-import { chromium } from 'playwright';
-const port = Number(process.env.ROOTED_CDP_PORT || 9222);
-const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-for (const context of browser.contexts())
-  for (const page of context.pages()) console.log(await page.title(), page.url());
-// Не вызывайте browser.close(): это может закрыть пользовательский браузер.
-// Завершение процесса отключает только этот CDP client.
-process.exit(0);
-```
-
-Поставляемый `examples/automation/playwright-cdp.mjs` отключается от CDP без уничтожения ROOTED и имеет finite timeout.
-
-## 9. Надёжность и жизненный цикл
-
-### Startup
-
-Порядок: конфигурация/DPAPI → loopback WS thread → browser UI → scan модулей → `rooted_module_host.exe`. При занятом port bind пробует до 256 последовательных значений. Если ни один не доступен, runtime port остаётся `0`, UI показывает сервер как недоступный, браузер продолжает работу.
-
-### Выполняющийся вызов
-
-Network client thread ждёт UI callback не более 60 секунд. Закрытый/stale tab возвращает ошибку и никогда автоматически не подменяется активной вкладкой. DOM `waitFor` дополнительно ограничен 6000 мс. При разрыве socket работа уже поставленного mutating вызова может завершиться; поэтому reconnect не должен безусловно повторять его.
-
-### Shutdown и token rotation
-
-При закрытии ROOTED все WebSocket clients получают close `1001 Browser shutdown`; listener закрывается, server thread join'ится, client threads получают до 3 секунд на завершение. Module host останавливается раньше WS: named graceful-stop event, ожидание 2 секунды, затем `TerminateProcess`; Job Object с `KILL_ON_JOB_CLOSE` не оставляет host после браузера.
-
-### Module timeout / crash и WS failure
-
-JScript worker, не завершивший init за 5000 мс, получает crashed+disabled state, а browser и другие worker'ы продолжают работать. Зависший STA окончательно уничтожается вместе с host process. Если host аварийно завершается, browser watchdog не может надёжно назвать виновный worker, поэтому безопасно помечает все выполнявшиеся модули crashed+disabled, пишет `modules.log` и оставляет browser живым.
-
-Если Automation server/socket прекращает работу, external clients получают EOF/close; module host теряет broker connection и завершается. Browser watchdog фиксирует это как host failure. Автоматического reconnect модулей в v1 нет: нажмите «Пересканировать»/перезапустите ROOTED после устранения причины.
-
-### Персистентность
-
-Automation config — DPAPI blob. Module state и storage пишутся через temporary file + atomic replace; storage одного moduleId ≤4 МиБ. `modules.log` ротируется при 1 МиБ. Ни один API response не возвращает Automation token, module nonce или DPAPI plaintext.
-
-## 10. Troubleshooting
-
-| Симптом | Проверка | Решение |
-|---|---|---|
-| `ECONNREFUSED` | Фактический endpoint и `port != 0` на `rooted://automation` | Включите API; используйте выбранный auto-port; проверьте локальный firewall |
-| Close `1008` | Token, первый frame и 3 s deadline | Скопируйте token заново; не добавляйте пробелы; выполните auth первым сообщением |
-| HTTP `429` при Upgrade | Уже четыре external sockets | Закройте забытый REPL/watch process |
-| `-32001` | API выключен или module permission отсутствует | Включите API либо исправьте manifest и заново подтвердите модуль |
-| `-32602` tab | `tabs.list` не содержит id | Получите свежий tabId; не используйте id после закрытия/перезапуска |
-| DOM stale | Была navigation/reload | Выполните новый snapshot/query и используйте новые element IDs |
-| CDP не подключается | CDP port применяется после restart | Сохраните switch, перезапустите ROOTED, возьмите фактический port |
-| Port занят | В UI другой фактический port | Подключайтесь к фактическому port либо освободите preferred |
-
-## 11. Известные ограничения
-
-- Только Windows x64, IPv4 loopback, JSON-RPC v1; remote access/TLS/batches отсутствуют.
-- Client frames без fragmentation; text payload до 8 МиБ; один call timeout 60 секунд.
-- Element IDs transient; frame selection требует явного `frameId` и same-session document.
-- Network log начинается после `net.start`, не является HAR и не перехватывает прошлый трафик.
-- Screenshot — viewport, не full-page; credential controls и iframe маскируются.
-- Module host v1 не reconnect'ится к перезапущенному WS автоматически.
-- CDP deliberately не sandboxed и не защищён Automation token.
-
-
 
 ### `tab.opened`
 
@@ -2870,3 +2795,45 @@ Push payload: `{"jsonrpc": "2.0", "method": "event", "params": {"name": "widget.
 ### `design.changed`
 
 Push payload: `{"jsonrpc": "2.0", "method": "event", "params": {"name": "design.changed", "payload": {}, "ts": 0}}`.
+
+## 8. CDP / Playwright
+
+Enable CDP separately and restart. ROOTED selects an available port starting at 9222 on 127.0.0.1. CDP grants local DevTools access without the Automation token. Disable it after testing.
+
+```javascript
+import { chromium } from 'playwright';
+const port = Number(process.env.ROOTED_CDP_PORT || 9222);
+const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+for (const context of browser.contexts())
+  for (const page of context.pages()) console.log(await page.title(), page.url());
+// Calling browser.close() may close the user browser.
+// Exit the client process to disconnect this session only.
+process.exit(0);
+```
+
+## 9. Reliability and lifecycle
+
+At startup ROOTED loads protected configuration, starts the loopback server and UI, scans modules and launches rooted_module_host.exe. Port zero signals a failed bind. The browser remains usable.
+
+The network thread waits up to 60 seconds for UI callbacks. DOM waitFor has a 6000 ms limit. Stale targets fail without fallback to the active tab. Queued writes may complete after disconnect.
+
+Shutdown closes clients with code 1001 and allows three seconds for client threads to finish. The module host receives a graceful stop first, followed by forced termination after 2000 ms if necessary. A Windows job object prevents orphan processes.
+
+A worker exceeding 5000 ms during initialization is marked crashed and disabled. A host crash can disable all running modules when attribution is uncertain. After a broker failure, fix the cause and rescan or restart. The v1 host does not reconnect automatically.
+
+State and storage use temporary files and atomic replacement. Storage is limited to 4 MiB per module. modules.log rotates at 1 MiB. Responses exclude the Automation token, host nonce and DPAPI plaintext.
+
+## 10. Troubleshooting
+
+| Symptom | Action |
+|---|---|
+| Connection refused | Check the enabled switch, actual nonzero port and local firewall. |
+| Close 1008 | Check token whitespace and send authentication within three seconds. |
+| HTTP 429 | Close unused WebSocket clients. |
+| Invalid element | Refresh the snapshot after navigation and check the frame ID. |
+| No events | Review the current subscription and filters. |
+| Missing module host | Check modules.log, then rescan after resolving the error. |
+
+## 11. Known limitations
+
+The Windows x64 v1 transport supports IPv4 loopback only. No remote access, TLS, batches, fragmented frames or binary messages. Text payloads are limited to 8388608 bytes. Element IDs expire on navigation. Select frames within the same document session. Network monitoring begins at net.start and does not restore prior traffic. Screenshots cover the viewport with sensitive controls and frames masked.

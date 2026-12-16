@@ -1,65 +1,47 @@
-# Свои эффекты анимации (Custom Effects API) — план и состояние
+# Custom panel effects
 
-Запрос владельца 4 (docs/feedback/8.9.10.15/OWNER-REQUESTS-2026-10-12.md): «можно было бы через API делать свои эффекты любого уровня, в том числе для омнибокса». Принцип: всё настраивается через API; опасное — предупреждаем, но не запрещаем.
+Use `scopes.<scope>.panelMotion` in a Design API document. Choose a built-in effect and duration or set `mode: "custom"` with CSS transform and opacity keyframes, easing and an optional RSL distortion. Native keyframe rendering is available from 8.9.10.12. GPU programs and named module effects remain proposals.
 
-## 1. Уровни
+## Scope defaults in 8.9.10.16
 
-| Уровень | Что даёт | Статус |
-|---|---|---|
-| 0. Встроенные эффекты | `panelMotion.mode`: genie, fold, field, fade, slide, lift, curtain, … + `duration` | есть (8.9.10.x) |
-| 1. CSS-кадры | `mode:"custom"`, `keyframes` + `easing`: аффинные transform + opacity, нативный рендер | есть (8.9.10.12+) |
-| 2. Шейдер-искажение RSL | `panelMotion.shader`: произвольная функция «точка → откуда брать пиксель, прозрачность, цвет», сетка или по пикселям | **8.9.10.16** |
-| 3. GPU-шейдеры (HLSL/D3D11) | те же программы на видеокарте, эффекты «в покое» (живые фоны окон) | план |
-| 4. Модули | хук Module API: модуль регистрирует именованный эффект (`mode:"module:<id>/<name>"`) | план |
+| Scope | Surface | Duration |
+| --- | --- | ---: |
+| menu | Toolbar menu | 240 ms |
+| downloadsPopup, shieldsPopup | Download and protection popups | 220 ms |
+| confirm | Close confirmation | 980 ms |
+| session | Restore strip | 360 ms |
+| ai | AI panel with automatic motion | 980 ms |
+| omnibox | Suggestions | 280 ms |
 
-## 2. Где работает (8.9.10.16)
+The omnibox reads panelMotion and recognizes custom and none. Other values use the standard reveal. In Design, open page-specific backgrounds and choose custom keyframes under window animation.
 
-`scopes.<scope>.panelMotion` с `mode:"custom"`:
+## ROOTED Shader Language
 
-| Scope | Окно | Длительность по умолчанию |
-|---|---|---|
-| `menu` | меню ☰ | 240 мс |
-| `downloadsPopup`, `shieldsPopup` | попапы загрузок и щитов | 220 мс |
-| `confirm` | «Закрыть браузер?» | 980 мс |
-| `session` | полоса восстановления сессии | 360 мс |
-| `ai` | панель ИИ (при «Анимация: Авто») | 980 мс |
-| `omnibox` | подсказки адресной строки (новое) | 280 мс |
+Separate assignments with a semicolon or newline. Both line and block comments are supported. Each point in the output maps to a sample in the input image.
 
-Для `omnibox` читается только `panelMotion`: `mode` `custom` или `none`, другие значения — обычное раскрытие. Анимация изменения высоты списка (при наборе) остаётся штатной; свой эффект — только на открытие/закрытие.
+| Input | Meaning |
+| --- | --- |
+| x, y | Resting window coordinates normalized to 0–1. Overflow may extend beyond this interval. |
+| px, py | CSS pixels from the top left |
+| w, h | Window dimensions in CSS pixels |
+| u, k, e | Opening progress, its complement and eased progress |
+| ax, ay | Center of the anchor button in window coordinates |
+| dir | Down 0, up 1, right 2, left 3 |
+| dur, pi | Duration in milliseconds and the constant π |
 
-В интерфейсе: «Дизайн → Фоны → Фон конкретной страницы → Анимация окна → Свой CSS keyframes» (поля «Шейдер», «Сетка», «Запас вокруг»).
+Set sx and sy to select a sample. They default to x and y. Alpha and the r, g and b multipliers default to one. The opacity variable is lowercase `alpha`.
 
-## 3. Язык RSL (ROOTED shader language)
+Operators include `+ - * / % ^`, unary minus and negation, comparisons, logical AND and OR and the conditional expression `c ? a : b`.
 
-Программа — присваивания `имя = выражение`, разделённые `;` или переводом строки. Комментарии `// …` и `/* … */`. Свои переменные создаются присваиванием.
+Functions include `sin cos tan asin acos atan atan2 abs sign floor ceil fract round sqrt exp log pow min max clamp mix smoothstep step mod length(dx,dy) hash(x,y) noise(x,y) ease(t,x1,y1,x2,y2)`.
 
-**Входы** (можно переприсвоить):
+The compiler accepts 16 KiB, 4096 operations, 96 variables and a stack depth of 64. Division by zero and NaN yield zero. Distortion follows keyframes when both are present. The default mesh step is 8 px. A step of zero or one evaluates every pixel. Overflow adds drawing space around the card.
 
-| Имя | Смысл |
-|---|---|
-| `x`, `y` | точка результата в координатах окна в покое, 0..1 (вне окна — <0 или >1, область `overflow`) |
-| `px`, `py` | то же в CSS px от левого верхнего угла |
-| `w`, `h` | размер окна, CSS px |
-| `u` | прогресс открытия 0..1 (0 — закрыто); `k = 1 - u` |
-| `e` | `u` через `easing` |
-| `ax`, `ay` | центр кнопки-якоря в координатах окна |
-| `dir` | сторона открытия: 0 вниз, 1 вверх, 2 вправо, 3 влево |
-| `dur`, `pi` | длительность, мс; π |
+### Examples
 
-**Выходы:** `sx`, `sy` — откуда брать пиксель снимка окна (по умолчанию `x`, `y`); `alpha` — множитель прозрачности (1); `r`, `g`, `b` — множители цвета (1).
-
-**Операторы:** `+ - * / % ^`, унарные `-` `!`, `< > <= >= == !=`, `&& ||`, `c ? a : b`.
-
-**Функции:** `sin cos tan asin acos atan atan2 abs sign floor ceil fract round sqrt exp log pow min max clamp mix smoothstep step mod length(dx,dy) hash(x,y) noise(x,y) ease(t,x1,y1,x2,y2)`.
-
-**Лимиты:** текст до 16 КБ, 4096 операций, 96 переменных, стек 64. Деление на 0 и NaN дают 0 (окно не «ломается»).
-
-Шейдер работает поверх `keyframes` (сначала кадры, затем искажение) или вместо них. `mesh` (по умолчанию 8 px) — шаг сетки: программа считается в узлах, между ними — билинейная интерполяция; `mesh` 0–1 — на каждый пиксель (тяжелее на больших окнах). `overflow` — сколько px вокруг окна можно занять (волны, разлёт, тени).
-
-### Примеры
 
 ```text
-// волна от кнопки и растворение
+// Wave from the anchor with a fade
 d = length(x - ax, y - ay)
 sx = x + sin(d * 24 - u * 10) * .04 * k
 sy = y + k * .15
@@ -67,35 +49,22 @@ alpha = e
 ```
 
 ```text
-// «рассыпание» на шум
+// Noise dissolve
 n = noise(x * 18, y * 18)
 alpha = smoothstep(n - .2, n + .2, e * 1.4 - .2)
 sy = y + (1 - alpha) * .08
 ```
 
 ```text
-// затемнение к краям при закрытии
+// Darken edges while closing
 v = 1 - k * length(x - .5, y - .5)
 r = v; g = v; b = v
 ```
 
-## 4. Ошибки и предупреждения
+## Validation and fallback
 
-- `validate()` в Design API: не строка / длиннее 16 КБ — ошибка; `shader` без `mode:"custom"`, `mesh ≤ 1`, `overflow > 600` — предупреждения. Тема сохраняется.
-- Нативно программа компилируется при открытии окна. Ошибка → строка в `osr.log`:
-  `popup <scope>: custom effect unusable (<причина с позицией>), default effect`, для ИИ — `ai: …, style effect`, для подсказок — `omnibox: …, s2 motion`. Окно анимируется кадрами или штатным эффектом.
-- Предупреждения компиляции (например, «по пикселям на большом окне») — `popup <scope>: <warning>`.
+A non-string shader or one exceeding 16 KiB fails validation. Using a shader outside custom mode, a mesh step at most one or overflow above 600 produces a warning. The native renderer compiles on opening. If compilation fails, inspect osr.log for the scope, reason and position. The panel falls back to keyframes or the default effect, AI to its style effect and omnibox to its standard motion.
 
-## 5. Реализация
+## Implementation and tests
 
-- `app/src/osr_shader.h/.cc` — компилятор RSL в байткод и `RenderShader` (сетка/по пикселям, обратная матрица кадров, opacity). Чистый C++17, без Windows/CEF.
-- `osr_motion.h/.cc` — `ParseCustomEffect(keyframes, easing, shader, mesh, overflow)`, `CustomMotion::shader`, `RenderCustom` с шейдером, `CustomExtent` учитывает `overflow`.
-- `shell.cc PopupEffect`, `panels.cc` (ИИ), `omnibox.cc OmniboxCustomEffect` — чтение `panelMotion`.
-- Тесты: `python3 app/tests/osr_motion_offline.py` (g++ `-Werror`): компиляция/ошибки/лимиты, значения функций, рендер сетки и по пикселям.
-
-## 6. Дальше
-
-1. GPU-путь (D3D11 compute/pixel shader) для `mesh ≤ 1` на больших окнах; та же программа RSL транслируется в HLSL.
-2. Эффекты «в покое» (`panelMotion.idle`): лёгкая анимация открытого окна по времени (`t`), с ограничением FPS и выключением на батарее.
-3. Module API: регистрация эффекта модулем, `mode:"module:…"`, предпросмотр в «Дизайне».
-4. Предпросмотр шейдера в редакторе дизайна (JS-интерпретатор RSL на canvas).
+The C++17 compiler and RenderShader live in app/src/osr_shader.cc. The motion layer parses custom effects, renders keyframes and computes the required extent. Check shell.cc for PopupEffect, panels.cc for AI and omnibox.cc for OmniboxCustomEffect. Run `python3 app/tests/osr_motion_offline.py` to exercise compilation, errors, function values and mesh and per-pixel rendering.

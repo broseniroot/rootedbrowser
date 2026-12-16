@@ -1,26 +1,16 @@
-# P2. Кадры и границы измерения
+# Frame timing and measurement boundaries
 
-Для стенда и серий A–G см. [MEMORY.md](MEMORY.md). Не считать Paint, requestAnimationFrame, ответ IPC, UpdateLayeredWindow или DwmFlush подтверждением показа. Сохранять номера кадра, поверхности, процесса и действия по отдельности. Сверять доставку команд с эталонным журналом действий: интервал красивой анимации не доказывает, что клик был обработан.
+Use the [memory test scenarios](MEMORY.md) for a repeatable workload. A paint callback, requestAnimationFrame, IPC reply, UpdateLayeredWindow or DwmFlush alone cannot establish that the user saw a frame. Keep separate IDs for the action, process, surface and content. Check each action against the input journal. Smooth playback can hide a lost click.
 
-## Где искать стоимость (8.9.10.19)
+## Capture on an isolated Windows host
 
-1. OSR: WM_MOUSEMOVE/клик → RootedOsrSurface::Mouse, HitRect, масштаб DPI, SendMouse…Event; клавиатура — через соответствующий обработчик и фокус (`osr_surface.cc:658–873`). Для окна подсказок путь другой: дочерний оконный CEF, hover через мост, выбор и present модели, DWM-paced Position. **Не включать OmniboxOsr для сравнения**.
-2. Поверхность имеет отдельные флаги внешних кадров CEF и тиков анимации. PacerLoop ждёт флагов и DwmFlush, ставит не более одного сообщения kBeginFrame; UI снимает queued_, вызывает BeginFrameNow и/или OnTick (`osr_surface.cc:325–430,772–782`). Это разные ветки: OnPaint асинхронен. Проверять время ожидания в UI-очереди отдельно от работы renderer. Watchdog: после 8 внешних кадров повторный запрос, 45 — восстановление видимости, 240 — повторная эскалация. SetHidden(true) выключает выдачу кадров. Не посылать WasHidden(true) на каждое скрытие: незавершённый внешний кадр может заблокировать дальнейшие.
-3. OnPaint (`osr_surface.cc:484–533`) принимает целое BGRA-изображение: PET_VIEW → view_frame_, PET_POPUP → popup_frame_, затем frame_ = view_frame_, при необходимости композиция всплывающего списка. frame_serial_ растёт на OnFrame, это не хэш содержимого. Фиксировать объём полного ввода, копий и площадь реальных изменений отдельно.
-4. `osr_popup.cc:84–262`: в покое ComposeCardNow по смене serial и PresentRest, возможен повтор из Place; при движении замороженный Source и Render. Открытие из скрытого состояния ждёт свежий кадр; при наличии предыдущего через >150 мс возможен показ старого, >1 с без кадра — аварийное завершение попытки. Реверс сбрасывает прежний on_hidden_; при движении ввод выключен, в покое восстанавливается. Проверить отдельно быстрые open→close→open без дублей, первый кадр после паузы, фокус, hover, клик, Esc и клик мимо. Дополнительно: сразу после смены эффекта открыть каждую панель, загрузки → сразу AI, сменить DPI.
-5. `osr_surface.cc:535–578`: EnsureBitmap переиспользует DIB того же размера. Вызов Present копирует 4 × число пикселей через memcpy, затем UpdateLayeredWindow. Учитывать Win32-результат, работу DWM и фактический показ отдельно. В AI (`osr_ai.cc:199–320`) выделять этапы захвата, кеша, Play/Reverse, два тика удержания при открытии. У полосы сессии (`session_osr.cc`) различать живую страницу и движение снимка.
-6. `osr_surface.cc:56–115`: формирование строки, часы и блокировки остаются на вызывающем потоке, сброс на диск — у фонового писателя. На процесс лимит 2500 строк, у каждой поверхности дополнительные бюджеты. Не вычислять FPS или полную активность из osr.log; стоимость оценивать по стеку CPU и ожиданиям UI/фонового потока.
+Start [Windows Performance Recorder](https://learn.microsoft.com/windows-hardware/test/wpt/wpr-command-line-options) before launching the Release build. Check the installed recording profiles and use matching symbols. Record display mode, refresh rate, scale, software version and scenario. Use a single monotonic ETW/QPC time base and align phase boundaries across traces.
 
-## Сбор на изолированной Windows
+Follow the action from input through renderer work, paint, native composition, submission and the first useful presentation. For OSR, separate time spent copying buffers from time spent transforming and presenting cards. Compare first open, warm reopen and steady animation. For content pages, distinguish main-thread work from compositor activity. Report missing evidence as unknown.
 
-- На тестовой машине с одинаковыми Release и символами начать ETW до запуска через [WPR](https://learn.microsoft.com/windows-hardware/test/wpt/wpr-command-line-options) (проверить доступные профили: процесс/поток, CPU sampling, context switches, GPU/DWM). Записывать только свою сессию, без реальных приложений. Сопоставить с [PresentMon](https://github.com/GameTechDev/PresentMon) и Chromium trace. Для окон с композицией DWM события самостоятельной цепочки приложения могут отсутствовать: проверить соответствие конкретному окну и показу. Если оно не доказано — оставить задержку и пропуски неизвестными.
-- Трассы и диагностические файлы могут содержать приватные данные. Не публиковать исходные ETL, URL, пути, содержимое страниц или командные строки. Разделить прогон с инструментами и контрольный повтор без тяжёлого профилировщика. Фиксировать часы, потерю событий, длительность и одинаковую нагрузку. При потере событий повторить, исходники не удалять.
-- Общая шкала: монотонное время от одного нуля (ETW/QPC), синхронизированные границы фаз и корреляция по ID. Раздельно записывать действие → первый **полезный показанный** кадр, запрос → локальный ответ, ответ → показ. По ближайшему времени кадры не сопоставлять. Для замороженного движения промежуточных OnPaint может не быть. События без надёжной пары перечислить отдельно, не подменять отсутствующие значения нулями.
-- В WPA измерить UI wait, wakeups, CPU/GPU, VRAM, размер и количество поверхностей, пропущенные клики. Сравнить одинаковый интервал в движении и в покое. Удостовериться, что автоматическое отключение эффекта/понижение частоты не изменило сценарий. Сравнить скриншоты в той же фазе, проверить обычную и пользовательскую темы и reduced motion.
+Keep raw ETL, page contents, URLs, paths and command lines private. Share only aggregate measurements.
 
-## Офлайн-разбор
-
-Скрипт не управляет браузером и **не преобразует ETL**. Два CSV — нормализованный экспорт уже сопоставленных событий, не произвольный CSV PresentMon. UTF-8, десятичная точка. Каждую серию, вариант, частоту и повтор обрабатывать отдельно. Время в мс.
+## Offline analysis
 
 ```powershell
 py -3.12 tools/perf/rooted_frames.py osr ..\osr.log
@@ -30,7 +20,14 @@ py -3.12 tools/perf/rooted_frames.py cadence ..\active.csv --hz 120
 py -3.12 -m unittest discover -s tools/perf -v
 ```
 
-- **osr**: только агрегаты разрешённых диагностик журнала с миллисекундами (не менее .17). Отсутствие строк не доказывает отсутствие события.
-- **chromium**: JSON Trace Events с маркерами `performance.mark('rr-start')`, `performance.mark('rr-end')` на одном renderer thread; категории toplevel, devtools.timeline, blink.user_timing. Считает длительность полных X-событий, начавшихся в окне, и задачи строго >50 мс. Сравнивать p95 интерактивной задержки по **actions**, не по RunTask. Не суммировать вложенные длительности.
-- **actions**: заголовок `action_id,kind,start_ms,begin_ms,paint_ms,compose_ms,submit_ms,present_ms`. Уникальный ID, тип (например startup, hover, tab_switch, scroll, request, input), начало и фактический полезный показ обязательны. Промежуточные точки только при известной причинной цепочке; неизвестные пропустить. Начальный и конечный этапы определяются до прогона. Для startup вернуть все значения готовности первой вкладки, для остальных — минимум 200 наблюдений на тип; при under_200=true не принимать. p50/p95/p99 — ближайший ранг вверх.
-- **cadence**: заголовок `segment,vsync,content_id,copy_B`. Одна строка на каждый ожидаемый слот обновления только активной анимации при фиксированной частоте. Сегмент уникален для непрерывного окна и поверхности. vsync — последовательный реальный номер, не индекс доставленного кадра. Для доказанного пропуска оставить content_id пустым. Если кадр доставлен, но нормализованное изображение то же, использовать тот же ID. Пропуски и повторы раздельны. copy_B — все измеренные байты копий в слоте, неизвестно — пусто; без полного покрытия суммарное значение null. При VRR использовать фактическую развёртку и не выдавать бюджет фиксированных Гц за реальный.
+### OSR and Chromium
+
+Use `osr` with millisecond diagnostics from 8.9.10.17 or later. Missing log entries do not prove an event did not occur. For `chromium`, record JSON Trace Events with toplevel, devtools.timeline and blink.user_timing. Mark `rr-start` and `rr-end` on the same renderer thread. The analyzer counts complete X events starting within the window and tasks strictly longer than 50 ms. Do not sum nested durations. Measure interaction latency with actions.
+
+### Actions
+
+Use the header `action_id,kind,start_ms,begin_ms,paint_ms,compose_ms,submit_ms,present_ms`. Provide a unique ID, category, start and first useful presentation for each action. Leave intermediate fields blank without a proven causal link. Define the endpoints before collecting. Report each startup result and at least 200 observations per other category. An under_200 flag means insufficient data. Percentiles use the nearest rank rounded up.
+
+### Cadence
+
+Use `segment,vsync,content_id,copy_B`. Record every expected refresh slot during active animation at a fixed refresh rate. Start another segment for a different surface or discontinuity. Keep actual sequential refresh numbers. A confirmed miss has an empty content ID. Identical normalized images retain the same ID. Count repeated and missing frames separately. Record total copied bytes for each slot or leave the field blank if unknown. Incomplete coverage produces a null total. With variable refresh, use observed display timings.

@@ -96,7 +96,7 @@ check(json.loads("".join(literals)) == catalog, "native catalog bytes equal JSON
 # 3. Public documentation completeness.
 automation_doc = text("docs/AUTOMATION-API.md")
 module_doc = text("docs/MODULE-API.md")
-for required in ["## Оглавление", "Архитектура", "Быстрый старт", "Соединение и аутентификация", "JSON-RPC 2.0", "Push-события", "CDP / Playwright", "Надёжность и жизненный цикл", "Troubleshooting", "Известные ограничения"]:
+for required in ["## Contents", "Architecture", "Quick start", "Connection and authentication", "JSON-RPC 2.0", "Push events", "CDP / Playwright", "Reliability and lifecycle", "Troubleshooting", "Known limitations"]:
     check(required in automation_doc, f"Automation guide section: {required}")
 # The Automation narrative explicitly preserves v1 examples; current v2 schemas
 # live in the generated help, catalog and OpenAPI. Keep checking each v1 example.
@@ -106,7 +106,7 @@ for item in legacy:
     heading = f"### `{item['name']}`"
     body = section(automation_doc, heading)
     check(automation_doc.count(heading) == 1, f"Automation guide unique v1 heading: {item['name']}")
-    check(all(marker in body for marker in ("Сигнатура:", "Запрос:", "Успешный ответ:", "Пример ошибки:", "Guard'ы")), f"Automation v1 full example: {item['name']}")
+    check(all(marker in body for marker in ("Signature:", "Request:", "Success response:", "Error example:", "Guards")), f"Automation v1 full example: {item['name']}")
 for item in events:
     body = section(automation_doc, f"### `{item['name']}`")
     check('"method": "event"' in body, f"Automation guide event payload: {item['name']}")
@@ -120,7 +120,7 @@ help_data = json.loads(text("docs/browser-help.json"))
 automation_help = next(t for t in help_data["topics"] if t["id"] == "automation-v1")
 module_help = next(t for t in help_data["topics"] if t["id"] == "module-api-v2")
 check(automation_help["methods"] == methods and module_help["methods"] == module_methods, "generated browser help covers both v2 surfaces")
-check("5000" in automation_doc and "2000" in automation_doc and "4 МиБ" in automation_doc and "1 МиБ" in automation_doc, "Automation reliability constants documented")
+check("5000" in automation_doc and "2000" in automation_doc and "4 MiB" in automation_doc and "1 MiB" in automation_doc, "Automation reliability constants documented")
 
 # 4. Native Automation implementation guards and dispatcher coverage.
 automation_cc = text("src/automation.cc")

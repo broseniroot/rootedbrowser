@@ -23,34 +23,80 @@ LOCK = "api/api-generation.lock.json"
 # Prose for a contract a module author cannot guess from the method tables:
 # manifest.settings is validated in src/modules.cc (ValidateSettings), so the
 # limits below must stay in step with that function.
-SETTINGS_DESCRIPTOR_DOC = """## Дескриптор настроек (`manifest.settings`)
+# English reference prose stays separate from localized runtime summaries.
+MODULE_SUMMARIES_EN = {
+    "ai.chat": "Open ROOTED AI with a draft without sending it.",
+    "ai.status": "Read panel and task status without conversation content.",
+    "app.info": "Read the browser version, API version and active ports.",
+    "cookies.delete": "Delete a cookie for the current URL.",
+    "cookies.list": "Read cookies for the current URL, including HttpOnly cookies.",
+    "cookies.set": "Set a cookie within the current URL's scope.",
+    "crash.list": "List local crash files without reading their contents.",
+    "devtools.attach": "Attach to a web tab for restricted CDP calls.",
+    "devtools.send": "Call an allowed CDP method on the attached tab.",
+    "dom.click": "Click an existing element.",
+    "dom.fill": "Fill a regular text field. Password and file inputs are excluded.",
+    "dom.findText": "Find literal text in a document.",
+    "dom.inspect": "Read one element and its safe state.",
+    "dom.query": "Query a CSS selector with pagination.",
+    "dom.scroll": "Scroll the document or an element by up to 3000 pixels per call.",
+    "dom.select": "Select a value in a native select control.",
+    "dom.snapshot": "Read a filtered snapshot of DOM content, text and element IDs.",
+    "dom.waitFor": "Wait locally for a selector, text or state for up to 6000 ms.",
+    "events.unsubscribe": "Unsubscribe on this WebSocket connection.",
+    "interceptor.register": "Register declarative rules to observe, modify or block requests after native filtering.",
+    "logs.read": "Read the end of debug.log or modules.log. Arbitrary paths are unavailable.",
+    "nav.back": "Go back.",
+    "nav.forward": "Go forward.",
+    "nav.navigate": "Navigate a specific tab to an HTTP or HTTPS URL.",
+    "nav.reload": "Reload a tab.",
+    "net.log": "Read network events recorded since net.start.",
+    "net.responseBody": "Read the body of a previously captured response.",
+    "net.start": "Start bounded network, console and script monitoring.",
+    "page.extract": "Extract element text with pagination.",
+    "page.screenshot": "Capture the viewport with fields and frames masked.",
+    "page.source": "Read live HTML with password values removed.",
+    "ping": "Check API availability.",
+    "settings.get": "Read the current module settings.",
+    "settings.register": "Retrieve the validated settings schema and current values.",
+    "settings.set": "Update one of this module's settings according to its manifest.",
+    "storage.delete": "Delete a key in this module's storage.",
+    "storage.get": "Read a value from this module's storage namespace.",
+    "storage.set": "Store a JSON value within the total quota of 4 MiB.",
+    "tabs.activate": "Activate a tab and its window.",
+    "tabs.close": "Close a tab by stable tabId.",
+    "tabs.list": "List HTTP and HTTPS tabs across windows, excluding internal pages.",
+    "tabs.open": "Open an HTTP or HTTPS tab in the background by default.",
+    "ui.badge": "Set a short module badge.",
+    "ui.notify": "Show a local system notification."
+}
 
-`settings` — массив описаний контролов, максимум 64 штуки. Неизвестное поле внутри записи — ошибка установки, а не молчаливое игнорирование.
+SETTINGS_DESCRIPTOR_DOC = """## Settings descriptor (`manifest.settings`)
 
-| Поле | Обязательно | Правила |
+A module can declare up to 64 controls. Unknown fields cause installation to fail.
+
+| Field | Required | Rules |
 |---|---|---|
-| `key` | да | `[A-Za-z0-9][A-Za-z0-9._-]{0,79}`, уникален в пределах модуля |
-| `type` | да | один из `bool`, `string`, `number`, `select`, `color` |
-| `label` | да | непустая строка до 160 байт |
-| `description` | нет | строка до 1000 байт |
-| `options` | только для `select` | 1..64 уникальных непустых строк до 160 байт; для остальных типов — ошибка |
-| `default` | нет | должен соответствовать типу и списку `options` |
+| `key` | Yes | Unique within the module, matching `[A-Za-z0-9][A-Za-z0-9._-]{0,79}` |
+| `type` | Yes | One of `bool`, `string`, `number`, `select`, `color` |
+| `label` | Yes | Nonempty, up to 160 bytes |
+| `description` | No | Up to 1000 bytes |
+| `options` | Only for `select` | 1..64 unique nonempty strings of up to 160 bytes each. Other types reject this field. |
+| `default` | No | Must match the type and options |
 
-Если `default` не задан, он подставляется: `bool` → `false`, `number` → `0`, `select` → первая опция, `color` → `#5e9fe8`, `string` → пустая строка.
+Defaults are false, zero, the first option, `#5e9fe8` or an empty string for boolean, number, select, color and string controls respectively. The same rules apply to defaults and `settings.set`. Strings and colors allow up to 2048 bytes. Colors must match `#RRGGBB` or `#RRGGBBAA`. Numbers can include fractions. A selection must be one of the declared options.
 
-Проверка значений одинакова для `default` и для `settings.set`: `string` и `color` — до 2048 байт, `color` дополнительно должен совпадать с `#RRGGBB` или `#RRGGBBAA`; `number` — целое или дробное; `select` — строго одна из `options`; `bool` — булево.
-
-Значения глобальны для модуля: per-page и per-scope настроек нет. После изменения приходит `modules.changed` с `reason=settings`, `settings.get` сразу отдаёт новые значения, а уже вставленные `ui.mount` видят их в `api.settings` при следующем применении маунтов.
+Settings apply to the entire module. A change emits `modules.changed` with `reason=settings`. Read the new value immediately with `settings.get`. Existing mounts receive the updated `api.settings` on the next application.
 
 ```json
 "settings": [
-  {"key": "text", "type": "string", "label": "Текст плашки", "default": "тестовый элемент"},
-  {"key": "accent", "type": "color", "label": "Акцент", "default": "#5e9fe8"},
-  {"key": "corner", "type": "select", "label": "Угол", "options": ["top", "bottom"]}
+  {"key": "text", "type": "string", "label": "Badge text", "default": "Sample item"},
+  {"key": "accent", "type": "color", "label": "Accent", "default": "#5e9fe8"},
+  {"key": "corner", "type": "select", "label": "Corner", "options": ["top", "bottom"]}
 ]
 ```
 
-Тексты ошибок предметные: `unknown settings field: <имя>`, `invalid or duplicate settings key/type`, `settings label is required and limited to 160 bytes`, `settings description must be a string up to 1000 bytes`, `select setting requires 1..64 options`, `select options must be unique non-empty strings up to 160 bytes`, `settings options are only valid for select controls`, `setting default does not match its type/options`.
+Validation errors include `unknown settings field: <name>`, `invalid or duplicate settings key/type`, `settings label is required and limited to 160 bytes`, `settings description must be a string up to 1000 bytes`, `select setting requires 1..64 options`, `select options must be unique non-empty strings up to 160 bytes`, `settings options are only valid for select controls`, `setting default does not match its type/options`.
 
 """
 CODE = ("src/modules.cc", "src/module_api_v2.cc", "src/automation.cc",
@@ -336,23 +382,48 @@ def render(root, source, help_data, inventory):
     files["src/automation_catalog.generated.h"]=("#pragma once\n#include <string>\n"+cpp_string_function("RootedAutomationCatalogJson",catalog)).encode("utf-8")
     js="// Generated from the checked native API contract. Do not edit.\n(function(root) {\n  \"use strict\";\n  const contract = "+json.dumps({"apiRevision":revision,"aiTools":source["aiTools"],"moduleDesign":[{"name":m["name"],"permissions":m["permissions"]} for m in modules if m["name"].startswith("design.scoped")]},ensure_ascii=False,indent=2)+";\n  if (typeof module !== \"undefined\") module.exports = contract;\n  root.RootedAPIContract = contract;\n})(typeof globalThis !== \"undefined\" ? globalThis : this);\n"
     for path in ("ui-source/api-contract.generated.js","ui/api-contract.generated.js"):files[path]=js.encode("utf-8")
-    md=["# ROOTED Module API v2\n\n","> Сгенерировано из `api/rooted-api.source.json`, сверено с native dispatch. API revision: `"+revision+"`.\n\n",
-        "## Источник истины и обновление\n\n",
-        "Точные методы, permissions, обязательные параметры и статус: `rooted.system.list()` (то же, что `rooted.call(\"system.list\", {})`). ИИ получает ту же схему через `apiSchema` с `surface: \"module\"`; внешние клиенты — через `app.apiSchema`. `vars` сохранён для совместимости. Наличие метода не означает доступ без manifest/grant; `unavailable` — заглушка, `limited` — частичная реализация, `experimental` — особые ограничения.\n\n",
-        "Сборка проверяет обе стороны покрытия dispatcher/contract, permissions и все API-темы. После добавления обработчика и записи в машинную таблицу `python ui-source/build.py .` регенерирует справку, каталог, таблицы и ревизию. `python ui-source/api_contract.py --check` — проверка без записи. Ручное изменение generated-файлов роняет сборку; намеренная регенерация — `python ui-source/api_contract.py --write`. Прозу редактируйте в `docs/browser-help.source.json`.\n\n",
-        "## Manifest, доверие и SDK\n\n",
-        "Обязательные поля: id, name, version, entry, permissions. Необязательные: minApi, description, settings. Поля hooks/mounts в manifest не поддерживаются. JS выполняется синхронно в отдельном Windows JScript host (CommonJS, ES5); это изоляция падения браузера, не security sandbox между модулями. Вызов возвращает JSON-объект либо выбрасывает ошибку. Для любого RPC-метода доступен `rooted.call(name, params)`; локальная память вызывается через `rooted.memory`. Новый/изменённый модуль выключен до пользовательского подтверждения.\n\n",
-        SETTINGS_DESCRIPTOR_DOC,
-        "## Разрешения\n\n<!-- generated:permissions -->\n| Permission | Назначение |\n|---|---|\n"]
+    md = [f"""# ROOTED Module API v2
+
+Generated from `api/rooted-api.source.json` and checked against native dispatch. API revision: `{revision}`.
+
+## Inspect the current contract
+
+Use `rooted.system.list()` or `rooted.call("system.list", {{}})` for methods, permissions, required parameters and availability. AI tools use `apiSchema` with `surface: "module"`. External clients use `app.apiSchema`. The legacy `vars` field remains available. A listed method still requires the appropriate grants. Check its status before calling it. Unavailable methods are placeholders, limited methods are partial implementations and experimental methods have additional restrictions.
+
+From `app`, run `python ui-source/api_contract.py --check` to validate the contract without writing files. After updating native handlers and the source contract, regenerate with `python ui-source/api_contract.py --write` and run `python ui-source/build.py .`. Edit browser help in `docs/browser-help.source.json`. The build checks both directions of dispatch coverage, permissions and help topics.
+
+## Manifest, trust and SDK
+
+Required fields are `id`, `name`, `version`, `entry` and `permissions`. Optional fields include `minApi`, `description` and `settings`. The manifest does not accept hooks or mounts. New and modified modules require user confirmation. Windows JScript runs ES5 CommonJS synchronously in a separate host. This isolates process crashes but provides no security boundary between modules. RPC calls via `rooted.call(name, params)` return a JSON object or throw. Use `rooted.memory` for local memory operations.
+
+""", SETTINGS_DESCRIPTOR_DOC, """## Permissions
+
+<!-- generated:permissions -->
+| Permission | Purpose |
+|---|---|
+"""]
     for p in source["permissions"]:md.append("| `"+p+"` | "+source["permissionDescriptions"][p]+" |\n")
-    md.append("<!-- /generated:permissions -->\n\nБазовые методы не требуют отдельного permission; `base` не является допустимым разрешением manifest. Разрешение `design` не существует.\n\n## Scoped-дизайн\n\n")
-    md.append("Только `design.scopedApply`, `design.scopedList`, `design.scopedRevert` с `design.scoped`. Обязателен точный `scope`. `css` — объект CSS-свойств со строковыми значениями, `vars` — объект CSS-переменных. `selector` либо `elementId` выбирают элемент внутри области; по умолчанию — корень области. Нельзя передавать глобальную тему/профиль или сетевой CSS. Оверлей хранится только в Override Registry, не в design.json/кеше темы. Приоритет: module scoped > user design.json > default. Между оверлеями последнее применение побеждает. Native cleanup снимает оверлей при unload/crash/disable/host restart; JS unload callback не нужен. `scopedRevert` может удалить только собственный design-оверлей.\n\nПример: `examples/modules/newtab-night/manifest.json` и `main.js`. Полный внутренний `RootedDesign` v1 модулям недоступен.\n\n## Методы текущей сборки\n\n<!-- generated:methods -->\n| Method | Permissions (все) | Required params | Transport | Status |\n|---|---|---|---|---|\n")
+    md.append("""<!-- /generated:permissions -->
+
+Base methods require no additional permission. Neither `base` nor `design` is a valid manifest permission.
+
+## Scoped design
+
+Use `design.scopedApply`, `design.scopedList` and `design.scopedRevert` with `design.scoped`. Supply the exact `scope`. Use string values in the `css` property map and CSS variables in `vars`. Target a `selector` or `elementId` inside the scope, or omit both to target its root. Global themes, profiles and network CSS are excluded.
+
+The Override Registry keeps overlays separate from design.json and the theme cache. Module overlays take priority over user settings and defaults. The most recent overlay wins. Native cleanup removes overlays on unload, crash, disable or host restart without a JavaScript callback. A module can revert only its own overlays. See `examples/modules/newtab-night/manifest.json` and `main.js`. Modules cannot access the full internal RootedDesign v1 API.
+
+## Methods in this build
+
+| Method | Permissions (all required) | Required params | Transport | Status |
+|---|---|---|---|---|
+""")
     for m in modules:
         md.append("| `"+m["name"]+"` | "+(", ".join("`"+p+"`" for p in m["permissions"]) or "—")+" | "+(", ".join("`"+p+"`" for p in m["params"]["required"]) or "—")+" | "+m["transport"]+" | "+m["status"]+" |\n")
-    md.append("<!-- /generated:methods -->\n\n## Контракты и ограничения\n\n")
+    md.append("<!-- /generated:methods -->\n\n## Contracts and limits\n\n")
     for m in modules:
-        md.extend(["### `"+m["name"]+"`\n\n",m["summary"]+"\n\n","```json\n",json.dumps(m["params"],ensure_ascii=False,indent=2),"\n```\n\n"])
-    md.append("## События\n\n"+", ".join("`"+e["name"]+"`" for e in source["events"])+".\n\nСписок зарегистрированных имён — не обещание, что каждый producer активен. Подписка требует `events`; транспорт host объединяет подписки модулей.\n")
+        md.extend(["### `"+m["name"]+"`\n\n",MODULE_SUMMARIES_EN.get(m["name"], m["summary"])+"\n\n","```json\n",json.dumps(m["params"],ensure_ascii=False,indent=2),"\n```\n\n"])
+    md.append("## Events\n\n"+", ".join("`"+e["name"]+"`" for e in source["events"])+".\n\nRegistered event names do not guarantee active producers. Subscriptions require `events`. The host combines subscriptions across modules.\n")
     for path in ("docs/MODULE-API.md","ui/rooted-module-api.md"):files[path]="".join(md).encode("utf-8")
     return revision,files
 

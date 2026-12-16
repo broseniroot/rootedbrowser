@@ -1,52 +1,25 @@
-# HTML-демо анимаций ROOTED (эталоны для OSR)
+# Motion references for off-screen rendering
 
-Эти файлы — **эталон**, который владелец посмотрел и утвердил. Нативная реализация
-(`docs/OSR-PLAN.md`) должна выглядеть так же: те же движения, кривые, тайминги и
-порядок слоёв. Любое расхождение с демо считается багом реализации, а не «творческим
-решением».
+Open these standalone HTML files directly in Chromium. They need no external fonts, scripts or images. Compare timing at normal speed and inspect individual transitions at half or quarter speed. The icons, copy, backgrounds and window dimensions are placeholders. Match the motion, curves and layer order in the native renderer.
 
-Все файлы самодостаточные: никаких внешних скриптов, шрифтов и картинок. Открываются
-двойным кликом в любом Chromium-браузере. У каждого есть переключатель скорости
-`1× / 0,5× / 0,25×` — на 0,25× удобно разбирать кадры.
+| Reference | What to compare |
+| --- | --- |
+| [Toolbar popups](rooted-popups-motion-demo.html) | Menu, downloads, Shields, close confirmation and CRT shutdown |
+| [AI chat](rooted-ai-chat-motion-demo.html) | Opening and closing across chat styles. Use the cycle control to compare modes. |
+| [Address bar](rooted-omnibox-motion-demo.html) | The 8.9.10.10 baseline, first iteration and target OSR transition |
+| [Restore session](rooted-session-motion-demo.html) | The 8.9.10.10 baseline and the OSR strip from 8.9.10.12 |
 
-| Файл | Что показывает | Где в плане |
-|---|---|---|
-| `rooted-popups-motion-demo.html` | Попапы тулбара: меню ≡, загрузки, щиты, диалог «Закрыть браузер?» и CRT-закрытие окна (кнопка ✕ → «Закрыть») | §3 этапы 1 и 4, §4.3, §5 |
-| `rooted-ai-chat-motion-demo.html` | Открытие и закрытие ИИ-чата всеми режимами, во всех видах чата (Базовый, Аврора, Неон и т.д.), кнопка «Цикл» | §3 этап 3, §4.3, §5.3, §6.2 |
-| `rooted-omnibox-motion-demo.html` | Подсказки омнибокса: «Сейчас · 8.9.10.10» (было), «Этап 1» и «Этап 2 · идеал» (цель для OSR) | §3 этап 2 |
-| `rooted-session-motion-demo.html` | Полоса «Восстановить сессию»: «Новое» (уже сделано в 8.9.10.12 через OSR) и «Сейчас (8.9.10.10)» (было) | §2, §5.4 |
+## Porting a transition to C++
 
-## Как читать демо и переносить в C++
+1. Evaluate `rooted::osr::Render(card, scene, u, …)` with progress 0 for closed and 1 for open. Reverse the path for closing using its own duration. Compare the final frame pixel by pixel with the static card.
+2. Copy the exact cubic Bézier control points from the demo. Check the [rendering plan](../OSR-PLAN.md) for timings.
+3. Render the last premultiplied BGRA frame with a row or affine transform. When `panelMotion.owner = "native"`, the page must not animate the DOM independently.
+4. Anchor popups to the opening button. The demo reads its bounding rectangle. Rotate or mirror the effect for the toolbar edge in use.
+5. Composite the scrim, shadow, card and glow in that order. Bring the scrim and shadow to their final opacity at rest.
+6. Apply an antialiased alpha mask to rounded edges. A window region produces hard edges.
 
-1. **Каждое движение — функция от прогресса `u` (0 = закрыто, 1 = открыто).**
-   Закрытие — тот же путь в обратную сторону со своей длительностью. В нативном
-   движке это `rooted::osr::Render(card, scene, u, …)`. Кадр при `u = 1` обязан
-   совпадать со статичной карточкой пиксель в пиксель.
-2. **Кривые** берутся из `cubic-bezier(...)` в CSS/JS демо. Таблица — `OSR-PLAN.md` §4.2.
-   Тайминги открытия и закрытия — §4.3. Не округляйте и не подгоняйте на глаз.
-3. **Карточка анимируется как картинка.** Нативно берётся последний кадр OSR-браузера
-   (premultiplied BGRA) и деформируется построчно или аффинно. Страница во время
-   движения не перерисовывает DOM (`panelMotion.owner = "native"`).
-4. **Якорь.** Попапы растут из кнопки, которая их открыла: в демо это
-   `getBoundingClientRect()` кнопки. Если вкладки снизу или сбоку, используется та же
-   анимация, повёрнутая или отражённая под край, где стоит кнопка (`OSR-PLAN.md` §5).
-5. **Слои:** скрим, затем тень, затем карточка, затем свечение. Скрим и тень
-   нарастают вместе с движением, а в покое имеют ровно свои финальные значения.
-6. **Скругления — только сглаженные** (альфа-маска по краю карточки). Регионы окна
-   (`SetWindowRgn`) запрещены: см. BUGS-r8954 и BUGS-r8955 §1.
+## Mode names
 
-## Соответствие id режимов в демо и в коде
-
-- Попапы: `genie` (джинн, по умолчанию; старый id `macos` — синоним), `fold`, `field`,
-  `fade`, `slide`, `none`. У диалога подтверждения по умолчанию `lift` + скрим 0,38.
-- ИИ-чат: `curtain`, `genie`, `slide`, `spring`, `jelly`, `depth`, `drift`, `fade`, `none`,
-  плюс `auto` — рекомендованный режим для вида чата. Старые id `softScale` → `depth`,
-  `elastic` → `jelly`.
-- Закрытие окна: CRT, 680 мс, кривая `(.65,0,.35,1)`. Keyframes `crtoff` лежат в
-  `rooted-popups-motion-demo.html`.
-
-## Что в демо условно
-
-Иконки, тексты, обои и размеры окна — заглушки для наглядности. Настоящие размеры
-попапов берутся из `MenuRect / DownloadsRect / ShieldsRect / CenteredRect`
-(`app/src/shell.cc`, `app/src/panels.cc`), а цвета — из темы и Design API.
+- Popups support `genie` (default, formerly `macos`), `fold`, `field`, `fade`, `slide` and `none`. Confirmation defaults to `lift` with a 0.38 scrim.
+- AI chat supports `curtain`, `genie`, `slide`, `spring`, `jelly`, `depth`, `drift`, `fade` and `none`. The `auto` setting follows the chat style. Legacy names `softScale` and `elastic` map to `depth` and `jelly`.
+- CRT shutdown uses the `crtoff` keyframes in the popup demo, 680 ms and the curve `(.65,0,.35,1)`.

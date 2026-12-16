@@ -1,14 +1,10 @@
-# P1. Сбор памяти существующего дерева ROOTED
+# Measuring the ROOTED process tree
 
-Локальный инструмент для изолированного стенда. Не запускает ROOTED, не читает профиль, не меняет рабочие наборы. Не часть сборки или инсталлятора. Сборщик требует Windows x64 (10/11 22H2 с накопительным обновлением сентября 2023 или новее), Python 3.12 x64 и внешний [psutil](https://psutil.readthedocs.io/) (BSD-3-Clause, отдельно установить в измерительное окружение; в браузер не включается). Вычисления и тесты используют только стандартную библиотеку.
+Run on a disposable Windows account or VM with an isolated network. Restore the same synthetic profile between runs. Record the Release commit, CEF and Windows builds, CPU, RAM, GPU and driver, refresh rate, DPI, power mode, window size, theme, effects and workload. Use the main rooted.exe PID without a --type argument. Start ETW separately before launch for startup measurements.
 
-## Перед запуском
+## Capture and report
 
-- Только одноразовая учётная запись Windows или отдельная VM, изолированная сеть, копии **одного синтетического профиля**. Путь задаётся через Known Folder в `app/src/rooted_main.cc:GetRootedDataDir`. Не подменять только переменную LOCALAPPDATA и не запускать с реальным профилем. Отметить чистый или восстановленный профиль, холодный или повторный старт.
-- Собрать Release по README. Записать SHA, CEF, ОС/номер сборки, CPU, RAM, GPU, драйвер, герцы, DPI, питание, размер окна, тему, эффекты, положение вкладок, локальные фикстуры и время. Для A/B сохранить одинаковыми все параметры, чередовать AB/BA. Один прогрев сохранить отдельно; затем минимум пять коротких пар либо три длинных.
-- Взять PID головного rooted.exe без --type в текущем изолированном тесте. Для старта отдельно нужен ETW до запуска. Этот инструмент присоединяется позже и не измеряет готовность UI.
-
-Из корня в PowerShell, пример для 300 секунд сценария B (PID заменить). Окна в секундах от начала записи, правая граница не входит. Подставить фактические интервалы из журнала действий. Сохранять исходники измерений вне checkout.
+Run from the repository root in PowerShell. Replace 1234 with the test PID. Times are seconds relative to capture start. Each interval excludes its right endpoint.
 
 ```powershell
 py -3.12 -m venv ..\perf-env
@@ -18,29 +14,33 @@ py -3.12 -m venv ..\perf-env
 py -3.12 -m unittest discover -s tools/perf -p test_memory.py -v
 ```
 
-Одна строка JSONL в секунду: порядковый номер, смещение монотонных часов, Unix UTC, длительность чтения, PID, время создания, роль, байты и накопленные секунды user+kernel. Из аргументов только у rooted.exe извлекается роль, аргументы не сохраняются. PID и время создания вместе отделяют повторное использование PID. Дочерние процессы, замеченные до выхода промежуточного родителя, остаются под наблюдением. Выход фиксируется как **первая пропажа из выборки** (`absent_since_s`); null не означает подтверждённый выход. Точный момент и короткоживущие процессы между отсчётами сверять с ETW. Если браузер завершится, запись прервётся; окончание процесса фиксировать ETW.
+Keep JSONL outside the checkout. The collector samples once per second against a monotonic clock. Use [PROCESS_MEMORY_COUNTERS_EX2](https://learn.microsoft.com/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex2) to distinguish private committed bytes (PrivateUsage) from private resident memory (PrivateWorkingSetSize). Do not sum shared working sets as private allocations. Mark intervals affected by read failures or timing drift. Collect GPU counters and presentation latency separately.
 
-[PROCESS_MEMORY_COUNTERS_EX2](https://learn.microsoft.com/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex2): `PrivateUsage` → Private Bytes (commit), `PrivateWorkingSetSize` → private working set. Сначала сумма по дереву в отдельной секунде, затем медиана/пик/последнее в окне, наклон МБ/мин линейной регрессией по фактическим временам (1 МБ = 10⁶ байт). Пики разных ролей **не складывать**. Для остатка вычесть медиану базы из медианы такого же окна после закрытия. Роль без процессов даёт ноль. Общий WS, VRAM, JS heap и размеры буферов сюда не входят.
+## Test matrix
 
-- A: после первого доступного таба 120 с покоя, стабильное окно — последние 30 с. B: 1, 10, 30 вкладок, возврат к одной и 120 с ожидания. C: отдельные окна до первого открытия и после скрытия каждой панели, циклы 10/50/100, сворачивание и восстановление. D: верх/низ, 100/125/150%, омнибокс. E: чат и загрузки (30/1000). F: отдельно с визуализатором и без; для непрерывного видео 60 мин с момента старта записи передать `growth:600:3600 residual:3870:3900` после дополнительных пяти минут наблюдения. G: повтор B/C/D с кастомизацией.
-- При ошибке чтения или большом сдвиге времени соответствующее окно помечается incomplete, отчёт возвращает 1. Не подставлять ноль, не удалять сырой прогон; повторить серию и сверить с ETW. При слишком короткой записи запрос окна за её концом отклоняется.
-- Нативные рабочие наборы, счётчики GPU и окончательные задержки нельзя вывести из размеров HTML, числа ссылок на media или подставных данных тестов. Проверка на Linux охватывает расчёты и подставные процессы, не Windows API.
+| Run | Sequence |
+| --- | --- |
+| A | Wait 120 seconds after the first usable tab and report the last 30 seconds. |
+| B | Move from one tab to ten and thirty, return to one and wait 120 seconds. |
+| C | Measure each panel before opening and after hiding. Repeat for 10, 50 and 100 cycles, then minimize and restore. |
+| D | Compare top and bottom tabs and omnibox use at 100%, 125% and 150% scaling. |
+| E | Exercise chat and downloads with 30 and 1000 entries. |
+| F | Compare visualizer off and on. For one hour of video followed by five minutes of observation, use `growth:600:3600 residual:3870:3900`. |
+| G | Repeat B, C and D with custom styling. |
 
-## Карта нативных ресурсов
+## Native resource ownership
 
-Исходники 8.9.10.19, `dd91170`, пути от `app/src/`. Это контрольные точки, а не сведения о количестве реально созданных renderer или об утечках. Несколько CEF-документов могут делить процесс; привязать PID к документу в каждом прогоне.
+Track allocation, hide, reuse and destruction as distinct steps. A hidden panel can keep a CEF browser alive.
 
-| Владелец и создание | Скрытие и повторный показ | Окончание и отложенная работа |
-|---|---|---|
-| `shell.cc:1928–1954,2740–2836`: оболочка и вкладки CEF. К выбору привязаны HWND и ActiveId | Переключение скрывает HWND, не выгружает документ. При CloseTab выбирается сосед; пул из одного браузера только при ROOTED_TAB_POOL=1, не по умолчанию | `shell.cc:91–116,2838–2920`: обычно задержка от 300 мс, возраст от 800 мс, инициализация/DevTools повторно проверяются до 20 раз по 100 мс. При загрузке источник держит KeepDownloadSource до завершения (`panels.cc:775–795`) |
-| `shell.cc:2476–2505`: первое ShowMenu создаёт меню, `menu_ready_` открывает путь анимации. `panels.cc:377–444,538–556`: аналогично для загрузок и щитов; отдельные флаги создания и готовности, поверхности и serial | После HideMenu/ToolbarMotion остаются документ и отрисованные поверхности. При новом показе загрузки/щиты получают обновление; переходы OSR запускает native, а не JS. При оконном fallback таймеры 0x524E, 0x5251 | OnMenuClosed/ClosePanel уведомляют router, вызывают Detach и сбрасывают ссылки. Не перепутать скрытие с ними |
-| `shell.cc:2182–2281,2549–2559`: подтверждение закрытия создаётся по запросу, есть окно или OSR-карточка со скримом | Повторно получает count/downloads; OSR-выход покрывает клиентскую область. Отмена не уничтожает CEF (в коде отмечен риск аварии CEF 144) | OnOverlayClosed освобождает поверхность, возвращает фокус. Отдельный CRT-снимок при фактическом выходе: osr_crt.cc:103–142 |
-| `omnibox.cc:344–415,556–578`: фокус (omniboxSources) или первый Present лениво создают **оконный** CEF в хосте. OmniboxOsr в .19 не создаётся | Hide отменяет запрос и увеличивает model. Последняя модель доступна для choose в течение 700 мс, не для hover. Слот хранится до замены/сброса, TTL не равен освобождению. Кэш до 64 ответов, пригодность 5 мин | DWM-поток шлёт не более одного ожидающего тика, резервный таймер 0x5250. RootedOmniboxShutdown останавливает поток, сеть, кэш, браузер и состояние; OnBeforeClose уничтожает хост |
-| `panels.cc:171–364,605–611,924–952`: первое ToggleAI или обращение создаёт дочерний **оконный** CEF. Для движения поверх него используется отдельный прозрачный RootedAiStage, не второй чат | Прогрев снимка ждёт aiReady, затем 90 мс и DevTools (900 мс, общий предел 1500 мс); close может взять PrintWindow. Ключ зависит от размеров, DPI, стиля, темы, акцента, ширины, дизайна. Реверс использует снимок; живой чат показывается под ним на два тика. Резерв 0x524D | Скрытие не отменяет чат. До aiReady есть очередь до 8 событий и отдельный pending prompt. CancelAiPrime инвалидирует serial; AiShot снимает observer и отпускает браузер; Stop завершает тики, не освобождает изображение автоматически (`osr_ai.cc:66–149,199–320`). ClosePanel отменяет AI |
-| `shell.cc:1701–1876`: полоса восстановления при непустой pending_session; `session_osr.cc` | Обычный шар рисует страница, другие эффекты используют снимок. Animate/Show(false), serial и таймаут отсекают устаревшее подтверждение скрытия. В состоянии покоя копируется live_.px, во время движения — снимок и out_ | Отложенное восстановление вкладок избегает работы посреди движения. OnSessionClosed отсоединяет router и поверхность; резерв 0x524F |
-| `shell.cc:3222–3246`: отдельный оконный CEF ошибки, создаётся при необходимости | При исчезновении ошибки скрывается, активный контент возвращается | OnErrorOverlayClosed сбрасывает браузер и готовность |
-| `shell.cc:1333–1424,3388–3409`: визуализатор страницы или loopback дерева. `audio_visualizer.cc:397–519` | Интервал loopback ≥33 мс, кольцо 1024 отсчёта, FFT, CefPostTask на кадр и отдельный сброс тишины. Окно свёрнуто: доставка фильтруется, это не признак остановки вычислений. Для tab — активная слышимая вкладка, окно свежести 1 с | Остановка через флаг. Не менять порядок команд воспроизведения. Сессии кодека: `codec_renderer.cc:19–20,254–280`, `codec_bridge.cc:55–63,447–466,657–671`: 8 сессий, до 32 pending на контекст и 16 на браузер, до 16 MiB на append, проверка idle host через 60 с |
+| Component | Where to inspect | Comparison |
+| --- | --- | --- |
+| Shell and content | shell.cc, browser creation and tab attachment | First tab, additional tabs and closing back to one |
+| Menu | ShowMenu and menu_ready_ | First creation versus reuse |
+| Confirmation | shell.cc, close confirmation | Cancel, reopen and exit |
+| Suggestions | omnibox.cc, focus and presentation | First focus, subsequent input and dismissal |
+| AI | panels.cc, ToggleAI | First use, hide, reopen and shutdown |
+| Restore session | shell.cc, restore strip | With and without a restorable session |
+| Error view | shell.cc, windowed CEF error page | Failed navigation and recovery |
+| Audio | shell.cc, loopback and page analysis | Playback, silence and disabled visualizer |
 
-`RootedShell::CloseAll` (shell.cc:2561–2641) завершает вспомогательные браузеры, активные операции и вкладки асинхронно; при других окнах браузер с активной загрузкой может быть сохранён. Сверять OnBeforeClose и NoteBrowserClosed, а не только исчезновение окна.
-
-**Что считать раздельно.** `RootedOsrSurface::Attach` один раз вызывает WasHidden(true) до первого BeginFrame. Скрытие после показа отключает внешние кадры, не повторяет WasHidden(true) с незавершённым кадром. Показ повторно запрашивает размер и перерисовку. Detach останавливает pacer, снимает привязку к окну, освобождает DIB; векторы живут до изменения ёмкости или уничтожения владельца. `osr_surface.cc:188–251,339–369,484–578`. Считать именно capacity: view_frame_, frame_, необязательный popup_frame_, card_image_, snap_.image(), out_, DIB; у AI также ai_snap_image_, у сессии live_. Выделение BGRA шириной w и высотой h: 4wh байт полезной нагрузки; prefix rows в `Source::Set` ещё 16(w+1)h, ленивые columns 16(h+1)w (`osr_motion.cc:746–785`). Это размеры объектов, не Private Bytes или VRAM. Для неподвижных, движущихся и скрытых панелей сравнить вклад первого открытия, плато и остаток. Не освобождать ресурсы ради цифры до проверки обратного открытия, активного чата, загрузок, форм, звука и фокуса.
+At shutdown, follow RootedShell::CloseAll through asynchronous browser closure. Check child processes after the last callback. Compare retained memory after equivalent idle windows before identifying growth as a leak. See [frame timing](FRAMES.md) for latency analysis.

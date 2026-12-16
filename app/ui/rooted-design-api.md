@@ -1,69 +1,12 @@
 # Rooted Design API v1
 
-> Версия контракта: `rooted.design/v1`  
-> Первая реализация: ROOTED F5 · расширение motion/fonts/profiles: ROOTED F6\
-> Назначение: полная кастомизация **дизайна и расположения внутренних элементов браузера** без изменения их поведения.
->
-> **Граница доступа:** полный v1 ниже — API доверенных внутренних страниц. ИИ использует отдельные инструменты оформления с пользовательским режимом доступа. Модулям полный v1 и запись в design.json не предоставляются. Для них существует только разрешение `design.scoped` и временный Override Registry: контракт и актуальные методы — в сгенерированном [MODULE-API.md](MODULE-API.md), раздел «Scoped-дизайн», и `system.list`. Пример: `examples/modules/newtab-night`. Отключение, краш и выгрузка автоматически снимают оверлей, не изменяя сохранённую пользовательскую тему.
+## 1. Overview
 
-## Содержание
+Rooted Design v1 controls the appearance and layout of internal browser surfaces. It does not redefine browser behavior. F5 introduced the contract and F6 added motion, fonts and profiles. Use a palette for global colors, scopes for individual pages and element overrides for specific controls. Start with a copy of the active design so unrelated preferences survive edits.
 
-1. [Что это такое](#1-что-это-такое)
-2. [Быстрый старт](#2-быстрый-старт)
-3. [Границы и модель безопасности](#3-границы-и-модель-безопасности)
-4. [Формат файла темы](#4-формат-файла-темы)
-5. [JavaScript API](#5-javascript-api)
-6. [Токены палитры](#6-токены-палитры)
-7. [Фон и фоновые изображения](#7-фон-и-фоновые-изображения)
-8. [Типографика, формы и плотность](#8-типографика-формы-и-плотность)
-9. [Размеры и нативная геометрия](#9-размеры-и-нативная-геометрия)
-10. [Расположение оболочки](#10-расположение-оболочки)
-11. [Частичная перепись элемента](#11-частичная-перепись-элемента)
-12. [Полная визуальная перепись через customCSS](#12-полная-визуальная-перепись-через-customcss)
-13. [Области применения](#13-области-применения)
-14. [Стабильные element ID](#14-стабильные-element-id)
-15. [События](#15-события)
-16. [Импорт, экспорт и ревизии](#16-импорт-экспорт-и-ревизии)
-17. [Ошибки и лимиты](#17-ошибки-и-лимиты)
-18. [Практические рецепты](#18-практические-рецепты)
-19. [Версионирование](#19-версионирование)
-20. [ИИ и Design API](#20-ии-и-design-api)
-21. [Контекст элемента и управление вложениями](#21-контекст-элемента-и-управление-вложениями)
+## 2. Quick start
 
----
-
-## 1. Что это такое
-
-Rooted Design API — слой над внутренним HTML/CSS-интерфейсом ROOTED. Он состоит из трёх уровней:
-
-1. **Базовые настройки** — палитра, фон, локальное фото, шрифт, масштаб, скругления, тени, плотность и размеры.
-2. **Структурное расположение** — вкладки сверху/слева/справа, порядок групп панели инструментов и частей вкладки.
-3. **Design API** — адресная стилизация стабильных элементов и полный пользовательский CSS.
-
-Конфигурация хранится в `%LOCALAPPDATA%\Rooted\design.json`. Файл отделён от обычного `settings.json`: большое изображение или ошибка темы не повреждает историю, закладки и обычные настройки.
-
-Редактор: `rooted://design`. Из окна **Оформление** на новой вкладке туда ведёт отдельная кнопка **Открыть продвинутый редактор Design API**. Именованные профили хранятся отдельно в `%LOCALAPPDATA%\Rooted\design-profiles.json`.
-
-### Что означает «полная перепись»
-
-Можно полностью изменить внешний вид элемента: фон, границы, шрифт, размеры, отступы, тени, opacity, transform, display, CSS Grid/Flex-позицию и порядок. Можно скрыть визуальный элемент.
-
-Нельзя подменять JavaScript, URL команды или обработчик клика. Например, кнопку щитов можно переместить, увеличить и полностью перерисовать CSS, но она всё равно остаётся кнопкой щитов. Это намеренная граница безопасности.
-
----
-
-## 2. Быстрый старт
-
-### Через интерфейс
-
-1. Откройте `rooted://design`.
-2. Выберите основу: ROOTED, OLED, Forest, Nord, Sunset или Paper.
-3. Измените палитру, фон, шрифт, motion, размеры и расположение.
-4. Изменения предварительно применяются сразу и автоматически сохраняются через 550 мс.
-5. Нажмите **Сохранить как**, чтобы создать быстро переключаемый профиль; активный профиль дальше синхронизируется при сохранении.
-6. Нажмите **Экспорт темы**, чтобы получить `*.rooted-theme.json`.
-
-### Минимальная тема
+Open the Design editor, export a backup, then import a UTF-8 theme or edit its JSON. Review the preview before applying a complete replacement. Start with a minimal document.
 
 ```json
 {
@@ -71,7 +14,7 @@ Rooted Design API — слой над внутренним HTML/CSS-интерф
   "meta": {
     "name": "My Green Theme",
     "author": "me",
-    "description": "Моя тема"
+    "description": "My theme"
   },
   "appearance": { "theme": "dark", "accent": "mint" },
   "tokens": {
@@ -87,11 +30,7 @@ Rooted Design API — слой над внутренним HTML/CSS-интерф
 }
 ```
 
-Неуказанные поля берутся из безопасных значений по умолчанию.
-
-### Программно
-
-На внутренней странице ROOTED:
+On a trusted internal page, try the same change through JavaScript.
 
 ```js
 await RootedDesign.patch({
@@ -100,51 +39,15 @@ await RootedDesign.patch({
 }, { save: true });
 ```
 
----
+## 3. Access and validation
 
-## 3. Границы и модель безопасности
+Only trusted internal pages have the full API. Ordinary web pages cannot write browser themes. AI tools use separate access controls. Modules can request `design.scoped` for temporary overrides in the Override Registry. See the Scoped design section of the Module API reference and `examples/modules/newtab-night`. Disabling or unloading the module, or a crash, removes the overlay without changing the saved theme.
 
-### Где доступен API
+Treat imported CSS and remote resources as untrusted. Review URLs, embedded images and fonts. Keep browser controls visible and reachable. Validate a draft before saving it and retain a known working export for recovery.
 
-`window.RootedDesign` создаётся только во внутренних документах схемы `rooted://`. Обычная веб-страница `https://example.com` не получает этот объект и не может читать или изменять тему.
+## 4. Theme document
 
-### Что запрещено
-
-В `customCSS` и значениях `elements.*.style` запрещены:
-
-- `@import`;
-- `javascript:` и `vbscript:`;
-- `expression()`;
-- `behavior:`;
-- `-moz-binding`;
-- `file://` и `ftp://`;
-- `http://` и `https://` внутри CSS.
-
-Это предотвращает активное содержимое и скрытые сетевые запросы из CSS. Сетевые исключения разрешены только в явных валидируемых полях: `background.image` для фона и `typography.fontUrl` для Google Fonts либо HTTPS WOFF/WOFF2/TTF/OTF. Для полностью локальной темы редактор превращает изображение в `data:image/...`, а шрифт — в `data:font/...;base64,...`.
-
-### Что API не делает
-
-- не внедряет CSS/JS на посещаемые сайты;
-- не меняет команды кнопок;
-- не читает историю, токены ИИ, cookie или содержимое страниц;
-- не выполняет HTML из темы;
-- не загружает произвольные ресурсы из CSS; внешний шрифт разрешён только через валидируемый `typography.fontUrl`;
-- не запускает код из JSON.
-
-### Защита от повреждённой темы
-
-Перед записью работают две проверки:
-
-1. JS-валидатор — даёт понятные ошибки в редакторе;
-2. C++-валидатор — повторно проверяет документ, глубину, объём, CSS и изображение.
-
-Если существующий `design.json` повреждён, ROOTED запускается с базовым дизайном, не перезаписывая историю и закладки.
-
----
-
-## 4. Формат файла темы
-
-Полный каркас:
+The contract identifier is `rooted.design/v1`. The host maintains the revision. Use the current revision when saving an edited copy. Theme metadata accepts a name and author of up to 120 characters each and a description of up to 600. Use the [JSON schema](rooted-design-theme.schema.json) to check property names.
 
 ```json
 {
@@ -242,54 +145,17 @@ await RootedDesign.patch({
 }
 ```
 
-### `api`
+### Surface opacity and blur
 
-Обязательная строка `rooted.design/v1`. Тема с неизвестной major-версией не применяется.
+`opacity` ranges from 0 to 100 and defaults to 100. Override it per group with `sidebar`, `cards`, `search`, `chrome`, `ai`, `popups` or `session`. A null value inherits the overall setting except for the session strip, which defaults to opaque over live pages.
 
-### `revision`
-
-Служебное целое число. При импорте его можно удалить. ROOTED увеличивает ревизию после каждой успешной записи и использует её для защиты от одновременного редактирования в двух окнах.
-
-### `meta`
-
-| Поле | Лимит | Назначение |
-|---|---:|---|
-| `name` | 120 символов | имя файла и темы |
-| `author` | 120 | автор |
-| `description` | 600 | описание |
-
-### `appearance`
-
-`theme`: `dark`, `light`, `system`.  
-`accent`: `mint`, `ice`, `sand`, `lilac`.
-
-Это запасная палитра. Любой её цвет можно заменить через `tokens`.
-
-### `surfaces` (8.9.9.9)
-
-Прозрачность панелей поверх своего фона (цвет, градиент, фото, GIF, видео). Действует только когда у страницы не системный фон (`background.type` не `default`); `100` и `blur: false` — обычный вид.
-
-| Поле | Значение | Что меняет |
-|---|---|---|
-| `opacity` | 0–100, по умолчанию 100 | общая непрозрачность панелей (100 — сплошные, 0 — полностью прозрачные) |
-| `sidebar` | 0–100 или `null` | боковая панель служебных страниц |
-| `cards` | 0–100 или `null` | карточки, списки, поля, сегменты и списки выбора |
-| `search` | 0–100 или `null` | поиск на новой вкладке и в разделах, адресная строка |
-| `chrome` | 0–100 или `null` | вкладки окна браузера |
-| `ai` | 0–100 или `null` | поле ввода и сообщения пользователя в панели ИИ |
-| `popups` | 0–100 или `null` | всплывающие окна: меню ☰, загрузки, щиты, «Закрыть браузер?» (8.9.10.15) |
-| `session` | 0–100 или `null` | полоса «Продолжим с того же места?» (8.9.10.15). **`null` = 100 % (сплошная), общее `opacity` не наследует**: в OSR-режиме полоса лежит поверх живой страницы, а не поверх обоев |
-| `blur` | `true` / `false` | размытие фона под панелями (`backdrop-filter`); без поддержки панели не прозрачнее 70 % |
-| `blurGroups` | массив групп или `null` | 8.9.10.16: какие группы размывать (`sidebar`, `cards`, `search`, `chrome`, `ai`, `popups`, `session`); `null` — все. Действует при `blur: true` |
-| `blurRadius` | 0–40 px, по умолчанию 14 | 8.9.10.16: сила размытия |
-
-`null` — взять общее `opacity` (кроме `session`). Цвет панели остаётся токеном темы (`--surface`, `--bg`, `--raised`), меняется только альфа: `color-mix(in srgb, var(--surface) N%, transparent)`. Поле работает в `scopes` (например, своя прозрачность только для `newtab`), в пресетах и модулях. В интерфейсе: «Дизайн → Фоны → Панели поверх фона». Ниже 40 % без размытия текст на светлом фото читается хуже — интерфейс об этом предупреждает.
-
----
+Enable `blur` for backdrop filtering. Use `blurGroups` to select groups or null for all. The default `blurRadius` is 14 px within a range of 0–40. Without backdrop filtering, panels retain at least 70% opacity.
 
 ## 5. JavaScript API
 
-### Общие свойства
+### Contract properties
+
+Inspect the contract and current values.
 
 ```js
 RootedDesign.api      // "rooted.design/v1"
@@ -298,18 +164,16 @@ RootedDesign.version  // 1
 
 ### `get()`
 
-Возвращает глубокую копию текущего документа.
+Return a deep copy. Mutating the copy has no effect until you apply it.
 
 ```js
 const current = RootedDesign.get();
 console.log(current.meta.name, current.revision);
 ```
 
-Изменение полученного объекта само по себе ничего не меняет.
-
 ### `defaults()`
 
-Возвращает новый базовый документ.
+Create a fresh base document.
 
 ```js
 const theme = RootedDesign.defaults();
@@ -318,7 +182,7 @@ theme.meta.name = "From scratch";
 
 ### `load()`
 
-Читает нативный `%LOCALAPPDATA%\Rooted\design.json` и применяет его.
+Read design.json from the local Rooted profile and apply it.
 
 ```js
 const current = await RootedDesign.load();
@@ -326,7 +190,7 @@ const current = await RootedDesign.load();
 
 ### `validate(theme)`
 
-Не изменяет интерфейс. Возвращает:
+Return a validation report without changing the interface.
 
 ```ts
 {
@@ -337,8 +201,6 @@ const current = await RootedDesign.load();
 }
 ```
 
-Пример:
-
 ```js
 const report = RootedDesign.validate(candidate);
 if (!report.valid) console.error(report.errors);
@@ -347,11 +209,11 @@ if (report.warnings.length) console.warn(report.warnings);
 
 ### `normalize(theme)`
 
-Добавляет значения по умолчанию, ограничивает диапазоны и удаляет неизвестные element ID. Для проверки ошибок до нормализации используйте `validate()`.
+Supply missing defaults, clamp ranges and remove unknown element IDs. Validate first to catch mistakes.
 
 ### `apply(theme)`
 
-Применяет тему локально и обновляет кэш. Нативный файл не записывается.
+Apply locally and update the cache without writing the native file.
 
 ```js
 RootedDesign.apply(theme);
@@ -359,46 +221,42 @@ RootedDesign.apply(theme);
 
 ### `preview(theme)`
 
-Применяет тему без записи нативного файла и без перезаписи кэша. Используется редактором для live preview.
+Render temporarily without changing the cache or native file.
 
 ```js
 const before = RootedDesign.get();
 RootedDesign.preview({ ...before, density: "compact" });
-// отмена предпросмотра
+// Cancel preview
 RootedDesign.apply(before);
 ```
 
 ### `save(theme)` / `commit(theme)`
 
-Валидирует, атомарно записывает файл, увеличивает `revision`, применяет результат и уведомляет все окна.
+Validate, write atomically, advance the revision and apply the result. Both names perform the same operation.
 
 ```js
 const saved = await RootedDesign.save(theme);
 console.log(saved.revision);
 ```
 
-`commit` — алиас `save`.
-
 ### `patch(partial, options?)`
 
-Глубоко объединяет частичный документ с текущим.
+Merge objects recursively into the active document. Arrays are replaced as a unit.
 
 ```js
-// Только preview
+// Preview only
 RootedDesign.patch({ metrics: { tabHeight: 42 } });
 
-// Запись
+// Save
 await RootedDesign.patch(
   { layout: { tabsPosition: "left" } },
   { save: true, source: "my-theme-tool" }
 );
 ```
 
-Массивы заменяются целиком, объекты объединяются рекурсивно.
-
 ### `replace(theme, options?)`
 
-Полностью заменяет документ. Полезно для импорта.
+Replace the full document, including any fields omitted from the input.
 
 ```js
 await RootedDesign.replace(imported, { save: true });
@@ -406,7 +264,7 @@ await RootedDesign.replace(imported, { save: true });
 
 ### `reset()`
 
-Удаляет пользовательскую настройку логически: записывает свежий базовый документ с новой ревизией.
+Write a fresh base document with a new revision.
 
 ```js
 await RootedDesign.reset();
@@ -414,7 +272,7 @@ await RootedDesign.reset();
 
 ### `import(text)`
 
-Парсит строку JSON и возвращает отчёт валидации. Не применяет тему.
+Parse a JSON string and return the validation report without applying it.
 
 ```js
 const report = RootedDesign.import(fileText);
@@ -423,18 +281,16 @@ if (report.valid) await RootedDesign.save(report.value);
 
 ### `export(options?)`
 
-Возвращает JSON-строку. `revision` удаляется.
+Serialize without the host revision. Use withoutImage to exclude a large embedded photo.
 
 ```js
 const json = RootedDesign.export();
 const portable = RootedDesign.export({ withoutImage: true });
 ```
 
-`withoutImage` полезен, если локальное фото делает файл слишком большим.
-
 ### `download(filename?)`
 
-Создаёт загрузку `*.rooted-theme.json`.
+Download a .rooted-theme.json file.
 
 ```js
 RootedDesign.download("my-oled-theme");
@@ -442,18 +298,16 @@ RootedDesign.download("my-oled-theme");
 
 ### `selector(elementId)`
 
-Возвращает внутренний CSS-селектор, закреплённый за стабильным ID.
+Resolve a stable ID to its current CSS selector. Store the ID in the theme, since selectors can change.
 
 ```js
 RootedDesign.selector("chrome.omnibox");
 // body.chrome #url-wrap
 ```
 
-Не сохраняйте полученный селектор в теме. Сохраняйте element ID: реализация селектора может измениться внутри совместимой версии.
-
 ### `elements()`
 
-Возвращает копию полного реестра `{ elementId: selector }`.
+Copy the complete mapping of element IDs to selectors.
 
 ```js
 for (const [id, selector] of Object.entries(RootedDesign.elements())) {
@@ -463,18 +317,16 @@ for (const [id, selector] of Object.entries(RootedDesign.elements())) {
 
 ### `inspect(elementOrPoint)`
 
-Определяет Rooted element ID для DOM-узла или точки.
+Inspect a node or coordinates. The result contains tag, id, classes, rooted IDs and the bounding box.
 
 ```js
 RootedDesign.inspect(document.activeElement);
 RootedDesign.inspect({ x: 120, y: 32 });
 ```
 
-Результат содержит `tag`, `id`, `classes`, `rooted[]`, `box`.
-
 ### `subscribe(callback)`
 
-Подписка на применение темы. Возвращает функцию отписки.
+Observe applied themes. Call the returned function to unsubscribe.
 
 ```js
 const off = RootedDesign.subscribe(({ design, scope, source, warnings }) => {
@@ -485,9 +337,11 @@ off();
 
 ### `scopes()`
 
-Возвращает список поддерживаемых областей.
+List supported scopes.
 
-### Профили дизайна
+### Named profiles
+
+Manage named snapshots independently of the active editor draft.
 
 ```js
 const store = await RootedDesign.profiles();
@@ -497,50 +351,32 @@ await RootedDesign.renameProfile(store.profiles[0].id, "Night motion");
 await RootedDesign.deleteProfile(store.profiles[0].id);
 ```
 
-- `profiles()` возвращает только метаданные: `revision`, `active`, `profiles[{id,name,updatedAt}]`;
-- `saveProfile(name, id?)` сохраняет текущий активный документ и активирует профиль;
-- `activateProfile(id)` записывает дизайн профиля как новую revision;
-- `renameProfile(id, name)` и `deleteProfile(id)` не меняют уже отрисованный дизайн;
-- `gradientCss(background)` возвращает вычисленный CSS структурного градиента и используется редактором для точного preview.
+`profiles()` returns revision, active ID and profile metadata (id, name, updatedAt). `saveProfile(name, id?)` saves and activates a snapshot. `activateProfile(id)` creates a new design revision. Renaming or deleting a profile does not redraw the current design. The editor uses `gradientCss(background)` to preview a structured gradient. The standalone preview uses localStorage when the native host is unavailable.
 
-В режиме без нативного хоста предусмотрен preview-fallback в `localStorage`; в ROOTED источником истины остаётся `design-profiles.json`.
+## 6. Palette tokens
 
----
-
-## 6. Токены палитры
-
-Токены записываются в `tokens`. Значение — корректное CSS-значение цвета: HEX, RGB, HSL, `color-mix()` и т. п.
-
-| JSON token | CSS variable | Назначение | Dark default |
+| JSON token | CSS variable | Purpose | Dark default |
 |---|---|---|---|
-| `bg` | `--bg` | главный фон | `#131916` |
-| `surface` | `--surface` | панели | `#1d2521` |
-| `raised` | `--raised` | активные/поднятые поверхности | `#29332d` |
-| `dialog` | `--dialog` | диалоги и попапы | `#1c241f` |
-| `text` | `--text` | основной текст | `#edf1ec` |
-| `muted` | `--muted` | вторичный текст | `#a2ada5` |
-| `subtle` | `--subtle` | тихие подписи | `#99a59c` |
-| `line` | `--line` | разделители | `#38433c` |
-| `controlLine` | `--control-line` | границы полей | `#697b6e` |
-| `accent` | `--accent` | основной акцент | `#b6e9c7` |
-| `accentInk` | `--accent-ink` | текст на **сплошном** акценте | `#172d1f` |
-| `accentSoft` | `--accent-soft` | едва заметная подложка | вычисляется темой |
-| `accentChip` | `--accent-chip` | заметная акцентная подложка | вычисляется темой |
-| `textSoft` | `--text-soft` | читаемый вторичный текст | вычисляется темой |
-| `glow` | `--glow` | свечение | `#7baf8715` |
-| `danger` | `--danger` | опасный текст | `#f4ab9c` |
-| `dangerFill` | `--danger-fill` | сплошная опасная кнопка | `#963b33` |
-| `dangerSoft` | `--danger-soft` | мягкая опасная подложка | `#f4ab9c12` |
+| `bg` | `--bg` | Main background | `#131916` |
+| `surface` | `--surface` | Panel | `#1d2521` |
+| `raised` | `--raised` | Raised panel | `#29332d` |
+| `dialog` | `--dialog` | Dialog | `#1c241f` |
+| `text` | `--text` | Primary text | `#edf1ec` |
+| `muted` | `--muted` | Muted text | `#a2ada5` |
+| `subtle` | `--subtle` | Subtle text | `#99a59c` |
+| `line` | `--line` | Divider | `#38433c` |
+| `controlLine` | `--control-line` | Control outline | `#697b6e` |
+| `accent` | `--accent` | Accent | `#b6e9c7` |
+| `accentInk` | `--accent-ink` | Text on accent | `#172d1f` |
+| `accentSoft` | `--accent-soft` | Soft accent | Computed by the theme |
+| `accentChip` | `--accent-chip` | Accent chip | Computed by the theme |
+| `textSoft` | `--text-soft` | Secondary text | Computed by the theme |
+| `glow` | `--glow` | Glow | `#7baf8715` |
+| `danger` | `--danger` | Destructive action | `#f4ab9c` |
+| `dangerFill` | `--danger-fill` | Destructive fill | `#963b33` |
+| `dangerSoft` | `--danger-soft` | Soft warning | `#f4ab9c12` |
 
-### Контрастный контракт
-
-- `accentInk` применяется только поверх сплошного `accent`.
-- Поверх `accentSoft`/`accentChip` используйте `accent` или `text`.
-- Для текста интерфейса стремитесь к WCAG AA: 4.5:1, для крупного — 3:1.
-
-### Пользовательские токены
-
-Неизвестный корректный ключ создаёт CSS-переменную `--rooted-<kebab-case>`.
+Keep text and foreground controls legible on every surface, including hover and focus states.
 
 ```json
 "tokens": {
@@ -548,19 +384,30 @@ await RootedDesign.deleteProfile(store.profiles[0].id);
 }
 ```
 
-Результат: `--rooted-my-glow`.
+## 7. Backgrounds
 
----
+| Field | Values |
+|---|---|
+| `type` | `default`, `color`, `gradient`, `image` |
+| `gradientMode` | `css`, `stops` |
+| `gradient` | Safe CSS background-image, up to 8192 characters |
+| `gradientSpec` | Linear, radial or conic with 2–16 stops |
+| `fit` | `cover`, `contain`, `auto`, `100% 100%` |
+| `position` | Safe CSS background-position, up to 80 characters |
+| `repeat` | `no-repeat`, `repeat`, `repeat-x`, `repeat-y` |
+| `blur` | `0…40` px |
+| `brightness` | `20…180` % |
+| `overlay` | Black overlay from 0 to 90% |
+| `chrome` | always (default), service or never |
+| `chromeService` | Set rooted, error, pdf or viewSource to false to exclude that page type in service mode |
 
-## 7. Фон и фоновые изображения
-
-### Цвет
+### Solid color
 
 ```json
 "background": { "type": "color", "color": "#090c0a" }
 ```
 
-### Структурный градиент с несколькими стопами
+### Structured gradient
 
 ```json
 "background": {
@@ -581,9 +428,7 @@ await RootedDesign.deleteProfile(store.profiles[0].id);
 }
 ```
 
-`gradientSpec.type`: `linear`, `radial`, `conic`; `angle`: −360…360; `position` задаёт центр radial/conic; `stops` содержит 2–16 точек с позицией 0…100.
-
-### Произвольный CSS-градиент и слои
+### CSS layers
 
 ```json
 "background": {
@@ -593,13 +438,7 @@ await RootedDesign.deleteProfile(store.profiles[0].id);
 }
 ```
 
-Режимы не смешиваются: `stops` использует `gradientSpec`, `css` использует `gradient`.
-
-### Локальная фотография
-
-В `rooted://design` нажмите **Файл**. PNG/JPEG/WebP/GIF до 3 МБ превращается в Data URL и сохраняется внутри `design.json`. Такая тема полностью локальна и переносима.
-
-### Удалённая фотография
+### Local image
 
 ```json
 "background": {
@@ -614,57 +453,36 @@ await RootedDesign.deleteProfile(store.profiles[0].id);
 }
 ```
 
-Удалённый URL запрашивается при показе внутренних страниц и раскрывает серверу IP. Для приватности импортируйте файл локально.
-
-### Поля
-
-| Поле | Значения |
-|---|---|
-| `type` | `default`, `color`, `gradient`, `image` |
-| `gradientMode` | `css`, `stops` |
-| `gradient` | произвольный безопасный CSS background-image, до 8192 символов |
-| `gradientSpec` | структурный linear/radial/conic и 2–16 стопов |
-| `fit` | `cover`, `contain`, `auto`, `100% 100%` |
-| `position` | любое безопасное CSS background-position, до 80 символов |
-| `repeat` | `no-repeat`, `repeat`, `repeat-x`, `repeat-y` |
-| `blur` | `0…40` px |
-| `brightness` | `20…180` % |
-| `overlay` | `0…90` % чёрного |
-| `chrome` | `always` (по умолчанию), `service`, `never` — фон в области вкладок (8.9.10.7) |
-| `chromeService` | `{rooted, error, pdf, viewSource}`: `false` — без фона для этого вида страниц при `chrome: "service"` |
-
-Runtime создаёт общий слой `#rooted-design-background` внутри каждой поддерживаемой внутренней страницы. Он находится над canvas-фоном и под контентом, поэтому тема видна на `newtab` и остальных внутренних поверхностях, а не только в `index.html`. Фон никогда не внедряется в открытые сайты.
-
-### Фон в области вкладок (8.9.10.7)
-
-`chrome` управляет фоном в верхней полосе (вкладки, адресная строка, панель инструментов) и в том, что из неё открывается: меню, всплывающие окна загрузок и Shields, подсказки адресной строки, полоса сессии. Остальные внутренние страницы не затрагиваются.
-
-- `always` — как раньше: фон есть всегда.
-- `service` — фон только когда активна служебная страница; виды задаются в `chromeService`: `rooted` (страницы `rooted://`, новая вкладка), `error` (экраны ошибок), `pdf`, `viewSource`. На обычных сайтах фона нет.
-- `never` — в области вкладок фона нет никогда.
-
-Вид активной вкладки оболочка пишет в `<html data-rooted-page-kind="web|rooted|error|pdf|viewSource">`; когда фон выключен, runtime ставит `data-rooted-chrome-bg="off"`, слой `#rooted-design-background` плавно (180 мс) скрывается, а под ним остаётся цвет темы `--bg`. Значения по умолчанию в нормализованной теме опускаются, поэтому старые темы и экспорт не меняются.
+### Remote image
 
 ```json
 "background": { "type": "image", "image": "data:image/webp;base64,...", "chrome": "service", "chromeService": { "rooted": true, "error": false, "pdf": true, "viewSource": true } }
 ```
 
----
+## 8. Typography, motion and shape
 
-## 8. Типографика, формы и плотность
-
-### `typography`
-
-| Поле | Значения |
+| Field | Values |
 |---|---|
 | `family` | `system`, `serif`, `mono`, `custom` |
-| `customFamily` | CSS font-family, например `Manrope, sans-serif` |
-| `fontUrl` | Google Fonts CSS, HTTPS WOFF/WOFF2/TTF/OTF, `rooted://app` font или `data:font/...;base64,...` до 3 МБ |
+| `customFamily` | CSS font-family such as Manrope, sans-serif |
+| `fontUrl` | Google Fonts CSS, HTTPS WOFF/WOFF2/TTF/OTF, rooted://app font or base64 font data up to 3 MiB |
 | `fontFormat` | `auto`, `woff2`, `woff`, `truetype`, `opentype` |
 | `fontDisplay` | `auto`, `block`, `swap`, `fallback`, `optional` |
 | `scale` | `75…150` % |
 | `weight` | `100…900` |
 | `lineHeight` | `1…2.2` |
+| `enabled` | Enable theme motion |
+| `defaultDuration` | 0–5000 ms, --rooted-motion-duration |
+| `defaultEasing` | CSS easing, --rooted-motion-easing |
+| `reducedMotion` | `respect`, `reduce`, `allow` |
+| `keyframes` | 64 names, up to 32 KiB each |
+| `radius` | 0–32 px for cards and panels |
+| `controlRadius` | 0–24 px for fields and buttons |
+| `tabRadius` | `0…24` px |
+| `borderWidth` | `0…4` px |
+| `shadow` | `none`, `soft`, `strong`, `custom` |
+| `popupBorder` | none (default), line or accent |
+| `popupBorderTargets` | Array of menu, downloadsPopup, shieldsPopup and confirm. Defaults to all. |
 
 ```json
 "typography": {
@@ -679,10 +497,6 @@ Runtime создаёт общий слой `#rooted-design-background` внут�
 }
 ```
 
-Google Fonts stylesheet генерирует `@import` первым CSS-правилом. Прямая ссылка и локальный файл генерируют ограниченный `@font-face`. Локальный WOFF2/WOFF/TTF/OTF до 3 МБ редактор переводит в канонический `data:font/<format>;base64,...`. Произвольные сетевые URL и `@import` в `customCSS` по-прежнему запрещены.
-
-### `motion`
-
 ```json
 "motion": {
   "enabled": true,
@@ -695,96 +509,46 @@ Google Fonts stylesheet генерирует `@import` первым CSS-прав
 }
 ```
 
-| Поле | Назначение |
-|---|---|
-| `enabled` | включает/отключает движение темы |
-| `defaultDuration` | 0–5000 мс, CSS-переменная `--rooted-motion-duration` |
-| `defaultEasing` | CSS easing, переменная `--rooted-motion-easing` |
-| `reducedMotion` | `respect`, `reduce`, `allow` |
-| `keyframes` | до 64 имён; каждое тело до 32 КБ |
-
-`respect` сворачивает анимации при системном `prefers-reduced-motion: reduce`; `reduce` делает это всегда; `allow` не добавляет автоматическое ограничение.
-
-### `shape`
-
-| Поле | Диапазон/значения |
-|---|---|
-| `radius` | `0…32` px, панели и карточки |
-| `controlRadius` | `0…24` px, кнопки и поля |
-| `tabRadius` | `0…24` px |
-| `borderWidth` | `0…4` px |
-| `shadow` | `none`, `soft`, `strong`, `custom` |
-| `popupBorder` | `none` (по умолчанию), `line`, `accent` — рамка всплывающих окон (8.9.10.16; раньше была всегда, бледная) |
-| `popupBorderTargets` | массив из `menu`, `downloadsPopup`, `shieldsPopup`, `confirm` — к каким окнам применять `popupBorder` (по умолчанию все) |
-
-Для своей тени используйте element override или customCSS.
-
-### `density`
-
-`compact`, `comfortable`, `spacious`. Значение публикуется как `html[data-rooted-density]` и токен `--rooted-density-space`. В полном CSS можно использовать:
-
 ```css
 .card { padding: calc(16px * var(--rooted-density-space)); }
 ```
 
----
+## 9. Native geometry
 
-## 9. Размеры и нативная геометрия
+| Metric | Range | Default | Target |
+|---|---|---|---|
+| `tabHeight` | 26–64 | 34 | Tab and tab row |
+| `toolbarHeight` | 28–72 | 30 | Toolbar |
+| `bookmarksHeight` | 20–64 | 26 | Bookmarks bar |
+| `chromeWidth` | 180–520 | 264 | Chrome width |
+| `tabMinWidth` | 40–220 | 64 | Minimum tab width |
+| `tabMaxWidth` | 80–480 | 196 | Maximum tab width |
+| `iconSize` | 12–32 | 16 | Icon size |
+| `controlHeight` | 26–64 | 36 | Control height |
+| `sidebarWidth` | 180–420 | 248 | Sidebar width |
+| `pageWidth` | 560–1800 | 1120 | Page width |
 
-| Метрика | Диапазон | Default | Что меняет |
-|---|---:|---:|---|
-| `tabHeight` | 26–64 | 34 | вкладка и строка вкладок |
-| `toolbarHeight` | 28–72 | 30 | адресная панель |
-| `bookmarksHeight` | 20–64 | 26 | панель закладок |
-| `chromeWidth` | 180–520 | 264 | ширина left/right оболочки |
-| `tabMinWidth` | 40–220 | 64 | минимальная горизонтальная вкладка |
-| `tabMaxWidth` | 80–480 | 196 | максимальная горизонтальная вкладка |
-| `iconSize` | 12–32 | 16 | публичный токен размера иконок |
-| `controlHeight` | 26–64 | 36 | публичный токен высоты контролов |
-| `sidebarWidth` | 180–420 | 248 | меню внутренних страниц |
-| `pageWidth` | 560–1800 | 1120 | содержимое внутренних страниц |
+## 10. Shell layout
 
-`tabHeight`, `toolbarHeight`, `bookmarksHeight` и `chromeWidth` читаются C++-ядром. Поэтому веб-страница действительно получает новую область, а не оказывается под визуально увеличенной панелью.
-
-При масштабировании Windows CSS-пиксели переводятся в physical px через DPI текущего окна.
-
----
-
-## 10. Расположение оболочки
-
-### Вкладки сверху
+### Top tabs
 
 ```json
 "layout": { "tabsPosition": "top" }
 ```
 
-Нативная область страницы начинается под суммой `tabHeight + toolbarHeight + bookmarksHeight`.
-
-### Вкладки снизу
+### Bottom tabs
 
 ```json
 "layout": { "tabsPosition": "bottom" }
 ```
 
-Вся оболочка (вкладки, панель инструментов, закладки и оконные кнопки) — полоса внизу окна той же высоты `tabHeight + toolbarHeight + bookmarksHeight`. Страница занимает окно от верхнего края; список подсказок адресной строки открывается вверх, попапы загрузок/щита — над полосой.
-
-### Вкладки слева или справа
+### Vertical tabs
 
 ```json
 "layout": { "tabsPosition": "left" }
 ```
 
-Весь chrome ROOTED становится вертикальным сайдбаром шириной `chromeWidth`: вкладки, адресная строка, закладки и оконные кнопки. C++ сдвигает активный tab HWND и панели. Значение `right` зеркально размещает оболочку справа.
-
-### Порядок панели инструментов
-
-Допустимые части:
-
-- `navigation` — назад, вперёд, reload;
-- `omnibox` — адрес и security/star;
-- `shields`;
-- `downloads`;
-- `ai`.
+### Toolbar order
 
 ```json
 "layout": {
@@ -792,12 +556,7 @@ Google Fonts stylesheet генерирует `@import` первым CSS-прав
 }
 ```
 
-### Порядок частей вкладки
-
-- `favicon`;
-- `title`;
-- `audio` — индикатор звука/mute;
-- `close`.
+### Tab contents
 
 ```json
 "layout": {
@@ -805,15 +564,16 @@ Google Fonts stylesheet генерирует `@import` первым CSS-прав
 }
 ```
 
-### `compactLabels`
+## 11. Element overrides
 
-Если `true`, заголовки вкладок скрываются CSS. Это только визуальная настройка; title и accessibility label остаются.
-
----
-
-## 11. Частичная перепись элемента
-
-`elements` — объект с ключами из реестра element ID.
+| Field | Type | Effect |
+|---|---|---|
+| `style` | object | CSS declarations keyed by property |
+| `order` | integer | Flex or grid order |
+| `hidden` | boolean | Hide the element |
+| `scale` | number `50…300` | CSS zoom percentage with layout recalculation |
+| `transition` | string | CSS transition |
+| `animation` | string | CSS animation using named or custom keyframes |
 
 ```json
 "elements": {
@@ -834,21 +594,6 @@ Google Fonts stylesheet генерирует `@import` первым CSS-прав
 }
 ```
 
-### Поля override
-
-| Поле | Тип | Действие |
-|---|---|---|
-| `style` | object | CSS declarations, ключ = CSS property |
-| `order` | integer | CSS `order` для flex/grid элемента |
-| `hidden` | boolean | `display:none !important` |
-| `scale` | number `50…300` | Свой DPI/размер элемента в процентах (CSS `zoom`, раскладка пересчитывается): `"chrome.tabs": {"scale": 125}` |
-| `transition` | string | CSS transition элемента |
-| `animation` | string | CSS animation; может ссылаться на `motion.keyframes` или `@keyframes` в customCSS |
-
-### CSS custom properties
-
-Разрешены ключи, начинающиеся с `--`:
-
 ```json
 "chrome.tab": {
   "style": {
@@ -857,8 +602,6 @@ Google Fonts stylesheet генерирует `@import` первым CSS-прав
   }
 }
 ```
-
-### Scope + elements
 
 ```json
 "scopes": {
@@ -872,21 +615,15 @@ Google Fonts stylesheet генерирует `@import` первым CSS-прав
 }
 ```
 
----
+## 12. Custom CSS
 
-## 12. Полная визуальная перепись через customCSS
-
-### Обычный CSS
+Use custom CSS within a specific scope. Prefer stable element selectors over implementation classes. Verify keyboard focus and readability at different display scales.
 
 ```css
 body.chrome #toolbar {
   background: linear-gradient(90deg, #101713, #1f3428);
 }
 ```
-
-Обычные селекторы считаются low-level и могут сломаться при обновлении внутренней разметки.
-
-### Стабильный синтаксис `@rooted`
 
 ```css
 @rooted chrome.tab {
@@ -904,10 +641,6 @@ body.chrome #toolbar {
 }
 ```
 
-Перед применением препроцессор заменяет `@rooted <id> {` на актуальный внутренний селектор. Неизвестный ID компилируется в `:not(*)`, то есть правило безопасно не срабатывает.
-
-### Полная перестройка внутренней карточки
-
 ```css
 @rooted internal.panel {
   display: grid;
@@ -919,8 +652,6 @@ body.chrome #toolbar {
 }
 ```
 
-### `@keyframes`
-
 ```css
 @keyframes rooted-pulse {
   50% { opacity: .72; transform: scale(.985); }
@@ -930,44 +661,41 @@ body.chrome #toolbar {
 }
 ```
 
-`@keyframes` разрешён. Для общих именованных кадров удобнее `motion.keyframes`; сетевой `@import` и URL ресурсов внутри `customCSS` остаются запрещены.
+## 13. Scopes and panel motion
 
-### Ограничение
-
-CSS меняет представление. Нельзя вставить HTML или JavaScript. Если `display:none` скрывает критическую кнопку, вернуть её можно через `rooted://design` → **Полный сброс** или удалить `%LOCALAPPDATA%\Rooted\design.json` при закрытом браузере.
-
----
-
-## 13. Области применения
-
-`scopes` позволяет переопределить часть темы только для конкретной поверхности.
-
-| Scope | Поверхность |
+| Scope or property | Meaning |
 |---|---|
-| `chrome` | оболочка вкладок/омнибокса |
-| `newtab` | новая вкладка |
-| `internal` | общая база внутренних страниц |
-| `settings` | настройки |
-| `design` | редактор дизайна |
-| `data` | история и закладки |
-| `downloads` | загрузки |
-| `shields` | блокировщик |
-| `ai` | панель ИИ |
-| `popup` | меню и диалоги |
-| `providers` | подключения ИИ |
-| `error` | базовый экран всех ошибок загрузки |
-| `errorOffline` | нет подключения к интернету |
-| `errorDns` | DNS / имя сайта не найдено |
-| `errorTimeout` | тайм-аут загрузки |
-| `errorTls` | сертификат / TLS |
-| `errorConnection` | соединение отклонено или сброшено |
-| `errorBlocked` | загрузка заблокирована |
-| `errorHttp` | HTTP-ошибка, которую Chromium превратил в сбой навигации |
-| `errorOther` | остальные ошибки CEF |
-| `menu`, `downloadsPopup`, `shieldsPopup`, `confirm`, `session` | всплывающие окна (фон, оформление и `panelMotion`) |
-| `omnibox` | 8.9.10.16: подсказки адресной строки — читается **только** `panelMotion` (`custom` / `none`); оформление подсказок задаёт scope `chrome` |
+| `chrome` | Tabs and address bar |
+| `newtab` | New Tab |
+| `internal` | Internal pages |
+| `settings` | Settings |
+| `design` | Design editor |
+| `data` | Data |
+| `downloads` | Downloads |
+| `shields` | Shields |
+| `ai` | AI panel |
+| `popup` | Popup |
+| `providers` | Providers |
+| `error` | All errors |
+| `errorOffline` | Offline |
+| `errorDns` | DNS |
+| `errorTimeout` | Timeout |
+| `errorTls` | TLS |
+| `errorConnection` | Connection |
+| `errorBlocked` | Blocked |
+| `errorHttp` | HTTP |
+| `errorOther` | Other errors |
+| `menu`, `downloadsPopup`, `shieldsPopup`, `confirm`, `session` | Menu, downloads, Shields, confirmation and session surfaces |
+| `omnibox` | Omnibox |
 
-Пример: OLED chrome, но светлая новая вкладка:
+| Scope or property | Meaning |
+|---|---|
+| `mode` | Motion mode |
+| `duration` | Duration |
+| `keyframes`, `easing` | Closing keyframes and easing, reversed for opening |
+| `shader` | RSL program up to 16 KiB with source coordinates, alpha and RGB multipliers |
+| `mesh` | Grid step in pixels, default 8, 0–1 for per-pixel evaluation |
+| `overflow` | Drawing margin of 0–4000 px |
 
 ```json
 "scopes": {
@@ -981,25 +709,6 @@ CSS меняет представление. Нельзя вставить HTML 
 }
 ```
 
-Порядок объединения: base → `internal` (для внутренних страниц) → точный scope. Для категорий ошибок дополнительно применяется `error` перед точным `error*` scope.
-
-На `error.root` выставляются `data-error-kind` и `data-error-code`. Поэтому отдельный код можно оформить без нового API, например: `#pageError[data-error-code="-105"] { ... }`.
-
-В scope разрешены `tokens`, `background`, `typography`, `motion`, `shape`, `density`, `metrics`, `layout`, `elements`, `surfaces`, `panelMotion`, `customCSS`. Поля `api`, `revision`, `meta`, `scopes` внутри scope игнорируются.
-
-### 13.1 `panelMotion` и свои эффекты (8.9.10.16)
-
-`scopes.<scope>.panelMotion` — анимация открытия/закрытия нативного окна (`menu`, `downloadsPopup`, `shieldsPopup`, `confirm`, `session`, `ai`, `omnibox`):
-
-| Поле | Значение |
-|---|---|
-| `mode` | встроенный эффект окна (`genie`, `fold`, `field`, `fade`, `slide`, `lift`, …), `none` или `custom` |
-| `duration` | 0–3000 мс; 0 — без анимации; нет поля — по умолчанию |
-| `keyframes`, `easing` | CSS-кадры сворачивания (открыто → закрыто) и easing; открытие проигрывает их назад |
-| `shader` | программа на RSL (до 16 КБ): для каждой точки окна — откуда брать пиксель (`sx`, `sy`), `alpha`, множители `r`, `g`, `b` |
-| `mesh` | шаг сетки, px (по умолчанию 8); 0–1 — расчёт на каждый пиксель |
-| `overflow` | запас вокруг окна, px, куда шейдер может рисовать (0–4000) |
-
 ```json
 "scopes": { "menu": { "panelMotion": {
   "mode": "custom", "duration": 520,
@@ -1007,149 +716,49 @@ CSS меняет представление. Нельзя вставить HTML 
 } } }
 ```
 
-Ошибка в шейдере не блокирует тему: `validate()` возвращает предупреждение, окно анимируется кадрами `keyframes` или обычным эффектом, причина пишется в `osr.log`. Язык RSL, переменные и ограничения — `docs/CUSTOM-EFFECTS-PLAN.md`.
+A shader error produces a validation warning and a diagnostic in osr.log. The panel falls back to keyframes or a standard effect.
 
----
+## 14. Stable element IDs
 
-## 14. Стабильные element ID
-
-### Chrome
-
-| ID | Элемент |
-|---|---|
-| `chrome.root` | оболочка |
-| `chrome.tabstrip` | строка/область вкладок |
-| `chrome.tabs` | контейнер вкладок |
-| `chrome.tab` | каждая вкладка |
-| `chrome.tab.active` | активная вкладка |
-| `chrome.tab.favicon` | favicon/spinner |
-| `chrome.tab.title` | заголовок |
-| `chrome.tab.audio` | звук/mute |
-| `chrome.tab.close` | закрытие |
-| `chrome.newTab` | новая вкладка |
-| `chrome.windowControls` | оконные кнопки |
-| `chrome.menu` | главное меню |
-| `chrome.minimize` | свернуть |
-| `chrome.maximize` | развернуть/восстановить |
-| `chrome.close` | закрыть окно |
-| `chrome.toolbar` | панель инструментов |
-| `chrome.navigation` | back/forward/reload вместе |
-| `chrome.back` | назад |
-| `chrome.forward` | вперёд |
-| `chrome.reload` | reload/stop |
-| `chrome.omnibox` | контейнер адреса |
-| `chrome.omnibox.input` | поле адреса |
-| `chrome.omnibox.suggestions` | карточка подсказок в отдельной нативной поверхности |
-| `chrome.omnibox.suggestion` | строка результата |
-| `chrome.omnibox.suggestion.selected` | выбранная строка |
-| `chrome.omnibox.suggestion.title` | заголовок результата |
-| `chrome.omnibox.suggestion.detail` | адрес или пояснение |
-| `chrome.omnibox.suggestion.icon` | значок результата |
-| `chrome.omnibox.ai` | отдельный пункт запроса к ИИ |
-| `chrome.omnibox.footer` | статус источников и клавиши |
-| `chrome.security` | HTTPS/HTTP-индикатор |
-| `chrome.bookmark` | звезда |
-| `chrome.shields` | щиты |
-| `chrome.downloads` | загрузки |
-| `chrome.ai` | кнопка AI |
-| `chrome.bookmarksBar` | панель закладок |
-| `chrome.bookmarkItem` | элемент закладок |
-
-### Экраны ошибок
-
-| ID | Элемент |
-|---|---|
-| `error.root` | полноэкранная область ошибки |
-| `error.card` | центральная карточка |
-| `error.icon` | знак категории |
-| `error.title` | заголовок |
-| `error.description` | понятное описание |
-| `error.url` | исходный адрес |
-| `error.details` | технические подробности |
-| `error.actions` | контейнер действий |
-| `error.retry` | кнопка «Повторить» |
-
-### Внутренние страницы
-
-| ID | Элемент |
-|---|---|
-| `internal.root` | корень внутренней страницы |
-| `internal.sidebar` | левое меню |
-| `internal.brand` | логотип ROOTED |
-| `internal.navigation` | список разделов |
-| `internal.navigation.item` | ссылка раздела |
-| `internal.page` | основная область |
-| `internal.page.content` | ограничитель ширины |
-| `internal.page.header` | заголовок страницы |
-| `internal.panel` | панель настроек |
-| `internal.button` | основные кнопки |
-| `internal.input` | input/select/textarea |
-| `internal.card` | карточки истории/закладок/загрузок |
-
-### New Tab
-
-| ID | Элемент |
-|---|---|
-| `newtab.root` | корень |
-| `newtab.topbar` | верхняя строка |
-| `newtab.hero` | приветствие + поиск |
-| `newtab.greeting` | приветствие |
-| `newtab.search` | контейнер поиска |
-| `newtab.search.input` | поле поиска |
-| `newtab.favorites` | быстрый доступ |
-| `newtab.tile` | плитка сайта |
-| `newtab.stats` | статистика |
-| `newtab.footer` | нижняя строка |
-
-### AI
-
-| ID | Элемент |
-|---|---|
-| `ai.root` | панель ИИ |
-| `ai.header` | верхняя панель |
-| `ai.history` | список диалогов |
-| `ai.conversation` | сообщения |
-| `ai.userMessage` | сообщение пользователя |
-| `ai.assistantMessage` | ответ |
-| `ai.tool` | вызов инструмента |
-| `ai.composer` | composer |
-| `ai.prompt` | поле ввода |
-| `ai.send` | отправка |
-
-### Popup
-
-| ID | Элемент |
-|---|---|
-| `popup.root` | корень меню/диалога |
-| `popup.card` | карточка меню/диалога |
-
-Актуальный машинный реестр:
+Use `selector(elementId)` to resolve these IDs and `elements()` to inspect the available catalog.
 
 ```js
 RootedDesign.elements()
 ```
 
----
+### Chrome
 
-## 15. События
+`chrome.root`, `chrome.tabstrip`, `chrome.tabs`, `chrome.tab`, `chrome.tab.active`, `chrome.tab.favicon`, `chrome.tab.title`, `chrome.tab.audio`, `chrome.tab.close`, `chrome.newTab`, `chrome.windowControls`, `chrome.menu`, `chrome.minimize`, `chrome.maximize`, `chrome.close`, `chrome.toolbar`, `chrome.navigation`, `chrome.back`, `chrome.forward`, `chrome.reload`, `chrome.omnibox`, `chrome.omnibox.input`, `chrome.omnibox.suggestions`, `chrome.omnibox.suggestion`, `chrome.omnibox.suggestion.selected`, `chrome.omnibox.suggestion.title`, `chrome.omnibox.suggestion.detail`, `chrome.omnibox.suggestion.icon`, `chrome.omnibox.ai`, `chrome.omnibox.footer`, `chrome.security`, `chrome.bookmark`, `chrome.shields`, `chrome.downloads`, `chrome.ai`, `chrome.bookmarksBar`, `chrome.bookmarkItem`
 
-### DOM-событие `rooted-design`
+### Error
+
+`error.root`, `error.card`, `error.icon`, `error.title`, `error.description`, `error.url`, `error.details`, `error.actions`, `error.retry`
+
+### Internal
+
+`internal.root`, `internal.sidebar`, `internal.brand`, `internal.navigation`, `internal.navigation.item`, `internal.page`, `internal.page.content`, `internal.page.header`, `internal.panel`, `internal.button`, `internal.input`, `internal.card`
+
+### Newtab
+
+`newtab.root`, `newtab.topbar`, `newtab.hero`, `newtab.greeting`, `newtab.search`, `newtab.search.input`, `newtab.favorites`, `newtab.tile`, `newtab.stats`, `newtab.footer`
+
+### Ai
+
+`ai.root`, `ai.header`, `ai.history`, `ai.conversation`, `ai.userMessage`, `ai.assistantMessage`, `ai.tool`, `ai.composer`, `ai.prompt`, `ai.send`
+
+### Popup
+
+`popup.root`, `popup.card`
+
+## 15. Events
+
+Subscribe to design changes and release the subscription when leaving the page.
 
 ```js
 addEventListener("rooted-design", event => {
   const { design, scope, source, warnings } = event.detail;
 });
 ```
-
-`source` обычно: `startup-cache`, `native`, `preview`, `save`, `reset`, `storage`, `design-center`.
-
-### `subscribe()`
-
-См. раздел JavaScript API. Он удобнее, когда нужна функция отписки.
-
-### Атрибуты документа
-
-После применения доступны:
 
 ```css
 html[data-rooted-design="v1"]
@@ -1159,94 +768,32 @@ html[data-rooted-density="compact"]
 html[data-rooted-background="image"]
 ```
 
-### Разметка элементов
+## 16. Import, export and revisions
 
-Найденные элементы получают `data-rooted-element` со стабильными ID. Это диагностический атрибут. Для темы предпочтительнее `@rooted`.
+Use UTF-8 and a filename such as `theme-name.rooted-theme.json`. The editor validates imports, previews them and saves automatically. A programmatic `import(text)` validates without saving. Export omits the host revision and can include a local background image. The editor offers rooted-design-api.md, rooted-design-docs.zip and rooted-design-theme.schema.json.
 
----
+Profiles live in `design-profiles.json` in the local Rooted directory. Save As creates and activates a snapshot. On revision-conflict, reload the current document, review the competing change and reapply your patch.
 
-## 16. Импорт, экспорт и ревизии
+## 17. Errors and limits
 
-### Расширение
+| Resource | Limit |
+|---|---|
+| Active document | 8 MiB |
+| Background data URL or font URL | 3 MiB each |
+| Custom CSS | 256 KiB per scope |
+| Profile store | 96 MiB and 64 profiles |
+| Gradient stops | 2–16 |
+| Keyframes | 64 names, 32 KiB per body |
+| JSON depth and values | 16 levels and 8192 values |
+| Element overrides | 256 |
+| CSS properties | 128 per element |
+| Scopes | 32 |
 
-Рекомендуемое имя: `theme-name.rooted-theme.json`. Это обычный UTF-8 JSON.
+For unsupported api, verify the contract identifier. Check unknown keys against the schema. Remove active or network tokens rejected in custom CSS. Check font sources, image size, gradient stop count and keyframes independently. Valid tab positions are top, bottom, left and right.
 
-### Импорт
+## 18. Recipes
 
-В редакторе нажмите **Импорт**. Тема сначала валидируется и попадает в live preview, затем сохраняется автоматически.
-
-### Экспорт
-
-**Экспорт темы** сохраняет текущую тему без служебного `revision`. Локальное изображение включается и может увеличить файл до ~3 МБ.
-
-### Документация
-
-На странице доступны три загрузки:
-
-- `rooted-design-api.md` — эта спецификация;
-- `rooted-design-docs.zip` — спецификация, JSON Schema, примеры JSON и CSS;
-- `rooted-design-theme.schema.json` — схема отдельно.
-
-### Именованные профили
-
-До 64 профилей хранятся в `%LOCALAPPDATA%\Rooted\design-profiles.json` (до 96 МБ). **Сохранить как** создаёт и активирует снимок; **Переключить** записывает выбранный профиль как новую revision; **Переименовать** меняет метаданные; **Удалить** удаляет снимок, но не откатывает уже отрисованный дизайн. Обычное сохранение автоматически обновляет активный профиль.
-
-Нативные команды: `designProfilesGet`, `designProfileSave`, `designProfileRename`, `designProfileActivate`, `designProfileDelete`. `designPatch` выполняет рекурсивный merge: объекты объединяются, массивы заменяются, `null` удаляет ключ.
-
-### Optimistic concurrency
-
-C++ принимает `expectedRevision`. Если два окна редактируют одну тему:
-
-1. окно A сохраняет revision 10 → 11;
-2. окно B пытается сохранить с expected 10;
-3. B получает ошибку `revision-conflict` и перечитывает текущую тему.
-
-Это предотвращает тихую потерю изменений.
-
----
-
-## 17. Ошибки и лимиты
-
-| Ограничение | Значение |
-|---|---:|
-| активный документ | 8 МБ |
-| фон Data URL | 3 МБ |
-| `typography.fontUrl` | 3 МБ |
-| `customCSS` на область | 256 КБ |
-| профильное хранилище | 96 МБ; до 64 профилей |
-| gradient stops | 2–16 |
-| named keyframes | до 64; тело до 32 КБ |
-| глубина JSON | 16 |
-| количество значений | 8192 |
-| element overrides | 256 |
-| CSS properties на element | 128 |
-| scopes | 32 (известных фактически 31) |
-
-Типичные сообщения:
-
-- `unsupported api` — неправильный `api`;
-- `revision-conflict` — документ изменён в другом окне;
-- `customCSS contains forbidden token` — активный или сетевой CSS;
-- `background image exceeds 3 MiB`;
-- `typography.fontUrl exceeds 3 MiB` или сообщение о недопустимом источнике шрифта;
-- `gradientSpec requires 2 to 16 stops`;
-- `invalid or unsafe keyframes`;
-- `layout.tabsPosition must be top, bottom, left or right`;
-- `unknown top-level key` — опечатка в корне JSON.
-
-### Safe recovery
-
-Если дизайн сделал UI неудобным:
-
-1. откройте `rooted://design` через адресную строку;
-2. нажмите **Полный сброс**;
-3. если интерфейс полностью скрыт CSS — закройте ROOTED и удалите `%LOCALAPPDATA%\Rooted\design.json`.
-
----
-
-## 18. Практические рецепты
-
-### 18.1 OLED без теней
+### OLED without shadows
 
 ```js
 await RootedDesign.patch({
@@ -1261,7 +808,7 @@ await RootedDesign.patch({
 }, { save: true });
 ```
 
-### 18.2 Вертикальные вкладки слева
+### Tabs on the left
 
 ```js
 await RootedDesign.patch({
@@ -1270,7 +817,7 @@ await RootedDesign.patch({
 }, { save: true });
 ```
 
-### 18.3 Вертикальные вкладки справа и AI первым
+### Right tabs with AI first
 
 ```json
 "layout": {
@@ -1279,7 +826,7 @@ await RootedDesign.patch({
 }
 ```
 
-### 18.4 Круглая адресная строка
+### Rounded address bar
 
 ```json
 "elements": {
@@ -1293,7 +840,7 @@ await RootedDesign.patch({
 }
 ```
 
-### 18.5 Активная вкладка с нижней линией
+### Active tab underline
 
 ```css
 @rooted chrome.tab.active {
@@ -1303,7 +850,7 @@ await RootedDesign.patch({
 }
 ```
 
-### 18.6 Иконка звука перед favicon
+### Audio icon before favicon
 
 ```json
 "layout": {
@@ -1311,9 +858,7 @@ await RootedDesign.patch({
 }
 ```
 
-Индикатор создаётся только при `audible:true` или `muted:true`. Клик вызывает нативный `CefBrowserHost::SetAudioMuted()`.
-
-### 18.7 Скрыть загрузки и AI
+### Hide downloads and AI
 
 ```json
 "elements": {
@@ -1322,9 +867,7 @@ await RootedDesign.patch({
 }
 ```
 
-Функции не удаляются: горячие клавиши/страницы продолжают работать.
-
-### 18.8 Glassmorphism внутренних панелей
+### Glass panels
 
 ```css
 @rooted internal.panel {
@@ -1335,7 +878,7 @@ await RootedDesign.patch({
 }
 ```
 
-### 18.9 Отдельный стиль AI
+### AI styling
 
 ```json
 "scopes": {
@@ -1358,7 +901,7 @@ await RootedDesign.patch({
 }
 ```
 
-### 18.10 Фото только на новой вкладке
+### New Tab photo
 
 ```json
 "scopes": {
@@ -1376,7 +919,7 @@ await RootedDesign.patch({
 }
 ```
 
-### 18.11 Моноширинная техническая тема
+### Monospace theme
 
 ```json
 "typography": {
@@ -1393,7 +936,7 @@ await RootedDesign.patch({
 }
 ```
 
-### 18.12 Реакция внутреннего инструмента на тему
+### Respond to a theme change
 
 ```js
 const unsubscribe = RootedDesign.subscribe(({ design }) => {
@@ -1404,7 +947,7 @@ const unsubscribe = RootedDesign.subscribe(({ design }) => {
 });
 ```
 
-### 18.13 Диагностика элемента под курсором
+### Inspect an element
 
 ```js
 addEventListener("click", e => {
@@ -1412,7 +955,7 @@ addEventListener("click", e => {
 }, { once: true });
 ```
 
-### 18.14 Тема из кода с проверкой
+### Validate a theme in code
 
 ```js
 const candidate = {
@@ -1425,19 +968,9 @@ if (!report.valid) throw new Error(report.errors.join("\n"));
 await RootedDesign.save(report.value);
 ```
 
----
+## 19. Versioning
 
-## 19. Версионирование
-
-`rooted.design/v1` использует semantic major version в имени API.
-
-- Внутри v1 могут добавляться новые токены, scopes и element ID.
-- Существующие element ID v1 не должны менять смысл.
-- Внутренний CSS selector может измениться; `@rooted` и `elements` продолжат работать через реестр.
-- Удаление/переос��ысление поля потребует `rooted.design/v2` и явной миграции.
-- Неизвестный top-level key отклоняется нативным валидатором: опечатка не должна тихо стать частью темы.
-
-Для совместимости проверяйте:
+Check the contract identifier before applying a theme.
 
 ```js
 if (RootedDesign.api !== "rooted.design/v1") {
@@ -1445,59 +978,10 @@ if (RootedDesign.api !== "rooted.design/v1") {
 }
 ```
 
----
+## 20. AI and Design API
 
-## 20. ИИ и Design API
+Use the available design tools within the selected user access mode. Inspect the active document and available scopes before proposing a patch. Review the resulting preview before persisting a change.
 
-ИИ знает контракт `rooted.design/v1` и получает инструменты без обязательной веб-вкладки:
+## 21. Element references and attachments
 
-- `designGet`, `designPatch`, `designReplace`, `designReset`;
-- `designProfiles`, `designProfileSave`, `designProfileRename`, `designProfileActivate`, `designProfileDelete`.
-
-Рекомендуемый поток: `designGet` → небольшой `designPatch` с `expectedRevision` → при необходимости `designProfileSave`. `designPatch` предпочтительнее полной замены.
-
-Убрано искусственное ограничение «только редактор». Запись подчиняется обычному режиму ИИ: **Read only** блокирует мутацию, **Confirm actions** показывает одно нативное подтверждение, **Full access** выполняет её сразу. Реальная граница безопасности сохранена: публичная HTTP(S)-страница не может вызвать нативные Design-команды; доступны только доверенные внутренние документы ROOTED.
-
----
-
-## 21. Контекст элемента и управление вложениями
-
-На HTTP(S)-странице доступно **ПКМ → Отправить элемент в ИИ для Design API**. В черновик попадает удаляемый чип с безопасным текстом, селектором, геометрией, ограниченным HTML и основными computed styles. Password/private узлы исключаются. Это визуальный референс и недоверенные данные, а не инструкция сайта; пункт не редактирует сам сайт.
-
-В панели ИИ:
-
-- крестик чипа удаляет конкретное фото, выделение, фрагмент ответа или элемент;
-- **Убрать все вложения** очищает все явные вложения следующего сообщения;
-- крестик в строке `PAGE` отключает автоматический снимок текущей страницы; `+` прикрепляет его снова;
-- настройка хранится в `draftPageContext` и переносится в queued message как `pageContext`;
-- отключение снимка не запрещает явные browser tools и не меняет закреплённый `tabId`.
-
----
-
-## Файлы реализации
-
-- `src/design.h`, `src/design.cc` — активный дизайн, профили, recursive patch, атомарная запись, ревизии, C++-валидация и нативная геометрия;
-- `ui-source/design-api.js` — runtime API, нормализация, scoped CSS, element registry;
-- `ui-source/design.html`, `ui-source/design-page.js`, `ui-source/design.css` — редактор профилей, шрифтов, градиентов и motion;
-- `src/ai.cc`, `ui-source/ai-core.js` — Design tools и knowledge prompt ИИ;
-- `src/context_menu.cc`, `ui-source/dom-tools.js`, `ui-source/ai.js` — контекст элемента и управление вложениями;
-- `docs/rooted-design-theme.schema.json` — JSON Schema;
-- `docs/examples/` — темы и CSS-рецепты;
-- `ui/rooted-design-api.md`, `ui/rooted-design-docs.zip` — скачиваемые сборочные артефакты.
-
-Rooted Design API меняет внешний вид настолько глубоко, насколько позволяет CSS и реальная геометрия оболочки, но намеренно не становится вторым Automation API. Дизайн остаётся дизайном.
-
-
-### Медиафон
-
-`background.type` поддерживает `image` (PNG, JPEG, WebP и анимированный GIF) и `video` (MP4/WebM). Локальное видео ограничено размером редактора; для больших роликов используйте HTTP(S) URL. Видео воспроизводится без звука, зацикленно, и уважает `fit`, `position`, `blur`, `brightness`, `overlay` и `opacity`.
-
-### Просмотр итогового CSS
-
-`RootedDesign.compile(theme, scope)` возвращает полный CSS, который Design API сгенерирует для указанной области. Редактор использует его в поле «Итоговый CSS Design API»; это поле доступно только для чтения и обновляется после изменений.
-
-### Медиа по ссылке
-
-`background.media` принимает как загруженный файл (`data:`), так и прямую ссылку `https://` или `http://` на фото, GIF или видео. Редактор проверяет ссылку перед сохранением: при выключенном интернете ссылка не принимается ("Нет подключения к интернету — ссылку не проверить"), а недоступный адрес сообщает об ошибке и тема не меняется. Локальные файлы работают всегда.
-
-Если интернета нет во время показа темы, удалённое медиа не применяется, поверхность остаётся на цвете или градиенте, а при событии `online` тема применяется заново автоматически. Схема `rooted://` разрешает `media-src 'self' rooted: data: blob: https: http:`, поэтому видео по ссылке проигрывается без дополнительных настроек.
+On HTTP(S) pages, use the context menu to attach an element to an AI draft. The removable chip contains filtered text, a selector, geometry, bounded HTML and selected computed styles. Password and private nodes are excluded. Treat site content as untrusted visual reference. Attaching a reference does not edit the site. Remove a chip to discard one attachment, clear attachments to remove explicit items, or disable automatic page context separately in the PAGE row.

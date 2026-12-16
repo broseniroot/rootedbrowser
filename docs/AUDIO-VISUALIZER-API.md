@@ -1,178 +1,56 @@
-# Визуализатор звука — Design API и Module API
+# Audio visualizer API
 
-Визуализатор рисуется на странице хрома (`rooted://app/index.html`) в canvas'ах
-рядом с адресной строкой. Темы и модули могут менять его вид, размещение и
-добавлять свои стили отрисовки. Новых RPC-методов нет — используются
-существующие `design.*` и `ui.mount`.
+Enable the visualizer in Appearance and choose a source. The Windows WASAPI loopback analyzer in `app/src/audio_visualizer.cc` groups the spectrum into 24 bands. The shell sends audioViz updates at about 30 frames per second. In tab mode the page analyzer uses `__rootedVizTap` in module_api_v2.cc. The toolbar renderer lives in app/ui-source/app.js and chrome.css.
 
-## Как это работает (по шагам)
+## Design targets
 
-1. **Когда включается.** Только пока хотя бы одна вкладка «звучит» (индикатор звука
-   на вкладке — по отчёту о медиа страницы). Выключено при вертикальных вкладках,
-   при анимации «Без анимации» и выключателем «Оформление → Визуализация звука»
-   (`audioVisualizer`).
-2. **Откуда берётся звук.**
-   - Режим «Во всём браузере» (`audioVizScope=browser`, по умолчанию):
-     `app/src/audio_visualizer.cc` захватывает звук **только процесса ROOTED** через
-     WASAPI process loopback (Windows 10 2004+; на старых тихо выключается). Звук
-     в колонки при этом не трогается — это копия.
-   - Режим «Только на вкладке со звуком» (`audioVizScope=tab`): в открытую звучащую
-     вкладку внедряется анализатор `__rootedVizTap` (`module_api_v2.cc`):
-     `captureStream()` медиа-элемента → `AnalyserNode`, к колонкам не подключён.
-     Кадры приходят командой `audioVizBands` и идут только в окно этой вкладки.
-     Если страница данных не даёт (кросс-доменное медиа, чистый WebAudio) —
-     запасной loopback, но лишь когда эта вкладка единственная со звуком.
-3. **Что передаётся.** ~30 кадров в секунду событие `{type:"audioViz", bands:[24 числа 0..1]}`
-   на страницу хрома: 24 полосы с логарифмическим шагом 40 Гц…16 кГц
-   Пустой массив — тишина. С 8.9.9.3 уровень полосы — **сумма мощности** её бинов
-   (а не самый громкий бин) плюс **автоусиление**: опорный уровень мгновенно
-   поднимается до самой громкой полосы и опускается ~6 дБ/с (loopback: опора
-   −42…+6 дБ, шкала «опора −48 … опора +6»; анализатор страницы: опора −66…0).
-   Поэтому тихие вкладки / низкая громкость страницы тоже двигают полоски, а
-   цифровая тишина остаётся тишиной (порог −90 дБ loopback / −100 дБ страница).
-4. **Как рисуется.** `window.RootedAudioViz` в `app/ui-source/app.js`:
-   - сглаживает уровни (быстрый подъём, медленный спад) → `levels`;
-   - раскладывает canvas'ы по `--rooted-audio-viz-placement` в свободном месте
-     тулбара (не налезая на кнопки); раз в ~300 мс сверяет положение адресной
-     строки и остальных частей тулбара — после перестановки в Design API
-     (`layout.toolbarOrder`, CSS `order`) раскладка пересчитывается сама;
-   - раз в ~300 мс перечитывает цвет и CSS-переменные — смена темы/акцента
-     видна сразу;
-   - вызывает функцию выбранного стиля для каждой стороны;
-   - через ~250 мс без кадров плавно гаснет и останавливает анимацию.
-5. **Какой стиль выбран.** Настройка `audioVizStyle`: `bars` (по умолчанию), `columns`
-   («Столбики»: растут снизу вверх от нижней грани тулбара на всю его высоту), `wave`,
-   `dots`, `line`, `theme` или id стиля модуля. `theme` = взять id из
-   `--rooted-audio-viz-style` (так тема может выбрать стиль, не перебивая ручной
-   выбор пользователя). Неизвестный id → `bars`. Хранение и проверка id —
-   `storage.cc`/`storage.h` (`RootedAudioVizStyleId`), отправка в UI — `shell.cc`
-   (`SendTabsState`).
-6. **Порядок частот и затухание** (8.9.8.0, «Оформление»).
-   `audioVizOrder`: `inner` (по умолчанию — басы у адресной строки, как раньше),
-   `outer` (басы с краёв), `ltr` (слева направо: басы слева), `rtl` (справа налево).
-   Для `ltr`/`rtl` при двух сторонах спектр идёт через обе половины, при одной — внутри неё.
-   `center` (8.9.9.3) — басы в середине каждого блока, высокие — к обоим его концам.
-   `audioVizFade`: `out` (по умолчанию — бледнее к краям), `in` (бледнее к адресной строке),
-   `mid` (ярче в середине блока, бледнее к обоим концам), `ends` (наоборот — бледнее к середине),
-   `level` (по громкости: тихие колонки бледнее), `none`.
-   `audioVizFadeStrength` — «Сила затухания», 0…100 (по умолчанию 70 = прежний вид полосок):
-   множитель яркости колонки `1 − сила × fade`; 100 — до полной прозрачности.
-   Кнопка «Сбросить визуализацию» возвращает: вкл., «Полоски», «Во всём браузере», `inner`, `out`, 70, скругление из темы, «Учитывать громкость» вкл.
-   Проверка значений — `RootedAudioVizOrderId` / `RootedAudioVizFadeId` /
-   `RootedAudioVizFadeStrength` (`storage.h`).
+| Element ID | Selector | Target |
+| --- | --- | --- |
+| `chrome.audioViz` | `body.chrome .audio-viz` | All canvases |
+| `chrome.audioViz.left` | `body.chrome .audio-viz-left` | Left of the address bar |
+| `chrome.audioViz.right` | `body.chrome .audio-viz-right` | Right of the address bar |
+| `chrome.audioViz.single` | `body.chrome .audio-viz-single` | Single canvas under or behind the address bar |
 
-### Что такое «стиль»
+The renderer recomputes placement when the toolbar order changes. It samples computed style roughly three times per second, so theme edits can take effect without a restart.
 
-Стиль — функция, которая рисует один кадр на canvas. Встроенные: «Полоски», «Столбики», «Волна»,
-«Точки», «Линия». Модуль добавляет свой через `registerStyle` (ниже): браузер ~30 раз
-в секунду вызывает его `draw(ctx, info)` с уровнями, размерами и цветом, а что
-рисовать — решает модуль. Зарегистрированный стиль появляется в
-«Настройки → Вид визуализации». Модуль может и сразу подменить встроенный стиль
-(`{replace:true}` для `bars` и т.п.) — тогда выбор в настройках не нужен.
+## CSS properties
 
-### Файлы
-
-| Файл | Что |
-|---|---|
-| `app/src/audio_visualizer.cc/.h` | WASAPI loopback, БПФ, 24 полосы |
-| `app/src/shell.cc/.h` | рассылка кадров, режим вкладки, настройки в событии `tabs` |
-| `app/src/module_api_v2.cc` | анализатор страницы `__rootedVizTap` |
-| `app/src/storage.cc/.h` | настройки `audioVisualizer`, `audioVizStyle`, `audioVizScope`, `audioVizOrder`, `audioVizFade`, `audioVizFadeStrength`, `audioVizRound`, `audioVizVolume` |
-| `app/src/design_catalog.inc`, `app/ui-source/design-api.js` | элементы `chrome.audioViz*` |
-| `app/ui-source/app.js` | `window.RootedAudioViz`: раскладка, стили, API |
-| `app/ui-source/chrome.css` | базовые стили canvas'ов (появление/исчезание) |
-| `app/ui-source/build.py`, `pages.js` | строки настроек и список стилей модулей |
-
-## Элементы Design API
-
-| id | селектор | что это |
-|---|---|---|
-| `chrome.audioViz` | `body.chrome .audio-viz` | все canvas'ы визуализатора |
-| `chrome.audioViz.left` | `body.chrome .audio-viz-left` | слева от адресной строки |
-| `chrome.audioViz.right` | `body.chrome .audio-viz-right` | справа |
-| `chrome.audioViz.single` | `body.chrome .audio-viz-single` | общий canvas для `under` / `behind` |
-
-Работают обычные возможности элементов: `hidden`, `--переменные`, `@rooted chrome.audioViz { … }` в customCSS.
-
-## CSS-переменные
-
-Читаются из computed style примерно 3 раза в секунду, поэтому меняются на лету.
-Глобальные задавайте на `chrome.audioViz` (или выше, например на `chrome.toolbar`).
-
-| переменная | по умолчанию | значение |
-|---|---|---|
-| `--rooted-audio-viz-style` | — | id стиля; работает, когда в настройках выбран вид «Из темы или модуля» |
-| `--rooted-audio-viz-color` | `--accent` | цвет (можно отдельно на `.left` / `.right`) |
-| `--rooted-audio-viz-placement` | `sides` | `sides` \| `left` \| `right` \| `under` (полоска внизу адресной строки) \| `behind` (под адресной строкой во всю ширину) |
-| `--rooted-audio-viz-width` | `180` | ширина каждой стороны, px (24–600) |
-| `--rooted-audio-viz-gap` | `8` | отступ от адресной строки, px |
-| `--rooted-audio-viz-height` | авто | высота, px (0 = авто; для `under` — 4; для «Столбиков» — вся высота тулбара, низ canvas'а всегда у нижней грани) |
-| `--rooted-audio-viz-opacity` | `1` (`behind`: `.22`) | общая прозрачность 0–1 |
-| `--rooted-audio-viz-step` | `4` | шаг столбиков/точек, px |
-| `--rooted-audio-viz-bar` | `2` | толщина столбика/точки/линии, px |
-| `--rooted-audio-viz-round` | `none` | скругление «Полосок» и «Столбиков»: `none` \| `top` \| `both` (8.9.10.7); работает, если в настройках «Скругление» не выбрано |
-| `--rooted-audio-viz-radius` | `3` | радиус скругления, px (0–32; не больше половины ширины и высоты столбика) |
-
-Пример темы (customCSS):
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `--rooted-audio-viz-style` | — | Style ID when theme selection is enabled |
+| `--rooted-audio-viz-color` | `--accent` | Color, independently configurable on each side |
+| `--rooted-audio-viz-placement` | `sides` | sides, left, right, under or behind |
+| `--rooted-audio-viz-width` | `180` | Width per side, 24–600 px |
+| `--rooted-audio-viz-gap` | `8` | Distance from the address bar in pixels |
+| `--rooted-audio-viz-height` | auto | Height in pixels. Zero uses automatic sizing. Under defaults to 4 px. |
+| `--rooted-audio-viz-opacity` | `1` (`behind`: `.22`) | Opacity from 0 to 1 |
+| `--rooted-audio-viz-step` | `4` | Bar or dot spacing in pixels |
+| `--rooted-audio-viz-bar` | `2` | Bar, dot or line thickness in pixels |
+| `--rooted-audio-viz-round` | `none` | none, top or both when no explicit rounding preference is set |
+| `--rooted-audio-viz-radius` | `3` | Corner radius from 0 to 32 px, capped at half the bar width and height |
 
 ```css
 @rooted chrome.audioViz { --rooted-audio-viz-placement: under; --rooted-audio-viz-color: #ff5c8a; }
 ```
 
-## JS API: `window.RootedAudioViz` (страница `index`)
+## JavaScript on the index page
 
-- `registerStyle(id, {label, draw(ctx, info), fullHeight}, {replace})` → функция-отписка.
-  `fullHeight: true` — canvas на всю высоту тулбара от нижней грани (как у «Столбиков»).
-  `id` — `/^[a-z0-9][a-z0-9_-]{0,31}$/`. Повторная регистрация своего id заменяет стиль;
-  чтобы переопределить встроенный (`bars`, `columns`, `wave`, `dots`, `line`), нужен `{replace: true}`.
-  После 3 ошибок подряд в `draw` стиль снимается.
-- `unregisterStyle(id)`, `styles()` — список встроенных и зарегистрированных.
-- `subscribe(fn)` → отписка. Каждый кадр: `{bands, levels, time, live, style}`.
-- `config()` — текущая конфигурация (размещение, размеры, выбранный стиль, scope, `order`, `fade`, `fadeStrength`, `round`, `radius`, `fullHeight`).
-- `refresh()` — пересчитать положение.
+Use `window.RootedAudioViz` from the browser chrome page.
 
-`info` в `draw`: `width`, `height` (px canvas'а), `dpr`, `side` (`'left'|'right'`;
-колонка 0 — у адресной строки или в центре), `levels` (сглаженные 0..1), `bands`
-(сырые), `at(k, count)` — уровень для колонки k из count **уже с учётом порядка частот
-и стороны** (колонка 0 — у адресной строки/в центре, как и раньше), `fade(k, count)` — 0..1,
-насколько «погасить» колонку по настройке затухания (0 — не гасить), `alpha(k, count)` — готовый
-множитель яркости с учётом «Силы затухания», `fadeStrength` (0–100), `fullHeight`, `order`, `fadeMode`,
-`color`, `time`, `step`, `bar`, `placement`, `round` (`'none'|'top'|'both'`), `radius` (px CSS), `drawBar(x, y, w, h)` — столбик
-с текущим скруглением, `roundRect(x, y, w, h, mode)` — то же с явным `mode` (`levels` и `at()` уже учитывают громкость). `ctx.fillStyle`/`strokeStyle` уже равны цвету, `globalAlpha` — прозрачности.
-Для `under`/`behind` `draw` вызывается дважды — для левой и правой (зеркальной) половины.
+- `registerStyle(id, {label, draw(ctx, info), fullHeight}, {replace})` returns a cleanup function. Remove a style with `unregisterStyle(id)` and inspect built-in and custom styles with `styles()`.
+- `subscribe(fn)` returns an unsubscribe function. Each frame contains `bands`, `levels`, `time`, `live` and `style`.
+- `config()` reads placement, dimensions, style, source scope, order, fade, fadeStrength, round, radius and fullHeight. Call `refresh()` to recalculate position.
 
-Свои стили попадают в «Настройки → Вид визуализации» (список берётся из
-`localStorage['rooted.audioViz.styles']`, который пишет страница хрома).
+Use `info.at(k, n)` to sample smoothed levels in display order. Column zero starts at the address bar or center. Respect the current side when calculating coordinates. Fade strength ranges from 0 to 100. At full strength the outermost bars can become transparent. Use the configured radius for rounded bars.
 
-## Скругление и громкость (8.9.10.7)
-
-**Настройка** (`rooted://settings` → Визуализация звука): «Скругление» (`audioVizRound`: пусто = из темы, `none`, `top`, `both`;
-показывается только для «Полосок» и «Столбиков»). Приоритет: настройка пользователя → CSS-переменная темы → `none`.
-
-**Скругление.** `top` скругляет верхний конец (у «Полосок», растущих от центра, — верхний), `both` — оба конца (капсулы).
-Радиус = min(ширина/2, высота/2, `--rooted-audio-viz-radius` × dpr). Свои стили рисуют то же самое через `info.drawBar` / `info.roundRect`.
-
-**Громкость — настройка «Учитывать громкость»** (`audioVizVolume`, 8.9.10.9; `"1"` по умолчанию, `"0"` — выкл.).
-Включено: форма (уровни частот после АРУ по полосам) остаётся прежней, меняется только размер:
-высота × max(0,28; L), где L — громкость кадра 0..1. Порог 28 % — чтобы тихий звук не замирал.
-L считает `audio_visualizer.cc` (RMS сигнала, −50…−6 dBFS, быстрая атака / плавный спад) и передаёт в событии `audioViz`
-полем `level`; в режиме «вкладка» — анализатор страницы (`__rootedVizTap`, RMS × громкость играющих `<audio>/<video>`).
-Громкость Windows (`win`, 0..1) — громкость устройства вывода по умолчанию (`IAudioEndpointVolume`) × громкость сессий
-процессов ROOTED в микшере (`ISimpleAudioVolume`); при выключенном звуке устройства или сессии визуализация гаснет как на тишине.
-Монитор работает в отдельном потоке, пока приходят кадры, и сам останавливается через 5 с без них.
-
-Выключено (`audioVizVolume=0`): высота полосок от громкости не зависит (множитель 1, как до 8.9.10.7), монитор громкости Windows
-не запускается (`RootedAudioVisualizerUseWindowsVolume(false)` в `shell.cc`), выключенный звук Windows визуализацию не гасит.
-Значение приходит на страницу хрома в событии `tabs` полем `audioVizVolume` (true/false).
-
-## Пример модуля
+## Module example
 
 ```js
 rooted.call("ui.mount", {
   page: "index", slot: "bottom",
   js: `
     window.RootedAudioViz?.registerStyle("neon", {
-      label: "Неон",
+      label: "Neon",
       draw(g, i) {
         const n = 16;
         for (let k = 0; k < n; k++) {
@@ -189,12 +67,9 @@ rooted.call("ui.mount", {
 });
 ```
 
-`js` у `ui.mount` перезапускается при каждом обновлении дизайна, поэтому
-подписки храните в `window` и снимайте перед повторной подпиской (как выше).
+## Limitations
 
-## Ограничения
-
-- Не видит WebAudio без `<audio>/<video>` (вкладка не помечается звучащей).
-- В режиме «вкладка» кросс-доменное медиа без CORS — только через loopback и только если вкладка одна со звуком.
-- Список стилей модулей в настройках берётся из `localStorage` страницы хрома: появляется после того, как модуль хотя бы раз загрузился.
-- Встроенная справка ИИ/`browserHelp` генерируется из API-контракта и про этот API пока не знает — ссылайтесь на этот файл.
+- WebAudio without audio or video elements may not mark a tab as audible.
+- Cross-origin media without CORS requires loopback in tab mode and only one audible tab.
+- Settings read `rooted.audioViz.styles` from the chrome page's local storage. A module must load at least once before its styles appear.
+- The generated browser help does not cover this API. Use this guide for visualizer integrations.

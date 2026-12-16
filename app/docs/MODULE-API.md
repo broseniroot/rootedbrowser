@@ -1,50 +1,48 @@
 # ROOTED Module API v2
 
-> Сгенерировано из `api/rooted-api.source.json`, сверено с native dispatch. API revision: `api-65f3633f9ad7dfd6638f`.
+Generated from `api/rooted-api.source.json` and checked against native dispatch. API revision: `api-99aa049d87bd4001f2ea`.
 
-## Источник истины и обновление
+## Inspect the current contract
 
-Точные методы, permissions, обязательные параметры и статус: `rooted.system.list()` (то же, что `rooted.call("system.list", {})`). ИИ получает ту же схему через `apiSchema` с `surface: "module"`; внешние клиенты — через `app.apiSchema`. `vars` сохранён для совместимости. Наличие метода не означает доступ без manifest/grant; `unavailable` — заглушка, `limited` — частичная реализация, `experimental` — особые ограничения.
+Use `rooted.system.list()` or `rooted.call("system.list", {})` for methods, permissions, required parameters and availability. AI tools use `apiSchema` with `surface: "module"`. External clients use `app.apiSchema`. The legacy `vars` field remains available. A listed method still requires the appropriate grants. Check its status before calling it. Unavailable methods are placeholders, limited methods are partial implementations and experimental methods have additional restrictions.
 
-Сборка проверяет обе стороны покрытия dispatcher/contract, permissions и все API-темы. После добавления обработчика и записи в машинную таблицу `python ui-source/build.py .` регенерирует справку, каталог, таблицы и ревизию. `python ui-source/api_contract.py --check` — проверка без записи. Ручное изменение generated-файлов роняет сборку; намеренная регенерация — `python ui-source/api_contract.py --write`. Прозу редактируйте в `docs/browser-help.source.json`.
+From `app`, run `python ui-source/api_contract.py --check` to validate the contract without writing files. After updating native handlers and the source contract, regenerate with `python ui-source/api_contract.py --write` and run `python ui-source/build.py .`. Edit browser help in `docs/browser-help.source.json`. The build checks both directions of dispatch coverage, permissions and help topics.
 
-## Manifest, доверие и SDK
+## Manifest, trust and SDK
 
-Обязательные поля: id, name, version, entry, permissions. Необязательные: minApi, description, settings. Поля hooks/mounts в manifest не поддерживаются. JS выполняется синхронно в отдельном Windows JScript host (CommonJS, ES5); это изоляция падения браузера, не security sandbox между модулями. Вызов возвращает JSON-объект либо выбрасывает ошибку. Для любого RPC-метода доступен `rooted.call(name, params)`; локальная память вызывается через `rooted.memory`. Новый/изменённый модуль выключен до пользовательского подтверждения.
+Required fields are `id`, `name`, `version`, `entry` and `permissions`. Optional fields include `minApi`, `description` and `settings`. The manifest does not accept hooks or mounts. New and modified modules require user confirmation. Windows JScript runs ES5 CommonJS synchronously in a separate host. This isolates process crashes but provides no security boundary between modules. RPC calls via `rooted.call(name, params)` return a JSON object or throw. Use `rooted.memory` for local memory operations.
 
-## Дескриптор настроек (`manifest.settings`)
+## Settings descriptor (`manifest.settings`)
 
-`settings` — массив описаний контролов, максимум 64 штуки. Неизвестное поле внутри записи — ошибка установки, а не молчаливое игнорирование.
+A module can declare up to 64 controls. Unknown fields cause installation to fail.
 
-| Поле | Обязательно | Правила |
+| Field | Required | Rules |
 |---|---|---|
-| `key` | да | `[A-Za-z0-9][A-Za-z0-9._-]{0,79}`, уникален в пределах модуля |
-| `type` | да | один из `bool`, `string`, `number`, `select`, `color` |
-| `label` | да | непустая строка до 160 байт |
-| `description` | нет | строка до 1000 байт |
-| `options` | только для `select` | 1..64 уникальных непустых строк до 160 байт; для остальных типов — ошибка |
-| `default` | нет | должен соответствовать типу и списку `options` |
+| `key` | Yes | Unique within the module, matching `[A-Za-z0-9][A-Za-z0-9._-]{0,79}` |
+| `type` | Yes | One of `bool`, `string`, `number`, `select`, `color` |
+| `label` | Yes | Nonempty, up to 160 bytes |
+| `description` | No | Up to 1000 bytes |
+| `options` | Only for `select` | 1..64 unique nonempty strings of up to 160 bytes each. Other types reject this field. |
+| `default` | No | Must match the type and options |
 
-Если `default` не задан, он подставляется: `bool` → `false`, `number` → `0`, `select` → первая опция, `color` → `#5e9fe8`, `string` → пустая строка.
+Defaults are false, zero, the first option, `#5e9fe8` or an empty string for boolean, number, select, color and string controls respectively. The same rules apply to defaults and `settings.set`. Strings and colors allow up to 2048 bytes. Colors must match `#RRGGBB` or `#RRGGBBAA`. Numbers can include fractions. A selection must be one of the declared options.
 
-Проверка значений одинакова для `default` и для `settings.set`: `string` и `color` — до 2048 байт, `color` дополнительно должен совпадать с `#RRGGBB` или `#RRGGBBAA`; `number` — целое или дробное; `select` — строго одна из `options`; `bool` — булево.
-
-Значения глобальны для модуля: per-page и per-scope настроек нет. После изменения приходит `modules.changed` с `reason=settings`, `settings.get` сразу отдаёт новые значения, а уже вставленные `ui.mount` видят их в `api.settings` при следующем применении маунтов.
+Settings apply to the entire module. A change emits `modules.changed` with `reason=settings`. Read the new value immediately with `settings.get`. Existing mounts receive the updated `api.settings` on the next application.
 
 ```json
 "settings": [
-  {"key": "text", "type": "string", "label": "Текст плашки", "default": "тестовый элемент"},
-  {"key": "accent", "type": "color", "label": "Акцент", "default": "#5e9fe8"},
-  {"key": "corner", "type": "select", "label": "Угол", "options": ["top", "bottom"]}
+  {"key": "text", "type": "string", "label": "Badge text", "default": "Sample item"},
+  {"key": "accent", "type": "color", "label": "Accent", "default": "#5e9fe8"},
+  {"key": "corner", "type": "select", "label": "Corner", "options": ["top", "bottom"]}
 ]
 ```
 
-Тексты ошибок предметные: `unknown settings field: <имя>`, `invalid or duplicate settings key/type`, `settings label is required and limited to 160 bytes`, `settings description must be a string up to 1000 bytes`, `select setting requires 1..64 options`, `select options must be unique non-empty strings up to 160 bytes`, `settings options are only valid for select controls`, `setting default does not match its type/options`.
+Validation errors include `unknown settings field: <name>`, `invalid or duplicate settings key/type`, `settings label is required and limited to 160 bytes`, `settings description must be a string up to 1000 bytes`, `select setting requires 1..64 options`, `select options must be unique non-empty strings up to 160 bytes`, `settings options are only valid for select controls`, `setting default does not match its type/options`.
 
-## Разрешения
+## Permissions
 
 <!-- generated:permissions -->
-| Permission | Назначение |
+| Permission | Purpose |
 |---|---|
 | `tabs` | Tabs |
 | `nav` | Navigation |
@@ -78,18 +76,17 @@
 | `notify.remote` | Notifications to Telegram/Discord |
 <!-- /generated:permissions -->
 
-Базовые методы не требуют отдельного permission; `base` не является допустимым разрешением manifest. Разрешение `design` не существует.
+Base methods require no additional permission. Neither `base` nor `design` is a valid manifest permission.
 
-## Scoped-дизайн
+## Scoped design
 
-Только `design.scopedApply`, `design.scopedList`, `design.scopedRevert` с `design.scoped`. Обязателен точный `scope`. `css` — объект CSS-свойств со строковыми значениями, `vars` — объект CSS-переменных. `selector` либо `elementId` выбирают элемент внутри области; по умолчанию — корень области. Нельзя передавать глобальную тему/профиль или сетевой CSS. Оверлей хранится только в Override Registry, не в design.json/кеше темы. Приоритет: module scoped > user design.json > default. Между оверлеями последнее применение побеждает. Native cleanup снимает оверлей при unload/crash/disable/host restart; JS unload callback не нужен. `scopedRevert` может удалить только собственный design-оверлей.
+Use `design.scopedApply`, `design.scopedList` and `design.scopedRevert` with `design.scoped`. Supply the exact `scope`. Use string values in the `css` property map and CSS variables in `vars`. Target a `selector` or `elementId` inside the scope, or omit both to target its root. Global themes, profiles and network CSS are excluded.
 
-Пример: `examples/modules/newtab-night/manifest.json` и `main.js`. Полный внутренний `RootedDesign` v1 модулям недоступен.
+The Override Registry keeps overlays separate from design.json and the theme cache. Module overlays take priority over user settings and defaults. The most recent overlay wins. Native cleanup removes overlays on unload, crash, disable or host restart without a JavaScript callback. A module can revert only its own overlays. See `examples/modules/newtab-night/manifest.json` and `main.js`. Modules cannot access the full internal RootedDesign v1 API.
 
-## Методы текущей сборки
+## Methods in this build
 
-<!-- generated:methods -->
-| Method | Permissions (все) | Required params | Transport | Status |
+| Method | Permissions (all required) | Required params | Transport | Status |
 |---|---|---|---|---|
 | `ai.chat` | `ai` | `text` | rpc | available |
 | `ai.chat.send` | `ai.control` | `text` | rpc | available |
@@ -209,11 +206,11 @@
 | `notify.remote` | `notify.remote` | `text` | rpc | available |
 <!-- /generated:methods -->
 
-## Контракты и ограничения
+## Contracts and limits
 
 ### `ai.chat`
 
-Открыть ROOTED AI и подставить текст без автоматической отправки.
+Open ROOTED AI with a draft without sending it.
 
 ```json
 {
@@ -428,7 +425,7 @@ Not implemented: no task runtime bridge in this dispatcher.
 
 ### `ai.status`
 
-Получить состояние панели/задачи AI без содержимого диалога.
+Read panel and task status without conversation content.
 
 ```json
 {
@@ -482,7 +479,7 @@ Self-description from the compiled contract; defaults to the automation surface.
 
 ### `app.info`
 
-Получить версию приложения, API и активные порты.
+Read the browser version, API version and active ports.
 
 ```json
 {
@@ -602,7 +599,7 @@ Applies a window title to the live browser window and records a revertable overr
 
 ### `cookies.delete`
 
-Удалить cookie текущего URL.
+Delete a cookie for the current URL.
 
 ```json
 {
@@ -626,7 +623,7 @@ Applies a window title to the live browser window and records a revertable overr
 
 ### `cookies.list`
 
-Прочитать cookies текущего URL, включая HttpOnly.
+Read cookies for the current URL, including HttpOnly cookies.
 
 ```json
 {
@@ -646,7 +643,7 @@ Applies a window title to the live browser window and records a revertable overr
 
 ### `cookies.set`
 
-Установить cookie в области текущего URL.
+Set a cookie within the current URL's scope.
 
 ```json
 {
@@ -691,7 +688,7 @@ Applies a window title to the live browser window and records a revertable overr
 
 ### `crash.list`
 
-Перечислить локальные crash-файлы без чтения содержимого.
+List local crash files without reading their contents.
 
 ```json
 {
@@ -865,7 +862,7 @@ Dry-run validation of a full design document or of a partial patch. Returns vali
 
 ### `devtools.attach`
 
-Закрепить web tab для ограниченных CDP-вызовов.
+Attach to a web tab for restricted CDP calls.
 
 ```json
 {
@@ -885,7 +882,7 @@ Dry-run validation of a full design document or of a partial patch. Returns vali
 
 ### `devtools.send`
 
-Вызвать разрешённый CDP method на закреплённой вкладке.
+Call an allowed CDP method on the attached tab.
 
 ```json
 {
@@ -908,7 +905,7 @@ Dry-run validation of a full design document or of a partial patch. Returns vali
 
 ### `dom.click`
 
-Нажать существующий элемент.
+Click an existing element.
 
 ```json
 {
@@ -935,7 +932,7 @@ Dry-run validation of a full design document or of a partial patch. Returns vali
 
 ### `dom.fill`
 
-Заполнить обычное текстовое поле; password/file запрещены.
+Fill a regular text field. Password and file inputs are excluded.
 
 ```json
 {
@@ -966,7 +963,7 @@ Dry-run validation of a full design document or of a partial patch. Returns vali
 
 ### `dom.findText`
 
-Найти буквальный текст в документе.
+Find literal text in a document.
 
 ```json
 {
@@ -1002,7 +999,7 @@ Dry-run validation of a full design document or of a partial patch. Returns vali
 
 ### `dom.inspect`
 
-Прочитать один элемент и его безопасное состояние.
+Read one element and its safe state.
 
 ```json
 {
@@ -1038,7 +1035,7 @@ Dry-run validation of a full design document or of a partial patch. Returns vali
 
 ### `dom.query`
 
-Найти элементы CSS-селектором с пагинацией.
+Query a CSS selector with pagination.
 
 ```json
 {
@@ -1071,7 +1068,7 @@ Dry-run validation of a full design document or of a partial patch. Returns vali
 
 ### `dom.scroll`
 
-Прокрутить документ или элемент не более чем на 3000 px за вызов.
+Scroll the document or an element by up to 3000 pixels per call.
 
 ```json
 {
@@ -1101,7 +1098,7 @@ Dry-run validation of a full design document or of a partial patch. Returns vali
 
 ### `dom.select`
 
-Выбрать значение native select.
+Select a value in a native select control.
 
 ```json
 {
@@ -1132,7 +1129,7 @@ Dry-run validation of a full design document or of a partial patch. Returns vali
 
 ### `dom.snapshot`
 
-Получить безопасный снимок DOM, текста и ID элементов.
+Read a filtered snapshot of DOM content, text and element IDs.
 
 ```json
 {
@@ -1176,7 +1173,7 @@ Dry-run validation of a full design document or of a partial patch. Returns vali
 
 ### `dom.waitFor`
 
-Ждать selector/text/state локально до 6000 мс.
+Wait locally for a selector, text or state for up to 6000 ms.
 
 ```json
 {
@@ -1321,7 +1318,7 @@ Replace this connection's subscription set; module SDK maintains the union for t
 
 ### `events.unsubscribe`
 
-Отменить подписку текущего WebSocket.
+Unsubscribe on this WebSocket connection.
 
 ```json
 {
@@ -1538,7 +1535,7 @@ hotkeys.trigger
 
 ### `interceptor.register`
 
-Зарегистрировать декларативные observe/modify/block правила после Shields.
+Register declarative rules to observe, modify or block requests after native filtering.
 
 ```json
 {
@@ -1569,7 +1566,7 @@ hotkeys.trigger
 
 ### `logs.read`
 
-Прочитать хвост debug.log или modules.log без произвольных путей.
+Read the end of debug.log or modules.log. Arbitrary paths are unavailable.
 
 ```json
 {
@@ -1756,7 +1753,7 @@ Experimental native process memory, NOT AI conversation memory. Host-local trans
 
 ### `nav.back`
 
-Перейти назад.
+Go back.
 
 ```json
 {
@@ -1776,7 +1773,7 @@ Experimental native process memory, NOT AI conversation memory. Host-local trans
 
 ### `nav.forward`
 
-Перейти вперёд.
+Go forward.
 
 ```json
 {
@@ -1796,7 +1793,7 @@ Experimental native process memory, NOT AI conversation memory. Host-local trans
 
 ### `nav.navigate`
 
-Перейти на HTTP(S)-адрес в указанной вкладке.
+Navigate a specific tab to an HTTP or HTTPS URL.
 
 ```json
 {
@@ -1821,7 +1818,7 @@ Experimental native process memory, NOT AI conversation memory. Host-local trans
 
 ### `nav.reload`
 
-Перезагрузить вкладку.
+Reload a tab.
 
 ```json
 {
@@ -1841,7 +1838,7 @@ Experimental native process memory, NOT AI conversation memory. Host-local trans
 
 ### `net.log`
 
-Прочитать события сети, полученные после net.start.
+Read network events recorded since net.start.
 
 ```json
 {
@@ -1867,7 +1864,7 @@ Experimental native process memory, NOT AI conversation memory. Host-local trans
 
 ### `net.responseBody`
 
-Прочитать тело уже захваченного ответа.
+Read the body of a previously captured response.
 
 ```json
 {
@@ -1897,7 +1894,7 @@ Experimental native process memory, NOT AI conversation memory. Host-local trans
 
 ### `net.start`
 
-Начать ограниченный мониторинг сети/console/scripts.
+Start bounded network, console and script monitoring.
 
 ```json
 {
@@ -1952,7 +1949,7 @@ Alias for a newtab mount; no settings-section creation in this build.
 
 ### `page.extract`
 
-Извлечь текст элемента с пагинацией.
+Extract element text with pagination.
 
 ```json
 {
@@ -1985,7 +1982,7 @@ Alias for a newtab mount; no settings-section creation in this build.
 
 ### `page.screenshot`
 
-Снять редактированный viewport; поля и iframe замаскированы.
+Capture the viewport with fields and frames masked.
 
 ```json
 {
@@ -2005,7 +2002,7 @@ Alias for a newtab mount; no settings-section creation in this build.
 
 ### `page.source`
 
-Прочитать live HTML без password-значений.
+Read live HTML with password values removed.
 
 ```json
 {
@@ -2037,7 +2034,7 @@ Alias for a newtab mount; no settings-section creation in this build.
 
 ### `ping`
 
-Проверить доступность API.
+Check API availability.
 
 ```json
 {
@@ -2093,7 +2090,7 @@ Remove this module's override by ID, or all its overrides when omitted.
 
 ### `settings.get`
 
-Получить текущие настройки модуля.
+Read the current module settings.
 
 ```json
 {
@@ -2106,7 +2103,7 @@ Remove this module's override by ID, or all its overrides when omitted.
 
 ### `settings.register`
 
-Получить проверенную схему настроек и текущие значения.
+Retrieve the validated settings schema and current values.
 
 ```json
 {
@@ -2119,7 +2116,7 @@ Remove this module's override by ID, or all its overrides when omitted.
 
 ### `settings.set`
 
-Изменить только собственную настройку по схеме manifest.
+Update one of this module's settings according to its manifest.
 
 ```json
 {
@@ -2140,7 +2137,7 @@ Remove this module's override by ID, or all its overrides when omitted.
 
 ### `storage.delete`
 
-Удалить ключ из storage модуля.
+Delete a key in this module's storage.
 
 ```json
 {
@@ -2159,7 +2156,7 @@ Remove this module's override by ID, or all its overrides when omitted.
 
 ### `storage.get`
 
-Прочитать значение из изолированного storage модуля.
+Read a value from this module's storage namespace.
 
 ```json
 {
@@ -2191,7 +2188,7 @@ List keys in this module's storage namespace.
 
 ### `storage.set`
 
-Записать JSON-значение; общая квота 4 МиБ.
+Store a JSON value within the total quota of 4 MiB.
 
 ```json
 {
@@ -2285,7 +2282,7 @@ Subscribes this module to system variables; a change emits the system.changed ev
 
 ### `tabs.activate`
 
-Активировать вкладку и её окно.
+Activate a tab and its window.
 
 ```json
 {
@@ -2305,7 +2302,7 @@ Subscribes this module to system variables; a change emits the system.changed ev
 
 ### `tabs.close`
 
-Закрыть вкладку по устойчивому tabId.
+Close a tab by stable tabId.
 
 ```json
 {
@@ -2325,7 +2322,7 @@ Subscribes this module to system variables; a change emits the system.changed ev
 
 ### `tabs.list`
 
-Получить HTTP(S)-вкладки всех окон без внутренних страниц.
+List HTTP and HTTPS tabs across windows, excluding internal pages.
 
 ```json
 {
@@ -2338,7 +2335,7 @@ Subscribes this module to system variables; a change emits the system.changed ev
 
 ### `tabs.open`
 
-Открыть HTTP(S)-вкладку; по умолчанию в фоне.
+Open an HTTP or HTTPS tab in the background by default.
 
 ```json
 {
@@ -2361,7 +2358,7 @@ Subscribes this module to system variables; a change emits the system.changed ev
 
 ### `ui.badge`
 
-Установить короткий badge модуля.
+Set a short module badge.
 
 ```json
 {
@@ -2413,7 +2410,7 @@ Mounts HTML/CSS/JS into an internal page. Applied live to already open pages and
 
 ### `ui.notify`
 
-Показать локальное системное уведомление.
+Show a local system notification.
 
 ```json
 {
@@ -2870,8 +2867,8 @@ Show a system notification and forward it to Telegram/Discord through the user's
 }
 ```
 
-## События
+## Events
 
 `tabs.changed`, `tab.opened`, `tab.closed`, `tab.activated`, `tab.moved`, `nav.started`, `nav.completed`, `download.started`, `download.progress`, `download.finished`, `shields.blocked`, `chrome.layout.changed`, `chrome.window.state`, `chrome.focus`, `system.changed`, `ai.request.started`, `ai.request.user`, `ai.thinking.delta`, `ai.thinking.final`, `ai.tool.call`, `ai.tool.result`, `ai.answer.delta`, `ai.answer.final`, `ai.error`, `ai.summary.started`, `ai.summary.completed`, `ai.subagent.started`, `ai.subagent.finished`, `ai.state`, `media.play`, `media.pause`, `media.ended`, `media.seeked`, `widget.event`, `design.changed`, `modules.changed`, `module.crashed`, `page.click`, `page.input`, `page.change`, `page.submit`, `page.resource`, `page.mutation`, `popup.opened`, `shields.overridden`, `cookies.changed`.
 
-Список зарегистрированных имён — не обещание, что каждый producer активен. Подписка требует `events`; транспорт host объединяет подписки модулей.
+Registered event names do not guarantee active producers. Subscriptions require `events`. The host combines subscriptions across modules.
