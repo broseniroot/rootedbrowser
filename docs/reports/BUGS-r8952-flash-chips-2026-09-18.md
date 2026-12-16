@@ -1,59 +1,9 @@
-# БАГ-РЕПОРТ к r8952 — мигание не ушло, чипы ИИ-чата не починены (не тот контейнер), анимации выбора модели нет
+# r8952 — First paint, composer chips and model selection
 
-Основание: живая проверка владельцем r8952. Пункты 1–2 — повтор unrepaired из более ранних
-репортов: вживую не закрыты.
+> Historical summary. Consult the [complete original record](https://github.com/broseniroot/rootedbrowser/blob/5c24980b8d886d26a956c30c677966fce5d1cf62/docs/reports/BUGS-r8952-flash-chips-2026-09-18.md) for the exact revision, evidence and earlier instructions.
 
-## 1. Мигание темы при старте — по-прежнему есть (r8948 §1 не подтвердился вживую)
+Start with a saved theme and compare the first visible frame with the final page. Repeat on internal navigation. Earlier changes did not eliminate every flash of the default surface.
 
-Pre-paint инжект (`RootedThemeBootStyle` + `InjectThemeBoot`) в дерево есть, но владелец
-видит вспышку дефолтной темы при запуске. Требуется:
+The earlier selector targeted a descendant that does not exist in the composer. Inspect the actual .composer-settings controls in ai.html, especially #modelChip, #modelLabel and .chip-chevron. Keep the arrow adjacent to short labels while allowing long names to truncate.
 
-1. Определить ПОВЕРХНОСТЬ, на которой мигает: главное окно при старте / newtab / ai.html /
-   settings / открытие панели ИИ. Попросить владельца уточнить, но до этого самопроверить
-   цепочку: `BootScopeFor()` действительно возвращает scope для `/index.html` (chrome) и
-   `/ai.html`? Инжект физически попадает в отданный байт-поток (проверить отданный HTML
-   через rooted://app/index.html — есть ли `<style id="rooted-boot">` до первого кадра)?
-2. Если инжект на месте — мигает НАТИВНЫЙ слой до первого кадра CEF: тогда проверяется
-   `RootedThemeSurfaceArgb()` для главного окна и для окна панели ИИ (все CreateBrowser
-   должны получать themed background_color, не только меню — в r8948 чинили только меню).
-3. Если мигает при первом старте до инициализации Design-профиля — допустимо принять как
-   известное ограничение, но тогда честно задокументировать, а не считать закрытым.
-
-Не закрывать пункт, пока владелец не подтвердит отсутствие вспышки на всех перечисленных
-поверхностях.
-
-## 2. Чипы композера ИИ: стрелка далеко от текста — r8948 §5 правил НЕ ТОТ элемент
-
-**Причина найдена.** Правка r8948 целилась в
-`.ai-shell .composer-settings .ai-foot .rooted-select-trigger` — но такого DOM нет.
-Фактические контролы композера (`ui-source/ai.html`, блок `.composer-settings`):
-
-- `#modelChip` — кнопка выбора модели (`.model-chip`, `#modelLabel`, `.chip-chevron`);
-- `#effortChip` — кнопка режима доступа («Full access» + `.chip-chevron`).
-
-Обе лежат в `.composer-settings .model-bar`, а не в `.ai-foot`. Кастом-дропдаун
-(`.rooted-select`) тут вообще не участвует.
-
-**Ожидаемый фикс.** `ui-source/ai.css`: правило на фактические классы —
-`.ai-shell .composer-settings .model-bar .model-chip, ... #effortChip {width:max-content;
-min-width:0; max-width:100%; gap:6px; padding-inline:8px}`; шеврон (`.chip-chevron`)
-примыкает к подписи, длинная подпись — эллипсис; `.model-bar` не растягивает чипы
-(`align-items:center; justify-content:flex-start`). Проверить оба чипа (модель И доступ) —
-Воспроизведение подтверждает один экран; поведение соседнего экрана нужно проверить отдельно.
-
-## 3. Выбор модели — без анимации
-
-Меню/панель выбора модели (`#modelChip` → dialog, `.config-panel` / список моделей)
-открывается мгновенно, строки без hover-переходов.
-
-**Ожидаемый фикс.** Открытие: fade+scale (0.98→1) 130–150 мс на кривой как у омнибокса
-(smoothstep); строки списка — hover-переход фона 120 мс; смена выбранной модели — короткая
-подсветка чипа. Закрытие — быстрый fade 100 мс. Только transform/opacity;
-`prefers-reduced-motion` и `html[data-motion=none]` отключают всё (паттерн уже есть в
-ai.css — расширить существующие блоки, а не плодить новые).
-
-## Приоритет
-
-1. §2 (фикс одной строки CSS, самый заметный),
-2. §1 (мигание — надо докопаться до поверхности),
-3. §3 (анимация).
+Open and dismiss the model picker repeatedly. Verify that the transition starts once, does not flicker and returns focus. Compare pointer and keyboard interaction and reduced motion.

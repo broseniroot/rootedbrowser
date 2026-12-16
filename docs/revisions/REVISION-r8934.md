@@ -1,23 +1,16 @@
-# ROOTED / Senoos r8934 — исправления для проверки
+# ROOTED r8934 — Sign-in flow and AI recovery
 
-Это исходники и пересобранные UI-ресурсы поверх присланной r8933. Новый Windows EXE не собран. Старые отчёты r8933 в архиве сохранены как история и не являются результатами этой ревизии.
+> Historical summary. Consult the [complete original record](https://github.com/broseniroot/rootedbrowser/blob/5c24980b8d886d26a956c30c677966fce5d1cf62/docs/revisions/REVISION-r8934.md) for the exact revision, evidence and earlier instructions.
 
-## Изменения
+## Change
 
-- Пароли: предложения на логин-полях и первом шаге входа; обработка открытого Shadow DOM, клавиатурного фокуса и динамических форм; отдельный native fallback через ПКМ. Сохранены проверки HTTPS, origin, фокуса и актуальности выбранной пары.
-- AI UI: единая карточка ввода, элементы модели/доступа внутри неё, позиционирование меню относительно кнопок, кольцо контекста по центру. Удалены HTML-тень и параллельная CSS-анимация AI-панели; во время native движения размеры Chromium viewport больше не меняются на каждом кадре.
-- AI recovery: повтор использует текущую модель/провайдера, а не сохранённую упавшую пару. Новый запрос получает новый ID. Ошибки оплаты не запускают автоповтор. История и выполненные инструменты сохраняются.
-- Telegram: AI-инструмент `telegramSendFile`, native выбор локального файла и обязательное подтверждение отправки в сохранённый личный чат. Поддержаны photo/video/audio/voice/animation/document; архивы и прочие форматы — document. Лимит 50 МБ (photo 10 МБ), подпись 1024 единицы UTF-16. Модель не выбирает произвольный путь, URL или получателя. Результат успешен только после подтверждения Telegram с ID сообщения. При неоднозначной ошибке повтор автоматически не выполняется.
+Suggestions were extended to login fields and the first step of multi-page sign-in. The composer grouped model and access controls. Recovery retries use the current provider and model. The Telegram file tool relies on an explicit file choice in the Windows dialog.
 
-## Ограничения
+## Regression checks
 
-- Native Windows/CEF сборка, настоящие профили браузеров, провайдеры AI и доставка Telegram не проверялись в этой Linux-среде. Локальные проверки не заменяют эти испытания.
-- Прямая расшифровка Chromium App-Bound v20 **не реализована**. Счётчики и уведомления о неподдерживаемых записях не подменены успехом. Отдельное приложенное ТЗ v20 остаётся невыполненным.
-- Telegram-файл выбирает человек в окне Windows. Полностью автономное чтение и отправка произвольных локальных файлов не добавлены.
+Exercise open Shadow DOM and a two-step login. Change the model before retrying an AI request. Check cancellation of the native file chooser. Direct App-Bound v20 import remained unavailable.
 
-## Повторная проверка
-
-Из `app/`:
+## Original examples
 
 ```text
 python ui-source/build.py .
@@ -26,20 +19,7 @@ python tests/run_revision_checks.py --group syntax
 python tests/run_revision_checks.py --group browser
 ```
 
-Для browser-группы нужны Playwright и Chromium; `PLAYWRIGHT_MODULE` может содержать путь к `playwright/index.mjs`. C++ fixture-тесты используют g++/clang++; это не компиляция Windows приложения. Результаты общего прогона находятся в `verification/*/results.json` и соседних логах.
-
-## Windows-сборка и ручная приёмка
-
-Нужны Visual Studio C++/Windows SDK, Python, CMake ≥3.21 и Windows x64 CEF 144 из `CMakeLists.txt`. Из корня проекта:
-
 ```text
 cmake -S app -B build -DCEF_ROOT="C:/path/to/cef_binary_144_windows64_minimal"
 cmake --build build --config Release
 ```
-
-Проверить в настоящем ROOTED:
-1. Сохранённые аккаунты: клик и Tab по логину/паролю, несколько аккаунтов, двухшаговый вход, динамическая форма и ПКМ fallback; затем смена origin и HTTP — без утечки паролей.
-2. AI-панель: частое открытие/закрытие, DPI 100/125/150%, максимизация, вертикальные вкладки; серого следа/отставания скроллбара быть не должно.
-3. Ошибка 400/баланс → смена модели/провайдера → «Повторить запрос»: реальный новый запрос. Завершённое действие не должно повторяться автоматически.
-4. Telegram: отмена выбора, отмена подтверждения, обычное фото, видео, аудио, архив и файл >50 МБ; Stop/смена Telegram-настроек во время загрузки; таймаут без автоматического дубликата. Сверить ID сообщения и полученный файл.
-5. Загрузки и drag вкладок: проверить реальные сетевые операции и Windows-взаимодействие отдельно от тестовых ответов.

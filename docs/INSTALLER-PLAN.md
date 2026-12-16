@@ -1,188 +1,53 @@
-# ROOTED — план установщика
+# Windows installer
 
-Статус: план утверждён владельцем (раунд обсуждения 2026-09). **Реализован полностью (этапы 1–7)**: `installer/`, `tools/build_installer.ps1`, CI `.github/workflows/installer.yml`. Проверено под Wine; первый прогон на Windows — в CI. Как это устроено — §13.
-Технология: **Inno Setup 6**. Одна сборка — **полный офлайн-установщик** `RootedSetup-<версия>.exe` (без «огрызков»).
-Подписи кода пока нет (см. §9).
+ROOTED uses Inno Setup. Start with `installer/rooted.iss` for the package definition and `installer/code/` for the Pascal implementation. The [build guide](../README.md#building-from-source) covers the browser build. Review the [installer workflow](../.github/workflows/installer.yml) for the corresponding packaging steps.
 
----
+## Package layout
 
-## 1. Исходные факты из кода
+Keep installed binaries, the per-user profile and installation metadata separate. Stage the matching CEF runtime, browser resources, helper programs, icons and required third-party notices together. Check the bundled Node runtime used by MCP independently of any system Node installation. Use the product version from [version.h](../app/src/version.h) throughout the installer and browser.
 
-| Что | Где сейчас | Что нужно установщику |
-|---|---|---|
-| Программа | `rooted.exe`, `rooted_module_host.exe`, CEF (`libcef.dll`, `chrome_elf.dll`, `icudtl.dat`, `*.pak`, `locales\`, `v8_context_snapshot.bin`, swiftshader/ANGLE), `ui\`, `mcp\*.mjs` (CMake POST_BUILD) | всё это — в папку программы |
-| Данные пользователя | `%LOCALAPPDATA%\Rooted` (`GetRootedDataDir`, профиль + кэш CEF, пароли DPAPI, `mcp.dat`, сессии, `JumpListIcons`, логи MCP) | **никогда** не ставить программу в эту папку: бинарники и данные — разные деревья |
-| Ярлык «Пуск» | браузер сам создаёт `Programs\Rooted.lnk` с AUMID `Rooted.Browser` (`jumplist.cc`), иконка — **статичная из exe** | установщик создаёт тот же ярлык; иконку берёт кастомный логотип (§6) |
-| Node.js для MCP | Gmail/Mail.ru/Telegram/Discord — `npx`, Steam/ZCode — `node`, ищутся только в `PATH` | свой Node в папке программы (§5) |
-| Версия | в `rooted.rc` нет `VERSIONINFO` | добавить: одна версия для exe, установщика и манифеста |
-| Аргументы | `--rooted-tab`, `--rooted-private`, повторный запуск передаёт вкладку в окно | для «браузера по умолчанию» добавить обычный `"%1"` (URL/файл) |
-| Расширение переноса | только zip через `rooted://` | распакованная папка `transfer-extension\` для «Загрузить распакованное» |
+The staging script writes an ASCII manifest with SHA-256, byte count and relative path separated by tabs. The installer reads `installer/install-manifest.txt`. Verify paths and content before committing files. A checksum can detect a changed artifact but cannot identify its publisher. The unsigned installer can trigger SmartScreen.
 
-## 2. Раскладка
+## Setup and maintenance
 
-**Режим по умолчанию — «Только для меня»** (без прав администратора; так делают Chrome при установке без админа, Brave, Яндекс.Браузер, VS Code, Discord). Режим **«Для всех пользователей»** — по выбору в начале (Inno `PrivilegesRequiredOverridesAllowed=dialog`), с UAC.
+| State | Behavior to verify |
+| --- | --- |
+| New install | Select installation scope, location, shortcuts, profile and optional import. |
+| Upgrade | Retain data and previous tasks. Do not repeat initial import. |
+| Same version | Offer repair, modify or uninstall. Repair counts damaged files using SHA-256. |
+| Newer version already installed | Warn before downgrading. Silent downgrade requires explicit opt-in. |
+| Registration without binaries | Offer repair or cleanup of stale registration and shortcuts. |
 
-| | Только для меня | Для всех |
-|---|---|---|
-| Программа | `%LOCALAPPDATA%\Programs\Rooted\` | `C:\Program Files\Rooted\` |
-| Регистрация | `HKCU` | `HKLM` |
-| Профиль | `%LOCALAPPDATA%\Rooted` текущего пользователя | у каждого пользователя свой, создаёт браузер |
+The Modify entry uses the installed copy of RootedSetup.exe. Only target processes whose executable path belongs to this installation. Request a normal window close and wait 15 seconds before prompting about remaining processes. Leave unrelated Node processes running.
 
-```
-Rooted\
-  rooted.exe, rooted_module_host.exe, CEF-файлы, locales\, ui\, mcp\
-  runtime\node\              свой Node.js LTS (всегда, полная сборка)
-  transfer-extension\        распакованное расширение для Chrome/Edge/Яндекса
-  licenses\                  лицензии CEF/Chromium/Node (credits.html) — обязательно юридически
-  installer\
-    install-manifest.json    все установленные файлы: путь, размер, SHA-256
-    RootedSetup.exe          копия установщика для «Изменить/Восстановить»
-  .rooted-install            маркер: GUID установки, версия, режим
-```
+## Transaction and rollback
 
-Профиль установщик не создаёт — его создаёт браузер. Выборы установщика передаются через `HKCU\Software\Rooted\Setup` (браузер читает их один раз при первом запуске).
+Setup extracts into `.rooted-pending`. CommitPendingFiles checks the complete payload, moves old files into `.rooted-backup` and installs replacements. Registry and shortcut operations depend on CommitOk. After success, remove obsolete files and the backup. A blocked replacement must restore the previous version and return exit code 9. On a subsequent launch, clear staging left by an interrupted extraction.
 
-## 3. Режимы запуска установщика
+## Profile handling
 
-Поиск по постоянному `AppId` (GUID) в `HKCU` и `HKLM` + проверка маркера `.rooted-install` + **поиск существующего профиля** `%LOCALAPPDATA%\Rooted` (маркер `.rooted-profile`).
+Look for `.rooted-profile`. Older profiles can be identified by mcp.dat, session.json or Local State. A clean setup renames the existing directory with a timestamped Rooted.backup prefix. Reuse preserves it. Import supports Chrome, Edge, Brave, Opera, Vivaldi and Firefox. Read the default browser choice without changing it.
 
-| Ситуация | Что видит пользователь |
-|---|---|
-| Не установлен, профиля нет | обычная установка |
-| Не установлен, **профиль найден** (осталось после удаления) | «Найдены ваши данные ROOTED (закладки, пароли, история, настройки, MCP). **Продолжить с ними** (по умолчанию) / Начать с чистого профиля» — §4 |
-| Старая версия | «Обновить до X.Y», данные сохраняются |
-| Та же версия | **Восстановить / Изменить / Удалить** |
-| Новее установленной | предупреждение; откат только явно |
-| Запись есть, файлов нет | «Восстановить» или «Удалить» (чистит только реестр/ярлыки) |
-| Браузер запущен | «Закрыть ROOTED» через Restart Manager, ожидание |
+Uninstallation keeps user data by default in silent mode. Explicit deletion is restricted to the marked profile. Remove a link itself without following it to another directory. Verify retention and removal separately on disposable data.
 
-- **Восстановить** — переставить все файлы по манифесту (сверка SHA-256), заново зарегистрировать ассоциации, ярлыки, иконки. Профиль не трогается.
-- **Изменить** — те же компоненты: ярлык на рабочем столе, браузер по умолчанию/ассоциации, расширение переноса, компоненты MCP (Node).
-- «Изменить»/«Удалить» в «Программах и компонентах» (`ModifyPath`, `UninstallString`) открывают тот же экран.
+## Command-line options
 
-## 4. Данные пользователя при удалении и переустановке
+| Option | Meaning |
+| --- | --- |
+| `/CURRENTUSER`, `/ALLUSERS` | Select installation scope. |
+| `/DIR=`, `/TASKS=`, `/LOG=` | Set location, selected tasks and setup log. |
+| `/VERYSILENT`, `/SUPPRESSMSGBOXES` | Use Inno Setup unattended controls. |
+| `/PROFILE=reuse` or `/PROFILE=clean` | Reuse a profile or preserve a backup and start fresh. |
+| `/IMPORT=` | Choose a supported browser by lowercase name or none. |
+| `/ALLOWDOWNGRADE` | Explicitly allow a downgrade. |
+| `/UPDATE` | Update an existing installation and restart ROOTED if it was open. |
+| Uninstaller `/DRYRUN` | Log intended actions only. |
+| Uninstaller `/DELETEPROFILE` | Explicitly request profile removal during silent uninstall. |
 
-**Удаление:**
-- выбор на отдельной странице:
-  - ◉ **Сохранить мои данные** (по умолчанию) — закладки, пароли, история, настройки, темы, MCP-аккаунты, сессия остаются в `%LOCALAPPDATA%\Rooted`; при следующей установке подхватятся автоматически, импортировать ничего не нужно;
-  - ○ Удалить мои данные — с размером и списком того, что удалится, предложением сначала экспортировать закладки/пароли и второй подтверждающей галочкой.
-- Удаление данных — только папка с маркером `.rooted-profile` (создаёт браузер), без перехода по junction/symlink; «Загрузки» пользователя не трогаются никогда.
+## Validation
 
-**Установка при найденном профиле:**
-- «Продолжить с моими данными» (по умолчанию): профиль не трогается, мастер импорта при первом запуске **не** предлагается (у пользователя уже всё есть);
-- «Начать с чистого профиля»: старый профиль **не удаляется**, а переименовывается в `Rooted.backup-ГГГГММДД-ЧЧММ` (можно вернуть вручную); затем при первом запуске предлагается импорт из другого браузера;
-- если профиль от более новой версии — предупреждение о возможной несовместимости (откат схемы данных не поддерживаем) с вариантом «чистый профиль».
-- Пароли зашифрованы DPAPI текущего пользователя Windows: при переустановке под тем же пользователем они читаются; на другом ПК/пользователе — нет (это поведение Chrome; в установщике пишем об этом в подсказке).
+Run `python app/tests/installer_stage1_offline.py` and `python app/tests/installer_iss_offline.py`. Use a disposable Windows VM for native integration. Cover per-user and machine installs, paths containing spaces, locked files, interrupted extraction, repair, upgrade, stale registrations, profile backup and uninstallation. Confirm the application starts and that shortcuts, version metadata and the payload manifest agree.
 
-## 5. Node.js для MCP — автоматически
+## Historical record
 
-- В полной сборке **всегда** лежит свой Node.js LTS в `runtime\node` (зафиксированная версия, SHA-256 проверяется при сборке). Пользователь ничего не скачивает и не настраивает; в «Настроить» есть галочка «Компоненты MCP (Node.js)» — включена по умолчанию.
-- Браузер (`mcp.cc`) ищет `node`/`npx` сначала в `{exeDir}\runtime\node`, потом в `PATH`; задаёт `npm_config_cache=%LOCALAPPDATA%\Rooted\mcp\npm-cache` (кэш наш, уходит вместе с данными).
-- Системный Node не ставим и не трогаем. Свой Node удаляется вместе с программой.
-- Опционально (галочка в «Настроить»): «Подготовить MCP-серверы сейчас» — заранее положить в кэш пакеты Telegram/почты, чтобы первый запуск не ждал загрузки (нужен интернет; без него шаг пропускается без ошибки).
-- VC++ Redistributable не нужен при статической сборке (`/MT`, по умолчанию в CEF) — проверить при сборке; если `/MD`, кладём разрешённые к распространению DLL рядом с exe.
-
-## 6. Логотип — только кастомный
-
-Дефолтный логотип убираем полностью, везде используется кастомный логотип ROOTED.
-- `app/rooted.ico` (иконка exe и окон до первой отрисовки) заменяется на кастомный логотип: многоразмерный `.ico` 16/20/24/32/40/48/64/256, генерируется скриптом `tools/make_icons.py` из того же рисунка, что и динамическая иконка (`RootedWriteDynamicIconFile`), чтобы не было расхождения.
-- Иконка самого установщика (`SetupIconFile`), деинсталлятора, записи «Программы и компоненты» (`DisplayIcon`), ярлыков «Пуск»/Рабочий стол, ProgID ассоциаций — тот же кастомный логотип.
-- **Баг сейчас:** ярлык в «Пуске» создаётся с `SetIconLocation(exe, 0)` (статичная иконка). Исправление: браузер при смене темы/режима логотипа обновляет иконку не только у закреплённого ярлыка панели задач (`RootedUpdatePinnedTaskbarIcon`), но и у ярлыков «Пуск»/Рабочего стола, **если их цель — наш exe** (тот же `.ico`, что `g_rootedTaskIconPath`), + `SHChangeNotify`.
-- Ресурсы установщика (баннер/картинка мастера) — в стиле ROOTED, тёмная тема.
-
-## 7. Что спрашиваем при установке
-
-Простой экран + «Настроить»:
-1. **Для кого:** только для меня (по умолчанию) / для всех.
-2. **Папка** — только в «Настроить», с правилами §8.
-3. **Сделать ROOTED браузером по умолчанию.** Windows 10/11 запрещает молча менять браузер (выбор защищён хешем `UserChoice`; обходы — вредоносная практика). Поэтому: полная регистрация (`StartMenuInternet\Rooted`, `RegisteredApplications`, Capabilities, ProgID `RootedHTML`/`RootedURL`, http/https/.htm/.html/.pdf/.svg/.webp) и открытие системных «Приложений по умолчанию» на странице ROOTED (`ms-settings:defaultapps?registeredAppUser=…`). Та же кнопка — в настройках браузера.
-4. **Компоненты MCP (Node.js)** — включено (§5).
-5. **Импорт из другого браузера при первом запуске** — только если профиль новый (§4); импорт выполняет браузер (`import_wizard`), а не установщик.
-6. **Расширение для переноса** — положить папку и показать инструкцию «Загрузить распакованное» при первом запуске. Тихо поставить расширение в Chrome/Edge нельзя (на Windows — только из их магазинов).
-7. **Ярлык на рабочем столе.** Ярлык «Пуск» — всегда. Закрепление на панели задач Windows программно не даёт — подсказка.
-8. **Запустить ROOTED после установки.**
-
-Предпроверки: Windows 10 1809+ x64 (CEF 144), место на диске, права, запущенный браузер.
-Языки: **русский и английский**, выбор по языку интерфейса Windows (можно переключить на первом экране).
-Издатель/название в «Программах и компонентах»: `ROOTED` / `ROOTED Browser` (меняется одной константой в `rooted.iss`).
-
-## 8. Безопасность установки и удаления
-
-**При установке:**
-1. Запрещённые папки: корень диска; Windows, Program Files/ProgramData целиком; `Users`, профиль пользователя; Рабочий стол, Документы, Загрузки, OneDrive; `%LOCALAPPDATA%` целиком; папка профиля `%LOCALAPPDATA%\Rooted`; сетевые пути.
-2. Непустая чужая папка → автоматически добавляется `\Rooted`.
-3. Папка и её содержимое — не junction/symlink.
-4. Атомарность: распаковка во временную папку рядом, затем перенос; при ошибке/отмене — откат, старая версия остаётся рабочей.
-
-**При удалении программы:**
-5. Удаляем **только файлы из `install-manifest.json`**. Рекурсивного удаления папки нет.
-6. Пустые папки — снизу вверх, только из манифеста и только если пусты; свои файлы пользователя в папке программы остаются.
-7. Перед каждым удалением: нормализованный путь внутри папки установки; не reparse point (по ссылкам не идём); маркер `.rooted-install` совпадает по GUID. Не прошло — пропуск + запись в журнал.
-8. Занятые файлы — удаление после перезагрузки (`MoveFileEx … DELAY_UNTIL_REBOOT`), только наши.
-9. Процессы — через Restart Manager; принудительно завершаем только `rooted.exe`, `rooted_module_host.exe`, `node.exe`, чей путь exe внутри нашей папки.
-10. Реестр — только точные пути наших ключей (`Software\Rooted`, `Clients\StartMenuInternet\Rooted`, ProgID, значение в `RegisteredApplications`, запись Uninstall); из ассоциаций — только значения с нашим ProgID; `UserChoice` не трогаем никогда.
-11. Ярлыки (Пуск, Рабочий стол, закреплённые) — только если цель `.lnk` — наш exe; jump list — `DeleteList("Rooted.Browser")` через `rooted.exe --rooted-uninstall-prepare`.
-12. Данные — по §4 (по умолчанию сохраняются).
-13. Журнал: `%TEMP%\RootedUninstall-*.log`; режим `/DRYRUN` — только список того, что было бы удалено.
-
-**Тесты (VM / Windows Sandbox / CI windows-latest):** установка в `D:\`, на Рабочий стол, в непустую папку; junction внутри папки на «Документы»; файл пользователя в папке программы; удаление при запущенном браузере и MCP; обновление поверх старой версии; отмена посреди установки; удаление с сохранением данных → переустановка → данные на месте, импорт не предлагается; «чистый профиль» → бэкап создан, ничего не удалено. Каждый тест проверяет, что вне манифеста ничего не исчезло.
-
-## 9. Без подписи кода
-
-Подписи пока не будет. Последствия и что делаем:
-- SmartScreen покажет «Windows защитила ваш компьютер» → «Подробнее» → «Выполнить в любом случае». В README и на странице релиза — инструкция с картинкой.
-- Рядом с установщиком публикуем SHA-256 (`RootedSetup-<версия>.exe.sha256`).
-- Антивирусы чаще ругаются на неподписанные установщики: не используем упаковщики exe, сборка воспроизводимая, при ложных срабатываниях — отправка в Microsoft/вендорам.
-- Архитектура готова к подписи: шаг подписи в CI предусмотрен и выключен; когда появится сертификат (например, Azure Trusted Signing или бесплатная подпись для open-source вроде SignPath Foundation, если репозиторий станет публичным) — включается без переделок.
-
-## 10. Изменения в браузере
-
-1. `VERSIONINFO` в `rooted.rc`.
-2. Открытие `"%1"` (URL/файл) + передача в уже открытое окно.
-3. Кнопка/проверка «браузер по умолчанию» в настройках.
-4. Node из `runtime\node`, свой кэш npm.
-5. Маркер `.rooted-profile`; запись версии схемы профиля.
-6. Чтение `HKCU\Software\Rooted\Setup` при первом запуске (импорт, расширение, MCP, «профиль сохранён — импорт не предлагать»).
-7. Ярлык «Пуск»: не создавать второй, если создан установщиком; иконка — кастомная, обновляется вместе с темой (§6).
-8. `--rooted-uninstall-prepare`: очистить jump list, значки панели задач.
-9. Кастомный `rooted.ico` + `tools/make_icons.py`.
-
-## 11. Сборка
-
-- `installer/rooted.iss` + `installer/*.pas` (страницы режимов, данные, проверки путей, удаление по манифесту), `installer/lang/{ru,en}.isl`.
-- `tools/stage_installer.py` — staging из результата сборки, Node (версия + SHA-256), `install-manifest.json`, проверка полноты комплекта; логика проверок путей продублирована в Python и покрыта офлайн-тестами.
-- GitHub Actions (`windows-latest`): CMake → staging → Inno → (подпись выключена) → артефакт/релиз + `.sha256`.
-- Тихий режим `/VERYSILENT /UPDATE` — для будущего автообновления.
-
-## 12. Этапы
-
-| # | Этап | Оценка |
-|---|---|---|
-| 1 | Изменения браузера (§10), `make_icons.py`, `stage_installer.py` + манифест | 3–4 дня |
-| 2 | Базовая установка «только для меня», ярлыки, регистрация браузера, запись Uninstall, удаление по манифесту | 3–4 дня |
-| 3 | Восстановить/Изменить/Удалить, обновление/откат, Restart Manager | 3 дня |
-| 4 | Безопасное удаление (§8), данные (§4: сохранить/удалить, найденный профиль, бэкап), журнал, `/DRYRUN` | 3–4 дня |
-| 5 | Node в составе, «подготовить MCP», расширение, первый запуск | 2–3 дня |
-| 6 | Режим «для всех» (HKLM, UAC), RU/EN | 2 дня |
-| 7 | CI, тестовая матрица на VM, README (SmartScreen, SHA-256) | 3–4 дня |
-
-Итого ~3–4 недели; прототип — после этапа 2. Компиляция и запуск установщика возможны только на Windows (локально у владельца или в CI).
-
-## 13. Реализация (как сделано)
-
-**Файлы.** `installer/rooted.iss` — секции Inno; `installer/code/*.pas` — логика: `common` (Win32, журнал, параметры), `paths` (§8.1–8.3, зеркало `tools/installer_paths.py`), `processes` (закрытие ROOTED), `manifest` (манифест, маркер, удаление записи), `profile` (найденный профиль, бэкап, удаление данных, браузеры для импорта), `integration` (ярлыки и реестр), `setup` (режимы, страницы, атомарная установка), `uninstall`. Тексты — `installer/lang/{ru,en}.isl`. Сборка — `tools/build_installer.ps1` (staging → ISCC → `.sha256`, подпись `-Sign` выключена).
-
-**Манифест.** Pascal читает `installer\install-manifest.txt` (`sha256<TAB>размер<TAB>путь`, ASCII), его пишет `stage_installer.py` рядом с `install-manifest.json` (тот же список). В папку установки кладётся манифест **фактически установленных** файлов (без снятых компонентов).
-
-**Атомарность (§8.4).** Inno распаковывает всё в `{app}\.rooted-pending`; затем `CommitPendingFiles` проверяет комплект, переносит старые файлы в `.rooted-backup`, новые — на место, и только потом удаляет старые лишние файлы и бэкап. Ошибка (например, файл занят другой программой) → полный откат, старая версия остаётся, ни ярлыки, ни реестр не меняются (у всех записей `Check: CommitOk`), код выхода **9**. Прерванная установка оставляет только `.rooted-pending`, следующий запуск его убирает.
-
-**Закрытие ROOTED (§8.9).** Вместо Restart Manager — точечно: процессы `rooted.exe`, `rooted_module_host.exe`, `node.exe`, чей путь внутри папки установки (WMI, запасной путь — PowerShell) → `WM_CLOSE` окнам `RootedMainWindow` → ожидание 15 с → вопрос → `taskkill /F /PID` только этих PID. Чужие процессы и системный Node не трогаются.
-
-**Режимы.** Свежая установка; обновление (данные и выбор задач сохраняются, импорт не предлагается); та же версия → «Восстановить / Изменить / Удалить» (Восстановить сверяет SHA-256 и пишет в журнал, сколько файлов было повреждено); более новая установлена → предупреждение, тихо — только с `/ALLOWDOWNGRADE`; запись без файлов → «Восстановить» или удаление только записей реестра и ярлыков. «Изменить» в «Программах и компонентах» запускает копию `installer\RootedSetup.exe`.
-
-**Параметры командной строки.** Установщик: стандартные Inno (`/VERYSILENT /SUPPRESSMSGBOXES /DIR= /TASKS= /ALLUSERS /CURRENTUSER /LOG=`) + `/PROFILE=reuse|clean`, `/IMPORT=chrome|edge|brave|opera|vivaldi|firefox|none`, `/ALLOWDOWNGRADE`, `/UPDATE` (только обновление уже установленного; перезапускает ROOTED, если он был открыт). Деинсталлятор: `/DRYRUN` (только журнал), `/DELETEPROFILE` (в тихом режиме удалить данные; без него данные сохраняются).
-
-**Данные.** Профиль считается найденным по `.rooted-profile` (или `mcp.dat`/`session.json`/`Local State` у старых профилей). «Чистый профиль» = переименование в `Rooted.backup-ГГГГММДД-ЧЧММ`. Удаление данных — только папка с маркером, ссылки внутри удаляются как ссылки, их цель не трогается. Импорт предлагается только для браузеров, которые умеет `import_wizard.cc` (Chrome, Edge, Brave, Opera, Vivaldi, Firefox), по умолчанию — текущий браузер по умолчанию (чтение `UserChoice`, без записи).
-
-**Проверки.** `app/tests/installer_iss_offline.py` (офлайн-контракты .iss ↔ браузер ↔ staging), `installer/tests/wine-tests.sh` (12 сценариев, 100+ проверок под Wine: установка, удаление с сохранением данных, junction, запущенные браузер/хост/Node, переустановка, `/DRYRUN`, обновление с «упрямым» браузером, откат версии, Изменить/Восстановить, занятый файл, чистый профиль и удаление данных, запрещённые и чужие папки, убитая посреди установка, «для всех»), `installer/tests/run-installer-tests.ps1` — те же сценарии на настоящей Windows (CI). Подставной `rooted.exe` — `installer/tests/stub/rooted_stub.c`.
-
+This English edition condenses the engineering notes. The [original record](https://github.com/broseniroot/rootedbrowser/blob/5c24980b8d886d26a956c30c677966fce5d1cf62/docs/INSTALLER-PLAN.md) includes the earlier proposals, implementation details and revision history.

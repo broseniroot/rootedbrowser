@@ -1,19 +1,12 @@
-> **Historical regression record.** This report describes an earlier revision. See the [subsequent Windows regression catalogue](../../../reports/BUGS-r8955-owner-2026-09-26.md) for follow-up.
-> Актуальное: [`PROJECT-GUIDE.md`](../../../PROJECT-GUIDE.md) и [`docs/PROJECT-STATUS.md`](../../PROJECT-STATUS.md). Прежний путь: `reports/BUGS-r8951-search-danger-2026-09-18.md`.
+# r8951 — Settings search and reset controls
 
-# БАГ-РЕПОРТ к r8951 — поиск ломает «Опасную зону», переименование в «Сброс», анимация крестика
+> Historical summary. Consult the [complete original record](https://github.com/broseniroot/rootedbrowser/blob/5c24980b8d886d26a956c30c677966fce5d1cf62/docs/archive/reports/BUGS-r8951-search-danger-2026-09-18.md) for the exact revision, evidence and earlier instructions.
 
-Основание: живая проверка владельцем r8951. Sticky-меню и scrollspy — подтверждены рабочими,
-этот репорт про поиск, нейминг и микроанимацию.
+Filter the Settings page, clear the search, then return to the reset category. The earlier filter could leave the entire section hidden. Check both matching and nonmatching queries, repeated clearing and navigation to another category.
 
-## 1. После поиска раздел «Опасная зона» выключается полностью
+Use Reset consistently in the heading, navigation label and search index. Verify that a search never triggers a reset operation. Clicking the clear button should restore all matching rows and return focus without an abrupt layout jump. Ensure the transition also works when reduced motion disables animation.
 
-**Симптом.** Ввести любой запрос в «Поиск по настройкам» → секция `#s-danger` («Опасная
-зона») исчезает ЦЕЛИКОМ (в т.ч. кнопки «Очистить историю посещений» / «Удалить все
-закладки»). После очистки запроса проверить, что секция возвращается — если остаётся
-скрытой, баг сильнее, чем кажется.
-
-**Причина (найдена).** `ui-source/pages.js`, блок поиска: список строк для фильтрации
+## Original examples
 
 ```js
 const rows = () => [...document.querySelectorAll(
@@ -21,38 +14,3 @@ const rows = () => [...document.querySelectorAll(
    #notificationSettings .notify-toggle-row, #notificationSettings .notification-field,
    #settingsModuleSections .settings-module-card")];
 ```
-
-не включает элементы секции danger (`.danger-row`, `footer.about`). Для группы, у которой
-ноль известных строк, фильтр считает `shown=0` и прячет группу целиком. Это ложное
-«в группе нечего показывать».
-
-**Ожидаемый фикс.** Включить интерактивные элементы секции danger в селектор строк
-(`.danger-row` как минимум), либо явно исключить `#s-danger` из полного скрытия (фильтровать
-её строки, но группу не прятать). Обязательно: после очистки запроса ВСЕ секции и строки
-возвращаются в исходное состояние.
-
-## 2. Переименовать «Опасная зона» → «Сброс»
-
-В секции только удаление данных (история, закладки, сброс оформления) — слово «опасная»
-вводит в лишнюю тревогу. Переименовать везде: заголовок секции, подпись-эхо (капсом),
-ссылку в под-сайдбаре, aria-label, якорь можно оставить `#s-danger`. Обновить статические
-тесты, если они сверяют текст заголовка (проверить `phase6_static.py`,
-`settings_design_r8949_offline.py`, `bugfix_r8948_offline.py`).
-
-## 3. Анимация клика по крестику поиска так и нет (повтор из BUGS-r8949 §3)
-
-В r8950 сделан только fade у `settingsEmpty`. Сам крестик очистки в `settingsSearch`:
-- по клику — мгновенный прыжок строк обратно;
-- у крестика нет собственной реакции (масштаб/прозрачность при hover/нажатии).
-
-**Ожидаемый фикс.** Крестик: `transform: scale(.85)` на :active + fade 120–140 мс при
-появлении/исчезновении (крестик виден только при непустом вводе). Очистка: возврат скрытых
-строк мягкий — снять `hidden` пакетно и проиграть короткий fade-in группы (opacity-only,
-120–140 мс, кривая как у омнибокса). `prefers-reduced-motion` / `data-motion=none`
-отключают всё, как договорились.
-
-## Приоритет
-
-1. §1 (функциональный: секция пропадает из доступа),
-2. §2 (нейминг — 5 минут),
-3. §3 (полировка).

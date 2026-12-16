@@ -1,39 +1,7 @@
-> **АРХИВ — было, но не актуально.** Причина: остаток задачи кодера. Пункт «буквы вместо фавиконов» неверен: фавиконы сайтов на вкладках работают, у rooted:// страниц теперь свои SVG-иконки. Остальное — в docs/PROJECT-STATUS.md.
-> Актуальное: [`PROJECT-GUIDE.md`](../../../PROJECT-GUIDE.md) и [`docs/PROJECT-STATUS.md`](../../PROJECT-STATUS.md). Прежний путь: `reports/TODO-coder-gaps-r8955-2026-09-26.md`.
+# r8955 — Outstanding integration checks at r8955
 
-# НЕДОДЕЛАНО кодером (задача «блокировщик/переходы/сессия/фавиконы/5 концептов newtab»)
+> Historical summary. Consult the [complete original record](https://github.com/broseniroot/rootedbrowser/blob/5c24980b8d886d26a956c30c677966fce5d1cf62/docs/archive/reports/TODO-coder-gaps-r8955-2026-09-26.md) for the exact revision, evidence and earlier instructions.
 
-Статус на момент фиксации: правки кодера лежат локально незакоммиченными; Release-сборка
-прошла; офлайн-прогон 40/51 (3 известных падения + 8 блокировок отсутствующих утилит).
-Этот файл — фиксация остатка; фиксировать, а не править.
+The working changes had not been committed or pushed when this report was recorded. The offline run completed 40 of 51 checks successfully, with three known failures and eight blocked checks. These numbers describe that historical run only.
 
-## 1. Фавиконы на вкладках (буквы-заглушки) — НЕ СДЕЛАНО
-Кодер добавил кэшированные фавиконки только для превью сайтов в баннере восстановления
-сессии (RootedStorage::CachedFavicon → sessionSites). Таб-стрип не тронут: вкладки до сих
-пор показывают буквы-заглушки вместо favicon сайтов.
-Ожидаемо: FetchFavicon/OnFaviconURLChange путь → локальный кэш → отрисовка в табе.
-
-## 2. Вкладка «Пароли» не подсвечивается как активная — ТРЕБУЕТ ЖИВОЙ ПРОВЕРКИ
-Кодер нашёл причину («у Паролей нет общей инициализации активного пункта») и добавил
-общую инициализацию sectionActive(section) в common.js при загрузке, но пункт явно не
-подтвердил. Проверить: rooted://passwords → «Пароли» в сайдбаре должна подсвечиваться.
-
-## 3. Ничего не закоммичено и не запушено
-Все правки кодера (и предыдущие незакоммиченные) висели локально. Зафиксировано
-владельцем в этом коммите (git add -A на ветке hoplite) — но на момент работы кодера
-ничего в GitHub не уходило.
-
-## 4. Непроверенное кодером (его собственный список)
-- Живой resize оконного CEF.
-- Отсутствие вспышек на РЕАЛЬНЫХ темах владельца (проверял интерфейс Edge с тестовым IPC).
-- Сабагенты с настоящим ИИ-провайдером (тестировал с заглушкой).
-
-## 5. Офлайн-прогон не зелёный: 40/51
-- 3 известных падения (предсуществующие).
-- 8 проверок заблокированы отсутствующими утилитами компиляции в его среде.
-
-## Прочее
-- Концепты newtab (5 шт) уже существовали в незакоммиченных файлах — кодер их проверил,
-  НЕ создавал заново и честно это указал. Открываются: app/ui-source/newtab-concepts/index.html.
-- Внепланово сделано (из старой повестки r8955, не из задачи): фоновые сабагенты ИИ
-  (до 5 параллельно, ограничения инструментов, статусы, внутренние отчёты, отмена).
+Verify that tab icons use available favicons instead of persistent letter placeholders. Check that the Passwords page highlights its navigation entry. Reproduce the outstanding blocker, navigation and session cases in a native build. Record the revision and the result of each previously blocked test separately before declaring the remaining work complete.

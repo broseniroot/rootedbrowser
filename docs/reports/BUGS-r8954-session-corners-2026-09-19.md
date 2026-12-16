@@ -1,61 +1,9 @@
-# БАГ-РЕПОРТ к r8954 — «углы листа» вариантом (а) ОТВЕРГНУТЫ владельцем
+# r8954 — Restore-session corners must remain antialiased
 
-Основание: живая проверка владельцем r8954. Симптом: углы листа восстановления сессии
-снова «как будто оборваны» — жёсткие пиксели по дуге скругления.
+> Historical summary. Consult the [complete original record](https://github.com/broseniroot/rootedbrowser/blob/5c24980b8d886d26a956c30c677966fce5d1cf62/docs/reports/BUGS-r8954-session-corners-2026-09-19.md) for the exact revision, evidence and earlier instructions.
 
-## Причина
+The window-region approach tried in r8940 and r8954 produced a hard pixel staircase at the corners of the restore sheet. Inspect both the moving sheet and the stationary frame against contrasting backgrounds.
 
-`RootedSyncSessionRegion` (r8954) применяет `RootedClipPopupWindow` (жёсткий round-регион
-16px) в конечном положении листа. Это был вариант (а) из BUGS-r8953 §3 — в репорте прямо
-было указано: «минус: жёсткие пиксели по дуге при зуме». Владелец подтверждает: выглядит
-сломанным. Вариант (а) — ОТМЕНА.
+Do not apply SetWindowRgn to the session browser, including during startup, after animation, through wrappers or as a compatibility fallback. Do not restore RootedClipPopupWindow, RootedSyncSessionRegion or a session_region_applied_ flag on this path. Parent window styles and ancestor clipping can produce the same artifact.
 
-## Требование
-
-Убрать region-at-rest (вернуть состояние unclip из d504ccb) и выбрать один из двух путей:
-
-1. **Пер-пиксельная прозрачность** листа: если Alloy-child позволяет (проверить
-   bs.background_color с альфой / WS_EX_LAYERED / composition) — окно полностью
-   прозрачное, карточку и её скругления рисует CSS, включая тень. Это единственный путь
-   получить «как в нормальных браузерах» на любом фоне.
-2. Если прозрачность невозможна: лист остаётся прямоугольным, НО его страница
-   (`session.html`) рисует фон всего листа (включая слой background-изображения профиля)
-   ВНУТРИ скруглённого контейнера уровня окна: скругляется не карточка, а весь лист
-   (border-radius 16px на корневом контейнере + overflow:hidden; фон профиля вписан в
-   него). Тогда жёсткие углы окна не видны — они совпадают с CSS-скруглением, а пиксельная
-   дуга региона отсутствует, потому что региона нет. Цвет за скруглением (углы окна) —
-   брать `RootedThemeSurfaceArgb()` (уже тематизировано), чтобы углы растворялись на фоне
-   браузера.
-
-Во обоих случаях: анимация появления/скрытия листа не должна включать регион
-(RootedSyncSessionRegion удалить целиком вместе с `session_region_applied_`).
-
-## Регрессия
-
-Тест: в собранном session.html корневой контейнер имеет border-radius + overflow:hidden,
-и `RootedSyncSessionRegion`/`RootedClipPopupWindow` не вызывается для session-браузера ни
-в каком состоянии.
-
-## Прочее (не блокер)
-
-Пикер моделей, мигание, крестики — владелец ещё проверяет r8954 вживую, отдельный фидбек
-будет. Не считать их закрытыми до подтверждения.
-
-## ЗАПРЕЩЕНО (ломалось уже дважды — r8940 и r8954)
-
-Для session-браузера (лист «Восстановить прошлую сессию?») ЗАПРЕЩЕНО:
-
-1. Любой `SetWindowRgn` / round-регион на его HWND — В ЛЮБОМ состоянии: при показе, при
-   покое («at rest»), после анимации, «для совместимости», «временного», под другим
-   именем функции или через обёртку. Регион режет антиалиасинг CSS-углов — это и есть
-   «пиксельные углы», подтверждено владельцем дважды.
-2. Возврат `RootedClipPopupWindow`/`RootedSyncSessionRegion` (или их аналогов) на
-   session-пути — вместе с любыми полями состояния вроде `session_region_applied_`.
-3. Клип через стили окна (WS_*), стили родителя или `contain`-обрезку предка, дающую тот
-   же эффект жёсткой дуги.
-4. Считать вопрос закрытым без регрессии: тест обязан ПАДАТЬ, если для session-браузера
-   появится регион/клип (grep-инвариант по src/ на `SetWindowRgn` в session-путях +
-   проверка вызовов), а не просто документировать договорённость.
-
-Разрешено и требуется: прямоугольное окно, вся визуальная геометрия (скругление карточки,
-фон листа, тень) — только в CSS session.html по варианту 1/2 из основного раздела.
+A regression test must detect region application in the session path and inspect helper calls as well as direct references. Check rounded corners at more than one scale. Treat a visually clean intermediate frame as insufficient evidence for the resting state.

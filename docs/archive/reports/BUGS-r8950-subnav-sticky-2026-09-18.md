@@ -1,54 +1,9 @@
-> **Historical regression record.** This report describes an earlier revision. See the [subsequent Windows regression catalogue](../../../reports/BUGS-r8955-owner-2026-09-26.md) for follow-up.
-> Актуальное: [`PROJECT-GUIDE.md`](../../../PROJECT-GUIDE.md) и [`docs/PROJECT-STATUS.md`](../../PROJECT-STATUS.md). Прежний путь: `reports/BUGS-r8950-subnav-sticky-2026-09-18.md`.
+# r8950 — Settings navigation scrolls away
 
-# БАГ-РЕПОРТ к r8950 — под-сайдбар настроек не липнет: уезжает со страницей
+> Historical summary. Consult the [complete original record](https://github.com/broseniroot/rootedbrowser/blob/5c24980b8d886d26a956c30c677966fce5d1cf62/docs/archive/reports/BUGS-r8950-subnav-sticky-2026-09-18.md) for the exact revision, evidence and earlier instructions.
 
-Основание: живая проверка владельцем r8950. Перекрытия в Design — подтверждены исправленными
-(«в дизайне подфиксилось»). Скроллspy-переписывание принято. Этот репорт — про сам sticky.
+Scroll a long Settings page. The secondary navigation should remain visible while the content moves. The original implementation set position sticky and top 24px on .settings-subnav, but an ancestor captured the scrolling context.
 
-## Симптом
+In app/ui-source/common.css, inspect .page-inner and .page-main. Horizontal overflow set to hidden on .page-inner can establish an unintended scroll container. Clip the horizontal overflow without creating a new scroll owner.
 
-Мини-меню настроек (`.settings-subnav`, «Поиск по настройкам» + категории) должно ОСТАВАТЬСЯ
-видимым на экране при прокрутке всей страницы настроек — такова задумка варианта C. Фактически:
-при скролле вниз меню уезжает вместе с контентом и пропадает из виду. Прокрутка и подсветка
-работают, но навигация становится бесполезной, пока не прокрутишь обратно к верху.
-
-## Причина (найдена в коде)
-
-`ui-source/common.css`:
-
-- строка ~1228: `.page-main{...contain:layout paint}` и рядом
-  **`.page-inner{min-width:0;max-width:100%;overflow-x:hidden}`**
-- строка ~1328: `.settings-subnav{position:sticky;top:24px;...}`
-
-`overflow-x:hidden` на предке `.page-inner` создаёт скролл-контейнер (по спецификации
-overflow-x:hidden вычисляет overflow-y в auto). `position:sticky` внутри этого контейнера
-прилипает к ЕГО скроллпорту, а страница реально скроллится на уровне body/.page-main —
-поэтому sticky «не срабатывает» визуально: элемент просто едет вверх с содержимым.
-
-## Ожидаемый фикс
-
-Предпочтительно: заменить на `.page-inner{overflow-x:clip}` — `clip` обрезает горизонтальное
-переполнение так же, но НЕ создаёт скролл-контейнер и не ломает sticky (современные
-Chromium 90+ поддерживают). Проверить, что ничего не полагается на старое поведение
-(горизонтальный скролл-отсечение у таблиц/длинных строк) — на целевых страницах заменяется
-один-в-один.
-
-Если `clip` по каким-то причинам не подходит: вынести `.settings-subnav` из-под
-overflow-предка (перестроить разметку settings-страницы так, чтобы колонка сабнава была
-прямым ребёнком скроллящегося контейнера), либо на settings-странице отключить
-`overflow-x:hidden` точечно.
-
-## Критерии приёмки
-
-1. При прокрутке настроек до конца («Опасная зона») под-сайдбар остаётся видимым на экране
-   (top:24px относительно вьюпорта контентной области).
-2. Подсветка активной категории синхронна с прокруткой (уже сделано в r8950 — не сломать).
-3. Горизонтальное отсечение длинного контента сохранено (нет горизонтального скролла-полосы).
-4. На ширине <900px меню остаётся статичной горизонтальной сеткой (как в r8949) — не липнет.
-5. `prefers-reduced-motion` не затрагивается.
-
-## Регрессия
-
-Добавить offline-проверку: у `.page-inner` на settings-странице отсутствует
-`overflow-x:hidden` (или есть `clip`), и `.settings-subnav` остаётся `position:sticky`.
+Test with enough content to scroll several screens. Compare the navigation rectangle before and after scrolling. Verify that horizontal overflow stays contained, selection tracking works and the compact layout remains usable. See the r8951 revision for the follow-up.

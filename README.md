@@ -301,7 +301,15 @@ Reports go to `app/verification/`. The live Twitch check is opt-in and runs sepa
 
 ## Documentation
 
-For details beyond this overview, browse the [built-in help topics](app/docs/browser-help.source.json) and the [generated API catalog](app/api/rooted-api.catalog.json). The [project guide](PROJECT-GUIDE.md) maps the codebase. See [project status](docs/PROJECT-STATUS.md), [branch and rollback policy](docs/BRANCHES.md), [rendering notes](docs/OSR-PLAN.md) and [installer design](docs/INSTALLER-PLAN.md) for implementation details. Some historical notes and implementation documents are in Russian.
+| Task | Guide |
+| --- | --- |
+| Connect an external client | [Automation API](app/docs/AUTOMATION-API.md) |
+| Write a module | [Module API](app/docs/MODULE-API.md) and [examples](app/examples/README.md) |
+| Build a theme | [Design API](app/docs/ROOTED-DESIGN-API.md) and [panel effects](docs/CUSTOM-EFFECTS-PLAN.md) |
+| Add a visualizer style | [Audio visualizer](docs/AUDIO-VISUALIZER-API.md) |
+| Compare performance | [Frame timing](tools/perf/FRAMES.md) and [memory measurements](tools/perf/MEMORY.md) |
+
+For details beyond this overview, browse the [built-in help topics](app/docs/browser-help.source.json) and the [generated API catalog](app/api/rooted-api.catalog.json). The [project guide](PROJECT-GUIDE.md) maps the codebase. See [project status](docs/PROJECT-STATUS.md), [branch and rollback policy](docs/BRANCHES.md), [rendering notes](docs/OSR-PLAN.md) and [installer design](docs/INSTALLER-PLAN.md) for implementation details. The [archive index](docs/archive/README.md) links the English summaries to the complete historical records.
 
 ## Roadmap
 

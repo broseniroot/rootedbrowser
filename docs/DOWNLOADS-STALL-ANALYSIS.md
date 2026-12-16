@@ -1,196 +1,27 @@
-# Загрузки «зависают» — анализ и исправление (8.9.9.5)
+# Download stalls and recovery
 
-Сборка: 8.9.9.4 (`feature/viz-order-tab-close`, `feature/media-codecs` — код загрузок одинаковый).
-Файлы: `app/src/panels.cc` (`DownloadClient::OnBeforeDownload / OnDownloadUpdated`,
-`RootedShell::DownloadControl / AllDownloadsJson`), `app/src/shell.h` (`DownloadClient`),
-`app/src/shell.cc` (`ContentClient::GetDownloadHandler`, `CloseAll`, `downloadRemove`),
-`app/src/storage.cc` (`UpsertDownload / RemoveDownload / ClearDownloads`, загрузка `downloads.json`),
-`app/src/process_lifecycle.cc` (`RootedArmExitDeadline`), `app/src/rooted_main.cc` (single instance),
-`app/ui-source/downloads.js`.
+The 8.9.9.4 investigation identified four separate problems. Callbacks depended on the source tab, an interruption was treated as final, relaunch could reach an exiting browser and download state belonged to individual windows. The following behavior describes the 8.9.9.5 changes.
 
-## Наблюдаемые симптомы
+## Ownership and progress
 
-1. Закрыл вкладку, с которой началась загрузка (например, ссылка на артефакт GitHub Actions) →
-   прогресс замирает, визуально ничего не меняется, помогает только перезапуск.
-2. После перезапуска строка «Прервано · не удалось скачать файл», но убрать её нельзя:
-   тост «Активную загрузку нельзя убрать. Сначала отмените её.», при этом «Активно: 0».
-3. Пауза → «Продолжить» — загрузка дальше не идёт, визуально ничего не меняется.
-4. Смена сети (вкл/выкл VPN) во время загрузки — то же самое.
+All windows obtain a process-wide registry from DownloadClient::Get(). Closing the visible source tab retains the underlying browser while an active or retryable download needs it. An interrupted download can keep that browser alive until retry, removal or exit.
 
-## Причина A — обновления привязаны к вкладке-источнику (симптом 1)
+OnDownloadUpdated records the last time bytes arrived. After 30 seconds without progress the UI offers retry or cancel. Pause and resume use the same registry. A network change can resume progress automatically. Distinguish a silent transfer from an explicit interruption.
 
-CEF вызывает `CefDownloadHandler::OnDownloadUpdated` только через клиента **браузера, который
-начал загрузку**. Когда этот браузер уничтожается, CEF обнуляет связь «загрузка → браузер» и
-больше не присылает обновления («загрузка продолжается молча, пока не завершится или не умрёт
-контекст» — комментарий в `download_manager_delegate` CEF; на 144 перепроверить в исходниках).
+## Recovery
 
-У нас:
-- `ContentClient::GetDownloadHandler()` отдаёт `DownloadClient` окна, но события идут только
-  пока жив браузер вкладки.
-- После закрытия вкладки `DownloadClient::live[id]` навсегда остаётся последним снимком
-  `progress`, `controls[id]` — старым колбэком. Попап показывает «Скачивается» с застывшими
-  байтами; «Пауза/Отмена» реально вызывают `Pause()/Cancel()` у Chromium, но подтверждение
-  (`OnDownloadUpdated`) уже не приходит → «ничего не меняется».
-- **Проверено владельцем (8.9.9.4):** после закрытия вкладки частичный файл `installer.zip`
-  **исчезает из папки**, а попап продолжает показывать «24.7 МБ из 139.5 МБ · 176 КБ/с ·
-  осталось 11 мин» (застывший снимок, скорость тоже из него). То есть на CEF 144 закрытие
-  браузера-источника **отменяет** загрузку (Chromium удаляет промежуточный файл), а нам об этом
-  уже не сообщают. Значит, пункт плана 2 (держать браузер-источник живым до конца загрузки)
-  обязателен, а не опционален.
-- Расхождение «в попапе 22.2 МБ, в Проводнике 13 904 КБ» во время загрузки — не ошибка счёта:
-  `received` — байты, принятые из сети; Chromium пишет на диск блоками через отдельный поток,
-  а Проводник показывает размер из записи каталога NTFS, которая для открытого на запись файла
-  обновляется с запаздыванием (до закрытия/сброса дескриптора). После завершения размеры
-  совпадают (installer (1).zip: 139.5 МБ ≈ 142 802 КБ).
+Keep the item ID, callback and interruption reason. Network, server, expired URL, disk space, access, file, blocked, shutdown and crash cases require different handling. Try Resume first. If interruption persists for six seconds, or the failure requires a fresh server request, restart with GetOriginalUrl through CefBrowserHost::StartDownload. Preserve the row and destination. Fetching the original URL again allows a service to provide a fresh signed link.
 
-Тот же эффект возможен для любой ситуации, когда браузер-источник пропадает:
-вкладка, открытая только ради ссылки и закрытая; попап-окно сайта, ставшее загрузкой;
-закрытие окна, где начиналась загрузка.
+Restart in the original browser context. A normal download can fall back to an active web tab. A private download that lost its original context must not restart in a regular profile. Match the replacement by original URL and test concurrent downloads from the same address.
 
-## Причина B — «прервано» считается окончательным (симптомы 3, 4)
+## Removal and shutdown
 
-`OnDownloadUpdated`: для любого состояния, где `!item->IsInProgress()`, выполняется
-`live.erase / controls.erase / paths.erase / states.erase / ids.erase(item->GetId())`.
+RemoveDownloadRow and ClearDownloadRows consult the live registry. Historical rows without live items can be removed. Automation uses the same policy. Persist regular URLs in downloads.json and keep private URLs in memory only.
 
-Но в Chromium `INTERRUPTED` **не окончательное** состояние:
-- при `NETWORK_CHANGED / NETWORK_FAILED / NETWORK_DISCONNECTED` (смена сети, VPN, разрыв
-  соединения во время долгой паузы) Chromium сам делает auto-resume (до 5 попыток) — элемент
-  снова `IN_PROGRESS`;
-- прерванную загрузку можно возобновить вручную (`CefDownloadItemCallback::Resume()`).
+When closing the final window, warn about unfinished transfers even with a single tab. ShutdownDownloads records cancellation before the exit deadline. A second launch waits up to 30 seconds for an exiting instance. Previous progress or paused rows become interrupted with reason restart. A cross-session retry starts a new transfer.
 
-После первого `interrupted` мы стираем `ids[item]`, и все следующие обновления того же элемента
-отбрасываются ранним `if(known==ids.end())return;`. Плюс `controls[id]` удалён →
-`DownloadControl` возвращает false, кнопки «Продолжить» в UI для `interrupted` нет совсем
-(`downloads.js`: кнопки только для `progress|paused`).
+Run `python app/tests/downloads_stall_offline.py` and `node app/tests/downloads_browser.mjs`. Verify actual transfers separately on Windows, including tab closure, network changes, expired links, retry after restart and the last-window confirmation.
 
-Пауза: Chromium на паузе просто перестаёт читать сокет. Сервер артефактов GitHub
-(редирект на подписанную blob-ссылку, живущую недолго) закрывает простаивающее соединение →
-при «Продолжить» чтение падает → `INTERRUPTED` → auto-resume запросом с `Range` на уже
-просроченную подписанную ссылку → 403 → окончательно прервано. Нашу сторону это не оправдывает:
-UI должен показать «Прервано» с причиной и кнопкой «Повторить», а не молчать.
-Дополнительно: `GetInterruptReason()` нигде не читается — причину пользователь не видит.
+## Historical record
 
-## Причина C — «перезапуск» попадает в тот же умирающий процесс (симптом 2)
-
-- `CloseAll()` последнего окна прячет окно и взводит `RootedArmExitDeadline()` (до 25 с ждёт
-  нормального завершения, потом `TerminateProcess`). Активная загрузка/живые объекты легко
-  растягивают выход до дедлайна.
-- Всё это время держится мьютекс `Rooted_BrowserSingleInstance`, а скрытое окно
-  `RootedMainWindow` находится через `FindWindowW` → новый запуск отправляет `openwindow`
-  в **старый** процесс и выходит. Новое окно в старом процессе вызывает
-  `RootedCancelExitDeadline()` — процесс живёт дальше.
-- В памяти этого процесса запись в `storage` всё ещё `progress` (конвертация
-  `progress/paused/start → interrupted` делается только при чтении `downloads.json` при старте
-  процесса). `live` старого окна недоступен (окно `closing_`/уничтожено) → `downloads.js`
-  показывает «Прервано» (строки из хранилища с активным статусом без live-снимка он
-  перекрашивает в `interrupted`), «Активно: 0».
-- `RootedStorage::RemoveDownload` и `ClearDownloads` смотрят на статус в хранилище
-  (`progress/paused/start` → отказ) → «Активную загрузку нельзя убрать» навсегда, до реального
-  перезапуска процесса.
-
-Итого UI и хранилище по-разному решают, «активна» ли загрузка: UI — по live-снимку,
-хранилище — по последнему записанному статусу.
-
-## Причина D (вторичная) — состояние загрузок принадлежит окну
-
-`DownloadClient` — член `RootedShell`. Закрытие окна уничтожает `live/controls/ids`, хотя
-загрузка в Chromium живёт на уровне профиля. `DownloadControl` и `AllDownloadsJson`
-пропускают окна с `closing_`.
-
-## Как подтвердить (у владельца, без новой сборки)
-
-1. Начать большую загрузку, закрыть вкладку-источник, смотреть в папке
-   `Downloads\RootedBrowser`: растёт ли `*.crdownload` / появляется ли готовый файл.
-   Растёт → причина A (UI ослеп, загрузка идёт). Не растёт → загрузку отменяет что-то ещё.
-2. Закрыть ROOTED и в Диспетчере задач посмотреть, сколько живёт `rooted.exe`
-   (до ~25 с → причина C). Запустить после полного исчезновения процесса — строку
-   «Прервано» тогда удалить можно.
-3. Переключить VPN во время загрузки обычного файла (не GitHub) — если UI замирает или
-   пишет «Прервано», а файл докачивается → причина B.
-
-## План исправления (выполнен в 8.9.9.5, см. ниже)
-
-1. **Глобальный реестр загрузок** (один на процесс, вместо `DownloadClient` на окно):
-   `ids/live/controls/paths/states` живут, пока жива загрузка, независимо от окон и вкладок;
-   `DownloadControl/AllDownloadsJson` работают с ним.
-2. **Не убивать браузер-источник, пока его загрузка активна**: в `OnBeforeDownload`
-   запоминать `browser->GetIdentifier()`; при закрытии вкладки с активной загрузкой
-   отсоединять браузер от вкладки и держать скрытым (без UI) до `completed/cancelled`,
-   затем закрывать. Так CEF продолжает слать обновления. То же для попапов-загрузок.
-   (Альтернатива — периодический опрос невозможна: в CEF нет API получить `CefDownloadItem`
-   без колбэка.)
-3. **`interrupted` — не окончательно**: не стирать `ids/controls`; хранить
-   `GetInterruptReason()`; показывать «Прервано: сеть/сервер/диск…» и кнопку «Повторить»
-   (`Resume()`); при auto-resume строка снова становится «Скачивается». Финализировать только
-   `completed/cancelled` (или interrupted без возможности возобновления после явного
-   «Убрать»).
-4. **Watchdog**: если для `progress` нет обновлений > N секунд, помечать строку
-   «Нет ответа» и давать «Отменить/Повторить», а не показывать застывший прогресс.
-5. **Удаление**: `downloadRemove/ClearDownloads` решают по живому реестру (п.1), а не по
-   сохранённому статусу; запись без живого элемента — не активна, её можно убрать
-   (и сразу переписать в хранилище как `interrupted`).
-6. **Выход**: при закрытии последнего окна с активными загрузками — спросить
-   «Отменить загрузки и выйти?» или явно `Cancel()` их до `CefShutdown`, записать
-   итоговый статус; повторный запуск во время выхода не должен цепляться к умирающему
-   процессу (подождать его завершения или снять мьютекс/класс окна до скрытия).
-7. Пауза ссылок с короткоживущими подписанными URL (GitHub artifacts): при отказе
-   возобновления показывать «Ссылка истекла — скачайте заново» по причине
-   `SERVER_FORBIDDEN/SERVER_UNAUTHORIZED`.
-
-## Уточнённый план (согласован с владельцем; реализован в 8.9.9.5)
-
-Порядок работ и детали, которые добавились к пунктам выше:
-1. Один реестр загрузок на процесс (`DownloadClient::Get()`), окна только отображают.
-2. Браузер-источник активной загрузки при закрытии вкладки/окна/`window.close()` не
-   закрывается, а прячется под скрытое служебное окно (`SetParent`, звук выключен) и
-   закрывается после `completed/cancelled`. Учёт `g_aliveBrowsers` не ломать: такой браузер
-   остаётся живым, пока не закрыт.
-3. `interrupted` хранит колбэк и причину (`GetInterruptReason()` → «Прервано: <причина>»),
-   кнопка «Повторить»: `Resume()`; если элемент не ожил за несколько секунд или причина
-   «серверная» (`SERVER_FORBIDDEN/UNAUTHORIZED/NO_RANGE/BAD_CONTENT/CONTENT_LENGTH_MISMATCH`,
-   `FILE_HASH_MISMATCH`) — перезапуск с исходного адреса (`GetOriginalUrl()` →
-   `CefBrowserHost::StartDownload`) в ту же строку. Для артефактов GitHub это даёт свежую
-   подписанную ссылку; в худшем случае скачивание начинается с нуля.
-4. Пауза/продолжение работают через тот же реестр; auto-resume Chromium снова показывает прогресс.
-5. Watchdog: нет новых байт > 30 с → «Нет ответа сервера», кнопки «Повторить» (Pause+Resume,
-   запрос с `Range`) и «Отменить».
-6. «Убрать»/«Очистить» решает живой реестр; запись без живого элемента всегда можно убрать.
-   Для «Повторить» у старых записей хранить `url` в `downloads.json`.
-7. Выход: если закрывается последнее окно и идут загрузки — в окне подтверждения строка
-   «Идут загрузки: N — они будут отменены»; при выходе все загрузки `Cancel()`, итоговый
-   статус пишется в хранилище.
-8. Ограничение: докачка после перезапуска браузера не поддерживается (CEF не восстанавливает
-   элементы загрузок между запусками) — только «Повторить» с начала.
-
-Черновик реализации (только `shell.h` + `panels.cc`, не компилируется, не подключён):
-`docs/drafts/downloads-fix-wip.diff`. Контрольный список проверки после реализации: закрыть
-вкладку-источник посреди загрузки; пауза/продолжить; вкл/выкл VPN; артефакт GitHub после
-долгой паузы → «Повторить»; убрать прерванную строку; выход с активными загрузками;
-быстрый повторный запуск после выхода.
-
-## Реализация 8.9.9.5 (ветка `feature/media-codecs`)
-
-Черновик `docs/drafts/downloads-fix-wip.diff` больше не нужен — реализация сделана заново и
-включает все пункты уточнённого плана.
-
-| Пункт | Что сделано | Где |
-|---|---|---|
-| 1 | `DownloadClient::Get()` — один реестр на процесс; `ContentClient::GetDownloadHandler()` всех окон отдаёт его; `download_client_` у окна удалён | `shell.h`, `panels.cc`, `shell.cc` |
-| 2 | Вкладка/окно с активной (или ожидающей «Повторить») загрузкой не закрывает браузер: `DownloadClient::Keep()` прячет его под невидимое окно `RootedDownloadKeeper` (`SetParent`, звук выключен); закрытие — после `completed/cancelled` (`ReleaseIdle`). `g_aliveBrowsers` не трогается — браузер живой до закрытия. Если источник всё же уничтожен — строка «Вкладка закрылась до конца загрузки» (`reason=detached`), а не вечный прогресс | `panels.cc` (`Keep`, `ReleaseIdle`, `BrowserGone`), `shell.cc` (`CloseTab`, `CloseAll`, `ContentClient::OnBeforeClose`) |
-| 3 | `interrupted` не окончательный: колбэк и id сохраняются, `GetInterruptReason()` → ключ причины (`network/server/expired/disk-full/access/file/blocked/shutdown/crash`) в событии и в `downloads.json`. «Повторить»: `Resume()`; если через 6 с всё ещё «прервано» или причина серверная (`server`, `expired`, `FILE_HASH_MISMATCH`) — `Restart()`: новый запрос с `GetOriginalUrl()` через `CefBrowserHost::StartDownload` в ту же строку и тот же файл (без диалога). Для артефактов GitHub это свежая подписанная ссылка | `panels.cc` (`Control`, `RetryStuck`, `Restart`, `OnBeforeDownload`) |
-| 4 | Пауза/продолжение через тот же реестр; авто-докачка Chromium после смены сети снова показывает прогресс | `panels.cc` (`OnDownloadUpdated`) |
-| 5 | Watchdog: событие несёт `updated` (когда последний раз пришли байты); UI через 30 с тишины показывает «Нет ответа · …» с «Повторить» (Pause+Resume → запрос с `Range`) и «Отменить» | `panels.cc`, `downloads.js` |
-| 6 | «Убрать»/«Очистить» решает живой реестр (`RemoveDownloadRow` / `ClearDownloadRows`), запись без живого элемента убирается всегда; `downloads.remove` автоматизации — так же. Адрес хранится в `downloads.json` (`url`, кроме инкогнито — там только в памяти); строки прошлых сессий получают `retry:true` и кнопку «Повторить» | `panels.cc`, `storage.cc`, `automation.cc` |
-| 7 | Закрытие последнего окна с загрузками: в «Закрыть браузер?» строка «Незавершённых загрузок: N — они будут отменены» (подтверждение и при одной вкладке); при выходе `ShutdownDownloads()` пишет «Отменено» и `Cancel()` до `RootedArmExitDeadline`. Повторный запуск во время выхода не отдаётся умирающему окну (`RootedExiting`, `WM_COPYDATA` → `FALSE`), а ждёт до 30 с и стартует заново | `shell.cc` (`CloseAll`, `CloseWindow`, `ShowCloseConfirm`), `build.py` (confirm), `rooted_main.cc` |
-| 8 | Докачки между запусками нет — строки `progress/paused` прошлой сессии становятся «Прервано: браузер был закрыт» (`reason=restart`) с «Повторить» (с начала) | `storage.cc` |
-
-Тесты: `app/tests/downloads_browser.mjs` (21 проверка UI в Chromium с подменой CEF) и
-`app/tests/downloads_stall_offline.py` (статические проверки C++). Компиляция и живая проверка —
-только на Windows (контрольный список выше).
-
-Известные ограничения:
-- Скрытый браузер с прерванной (докачиваемой) загрузкой живёт до «Повторить», «Убрать» или выхода.
-- `Restart()` берёт браузер-источник (тот же контекст — инкогнито остаётся инкогнито), иначе
-  активную вкладку первого окна; прерванная инкогнито-загрузка без живого источника не перезапускается.
-- Перезапуск сопоставляется с новой загрузкой по исходному адресу (`GetOriginalUrl`).
-
+This English edition condenses the engineering notes. The [original record](https://github.com/broseniroot/rootedbrowser/blob/5c24980b8d886d26a956c30c677966fce5d1cf62/docs/DOWNLOADS-STALL-ANALYSIS.md) includes the earlier proposals, implementation details and revision history.

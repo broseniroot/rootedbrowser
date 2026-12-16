@@ -27,7 +27,7 @@ Renderer radius and region radius are now the same 16px, which is exactly the
 geometry the other popups use, so the corners are smooth with or without a
 design background and nothing square is painted behind the card.
 
-## 2. `Инструмент недоступен в текущем запросе: tabs / openTab`
+## 2. `Tool unavailable in this request: tabs / openTab`
 
 **Cause chain.**
 
@@ -37,7 +37,7 @@ design background and nothing square is painted behind the card.
 2. `ui-source/ai-core.js` `body()` therefore built `allowed = []` and deleted the
    `tools` field, so **the request advertised no tools at all**.
 3. `ui-source/ai.js` set `run.allowedTools = new Set([])` and `tool()` rejected
-   every call with `Инструмент недоступен в текущем запросе: <name>`.
+   every call with `Tool unavailable in this request: <name>`.
 4. `recoverCalls` treated an **empty** allow-set as "no restriction"
    (`!names.size`), so DSML markup was still converted into real calls — which
    were then rejected at execution time. The model was not "calling the wrong
@@ -72,7 +72,7 @@ turn, so the wire layer falls back to rebuilding `function_call` / `tool_use`
 entries from `assistant.calls`. Ids on both sides now match for `responses`,
 `anthropic` and `openai` shapes.
 
-## 4. Completions ignored short queries ("о", "403")
+## 4. Completions ignored short queries ("o", "403")
 
 **Cause.** Both gates required at least two characters:
 `ui-source/omnibox-core.js` (`q.length >= 2`) and `src/omnibox_policy.h`
@@ -99,10 +99,10 @@ from a 64-entry / 5-minute in-process cache. Expect roughly debounce + round
 trip (~150-400 ms on a normal connection), and up to ~2x that when the fallback
 source has to be consulted. There is no paid API and no hardcoded word list.
 
-## 5. Row label said "Подсказка" next to a search icon
+## 5. Row label said "Suggestion" next to a search icon
 
-- `ui-source/omnibox-popup.js`: `suggestion` kind label is now `Поиск`.
-- `ui-source/omnibox-core.js`: row detail is `<engine> · поиск`.
+- `ui-source/omnibox-popup.js`: `suggestion` kind label is now `Search`.
+- `ui-source/omnibox-core.js`: row detail is `<engine> · search`.
 
 ## 6. Re-focusing the address bar dropped completions
 
@@ -121,7 +121,7 @@ Added:
 
 - `tests/ai_dsml_offline.mjs`: "a request without tools recovers nothing" (9 cases).
 - `tests/omnibox_core_offline.mjs`: "single letters and status codes reach
-  completions like real browsers" — `о`, `x`, `403`, `40x`, `кто` allowed while
+  completions like real browsers" — `o`, `x`, `403`, `40x`, `who` allowed while
   `1234567` and `localhost` stay blocked (16 checks).
 - `tests/omnibox_policy_offline.cc`: one-letter/status-code acceptance plus
   fallback-endpoint assertions (non-empty, https, never equal to the primary).

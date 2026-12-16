@@ -1,5 +1,4 @@
-> **АРХИВ — было, но не актуально.** Причина: «раунд 8» сентября 2026-09-11 (ещё до r8955) — не путать с раундом 8 в reports/FIXES-r8955. Все пункты давно в коде.
-> Актуальное: [`PROJECT-GUIDE.md`](../../../PROJECT-GUIDE.md) и [`docs/PROJECT-STATUS.md`](../../PROJECT-STATUS.md). Прежний путь: `app/docs/ROUND8-UI-FIXES.md`.
+> Historical record. For current instructions see the [developer guide](../../../PROJECT-GUIDE.md) and [project status](../../PROJECT-STATUS.md).
 
 # Round 8 — UI fixes (2026-09-11)
 
@@ -61,7 +60,7 @@
 - Added per-surface animation presets to the Design page: macOS Genie, Spring, Fade, Slide, None and Custom CSS keyframes.
 - Added per-surface duration/easing controls and a custom collapse-keyframe editor; opening automatically plays those frames in reverse.
 - Added the AI chat itself to the per-surface selector.
-- Added an explicit “Полностью выключить” mode for any Rooted Design API element, disabling both transitions and animations.
+- Added an explicit “Disable completely” mode for any Rooted Design API element, disabling both transitions and animations.
 - The AI native motion respects its scoped Design setting, global motion preference, Windows animation preference and reduced-motion behavior.
 - Verified compositor midpoint, reverse-in-flight behavior, clean final state, and the new editor controls in Chromium automation.
 - Packaging hotfix: `src/hotkeys.h` now includes `include/internal/cef_types_wrappers.h` instead of the invalid direct `cef_types.h` include.
@@ -86,7 +85,7 @@
 - Added a 280 ms non-interactive dim layer across chrome and the startup tab.
 - Browser startup now always creates and displays New Tab before offering session restoration.
 - Restoring opens every saved tab, marks them as restored, and then closes only the untouched startup New Tab.
-- The secondary action is now “Закрыть”; it only dismisses the restore sheet and leaves the already-open New Tab intact.
+- The secondary action is now “Close”; it only dismisses the restore sheet and leaves the already-open New Tab intact.
 
 ## Round 8.8.1 — session-sheet exit correction
 - Replaced the close animation's spring overshoot with a dedicated 420 ms ease-in exit (`cubic-bezier(.4,0,.7,.2)`).
@@ -147,10 +146,10 @@
 - The hidden error surface is warmed at the beginning of external navigation, not after failure, preventing Chromium's built-in error from flashing while the custom browser is created.
 
 ## Round 8.9.2.2 — error settings UX cleanup
-- Removed the internal milestone label `Phase 7` from Settings; the section is now `Браузер и данные`.
-- Added a dedicated, prominent `Экраны ошибок` card in Design with the actual ROOTED/Chromium mode selector.
+- Removed the internal milestone label `Phase 7` from Settings; the section is now `Browser and data`.
+- Added a dedicated, prominent `Error pages` card in Design with the actual ROOTED/Chromium mode selector.
 - Added a dedicated category selector and live category preview for all error types, including HTTP.
-- Error backgrounds are no longer dumped into the unrelated generic page dropdown. `Настроить фон` opens the existing background editor for exactly the selected error category.
+- Error backgrounds are no longer dumped into the unrelated generic page dropdown. `Configure background` opens the existing background editor for exactly the selected error category.
 - Added direct jumps to the selected error category's element overrides and Custom CSS.
 - Kept the same mode selector in Settings so it is available from both normal settings and Design.
 
@@ -163,7 +162,7 @@
 - Extended the JS API, native validator, JSON schema and documentation for video backgrounds.
 
 ## Round 8.9.2.4 — live CSS inspection and session exit motion
-- Added a read-only live computed CSS snapshot to `Rooted Design API · элементы`. It loads the real target rooted:// surface and reports the styles actually applied to the selected stable element ID.
+- Added a read-only live computed CSS snapshot to `Rooted Design API · elements`. It loads the real target rooted:// surface and reports the styles actually applied to the selected stable element ID.
 - Kept the editable element override separate from the current CSS snapshot and added one-click copy.
 - Added a read-only complete Design API CSS output for the selected Custom CSS scope, with one-click copy and immediate refresh after edits.
 - Exposed `RootedDesign.compile(theme, scope)` for the editor's exact generated CSS output.
@@ -180,7 +179,7 @@
 - The CSS inspector loads the target surface from the same rooted:// origin, so computed styles are readable again instead of returning a cross-origin error comment. The scheme handler serves the UI hosts' sub-paths and the CSP allows `frame-src 'self'`.
 - Added http(s) URL support for photo, GIF and video backgrounds — global, per-surface and per-error-screen. Links are probed for reachability (7 s timeout), refused with a plain explanation while offline, and the theme re-applies automatically when the connection returns.
 
-### Проверки
+### Checks
 - `python3 ui-source/build.py` — Built 51 drop-in resources and preview.html; whitelist OK.
 - Static guards for the slider grid, deferred restore, scheme sub-paths, CSP `media-src`/`frame-src`, media probing and the online hook.
 - Playwright UI run (24 checks): stacked slider grid at equal widths, blur/dimming values survive a drag, inherited photo preserved, inspector returns real declarations, offline link refused and not written to the theme, unreachable link reported, local media still applies offline, per-surface video mode and URL field, session sheet fades in over 220 ms with no geometry animation and settles clean, no page errors.
@@ -192,14 +191,14 @@
 - `design-page.js` keeps the same rule for all three entry points (global, per-surface, per-error-screen): the link is saved, the probe result is advisory, and the expected media kind is passed explicitly instead of being guessed from the extension.
 - Fixed the faint frame that peeked above the hamburger menu. The animated window region used the corner radius as the ellipse size, so the native clip curve did not match the CSS radius and left an aliased fringe; the region now uses `radius * 2` (DPI-aware, clamped) for both the animation and the resting state.
 - Every native surface colour is now theme-driven through `RootedThemeSurfaceArgb()` (menu, downloads/shields popups, session restore, confirm, UI chrome, tab content, error overlay) and the main window class brush plus `WM_ERASEBKGND` use `RootedCurrentColors().bg`, so the hardcoded `#141b17` fill can no longer show through rounded corners on a custom theme.
-- Settings copy for the window/taskbar logo is rewritten: the sub-text describes where the mark is used instead of mentioning Explorer restarts, and both dynamic modes are explained inline (`По времени суток` — night 22:00–7:00 blue, morning 7:00–11:00 warm, day green, evening after 16:00 pink; `По состоянию` — blue mark while a download is running).
+- Settings copy for the window/taskbar logo is rewritten: the sub-text describes where the mark is used instead of mentioning Explorer restarts, and both dynamic modes are explained inline (`By time of day` — night 22:00–7:00 blue, morning 7:00–11:00 warm, day green, evening after 16:00 pink; `By activity` — blue mark while a download is running).
 - Built-in AI help is now version 7 with 20 topics: full Design API v1 surface, a dedicated background/remote-media topic, Module API v1, a new Module API v2 reference, Automation API v1 with the complete method and event list, a new "browser capabilities" topic listing every AI tool and the Full/Confirm/Read modes, refreshed notification/appearance topics and a new Telegram control topic.
 - Telegram clarification requests now carry the answer options: up to five options are rendered as a numbered list in the message and as an inline keyboard (`rfb:<feedbackId>:<index>`), button presses are acknowledged and the keyboard is cleared, and a bare digit in a reply selects the matching option.
 - Added optional remote control of the AI chat from a private Telegram chat (`telegram.control`, off by default, requires delivery enabled and a numeric private chat ID): `/status`, `/models`, `/model`, `/providers`, `/provider`, `/think`, `/mode`, `/ask`, `/answer`, `/queue`, `/stop`, `/new`, `/help`; plain text is treated as a prompt, or as the answer to an open question.
 - Telegram polling is now a single guarded timer (2 s while a question is open, 4 s for commands only), stops after five consecutive failures with an in-chat notice, and resumes on settings save; command delivery opens the AI panel when it is not running and queues the event until `aiReady`.
-- Requests that arrive from Telegram never touch the local composer, draft or attachments, and their final answer (or `Остановлено` / `Ошибка: …`) is sent back to the same chat.
+- Requests that arrive from Telegram never touch the local composer, draft or attachments, and their final answer (or `Stopped` / `Error: …`) is sent back to the same chat.
 
-### Проверки
+### Checks
 - `python3 ui-source/build.py <app>` — Built 51 drop-in resources and preview.html; whitelist OK.
 - `node --check` for `ai.js`, `notifications.js`, `design-api.js`, `design-page.js` and the generated `ui/ai.js`.
 - `tests/`: `phase6_static`, `phase6_deep_static`, `phase6_release_audit`, `phase7_static`, `phase7_round3..5`, `regression_menu_navigation`, `regression_background_ai`, `regression_close_modules`, `regression_jscript_runtime` — pass. `phase7_round6_performance` updated to guard the new remote-media logic instead of the reverted raster cache.

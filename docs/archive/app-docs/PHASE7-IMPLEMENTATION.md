@@ -1,5 +1,4 @@
-> **АРХИВ — было, но не актуально.** Причина: заметка о реализации фазы 7 (импорт, хоткеи, загрузки). Реализовано и с тех пор переделано.
-> Актуальное: [`PROJECT-GUIDE.md`](../../../PROJECT-GUIDE.md) и [`docs/PROJECT-STATUS.md`](../../PROJECT-STATUS.md). Прежний путь: `app/docs/PHASE7-IMPLEMENTATION.md`.
+> Historical record. For current instructions see the [developer guide](../../../PROJECT-GUIDE.md) and [project status](../../PROJECT-STATUS.md).
 
 # Rooted Phase 7
 

@@ -1,78 +1,17 @@
-# БАГ-РЕПОРТ к r8949 — наложение контролов, scrollspy, микроанимации
+# r8949 — Design controls, scroll tracking and motion
 
-Основание: живая проверка r8949 владельцем (скриншоты приложены к запросу).
-Среда: Windows, сборка MSVC, r8949 поверх r8948.
+> Historical summary. Consult the [complete original record](https://github.com/broseniroot/rootedbrowser/blob/5c24980b8d886d26a956c30c677966fce5d1cf62/reports/BUGS-r8949-settings-design-2026-09-18.md) for the exact revision, evidence and earlier instructions.
 
-## 1. Кастомные контролы наезжают друг на друга (Design-страница)
+Open the Design page at narrow and wide sizes. Check whether custom selectors overlap their labels or neighboring controls. The trigger must fit its row, and an expanded menu must remain visible without covering another active input.
 
-**Симптом.** Практически все кастомные выпадашки/поля на `rooted://design` перекрывают
-соседние элементы:
-- «Типографика и формы → Семейство»: селект «Системное» накрывает текст «Пример: M» справа;
-- «Загрузка»: кнопка «Определить фор…» обрезана, селект «swap» вплотную/внахлёст;
-- «Профили дизайна»: комбобокс «ROOTED Custom» наезжает на соседнее поле переименования
-  (виден обрезанный хвост «…OTED Custom» под ним).
+Scroll Settings manually, then select a category from the secondary sidebar. The highlighted category should follow the visible content in both directions. Test the first and last sections, filtered content and resizing.
 
-**Причина (предположение).** Строки Design-страницы не проходят ту же правку, что
-`.setting-row` в r8948: у контролов нет `min-width:0`/переноса, сетка/флекс не сжимает
-контрол по ячейке, длинные значения селектов не обрезаются эллипсисом. Файлы:
-`ui-source/design.css`, `ui-source/design-page.js`, частично `ui-source/build.py`
-(design-разметка).
+Verify short transitions on interactive controls, including keyboard focus and the reduced-motion preference. Check layout and scroll tracking before tuning the animation. Repeat the test at multiple interface scales.
 
-**Ожидаемый фикс.** Аудит ВСЕХ строк контролов Design-страницы (шрифты, профили, палитры,
-фоны): контрол не шире своей ячейки (`min-width:0; max-width:100%`), длинные подписи —
-эллипсис, при узком окне перенос строки. Выпадающие списки не должны перекрывать соседние
-контролы в закрытом состоянии. Проверить на ширинах 1280/1024/900px.
-
-## 2. Под-сайдбар настроек не синхронизируется с прокруткой (scrollspy сломан)
-
-**Симптом.** Панель «Поиск по настройкам + категории» висит статично прикреплённой; клик по
-категории работает, но активная подсветка не следует за прокруткой — идея удобной навигации
-не работает.
-
-**Найденное место.** `ui-source/pages.js`, блок Variant C (~строки 363–371):
+## Original examples
 
 ```js
 const spy = new IntersectionObserver((entries) => {
   for (const en of entries) if (en.isIntersecting) mark(en.target.id);
 }, { rootMargin: "-30% 0px -55% 0px" });
 ```
-
-Проблемы: (а) при батче помечается ПОСЛЕДНЯЯ пересекающаяся группа, а длинные группы
-пересекают полосу наблюдения по несколько сразу — подсветка скачет/залипает; (б) нет
-фолбэка на scroll-вычисление, когда группы длиннее вьюпорта.
-
-**Ожидаемый фикс.** Активной считать группу, чей заголовок ближайший ВЫШЕ текущей позиции
-прокрутки (расчёт по `getBoundingClientRect` на scroll с rAF-троттлингом, либо
-IntersectionObserver с честным выбором «верхней активной», а не последней в батче).
-Подсветка должна обновляться в обе стороны: клик по ссылке И прокрутка колесом. Клик —
-плавный скролл + подсветка сразу (сейчас `mark()` делается до скролла, потом spy может
-его перебить — согласовать).
-
-## 3. Не хватает микроанимаций (минималистично, не мешая)
-
-Запрошено владельцем: аккуратные короткие переходы там, где сейчас всё «щёлкает» мгновенно:
-- очистка поиска (клик по × в `settingsSearch`) — плавное схлопывание/фейд крестика и
-  мягкий возврат скрытых строк, а не мгновенный прыжок;
-- переключение категорий/якорей — лёгкий fade/slide появляющейся группы (5–8px, 120–160 мс);
-- табы Telegram/Discord — анимированный индикатор/подложка активного таба;
-- hover-переходы строк и ссылок сабнава (уже есть частично — привести к единому
-  transition 120–160 мс ease);
-- появление `settingsEmpty` — fade.
-
-Требования: только transform/opacity (без layout-thrash), единая кривая (взять
-`OmniboxEase`/smoothstep из `omnibox_policy.h` как образец), обязательное уважение
-`prefers-reduced-motion: reduce` (всё отключить), не трогать длительности >200 мс.
-
-## Приоритет
-
-1. §2 (scrollspy — главная ценность варианта C не работает),
-2. §1 (наложения на Design — выглядит сломанным),
-3. §3 (микроанимации — полировка).
-
-## Регрессии просим добавить
-
-- статический тест: ни один контрол в design/settings не шире контейнера (проверка
-  css-классов `min-width:0`/`max-width:100%` на перечисленных строках);
-- тест scrollspy: активная ссылка соответствует секции у верха вьюпорта при эмуляции
-  scroll (по аналогии с существующими offline-инвариантами);
-- тест: при `prefers-reduced-motion` новые анимации отключены.

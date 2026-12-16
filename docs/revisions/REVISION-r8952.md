@@ -1,60 +1,11 @@
-# REVISION r8952 — поиск и секция «Сброс»: danger в фильтре, нейминг, крестик
+# ROOTED r8952 — Reset visibility after search
 
-API revision: `api-f9443d287e33a7bba0bc` (26 permissions, 109 methods, 21 help topics).
-Предыдущая ревизия документа: `REVISION-r8951.md` (`api-71ba460da7cd210d7662`).
-Контракт, permissions, методы и главы справки не менялись. Ревизия сдвинулась потому, что
-`ui-source/api_contract.py` включает в хеш digest `ui-source/build.py` (список `CODE`),
-а эта ревизия правит его (§2 — переименование). Содержательный diff — только строка revision.
+> Historical summary. Consult the [complete original record](https://github.com/broseniroot/rootedbrowser/blob/5c24980b8d886d26a956c30c677966fce5d1cf62/docs/revisions/REVISION-r8952.md) for the exact revision, evidence and earlier instructions.
 
-Основание: `docs/reports/BUGS-r8951-search-danger-2026-09-18.md` — живая проверка r8951.
+## Change
 
-## 1. Поиск прятал секцию сброса целиком (§1)
+The filter now includes the reset section. The former Danger zone label changed to Reset. Clearing search should restore the rows visibly and keep the clear-button transition consistent.
 
-Селектор строк фильтра в `ui-source/pages.js` не включал интерактив группы
-`#s-danger` (`.danger-row`, `footer.about`): счётчик `shown` всегда давал 0, и группа
-пряталась при любом запросе — ложное «нечего показывать».
+## Regression checks
 
-- В `rows()` добавлены `#s-danger .danger-row` и `#s-danger .about`; `.danger-row`
-  добавлен и в проверку видимости панелей. Теперь запрос «история» оставляет секцию
-  (совпадает «Очистить историю посещений»), нерелевантный запрос прячет её наравне
-  со всеми — консистентно.
-- Очистка запроса возвращает всё: строки, панели, группы, дим ссылок, `settingsEmpty`;
-  плюс мягкий возврат (см. §3).
-
-## 2. «Опасная зона» → «Сброс» (§2)
-
-- `ui-source/build.py`: кикер группы, ссылка под-сайдбара и `aria-label` — «Сброс».
-  Якорь `#s-danger` оставлен (глубокие ссылки не ломаются), внутренний подзаголовок
-  «Данные браузера» не тронут. Других упоминаний «Опасная» в исходниках и тестах
-  не было.
-
-## 3. Крестик поиска и возврат строк (§3)
-
-- `#settingsSearch::-webkit-search-cancel-button`: × рисуется градиентами,
-  `opacity`/`transform` 130 мс, `:active scale(.85)`, кривая OmniboxEase.
-  Нативный × виден только при непустом вводе — появление/исчезновение отдано ему,
-  реакция на hover/нажатие — наша.
-- Очистка (крестик шлёт нативный `input` с пустым значением): после пакетного снятия
-  `hidden` контент получает класс `filter-restore` на 240 мс — группы коротко
-  проявляются opacity-fade 140 мс. Под `prefers-reduced-motion` и `data-motion=none`
-  класс не ставится, анимации отключены теми же гейтами.
-
-## Регрессия
-
-`tests/settings_design_r8949_offline.py` расширен блоками r8951 (теперь 33 проверки):
-danger-единицы в селекторах фильтра, возврат после очистки, кикер/ссылка «Сброс»,
-отсутствие «Опасная», сохранённый якорь, крестик и restore-анимация; проверка
-длительностей покрывает и новые 130–140 мс.
-
-| Прогон | Результат |
-| --- | --- |
-| `python3 app/ui-source/build.py app` | 65 drop-in + preview.html, whitelist OK |
-| `tests/settings_design_r8949_offline.py` | 33/33 |
-| `tests/settings_spy_offline.mjs` | 5/5 |
-| `tests/phase6_static.py` | 838/838 |
-| `tests/phase6_deep_static.py` | 145/145 |
-| `tests/bugfix_r8948_offline.py` | 98/98 |
-| `tests/generated_resources_offline.py` | PASS |
-
-Живое подтверждение (секция на месте при поиске, крестик, возврат) — за владельцем
-на Windows-сборке.
+Test a search with no matching reset controls, clear it and navigate directly to Reset. Compare keyboard and pointer clearing without activating a destructive action.
