@@ -1,84 +1,26 @@
-# Модель локальных вкладок: изолированный эксперимент
+# Offline tab model
 
-Модель на C++17 подключена к [пилоту Linux](../../../../docs/linux-pilot.md#локальные-вкладки-экспериментальный-режим)
-только в режиме `--tabs`. Она сама не создаёт окна, процессы, браузеры,
-профили и сетевые запросы. Модель работает последовательно в одном потоке.
-Результаты её тестов не подтверждают работу окна CEF на Linux.
+The [Linux pilot](../../../../docs/linux-pilot.md) uses this single-threaded C++17 model in `--tabs` mode. The model does not create windows, processes, browsers, profiles or network requests. Its tests do not verify a native CEF window.
 
-## Как модель подключена к пилоту
+## Host integration
 
-- `tab_protocol.cc` разбирает команды полосы через парсер CEF: `ready`,
-  `newTab` с пустым URL, `activateTab` и `closeTab` по ID. Повторный `ready`
-  запрашивает актуальный снимок, а не новую вкладку. В снимке `tabs` не
-  более 12 вкладок. Режим закрытия последней в пилоте — `Keep`.
-- `../tab_window.cc` связывает ID с представлениями CEF. `../tab_ledger.h`
-  учитывает также создаваемые и закрывающиеся представления. Отказ возможен
-  даже при свободном месте на полосе. Отложенное создание или закрытие не
-  должно переключать фокус после нового выбора.
-- Полоса получает один и тот же снимок через событие `rooted-native`
-  и `window.__rootedEvent`. Первое обновляет доступность плюса, второе
-  передаёт состояние общей отрисовке. Скрытый до ответа ярлык не освобождает
-  место. Без явного `focus:true` команда `activateTab` оставляет фокус на полосе.
-- Исполняемый файл `test_tab_protocol` и сценарий `test_tab_protocol.mjs`
-  используют настоящий адаптер с искусственными событиями жизненного цикла.
-  [Команды запуска](../../../../docs/linux-pilot.md#локальные-вкладки-экспериментальный-режим)
-  не требуют графического сеанса. Ниже описаны и ранние автономные тесты
-  модели и общей полосы без надстроек Linux.
+- `tab_protocol.cc` parses `ready`, `newTab` with an empty URL, `activateTab` and `closeTab` through CEF. Repeating `ready` requests a snapshot. The pilot allows up to twelve tabs and uses the Keep policy.
+- `../tab_window.cc` maps IDs to views. `../tab_ledger.h` counts pending and closing views as well. A request may fail even when the strip appears to have space. Delayed callbacks must respect a more recent selection.
+- The strip receives the same snapshot through `rooted-native` for add-button availability and `window.__rootedEvent` for rendering. Hiding a tab before confirmation does not release capacity. Activation leaves focus on the strip unless explicitly requested with `focus:true`.
+- The host checks command origin, handles focus and publishes state after changes or resynchronization. Ready means the view is attached. Document loading can still be in progress.
 
-## Исходный контракт
+## Lifecycle rules
 
-- В Windows `app/src/shell.cc`: `NewTab`, `ActivateTab`, `CycleTab`,
-  `CloseTab`, `AttachBrowser`, `OnTabClosed` и `SendTabsState`.
-  Политика последней вкладки — `RootedLastTabCloseMode` в `storage.h`.
-- В `app/ui-source/app.js` кнопка «+» посылает `newTab` с пустым URL,
-  выбор и закрытие — `activateTab` / `closeTab` со стабильным `id`.
-  Интерфейс получает событие `tabs` с `active` и упорядоченным `tabs`.
-  Последнюю вкладку интерфейс не скрывает до подтверждения замены.
-- Модель не реализует IPC. Хост проверяет источник команды, передаёт
-  действие фокуса отдельно и публикует свежий снимок после изменения и при
-  повторной синхронизации. Состояние `Phase::Ready` означает присоединение
-  представления, а не завершение загрузки документа.
+1. Share one process-wide `TabIds` across window models. Positive IDs increase without reuse. Zero represents no tab. Exhausting the integer range returns `exhausted`.
+2. Open on the right. The first tab becomes active even for a background request. A nonempty list always has one active tab. Activation and cycling preserve order.
+3. Consume each returned `Effects` once. Report creation with `Created(id)` or `Failed(id)`. A failure removes only the pending tab. Restore the previous selection only if the user has not selected another tab. The host decides whether to retry.
+4. Closing a background tab preserves selection. For an active tab, prefer its opener, then the right and left neighbors. Remove the visible entry immediately. Process `defer_close` asynchronously, including late creation. Never destroy the browser inside its creation callback. Acknowledge completion with `Closed(id)`.
+5. Confirm mode takes one response via `Answer(ticket, accepted)` and ignores stale tickets. The host checks downloads and other constraints before permitting `CloseWindow`. Keep mode retains the last live tab until its replacement is ready. Unexpected closure requests a replacement. If that fails, the add button permits a retry.
+6. Shutdown blocks new tabs. Wait for `drained()` to cover pending, live and closing tabs. The host tracks other views separately. Never retain iterators across transitions.
 
-## Инварианты и обратные вызовы
+## Standalone tests
 
-1. Один `TabIds` на процесс, живёт дольше всех `TabModel`. Положительные ID
-   монотонны; 0 — отсутствие вкладки. Они не зависят от позиции и никогда
-   не используются повторно. При исчерпании диапазона `GetInt` возвращается
-   `exhausted`, без переполнения. Один экземпляр модели на окно.
-2. `Open` добавляет справа. Фоновая вкладка не отбирает выбор. Первая
-   вкладка активна даже при запросе фонового открытия. `Activate` и `Cycle`
-   не переставляют элементы. У непустого списка всегда ровно одна активная.
-3. Результат `Effects` обрабатывается один раз после возвращения метода.
-   Для `create` передайте `Created(id)` при присоединении либо `Failed(id)`
-   при отказе. Успешное создание не переключает выбор. При отказе убирается
-   только несозданная вкладка; предыдущая активируется, если к этому моменту
-   пользователь ещё не выбрал другую. Если первая попытка не удалась, сам
-   хост решает, показать ошибку или повторить запрос. Бесконечных повторов нет.
-4. Закрытие фоновой не меняет выбор. Для активной приоритет у открывшей
-   вкладки, затем у правой и левой соседки. Видимая запись удаляется сразу;
-   отложенное закрытие готового представления приходит в `defer_close`.
-   Если вкладку закрыли до её появления, тот же эффект выдаётся при
-   запоздалом `Created`. Нельзя синхронно разрушать браузер в callback
-   создания. `Closed(id)` подтверждает завершение без повторного выбора.
-5. В автономной модели по умолчанию используется `Confirm`: при закрытии
-   последней вкладки показать один запрос и вернуть его номер в
-   `Answer(ticket, accepted)`. Устаревшие ответы
-   не действуют. `CloseWindow` — явно разрешённое закрытие. Решения
-   об активных загрузках и других ограничениях принимает хост до этого
-   шага. В режиме `Keep` исходная вкладка остаётся доступной до готовности
-   замены. Если запрос замены отклонён, живая вкладка сохраняется.
-   Самопроизвольный `Closed` последней вкладки запрашивает новую локальную,
-   но не даёт разрешения на выход. Если исходная вкладка уже исчезла, а
-   создание новой не удалось, кнопка «+» позволяет повторить попытку.
-6. `Shutdown` запрещает открытия и учитывает готовые, ещё создающиеся
-   и уже закрываемые представления. `drained()` истинно только после
-   завершения всех из них. Это условие относится только к вкладкам; другие
-   представления окна, включая панель, учитывает хост. Ссылки и итераторы
-   из `tabs()` нельзя удерживать между переходами.
-
-## Локальная проверка
-
-Из этого каталога, без CMake, CEF или доступа к сети:
+Run here without CMake, CEF or network access.
 
 ```sh
 out=$(mktemp -d)
@@ -91,15 +33,11 @@ g++ -std=c++17 -O1 -g -D_GLIBCXX_DEBUG -Wall -Wextra -Werror -pedantic \
 "$out/test-ubsan"
 ```
 
-Проверяются все 6 порядков присоединения трёх вкладок и все 120
-перестановок пяти событий (успех, отказ, два закрытия и завершение окна),
-а также отказ замены, повторное закрытие и запоздалые ответы подтверждения.
+Coverage includes six attachment orders, 120 event permutations, replacement failure, repeated close and delayed confirmations.
 
-## Общая полоса ↔ модель (отдельный тест)
+## Shared tab strip
 
-Из этого каталога после обычной подготовки Playwright для `app/tests` и его
-Chromium. Достаточно версионированных файлов общей полосы; приложение
-пересобирать не нужно.
+Install Playwright and Chromium for `app/tests` first. Run from this directory.
 
 ```sh
 out=$(mktemp -d)
@@ -108,33 +46,4 @@ g++ -std=c++17 -O2 -DNDEBUG -Wall -Wextra -Werror -pedantic -fno-exceptions \
 timeout 30 node test_strip.mjs "$out/test-strip"
 ```
 
-В одном временном контексте Chromium без сети обработчик отдаёт только
-`index.html`, `app.css`, `app.js`, `omnibox-core.js`, `omnibox.js` и
-`omnibox-worker.js` из `app/ui`. Worker нужен уже при старте: его имя
-отсутствует в HTML, а внутри он импортирует ядро ещё раз. В режиме `--tabs`
-скрипты адресной строки и Worker не загружаются. Автономный тест проверяет
-поведение элементов общей полосы, не их оформление.
-
-Подмена ограничена транспортом `cefQuery` и двумя ответами при загрузке
-(`settingsData`, `designGet`). Node проверяет команды страницы и отправляет
-в C++ только `ready`, `newTab` с пустой строкой, `activateTab` и `closeTab`
-с числовым ID. Снимки `tabs` создаёт C++, читает штатный `__rootedEvent`.
-В тесте обратные вызовы создания, отказа, закрытия и отмены подтверждения
-задаёт сам сценарий. Отображаются только ярлыки; реального содержимого
-вкладок, нативного диалога, CEF IPC или запуска пилота здесь нет.
-
-Проверяется, что повторный `ready` после перезагрузки восстанавливает список,
-повторное выделение не меняет порядок и фокус, а позднее создание уже
-удалённой вкладки запрашивает закрытие ровно один раз. При отказе закрыть
-непоследнюю вкладку хост обязан передать ошибку: оптимистически скрытый
-ярлык возвращается по `onFailure`. При повторном закрытии **последней**
-вкладки запросы поступают повторно, поэтому хосту нельзя показывать
-второй диалог. В журнале рядом с каждым снимком видны `result`, `create`,
-`close` и `confirm`. Это диагностика теста, не новые поля общего IPC.
-
-Ещё один запрос за пределами четырёх команд полосы — `omniboxHide`:
-при нажатии за пределами адресной строки `immediate:false`, при
-переключении активной вкладки `immediate:true`. В проверке он явно
-отклоняется и учитывается отдельно. Показывать попап или разрешать
-какие-либо другие действия для этого теста не требуется. Успешная
-проверка не означает, что поисковые подсказки и адресная строка работают.
+The offline Chromium harness serves the tracked UI, including the omnibox worker. It substitutes the CEF transport and startup settings and design responses. Node validates commands and forwards them to C++. The normal event handler consumes the resulting snapshots. This checks interaction rather than appearance. See [pilot checks](../../../../docs/linux-pilot.md) for the adapter tests with synthetic lifecycle events.

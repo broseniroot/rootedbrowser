@@ -9,7 +9,7 @@ inline int AIPageRight(int left, int right, int visible_panel, bool moving) {
   return (std::max)(left, right - (moving ? 0 : (std::max)(0, visible_panel)));
 }
 
-// AI-CHAT-STYLES-PLAN §10: window shape of the AI panel per «Вид ИИ-чата».
+// AI-CHAT-STYLES-PLAN §10: window shape of the AI panel per the AI chat appearance setting.
 // Must match VIEWS[...].mode in ui-source/ai-views.js.
 enum AIPanelMode { kAIPanelDock = 0, kAIPanelFloat = 1, kAIPanelOverlay = 2 };
 struct AIPanelLayout {
@@ -19,7 +19,7 @@ struct AIPanelLayout {
   bool sheet = false;          // floating card rises from below the content edge
 };
 inline AIPanelLayout AIPanelLayoutFor(const std::string& style) {
-  // 8.9.10.1: every card rises from below the content edge like «Неон» — the
+  // 8.9.10.1: every card rises from below the content edge like Neon — the
   // old 28 px lift popped the card in at full size and read as a glitch.
   // 8.9.10.2: small radii — a window region has no anti-aliasing, so a big
   // radius shows a long stair; the CSS card uses the same radius (ai-style-*.css).

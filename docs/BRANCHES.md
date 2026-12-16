@@ -1,30 +1,31 @@
-# Работа с ветками ROOTED
+# ROOTED branches and recovery
 
-Репозиторий [broseniroot/rootedbrowser](https://github.com/broseniroot/rootedbrowser) остаётся приватным. Общая ветка разработки — `main`. Интеграция 8.9.10.19 сохраняет коммиты прежней основной ветки и рабочей версии. Схема последовательных PR между `stage/*` и отдельная база `feature/media-codecs` относятся к [истории проекта](archive/BRANCHES-2026-10-13.md).
+Use `main` as the integration branch. The [historical branch layout](archive/BRANCHES-2026-10-13.md) describes the earlier staging process.
 
-## Одна задача — одна ветка
+## One branch per change
 
-1. Обновите ссылки на удалённый репозиторий. Создайте ветку для конкретной задачи от `origin/main`. Используйте префикс `feature/`, `fix/`, `docs/` или `refactor/`. Заранее создавать ветки не нужно.
-2. Проверьте код, документацию и сгенерированные файлы по [руководству](../CONTRIBUTING.md). Откройте PR в `main`. В описании укажите результаты проверок и то, что потребует ручной приёмки.
-3. [Checks](../.github/workflows/checks.yml) запускается для PR и при обновлении `main`. [Installer](../.github/workflows/installer.yml) запускается при изменениях в `installer/**`, `tools/**`, `app/src/version.h` и `app/src/installer_integration.*` в PR. При необходимости запустите его вручную на проверяемой ветке. Публикацию по тегу `v*` используйте только при отдельном решении о релизе.
-4. Сверьте последний SHA с проверками и актуальность базы. Слейте PR обычным merge-коммитом. Убедитесь, что итоговый коммит рабочей ветки входит в `origin/main` и ветка не получила новых коммитов. Удалите завершённую ветку. Стабильные состояния отмечайте тегами.
+Start from the current remote branch. Use a short `feature/`, `fix/`, `docs/` or `refactor/` name.
 
 ```bash
 git fetch origin --tags
 git switch -c fix/short-description origin/main
 ```
 
-## Архив и возврат к 8.9.10.12
+Follow the [contribution guide](../CONTRIBUTING.md). Open a pull request against `main` with verification results and outstanding manual checks. Review [Checks](../.github/workflows/checks.yml) for the latest revision. For packaging changes, inspect the [installer workflow](../.github/workflows/installer.yml) and run it manually if needed. Reserve release tags for approved releases.
 
-Для 40 старых веток сохранены [теги](https://github.com/broseniroot/rootedbrowser/tags) с точными именами `archive/<исходная-ветка>`. Некоторые сохраняют собственные линии истории. Не перемещайте и не удаляйте эти теги.
+Merge with history intact. Before removing a completed branch, fetch again and verify that its latest remote commit is included in `origin/main`. Stop if the branch has advanced.
 
-| Состояние | Тег | Коммит |
+## Archive and recovery
+
+Keep [archive tags](https://github.com/broseniroot/rootedbrowser/tags) in place. Some retain independent development histories.
+
+| Snapshot | Tag | Commit |
 | --- | --- | --- |
-| Прежний main, 8.9.9.6 | `archive/backup/main-8.9.9.6` | `22c0df4d29ae9e18caa0c428544995fb95b8d1e2` |
-| Проверенная владельцем 8.9.10.12 | `archive/stage/session-osr-8.9.10.12` и `archive/backup/8.9.10.12-pr31-f169b11` | `f169b11b139e0a7c1c46fe14e95d61694dd34ddf` |
-| 8.9.10.19 до интеграции | `archive/stage/osr-fixes-8.9.10.19` | `46dccf05c6c659ca86574d76ba3b7cdd53016442` |
+| Former main, 8.9.9.6 | `archive/backup/main-8.9.9.6` | `22c0df4d29ae9e18caa0c428544995fb95b8d1e2` |
+| 8.9.10.12 baseline | `archive/stage/session-osr-8.9.10.12` and `archive/backup/8.9.10.12-pr31-f169b11` | `f169b11b139e0a7c1c46fe14e95d61694dd34ddf` |
+| 8.9.10.19 before integration | `archive/stage/osr-fixes-8.9.10.19` | `46dccf05c6c659ca86574d76ba3b7cdd53016442` |
 
-Проверить прежнюю версию можно из корня клона в отдельном рабочем дереве. Укажите свободное имя каталога.
+Inspect 8.9.10.12 in a separate worktree using an unused directory.
 
 ```bash
 git fetch origin --tags
@@ -32,11 +33,11 @@ git worktree add --detach ../rooted-rollback refs/tags/archive/stage/session-osr
 git -C ../rooted-rollback rev-parse HEAD
 ```
 
-Для возврата изменений в общий проект подготовьте исправление от свежей `main` и отдельный PR. Сохраните историю `main`.
+Bring fixes back through a new pull request from current `main`. Preserve the existing history.
 
-## Сверка при уборке
+## Before branch cleanup
 
-Перед удалением архивной ветки заново запросите ветки, теги и открытые PR на GitHub. Сравните полные SHA ветки и её тега и проверьте, что работа завершена. При расхождении сохраните новый снимок отдельным тегом и разберите новые коммиты, оставив ветку на месте. Если ветка изменилась между сверкой и удалением, остановите удаление. Для интеграционной ветки проверьте включение её последнего коммита в удалённую `main`. После уборки повторно сверьте все теги.
+Check remote branches, archive tags and open pull requests. Compare full commit IDs. If an archived branch has moved, retain the branch while reviewing the additional commits and preserve the new snapshot under a distinct tag. Recheck tags after cleanup.
 
 ```bash
 git ls-remote --heads origin

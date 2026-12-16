@@ -14,7 +14,7 @@ struct RootedDesignGeometry {
   int chrome_width = 264;             // vertical mode, CSS px
 };
 
-// E3 (8.9.9.9): «Масштаб интерфейса» (settings key uiScale). Scales only the
+// E3 (8.9.9.9): Interface scale (settings key uiScale). Scales only the
 // browser's own surfaces (window chrome, tabs, toolbar, AI panel, menus,
 // popups, rooted:// pages) — never websites, which keep their own zoom.
 // RootedUiScale() is 1.0 for "auto" (follow Windows). RootedUiDpi() is the

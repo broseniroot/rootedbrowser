@@ -1,18 +1,19 @@
 # ROOTED Browser 8.9.10.19
 
-Актуальная версия находится в [`main`](https://github.com/broseniroot/rootedbrowser/tree/main). Чтобы начать работу, достаточно клонировать [репозиторий](https://github.com/broseniroot/rootedbrowser). Переключаться на `stage/*` или искать последнюю рабочую ветку не нужно.
+The default development branch is [main](https://github.com/broseniroot/rootedbrowser/tree/main). The Windows desktop build and the experimental Linux pilot have different capabilities.
 
-| Задача | Где смотреть |
+| Task | Reference |
 | --- | --- |
-| Проверить номер версии | [app/src/version.h](../app/src/version.h) |
-| Собрать браузер под Windows 10/11 x64 | [Сборка из исходников](../README.md#building-from-source) |
-| Найти нужный компонент | [Проводник по проекту](../PROJECT-GUIDE.md) |
-| Посмотреть результаты проверок конкретного коммита | [GitHub Actions](https://github.com/broseniroot/rootedbrowser/actions) и [известные сбои](../app/tests/known_failures.txt) |
-| Прочитать замечания по версии | [Подсказки адресной строки и всплывающие окна](feedback/8.9.10.19/NOTES.md) |
-| Найти прежнюю версию или открыть 8.9.10.12 отдельно | [Архив и возврат к 8.9.10.12](BRANCHES.md#архив-и-возврат-к-891012) |
+| Check the version | [Version header](../app/src/version.h) |
+| Build on Windows 10 or 11 x64 | [Build instructions](../README.md#building-from-source) |
+| Test the Linux pilot | [Scope and desktop checks](linux-pilot.md) |
+| Find a component | [Developer guide](../PROJECT-GUIDE.md) |
+| Check a specific revision | [GitHub Actions](https://github.com/broseniroot/rootedbrowser/actions) and [known failures](../app/tests/known_failures.txt) |
+| Review 8.9.10.19 | [Omnibox suggestions and popups](feedback/8.9.10.19/NOTES.md) |
+| Inspect an earlier version | [Archive and recovery](BRANCHES.md#archive-and-recovery) |
 
-## История
+## History
 
-На 14 декабря 2026 года исходный код в `main` соответствует [снимку 8.9.10.19 до оформления репозитория](https://github.com/broseniroot/rootedbrowser/commit/ceffaac367c635be421afd7764d1aed42dc751ca). Это рабочая версия для разработки. Публичного релиза в рамках переноса не было.
+On December 14, 2026, the source on main matched the [8.9.10.19 development snapshot](https://github.com/broseniroot/rootedbrowser/commit/ceffaac367c635be421afd7764d1aed42dc751ca). The repository migration did not publish a release.
 
-[Журнал разработки до интеграции](archive/PROJECT-STATUS-2026-10-13.md) и [прежняя схема веток](archive/BRANCHES-2026-10-13.md) сохранены для справки. Указанные там названия рабочих веток, адреса и номера PR относятся к прошлым этапам.
+The [earlier development log](archive/PROJECT-STATUS-2026-10-13.md) and [former branch layout](archive/BRANCHES-2026-10-13.md) refer to historical branches and pull requests.

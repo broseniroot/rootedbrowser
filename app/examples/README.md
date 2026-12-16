@@ -1,12 +1,10 @@
-# ROOTED Phase 6 examples
+# ROOTED examples
 
-Все примеры входят в полный архив исходников и рассчитаны на Windows-сборку ROOTED с CEF 144.
+These examples target the Windows build with CEF 144. Run the client commands from `app/examples` in a disposable profile.
 
 ## Automation API
 
-1. Откройте `rooted://automation`, включите WebSocket API и скопируйте фактический порт/токен.
-2. Не передавайте токен в аргументах командной строки или git.
-3. Задайте переменные среды:
+Enable the WebSocket API at `rooted://automation`. Use the displayed port and token. Keep the token out of command arguments, shell history, screenshots and Git. Set the environment in a private session. The values below are placeholders.
 
 ```powershell
 $env:ROOTED_PORT = "19377"
@@ -19,42 +17,42 @@ $env:ROOTED_TOKEN = "<token from rooted://automation>"
 node .\automation\node-jsonrpc.mjs
 ```
 
-Сценарий проходит first-message auth, вызывает `app.info`, `tabs.list`, подписывается на два события и через 10 секунд отправляет нормальный close.
+The client authenticates in the first message, calls `app.info` and `tabs.list`, subscribes to two events and closes normally after ten seconds.
 
-### Python 3.10+ без пакетов
+### Python 3.10+ with the standard library
 
 ```powershell
 python .\automation\rooted_rpc.py
 ```
 
-Клиент вручную проверяет WebSocket handshake/Sec-WebSocket-Accept, masking, frame limits, ping/pong и JSON-RPC errors. Класс `RootedRpc` можно импортировать в собственный сценарий.
+Import `RootedRpc` to reuse the client. It checks the WebSocket handshake and accept value, masking, frame limits, ping/pong and JSON-RPC errors.
 
-### Playwright через CDP
+### Playwright over CDP
 
-Сначала включите CDP на `rooted://automation`, сохраните и перезапустите ROOTED. Возьмите фактический порт:
+Enable CDP at `rooted://automation`, save and restart ROOTED. Replace the sample port with the active one.
 
 ```powershell
 $env:ROOTED_CDP_PORT = "9222"
 node .\automation\playwright-cdp.mjs
 ```
 
-Пример перечисляет страницы и завершает только CDP-клиент. Он намеренно не вызывает `browser.close()`, чтобы не закрыть пользовательский браузер.
+The script lists pages and disconnects the client. It avoids `browser.close()` so the desktop browser stays open.
 
-## Модули
+## Modules
 
-Скопируйте одну папку из `examples/modules` в `%LOCALAPPDATA%\Rooted\modules\`, откройте `rooted://modules`, нажмите **Пересканировать**, изучите permissions и включите модуль через native warning.
+Copy one directory from [modules](modules/) to `%LOCALAPPDATA%\Rooted\modules\`. Open `rooted://modules`, rescan, inspect the requested permissions and confirm activation in the native prompt. New or modified AI modules remain disabled and untrusted until the user enables them.
 
-- `hello-world` — минимальный manifest + entry; пишет lifecycle в `modules.log` и показывает notification после main-frame navigation.
-- `settings-counter` — обязательный settings demo: все пять типов controls, DOM snapshot, events, 4 MiB storage namespace и badge со счётчиком символов.
-- `page-title-badge` — дополнительный пример чтения заголовка страницы.
-- `privacy-headers` — дополнительный декларативный interceptor; native Shields всегда имеют приоритет.
-- `newtab-night` — 20 строк ES5, только permission `design.scoped`: временный ночной фон новой вкладки. Отключение/краш/выгрузка снимают native-оверлей; пользовательский design.json не меняется. `module.exports.revert()` — необязательный ручной helper, не unload hook.
-
-Новый или изменённый ИИ модуль остаётся disabled/untrusted. Включение возможно только пользователем.
+| Directory | Behavior |
+| --- | --- |
+| `hello-world` | Logs lifecycle events to `modules.log` and shows a notification after main-frame navigation. |
+| `settings-counter` | Demonstrates five setting types, DOM snapshots, events, 4 MiB of storage and a character count badge. |
+| `page-title-badge` | Reads the current page title. |
+| `privacy-headers` | Demonstrates declarative interception. Native Shields take precedence. |
+| `newtab-night` | Uses only `design.scoped` to apply a temporary New Tab background. Disable, crash or unload removes the overlay without changing `design.json`. The optional `module.exports.revert()` helper is not an unload hook. |
 
 ## Offline validation
 
-Из корня проекта:
+Run from the `app` directory.
 
 ```powershell
 python ui-source\api_contract.py --check
@@ -63,7 +61,7 @@ node tests\regression_api_contract.mjs
 node tests\regression_jscript_runtime.mjs
 ```
 
-Для runtime-приёмки на Windows используйте `PHASE6-WINDOWS-ACCEPTANCE.md`.
+See the [Windows acceptance checklist](../../docs/archive/app-docs/PHASE6-WINDOWS-ACCEPTANCE.md) for historical runtime checks.
 
 ## Runtime compatibility
 
