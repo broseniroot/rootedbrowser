@@ -119,7 +119,7 @@ class FindTabs {
 // persistent search history or remote queries. Only call on CEF's UI thread.
 class FindBar {
  public:
-  bool Attach(CefRefPtr<CefWindow> window, bool ru);
+  bool Attach(CefRefPtr<CefPanel> pane, bool ru);
   void SetLocale(bool ru);
   void SetScale(const UiScale& scale);
   void SetAppearance(const std::string& theme, const std::string& accent);

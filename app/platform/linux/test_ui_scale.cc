@@ -36,6 +36,25 @@ bool Inputs() {
   CHECK_UI(UiScale::Valid("100") && UiScale("100").ZoomLevel() == 0.0);
   CHECK_UI(UiScale("auto").StripHeight(true) == 90);
   CHECK_UI(UiScale().StripHeight(false) == 64);
+  using rooted::linux_pilot::ChromeDock;
+  CHECK_UI(UiScale().SideStripWidth(1080) == 264);
+  CHECK_UI(UiScale("200").SideStripWidth(640) == 320);
+  CHECK_UI(UiScale("200").SideStripWidth(401) == 201);
+  const CefRect left(0, 0, 264, 740), right(816, 0, 264, 740), bottom(0, 650, 1080, 90);
+  CHECK_UI(UiScale().DockPopup(ChromeDock::Left, left, 1080, 740, 322, 422) ==
+           CefRect(272, 8, 322, 422));
+  CHECK_UI(UiScale().DockPopup(ChromeDock::Right, right, 1080, 740, 406, 450) ==
+           CefRect(402, 8, 406, 450));
+  CHECK_UI(UiScale().DockPopup(ChromeDock::Bottom, bottom, 1080, 740, 322, 422) ==
+           CefRect(750, 220, 322, 422));
+  CHECK_UI(UiScale().DockSuggestions(ChromeDock::Bottom, bottom, 1080, 740,
+                                    118, 51, 60, 395, 3, 0) == CefRect(118, 466, 395, 180));
+  CHECK_UI(UiScale().DockSuggestions(ChromeDock::Right, right, 1080, 740,
+                                    8, 63, 90, 245, 3, 120) == CefRect(488, 63, 320, 120));
+  CHECK_UI(UiScale("200").DockPopup(ChromeDock::Left, CefRect(0, 0, 320, 420),
+                                   640, 420, 406, 450) == CefRect(336, 16, 288, 388));
+  CHECK_UI(UiScale().DockPopup(ChromeDock::Right, CefRect(12, 0, 264, 420),
+                              276, 420, 406, 450).IsEmpty());
   CHECK_UI(UiScale().Menu(1080, 740) == CefRect(750, 38, 322, 422));
   CHECK_UI(UiScale().Confirm(1080, 740, false) == CefRect(310, 250, 460, 240));
   CHECK_UI(UiScale().Confirm(1080, 740, true) == CefRect(310, 236, 460, 268));

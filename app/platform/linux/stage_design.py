@@ -1,4 +1,4 @@
-"""Install only the Windows base theme and accent rows, not its design editor."""
+"""Install the safe Windows theme, accent and docking controls, not the full editor."""
 import importlib.util
 from pathlib import Path
 
@@ -10,11 +10,25 @@ MOUNT, once, check = forms.MOUNT, forms.once, forms.check
 BODY = '<body class="design-page" data-page="design">'
 
 
+# Keep the exact Windows labels and option values as a pair. The neighbouring
+# density control is deliberately not in the Linux projection.
+DOCK_ROW = ('<div class="design-row"><label data-rl="0:labels.design.tabPosition" '
+            'for="tabsPosition">Положение вкладок</label><div class="design-control">'
+            '<select id="tabsPosition">'
+            '<option data-rl="0:labels.settings.top" value="top">Сверху</option>'
+            '<option data-rl="0:labels.design.bottom" value="bottom">Снизу</option>'
+            '<option data-rl="0:labels.design.left" value="left">Слева</option>'
+            '<option data-rl="0:labels.design.right" value="right">Справа</option>'
+            '</select>')
+DOCK_CONTROL = DOCK_ROW + '</div></div>'
+
+
 class Controls(forms.Controls):
-    ids_expected = {"designNote", "designStatus", "baseTheme", "baseAccent"}
-    inputs_expected = [("select", "baseTheme"), ("select", "baseAccent")]
+    ids_expected = {"designNote", "designStatus", "baseTheme", "baseAccent", "tabsPosition"}
+    inputs_expected = [("select", "baseTheme"), ("select", "baseAccent"), ("select", "tabsPosition")]
     options_expected = {"baseTheme": ["dark", "light", "system"],
-                        "baseAccent": ["mint", "ice", "sand", "lilac"]}
+                        "baseAccent": ["mint", "ice", "sand", "lilac"],
+                        "tabsPosition": ["top", "bottom", "left", "right"]}
     # Keep Windows' accessible segmented controls (RootedSelect).
     select_mode = None
 
@@ -29,11 +43,13 @@ def stage(source):
     status = '<div id="designStatus" class="design-status" role="status" hidden></div>'
     once(body, status)
     kept += status + '<section class="design-card wide"><div class="design-body">'
-    for _, name in Controls.inputs_expected:
+    for _, name in Controls.inputs_expected[:2]:
         row = forms.row(body, 'id="' + name + '"', '<div class="design-row">')
         once(row, 'for="' + name + '"')
         kept += row
-    kept += '</div></section></div></main>'
+    once(body, 'id="tabsPosition"')
+    once(body, DOCK_ROW)
+    kept += DOCK_CONTROL + '</div></section></div></main>'
     Controls().verify(kept)
     staged_body = BODY.replace("<body ", '<body data-rooted-design-page="1" ')
     return forms.stage_head(head, kept) + staged_body + kept + MOUNT + "</body></html>"
@@ -42,8 +58,8 @@ def stage(source):
 def test(source):
     page = stage(source)
     check(page == stage(source), "non-deterministic staging")
-    check(page.count("<script") == 3 and page.count("<select ") == 2, "unexpected controller")
-    for name in ("presets", "designName", "errorEditCss", "errorMediaFile", "designJson"):
+    check(page.count("<script") == 3 and page.count("<select ") == 3, "unexpected controller")
+    for name in ("presets", "designName", "errorEditCss", "errorMediaFile", "designJson", "density"):
         check('id="' + name + '"' not in page, "unsupported editor")
     tests = [('id="baseTheme"', 'id="theme"'), ('for="baseAccent"', 'for="other"'),
              ('id="baseAccent"', 'id="baseAccent" hidden'),
@@ -54,6 +70,7 @@ def test(source):
              ('value="light"', 'value="custom"'), ('value="mint"', 'value="ice"'),
              ('value="sand"', 'value="sand" disabled'),
              ('value="system"', 'value="system"></option><option value="custom"'),
+             ('id="tabsPosition"', 'id="tabsPosition" hidden'), (DOCK_ROW, DOCK_ROW.replace('>Справа<', '>Слева<')),
              ('data-go="design"', 'data-go="settings"'),
              ('RootedI18n.mount()', 'missing()'), ('<head>', '<head><script>extra()</script>')]
     for marker, bad in tests:
@@ -63,7 +80,7 @@ def test(source):
         except ValueError:
             continue
         raise ValueError("Accepted altered design template: " + marker)
-    print("PASS two Windows design rows, five routes, EN/RU, deterministic output,",
+    print("PASS three Windows design controls, five routes, EN/RU, deterministic output,",
           len(tests), "drift checks")
 
 

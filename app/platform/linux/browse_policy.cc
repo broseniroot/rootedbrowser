@@ -749,6 +749,7 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("design.html"), R"(<script src="common.js"></script>)") ||
       !Once(files.at("design.html"), R"(id="baseTheme")") ||
       !Once(files.at("design.html"), R"(id="baseAccent")") ||
+      !Once(files.at("design.html"), R"(id="tabsPosition")") ||
       !Once(files.at("settings.html"), R"(<body data-rooted-settings="1" class="" data-page="settings">)") ||
       !Once(files.at("settings.html"), R"(<script src="common.js"></script>)") ||
       !Once(files.at("settings.html"), R"(id="uiLocale")") ||
@@ -1020,6 +1021,8 @@ Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, b
   }
   if (cmd == "appearanceSet" && (page == Surface::Design || page == Surface::NewTab))
     return ValidAppearance(d) ? d : nullptr;
+  if (cmd == "tabDockSet" && page == Surface::Design && n == 2 && str("position", 6) &&
+      ParseChromeDock(d->GetString("position").ToString())) return d;
   if (page == Surface::Settings || page == Surface::Design) {
     if (page == Surface::Settings && cmd == "setSetting" && ValidSetting(d, false)) return d;
     if (page == Surface::Settings && raw.size() <= 128) {
@@ -1127,6 +1130,7 @@ Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, b
   if (cmd == "omniboxPresent" && d->GetType("model") == VTYPE_INT &&
       d->GetInt("model") > 0 && d->GetType("rows") == VTYPE_LIST &&
       d->GetType("selected") == VTYPE_INT && num("x") && num("bottom") && num("width") &&
+      (!d->HasKey("top") || num("top")) &&
       str("query", kMaxURL) && d->GetType("online") == VTYPE_BOOL && !d->GetBool("online")) {
     const auto count = d->GetList("rows")->GetSize();
     if (count && count <= 12 && d->GetInt("selected") >= 0 &&
@@ -1672,6 +1676,36 @@ std::optional<std::string> BrowseSession::EncodeAppearance() const {
   return json;
 }
 
+bool BrowseSession::LoadChromeDock(const std::string& json) {
+  if (!local_profile_ || private_window_ || local_chrome_dock() || design_revision_ != 1 ||
+      json.size() > ProfileStore::kMaxChromeDockBytes) return false;
+  auto dock = ChromeDock::Top;
+  if (!json.empty()) {
+    CefString input(json);
+    if (input.ToString() != json || json.find('\0') != std::string::npos) return false;
+    const auto parsed = CefParseJSON(input, JSON_PARSER_RFC);
+    if (!parsed || parsed->GetType() != VTYPE_DICTIONARY) return false;
+    const auto d = parsed->GetDictionary();
+    if (d->GetSize() != 2 || Members(json, true) != 2 || d->GetType("schema") != VTYPE_INT ||
+        d->GetInt("schema") != 1 || d->GetType("tabsPosition") != VTYPE_STRING) return false;
+    auto read = ParseChromeDock(d->GetString("tabsPosition").ToString());
+    if (!read) return false;
+    dock = *read;
+  }
+  initial_dock_ = chrome_dock_ = dock;
+  return true;
+}
+
+std::optional<std::string> BrowseSession::EncodeChromeDock() const {
+  if (!chrome_dock_changed()) return std::nullopt;
+  auto data = CefDictionaryValue::Create();
+  data->SetInt("schema", 1);
+  data->SetString("tabsPosition", ChromeDockName(chrome_dock_));
+  auto json = Json(data);
+  if (json.empty() || json.size() > ProfileStore::kMaxChromeDockBytes) return std::nullopt;
+  return json;
+}
+
 bool BrowseSession::MayNotify(const BrowseSession& recipient, Surface page, LibraryChange change) const {
   // Private windows have their own session, even relative to other private
   // windows. History rows depend on bookmarks as well (their stars).
@@ -1744,7 +1778,7 @@ Dict BrowseSession::Design() const {
   out->SetString("api", "rooted.design/v1");
   out->SetInt("revision", design_revision_);
   auto layout = CefDictionaryValue::Create();
-  layout->SetString("tabsPosition", "top");
+  layout->SetString("tabsPosition", ChromeDockName(chrome_dock_));
   out->SetDictionary("layout", layout);
   auto appearance = CefDictionaryValue::Create();
   appearance->SetString("theme", theme_);
@@ -1767,6 +1801,7 @@ std::string BrowseSession::Settings(bool event) const {
   out->SetBool("localUiPrefs", local_ui_prefs());
   out->SetBool("localProfile", local_profile_);
   out->SetBool("localAppearance", local_appearance());
+  out->SetBool("localTabDock", local_chrome_dock());
   out->SetBool("privateWindow", private_window_);
   return Json(out);
 }
@@ -1789,6 +1824,17 @@ std::optional<std::string> BrowseSession::Query(Dict d, bool& changed,
       if (design_revision_ == std::numeric_limits<int>::max()) return std::nullopt;
       theme_ = theme;
       accent_ = accent;
+      ++design_revision_;
+      changed = true;
+    }
+    return Json(Design());
+  } else if (cmd == "tabDockSet") {
+    if (d->GetSize() != 2 || d->GetType("position") != VTYPE_STRING) return std::nullopt;
+    const auto next = ParseChromeDock(d->GetString("position").ToString());
+    if (!next) return std::nullopt;
+    if (*next != chrome_dock_) {
+      if (design_revision_ == std::numeric_limits<int>::max()) return std::nullopt;
+      chrome_dock_ = *next;
       ++design_revision_;
       changed = true;
     }

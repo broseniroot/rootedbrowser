@@ -143,8 +143,8 @@ struct FindBar::State {
   };
 };
 
-bool FindBar::Attach(CefRefPtr<CefWindow> window, bool ru) {
-  if (state_ || !window || !window->IsValid()) return false;
+bool FindBar::Attach(CefRefPtr<CefPanel> pane, bool ru) {
+  if (state_ || !pane || !pane->IsValid()) return false;
   auto state = std::make_shared<State>();
   state->panel = CefPanel::CreatePanel(new State::Strip(state));
   if (!state->panel) return false;
@@ -176,10 +176,10 @@ bool FindBar::Attach(CefRefPtr<CefWindow> window, bool ru) {
       !button(kClose, "×", state->close))
     return false;
   state->panel->SetVisible(false);
-  window->AddChildView(state->panel);
+  pane->AddChildView(state->panel);
   state_ = state;
   SetLocale(ru);
-  state->SizeBar(window->GetClientAreaBoundsInScreen().width);
+  state->SizeBar(pane->GetBounds().width);
   state->Paint();
   return true;
 }

@@ -547,6 +547,11 @@ int main(int argc, char** argv) {
       std::cerr << "Saved UI preferences unavailable; using session-only scale and last-tab setting, "
                    "file left unchanged\n";
     }
+    std::string chrome_dock;
+    if (!store->ReadChromeDock(chrome_dock, error) ||
+        !app->browse_session->LoadChromeDock(chrome_dock)) {
+      std::cerr << "Saved tab position unavailable; using a session-only position, file left unchanged\n";
+    }
     if (remember_tabs) {
       std::string tabs;
       if (!store->ReadSession(tabs, error) || !app->browse_session->LoadSession(tabs))

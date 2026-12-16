@@ -16,6 +16,7 @@ class ProfileStore {
   static constexpr size_t kMaxBytes = 8 * 1024 * 1024;
   static constexpr size_t kMaxAppearanceBytes = 1024;
   static constexpr size_t kMaxUiPrefsBytes = 1024;
+  static constexpr size_t kMaxChromeDockBytes = 1024;
   static constexpr size_t kMaxSessionBytes = 128 * 1024;
   static std::unique_ptr<ProfileStore> Open(std::string& error);
 
@@ -43,6 +44,10 @@ class ProfileStore {
   bool ReadUiPrefs(std::string& json, std::string& error);
   bool WriteUiPrefs(const std::string& json, std::string& error);
 
+  // Independent of colours and UI scale, so rollback can ignore it.
+  bool ReadChromeDock(std::string& json, std::string& error);
+  bool WriteChromeDock(const std::string& json, std::string& error);
+
   // Only --local-profile --remember-tabs reads or saves this independent
   // file. Its existence is not permission to reopen any site. Do not save
   // after a failed parse, an unanswered prompt or a declined restoration.
@@ -50,7 +55,7 @@ class ProfileStore {
   bool WriteSession(const std::string& json, std::string& error);
 
  private:
-  // Only these four internal slots may name a destination. Track each file
+  // Only these internal slots may name a destination. Track each file
   // separately under the same session lock and pinned directory descriptor.
   struct Slot {
     const char* name;
@@ -71,5 +76,6 @@ class ProfileStore {
   Slot appearance_{"appearance-v1.json", kMaxAppearanceBytes};
   Slot ui_prefs_{"ui-prefs-v1.json", kMaxUiPrefsBytes};
   Slot session_{"session-v1.json", kMaxSessionBytes};
+  Slot chrome_dock_{"chrome-dock-v1.json", kMaxChromeDockBytes};
 };
 }  // namespace rooted::linux_pilot

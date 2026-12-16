@@ -427,9 +427,9 @@
   const picker = byId("appearanceDialog");
   if (designPage || picker) {
     const design = window.RootedDesign;
-    const theme = byId("baseTheme"), accent = byId("baseAccent");
+    const theme = byId("baseTheme"), accent = byId("baseAccent"), dock = byId("tabsPosition");
     const note = byId("designNote"), status = byId("designStatus");
-    let saveLocally = false, unavailable = false;
+    let saveLocally = false, unavailable = false, dockLocal = false, dockUnavailable = false;
     const annotate = () => {
       const duration = saveLocally
         ? tr("Saved locally on normal exit.", "Сохраняется на диске при штатном выходе.")
@@ -439,6 +439,11 @@
           : tr("This session only.", "Только для этого сеанса.");
       note.textContent = duration + (designPage
         ? tr(" Websites keep their own appearance.", " Оформление сайтов не меняется.") : "");
+      if (dock && (dockLocal !== saveLocally || dockUnavailable !== unavailable)) {
+        note.textContent += dockLocal
+          ? tr(" Tab position is saved separately.", " Положение вкладок сохраняется отдельно.")
+          : tr(" Tab position changes for this session only.", " Положение вкладок меняется только на этот сеанс.");
+      }
     };
     annotate();
     addEventListener("rooted-locale", annotate);
@@ -449,14 +454,17 @@
       const normal = detail.localProfile === true && detail.privateWindow === false;
       saveLocally = normal && detail.localAppearance === true;
       unavailable = normal && detail.localAppearance === false;
+      dockLocal = normal && detail.localTabDock === true;
+      dockUnavailable = normal && detail.localTabDock === false;
       annotate();
     });
     function reflect() {
       if (!designPage) return;
-      const current = design.get().appearance;
+      const current = design.get();
       // A local choice has already moved the radio and its focus. Only a
       // different value (e.g. from another window) needs a group refresh.
-      for (const [field, value] of [[theme, current.theme], [accent, current.accent]]) {
+      for (const [field, value] of [[theme, current.appearance.theme], [accent, current.appearance.accent],
+                                    [dock, current.layout.tabsPosition]]) {
         if (field.value === value) continue;
         const option = [...field.options].find(o => o.value === value);
         if (!option) continue;
@@ -472,7 +480,8 @@
         // One field per click. A concurrent change to the other field in
         // another window is retained. The shared Design API ignores stale
         // native revisions, including replies overtaken by a broadcast.
-        const reply = await R.json({cmd:"appearanceSet", k, v});
+        const reply = await R.json(k === "tabsPosition"
+          ? {cmd:"tabDockSet", position:v} : {cmd:"appearanceSet", k, v});
         design.apply(reply, {source:"native"});
         reflect();
       } catch (_) {
@@ -489,6 +498,7 @@
     if (designPage) {
       theme.addEventListener("change", () => choose("theme", theme.value));
       accent.addEventListener("change", () => choose("accent", accent.value));
+      dock.addEventListener("change", () => choose("tabsPosition", dock.value));
       design.subscribe(reflect);
       reflect();
       // Windows RootedSelect upgrades these rows to keyboard-accessible
@@ -1090,6 +1100,7 @@
     }
     if (detail?.type === "settingsChanged") syncEngine(detail);
     if (detail?.type !== "tabs") return;
+    document.documentElement.toggleAttribute("data-no-bookmarks-bar", detail.showBar === false);
     const tab = detail.tabs.find(t => t.id === detail.active);
     backFromHome = tab?.canBack === true && tab.url === "rooted://app/newtab.html";
     labelBack();

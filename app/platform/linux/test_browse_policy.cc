@@ -1766,6 +1766,62 @@ void Appearance() {
   }
 }
 
+void ChromeDockPolicy() {
+  const auto set = [](const char* dock) {
+    return std::string(R"({"cmd":"tabDockSet","position":")") + dock + R"("})";
+  };
+  const auto status = [](BrowseSession& session) {
+    const auto design = Ask(session, S::Design, R"({"cmd":"designGet"})");
+    return design->GetDictionary("layout")->Copy(false);
+  };
+  const auto* raw = R"({"schema":1,"tabsPosition":"left"})";
+  BrowseSession normal("en-US");
+  REQUIRE(!normal.LoadChromeDock(raw));
+  REQUIRE(normal.LoadProfile("", false) && normal.LoadChromeDock(""));
+  REQUIRE(normal.local_chrome_dock() && !normal.chrome_dock_changed());
+  REQUIRE(!normal.LoadChromeDock(raw) && !normal.EncodeChromeDock());
+  REQUIRE(status(normal)->GetString("tabsPosition") == "top");
+  for (auto page : {S::Web, S::Chrome, S::NewTab, S::Settings, S::Suggestions, S::Chat,
+                    S::History, S::MainMenu, S::Design}) {
+    for (auto dock : {"top", "bottom", "left", "right"})
+      REQUIRE(!!BrowseCommand(page, set(dock)) == (page == S::Design));
+    for (auto bad : {R"({"cmd":"tabDockSet","position":"top","file":"x"})",
+                     R"({"cmd":"tabDockSet","position":"top","position":"left"})",
+                     R"({"cmd":"tabDockSet","position":true})",
+                     R"({"cmd":"tabDockSet","position":"top "})",
+                     R"({"cmd":"tabDockSet","position":"hidden"})"})
+      REQUIRE(!BrowseCommand(page, bad));
+  }
+  for (auto dock : {"bottom", "left", "right", "top", "left"}) {
+    auto before = Ask(normal, S::Design, R"({"cmd":"designGet"})");
+    auto data = Ask(normal, S::Design, set(dock), true);
+    REQUIRE(data->GetInt("revision") == before->GetInt("revision") + 1);
+    REQUIRE(data->GetDictionary("layout")->GetString("tabsPosition") == dock);
+    REQUIRE(Ask(normal, S::Design, set(dock))->GetInt("revision") == data->GetInt("revision"));
+    auto priv = normal.NewPrivateSession();
+    REQUIRE(!priv->local_chrome_dock() && !priv->LoadChromeDock(raw));
+    REQUIRE(status(*priv)->GetString("tabsPosition") == "top");
+    Ask(*priv, S::Design, set("right"), true);
+    REQUIRE(status(*priv)->GetString("tabsPosition") == "right" && !priv->EncodeChromeDock());
+    REQUIRE(status(normal)->GetString("tabsPosition") == dock);
+  }
+  const auto encoded = normal.EncodeChromeDock();
+  const auto profile = normal.EncodeProfile();
+  REQUIRE(encoded && profile);
+  BrowseSession reopened("ru-RU");
+  REQUIRE(reopened.LoadProfile(*profile, false) && reopened.LoadChromeDock(*encoded));
+  REQUIRE(status(reopened)->GetString("tabsPosition") == "left" && !reopened.EncodeChromeDock());
+  for (auto invalid : {R"({"schema":2,"tabsPosition":"left"})", R"({"schema":1,"tabsPosition":"Left"})",
+                       R"({"schema":1,"tabsPosition":"left","tabsPosition":"right"})",
+                       R"({"schema":1,"tabsPosition":"left","css":"x"})"}) {
+    BrowseSession newer("en-US");
+    REQUIRE(newer.LoadProfile(*profile, false) && !newer.LoadChromeDock(invalid));
+    Ask(newer, S::Design, set("bottom"), true);
+    REQUIRE(!newer.local_chrome_dock() && !newer.EncodeChromeDock() &&
+            newer.EncodeProfile() == profile);
+  }
+}
+
 void LastTabSettings() {
   const auto command = [](const std::string& v) {
     return R"({"cmd":"setSetting","k":"lastTabClose","v":")" + v + R"("})";
@@ -1926,7 +1982,8 @@ void Settings() {
   Ask(normal, S::Settings, search, true);
   Ask(normal, S::Settings, bar, true);
   const auto update = Parse(normal.Settings(true));
-  REQUIRE(update->GetSize() == 11 && update->GetString("type") == "settingsChanged");
+  REQUIRE(update->GetSize() == 12 && update->GetString("type") == "settingsChanged");
+  REQUIRE(update->GetType("localTabDock") == VTYPE_BOOL && !update->GetBool("localTabDock"));
   REQUIRE(update->GetString("lastTabClose") == "confirm");
   REQUIRE(update->GetString("uiScale") == "auto");
   REQUIRE(update->GetString("locale") == "ru-RU" && update->GetString("search") == "brave");
@@ -3107,6 +3164,7 @@ int main(int argc, char** argv) {
   Settings();
   InterfaceScale();
   LastTabSettings();
+  ChromeDockPolicy();
   HomeNavigation();
   ClearContract();
   ClearSnapshot();

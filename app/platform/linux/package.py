@@ -171,11 +171,14 @@ def settings_receipt(text):
 
 
 def design_receipt(text):
-    """Check the staged theme and accent form, not the full design editor."""
-    from stage_design import Controls, MOUNT
+    """Check the staged appearance and tab position form, not the full editor."""
+    from stage_design import Controls, DOCK_CONTROL, MOUNT
     marker = '<body data-rooted-design-page="1" class="design-page" data-page="design">'
+    if text.partition(marker)[2].count(DOCK_CONTROL) != 1:
+        raise ValueError("unexpected tab position controls or labels")
     return form_receipt(text, marker, Controls, MOUNT,
-                        {"labels.design.baseTheme", "labels.design.baseAccent"})
+                        {"labels.design.baseTheme", "labels.design.baseAccent",
+                         "labels.design.tabPosition"})
 
 
 def error_receipt(text):

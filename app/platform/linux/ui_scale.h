@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "../../src/omnibox_policy.h"
+#include "chrome_dock.h"
 #include "include/cef_base.h"
 
 namespace rooted::linux_pilot {
@@ -35,6 +36,59 @@ class UiScale final {
     // 34 px tabs + 30 px toolbar (+ 26 px bookmarks). Round upward so a
     // fractional last row is not clipped; avoid rounding three separate rows.
     return ((show_bar ? 90 : 64) * percent_ + 99) / 100;
+  }
+
+  int SideStripWidth(int window_width) const {
+    // Match the Windows default 264 CSS px, but keep up to 320 DIPs for
+    // the site (at least half the viewport on very small displays).
+    if (window_width <= 1) return std::max(window_width, 0);
+    return std::min(Dip(264), window_width - std::min(320, window_width / 2));
+  }
+
+  // The actual Chrome view is a native child, not an overlapping webpage
+  // element. Place each panel entirely on the content side of that child.
+  CefRect DockPopup(ChromeDock dock, const CefRect& chrome, int width, int height,
+                    int desired_width, int desired_height, int offset = 0) const {
+    if (chrome.IsEmpty() || width <= 0 || height <= 0 || dock == ChromeDock::Top) return {};
+    const int margin = Dip(8);
+    if (dock == ChromeDock::Bottom) {
+      const int w = std::min(Dip(desired_width), width - 2 * margin);
+      const int h = std::min(Dip(desired_height), chrome.y - 2 * margin);
+      if (w <= 0 || h <= 0) return {};
+      return CefRect(width - w - margin, chrome.y - h - margin, w, h);
+    }
+    const int start = dock == ChromeDock::Left ? chrome.x + chrome.width : 0;
+    const int end = dock == ChromeDock::Right ? chrome.x : width;
+    const int top = std::clamp(offset, margin, std::max(margin, height - 2 * margin));
+    const int w = std::min(Dip(desired_width), end - start - 2 * margin);
+    const int h = std::min(Dip(desired_height), height - top - margin);
+    if (w <= 0 || h <= 0) return {};
+    return CefRect(dock == ChromeDock::Left ? start + margin : end - w - margin, top, w, h);
+  }
+
+  CefRect DockSuggestions(ChromeDock dock, const CefRect& chrome, int width, int height,
+                          double x, double top, double bottom, double css_width,
+                          int rows, int measured_css) const {
+    if (dock == ChromeDock::Top) return Suggestions(width, height, x, bottom, css_width, rows, measured_css);
+    if (chrome.IsEmpty() || width <= 0 || height <= 0 || rows < 1 || rows > 12 || css_width <= 0 ||
+        !std::isfinite(x) || !std::isfinite(top) || !std::isfinite(bottom) || !std::isfinite(css_width))
+      return {};
+    const int css = std::min(392, measured_css > 0 ? measured_css : 48 + rows * 44);
+    if (VerticalDock(dock)) {
+      // A measured popup can use the space alongside the address field,
+      // but never move into the trusted controls or below the last margin.
+      const int room = height - Dip(css + 8);
+      const int y = std::min(chrome.y + Dip(top), room);
+      return DockPopup(dock, chrome, width, height, 320, css, y);
+    }
+    const int anchor = std::min(chrome.y, chrome.y + Dip(top));
+    if (anchor <= Dip(8)) return {};
+    const int margin = std::min(Dip(8), width / 4);
+    const int w = std::min(width - 2 * margin, std::max(Dip(320), Dip(css_width)));
+    const int left = std::clamp(chrome.x + Dip(x), margin, std::max(margin, width - w - margin));
+    const int end = anchor - Dip(4);
+    const int h = std::min(Dip(css), end - margin);
+    return w > 0 && h > 0 ? CefRect(left, end - h, w, h) : CefRect{};
   }
 
   int ChatWidth(int width) const {

@@ -1382,8 +1382,8 @@ assert.ok(colorsEnd > 0 && designStart > colorsEnd && designEnd > designStart);
 const resolver = common.slice(0, colorsEnd) +
   "Object.assign(window.RootedUI,{applyAppearance,getAppearance:()=>({...appearance})});})();";
 const sharedDesign = common.slice(designStart, designEnd + 6);
-const designData = (revision, theme, accent) => ({
-  api:"rooted.design/v1", revision, appearance:{theme,accent}, layout:{tabsPosition:"top"}
+const designData = (revision, theme, accent, dock = "top") => ({
+  api:"rooted.design/v1", revision, appearance:{theme,accent}, layout:{tabsPosition:dock}
 });
 async function designPage() {
   const requests = [];
@@ -1403,7 +1403,8 @@ async function designPage() {
     return node;
   };
   const elements = {baseTheme:field(["dark","light","system"]),
-                    baseAccent:field(["mint","ice","sand","lilac"]), designNote:{}, designStatus:{}};
+                    baseAccent:field(["mint","ice","sand","lilac"]),
+                    tabsPosition:field(["top","bottom","left","right"]), designNote:{}, designStatus:{}};
   const video = {hidden:true, style:{}};
   const node = () => ({...handlers(), dataset:{}, style:{removeProperty(){}},
                        classList:{add(){},remove(){},contains(){return false;}},
@@ -1478,6 +1479,14 @@ async function designPage() {
   await tick();
   b.expect("light","sand");
   assert.equal(b.elements.designStatus.hidden, false);
+  b.change("tabsPosition","right");
+  assert.deepEqual(JSON.parse(JSON.stringify(b.requests[1].message)), {cmd:"tabDockSet",position:"right"});
+  b.requests[1].resolve(designData(5,"light","sand","right"));
+  await tick();
+  a.broadcast(designData(5,"light","sand","right"), {localProfile:true, localTabDock:false});
+  assert.equal(a.elements.tabsPosition.value, "right");
+  assert.equal(b.elements.tabsPosition.value, "right");
+  assert.equal(privatePage.elements.tabsPosition.value, "top");
   assert.equal(privatePage.requests.length, 0);
 }
 console.log("PASS shared Design API: live system colours, explicit override, late reply, rollback and isolation");

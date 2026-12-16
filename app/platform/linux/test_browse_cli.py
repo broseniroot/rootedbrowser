@@ -375,7 +375,8 @@ if policy.exists():
                 wanted = ([("select", "uiLocale"), ("select", "search"),
                            ("button", "showBar"), ("select", "uiScale"), ("select", "lastTabClose"),
                            ("button", "clearHistory"), ("button", "clearBookmarks")]
-                          if settings else [("select", "baseTheme"), ("select", "baseAccent")])
+                          if settings else [("select", "baseTheme"), ("select", "baseAccent"),
+                                            ("select", "tabsPosition")])
                 if controls != wanted:
                     raise SystemExit("Unbound Windows controls in " + name)
                 routes = ["settings", "design", "history", "bookmarks", "downloads"]

@@ -147,7 +147,7 @@ class BrowseView final : public CefBrowserViewDelegate {
   cef_runtime_style_t GetBrowserRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
   CefSize GetPreferredSize(CefRefPtr<CefView>) override {
     if (page_ == S::Chat) return CefSize(width, 360);
-    return page_ == S::Chrome ? CefSize(640, height) : CefSize(640, 360);
+    return page_ == S::Chrome ? CefSize(width > 0 ? width : 640, height) : CefSize(640, 360);
   }
   int height = kChromeHeight;
   int width = 0;
@@ -213,6 +213,7 @@ class BrowseWindow final : public CefWindowDelegate {
     }
   }
   void OnLayoutChanged(CefRefPtr<CefView>, const CefRect&) override {
+    ScheduleSideStripResize();
     LayoutOverlays();
   }
 
@@ -347,6 +348,9 @@ class BrowseWindow final : public CefWindowDelegate {
   bool ToggleAudio(TabId id);
   void RunTabAction(const TabSelection& selection, TabAction action);
   void HideSuggestions(bool grace);
+  bool LayoutChrome();
+  void ScheduleSideStripResize();
+  CefRect ChromeBounds() const;
   void LayoutOverlays();
   bool PositionSuggestions();
   bool PositionMenu();
@@ -391,7 +395,10 @@ class BrowseWindow final : public CefWindowDelegate {
   std::map<TabId, WebTab> pages_;
   std::vector<std::string> closed_;
   Window window_;
+  CefRefPtr<CefPanel> lane_;   // Find and content stay together when chrome moves.
   CefRefPtr<CefPanel> content_;
+  std::optional<ChromeDock> laid_out_dock_;
+  bool side_resize_posted_ = false;
   // The grant and the optional bundle belong to the initial ordinary window,
   // not the workspace shared with Ctrl+N or its isolated private counterpart.
   const std::shared_ptr<const Files> chat_files_;
@@ -1010,6 +1017,7 @@ void BrowseWindow::PaintBackdrop() {
   // Only the native planes under the renderers. No changes to visibility,
   // focus, layout, website CSS, or the renderer's chosen content colour.
   window_->SetBackgroundColor(canvas);
+  if (lane_) lane_->SetBackgroundColor(canvas);
   if (content_) content_->SetBackgroundColor(canvas);
   if (cold_cover_) cold_cover_->SetBackgroundColor(canvas);
   if (dock_) dock_->SetBackgroundColor(canvas);
@@ -1058,15 +1066,16 @@ void BrowseWindow::StartBrowser(Window window) {
   CefBoxLayoutSettings settings;
   settings.horizontal = false;
   settings.cross_axis_alignment = CEF_AXIS_ALIGNMENT_STRETCH;
-  auto layout = window->SetToBoxLayout(settings);
+  lane_ = CefPanel::CreatePanel(nullptr);
+  const auto lane_layout = lane_ ? lane_->SetToBoxLayout(settings) : nullptr;
   content_ = CefPanel::CreatePanel(nullptr);
-  if (!layout || !content_ || !content_->SetToFillLayout() ||
+  if (!lane_layout || !content_ || !content_->SetToFillLayout() ||
       !Attach(kStrip, S::Chrome, Document(S::Chrome, shared_->session->private_window()))) {
     Fail("cannot create browser controls");
     return;
   }
-  layout->SetFlexForView(views_.at(kStrip), 0);
-  if (!find_.Attach(window, shared_->session->locale() == "ru-RU")) {
+  window->AddChildView(lane_);
+  if (!find_.Attach(lane_, shared_->session->locale() == "ru-RU")) {
     Fail("cannot attach page search");
     return;
   }
@@ -1081,11 +1090,15 @@ void BrowseWindow::StartBrowser(Window window) {
     if (!split) { Fail("cannot create diagnostic dock"); return; }
     dock_->AddChildView(content_);
     split->SetFlexForView(content_, 1);
-    window->AddChildView(dock_);
-    layout->SetFlexForView(dock_, 1);
+    lane_->AddChildView(dock_);
+    lane_layout->SetFlexForView(dock_, 1);
   } else {
-    window->AddChildView(content_);
-    layout->SetFlexForView(content_, 1);
+    lane_->AddChildView(content_);
+    lane_layout->SetFlexForView(content_, 1);
+  }
+  if (!LayoutChrome()) {
+    Fail("cannot arrange browser controls");
+    return;
   }
   // Panel attachment can reset per-View colours. Paint the actual
   // attached viewport before opening the first tab or showing the window.
@@ -1133,8 +1146,8 @@ bool BrowseWindow::ChatEnabled() const {
 }
 
 int BrowseWindow::ChatWidth() const {
-  if (!window_ || model_.stopping() || !ChatEnabled() || window_->IsFullscreen()) return 0;
-  return scale_.ChatWidth(window_->GetClientAreaBoundsInScreen().width);
+  if (!window_ || !lane_ || model_.stopping() || !ChatEnabled() || window_->IsFullscreen()) return 0;
+  return scale_.ChatWidth(lane_->GetBounds().width);
 }
 
 void BrowseWindow::ChatState() {
@@ -1608,12 +1621,12 @@ void BrowseWindow::CaptureSession() {
 }
 
 bool BrowseWindow::PositionRestore() {
-  if (!window_ || !restore_bar_ || !restore_bar_->IsValid()) return false;
-  const auto area = window_->GetClientAreaBoundsInScreen();
-  const auto top = scale_.StripHeight(shared_->session->show_bar());
-  auto bounds = scale_.Session(area.width, area.height - top);
+  if (!window_ || !lane_ || !restore_bar_ || !restore_bar_->IsValid()) return false;
+  const auto area = lane_->GetBounds();
+  auto bounds = scale_.Session(area.width, area.height);
   if (bounds.IsEmpty()) return false;
-  bounds.y += top;
+  bounds.x += area.x;
+  bounds.y += area.y;
   if (restore_bar_->GetBounds() != bounds) restore_bar_->SetBounds(bounds);
   return true;
 }
@@ -1920,6 +1933,7 @@ void BrowseWindow::OnWindowDestroyed(Window) {
   window_ = nullptr;
   restore_bar_ = nullptr;
   content_ = nullptr;
+  lane_ = nullptr;
   cold_overlay_ = nullptr;
   cold_cover_ = nullptr;
   dock_ = nullptr;
@@ -2558,11 +2572,9 @@ void BrowseWindow::Changed(bool settings) {
         window->scale_ = next;
         window->find_.SetScale(next);
       }
-      const int height = next.StripHeight(shared_->session->show_bar());
-      if (window->strip_ && window->views_.count(kStrip) && window->strip_->height != height) {
-        window->strip_->height = height;
-        window->views_.at(kStrip)->InvalidateLayout();
-        window->Refresh(false);
+      if (window->lane_ && !window->LayoutChrome()) {
+        window->Fail("cannot arrange browser controls");
+        continue;
       }
       for (const auto& entry : window->views_)
         if (entry.first <= 0) window->SyncSettings(entry.first);
@@ -3112,6 +3124,57 @@ bool BrowseWindow::ShowMenu(bool visible, bool return_focus) {
   return true;
 }
 
+bool BrowseWindow::LayoutChrome() {
+  const auto it = views_.find(kStrip);
+  if (!window_ || !lane_ || !strip_ || it == views_.end()) return false;
+  const auto dock = shared_->session->chrome_dock();
+  const bool side = VerticalDock(dock);
+  const auto chrome = it->second;
+  const int width = side ? scale_.SideStripWidth(window_->GetClientAreaBoundsInScreen().width) : 0;
+  const int height = scale_.StripHeight(shared_->session->show_bar());
+  const bool placement_changed = laid_out_dock_ != dock;
+  if (!placement_changed && strip_->width == width && strip_->height == height) return true;
+  if (placement_changed) {
+    // Never detach or recreate a live BrowserView: tabs keep renderer,
+    // input, back/forward history and network state while chrome moves.
+    CefBoxLayoutSettings settings;
+    settings.horizontal = side;
+    settings.cross_axis_alignment = CEF_AXIS_ALIGNMENT_STRETCH;
+    const auto layout = window_->SetToBoxLayout(settings);
+    if (!layout) return false;
+    window_->ReorderChildView(chrome, TrailingDock(dock) ? -1 : 0);
+    layout->SetFlexForView(chrome, 0);
+    layout->SetFlexForView(lane_, 1);
+    laid_out_dock_ = dock;
+    HideSuggestions(false);
+    ShowMenu(false);
+    ShowDownloads(false);
+  }
+  strip_->width = width;
+  strip_->height = height;
+  chrome->InvalidateLayout();
+  window_->Layout();
+  return true;
+}
+
+void BrowseWindow::ScheduleSideStripResize() {
+  // The delegate may be inside the box layout. Resize the existing child on
+  // the next UI tick, using current bounds rather than the old resize event.
+  if (!window_ || !strip_ || !lane_ || model_.stopping() || side_resize_posted_ ||
+      !laid_out_dock_ || !VerticalDock(*laid_out_dock_) ||
+      strip_->width == scale_.SideStripWidth(window_->GetClientAreaBoundsInScreen().width)) return;
+  side_resize_posted_ = Post([self = CefRefPtr<BrowseWindow>(this)] {
+    self->side_resize_posted_ = false;
+    if (self->window_ && !self->model_.stopping() && !self->LayoutChrome())
+      self->Fail("cannot resize browser controls");
+  });
+}
+
+CefRect BrowseWindow::ChromeBounds() const {
+  const auto view = views_.find(kStrip);
+  return view == views_.end() ? CefRect{} : view->second->GetBounds();
+}
+
 void BrowseWindow::LayoutOverlays() {
   if (cold_overlay_ && ColdMaskVisible()) ShowColdCover(ShownSlot());
   LayoutChat();
@@ -3132,7 +3195,9 @@ void BrowseWindow::LayoutOverlays() {
 bool BrowseWindow::PositionMenu() {
   if (!window_ || !menu_ || !menu_->IsValid()) return false;
   const auto area = window_->GetClientAreaBoundsInScreen();
-  const auto bounds = scale_.Menu(area.width, area.height);
+  const auto dock = shared_->session->chrome_dock();
+  const auto bounds = dock == ChromeDock::Top ? scale_.Menu(area.width, area.height) :
+      scale_.DockPopup(dock, ChromeBounds(), area.width, area.height, 322, 422);
   if (bounds.IsEmpty()) return false;
   menu_->SetBounds(bounds);
   return true;
@@ -3163,7 +3228,10 @@ bool BrowseWindow::ShowDownloads(bool visible) {
 bool BrowseWindow::PositionDownloads() {
   if (!window_ || !card_ || !card_->IsValid()) return false;
   const auto area = window_->GetClientAreaBoundsInScreen();
-  const auto bounds = scale_.Downloads(area.width, area.height, shared_->session->show_bar());
+  const auto dock = shared_->session->chrome_dock();
+  const auto bounds = dock == ChromeDock::Top
+      ? scale_.Downloads(area.width, area.height, shared_->session->show_bar())
+      : scale_.DockPopup(dock, ChromeBounds(), area.width, area.height, 406, 450);
   if (bounds.IsEmpty()) return false;
   card_->SetBounds(bounds);
   return true;
@@ -3192,8 +3260,9 @@ bool BrowseWindow::PositionSuggestions() {
                                                      : suggestions_->GetDouble(name);
   };
   const auto count = static_cast<int>(suggestions_->GetList("rows")->GetSize());
-  const auto bounds = scale_.Suggestions(size.width, size.height, number("x"), number("bottom"),
-                                         number("width"), count, popup_height_);
+  const auto bounds = scale_.DockSuggestions(
+      shared_->session->chrome_dock(), ChromeBounds(), size.width, size.height,
+      number("x"), number("top"), number("bottom"), number("width"), count, popup_height_);
   if (bounds.IsEmpty()) return false;
   popup_->SetBounds(bounds);
   return true;
@@ -3321,6 +3390,8 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
     }
     return std::nullopt;
   }
+  if (cmd == "tabDockSet" && (!ready_ || !window_->IsActive() || slot != ShownSlot()))
+    return std::nullopt;
   if (page == S::Settings && cmd.rfind("bookmarksClear", 0) == 0) {
     if (slot >= 0 || Overlay(slot)) return std::nullopt;
     return ClearCommand({-slot, frame->GetIdentifier().ToString()}, request);
@@ -3389,7 +3460,7 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
       } else if (cmd == "bookmarkToggle" || cmd == "bookmarkRemove" || cmd == "bookmarkAdd") {
         NotifyLibrary(LibraryChange::Bookmarks, slot);
         Changed();  // visible star and bookmarks bar in every ordinary window
-      } else if (cmd == "setSetting" || cmd == "appearanceSet") {
+      } else if (cmd == "setSetting" || cmd == "appearanceSet" || cmd == "tabDockSet") {
         Changed(true);
       }
     }

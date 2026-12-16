@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "browse_keys.h"
+#include "chrome_dock.h"
 #include "browse_restore.h"
 #include "include/cef_values.h"
 #include "tab_model/tab_protocol.h"
@@ -207,6 +208,12 @@ class BrowseSession {
     return local_appearance() && (theme_ != initial_theme_ || accent_ != initial_accent_);
   }
   std::optional<std::string> EncodeAppearance() const;
+  // Do not change the v1 colours file: older builds still read it on rollback.
+  ChromeDock chrome_dock() const { return chrome_dock_; }
+  bool LoadChromeDock(const std::string& json);
+  bool local_chrome_dock() const { return initial_dock_.has_value(); }
+  bool chrome_dock_changed() const { return initial_dock_ && *initial_dock_ != chrome_dock_; }
+  std::optional<std::string> EncodeChromeDock() const;
   // A second, optional file. Never save over an unsupported or unread file.
   bool LoadUiPrefs(const std::string& json);
   bool local_ui_prefs() const { return local_profile_ && !private_window_ && !initial_scale_.empty(); }
@@ -255,6 +262,8 @@ class BrowseSession {
   std::string initial_theme_, initial_accent_;
   std::string theme_ = "dark";
   std::string accent_ = "mint";
+  ChromeDock chrome_dock_ = ChromeDock::Top;
+  std::optional<ChromeDock> initial_dock_;
   int design_revision_ = 1;
   std::string locale_;
   std::string engine_ = "ddg";
