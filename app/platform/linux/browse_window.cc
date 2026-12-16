@@ -329,6 +329,7 @@ class BrowseWindow final : public CefWindowDelegate {
   bool Cycle(TabId source, const CefKeyEvent& event);
   bool Shortcut(TabId slot, Browser browser, const CefKeyEvent& key);
   void Follow(TabId id, Browser browser, const CefString& url, bool foreground);
+  bool OpenWindow(bool isolated, TabId source = 0, std::string target = {});
   std::optional<std::string> Query(TabId slot, S page, Browser browser, Frame frame,
                                    bool persistent, const CefString& raw);
   void Send(TabId slot, const std::string& json);
@@ -864,7 +865,10 @@ class WebClient final : public CommonClient, public CefDisplayHandler, public Ce
     if (!owner_->ColdCovered(slot_)) {
       if (auto launch = context_.Execute(browser, frame, params, command, MenuActive(browser),
                                          MenuRoom(), owner_->shared_->session->engine())) {
-        owner_->Follow(slot_, browser, launch->url, launch->foreground);
+        if (launch->kind == PageMenuLaunchKind::PrivateWindow)
+          owner_->OpenWindow(true, slot_, std::move(launch->url));
+        else
+          owner_->Follow(slot_, browser, launch->url, launch->kind == PageMenuLaunchKind::Foreground);
       }
     }
     return true;
@@ -2930,6 +2934,26 @@ bool BrowseWindow::Cycle(TabId source, const CefKeyEvent& event) {
   return result != TabCycle::Pass;
 }
 
+bool BrowseWindow::OpenWindow(bool isolated, TabId source, std::string target) {
+  if (!window_ || model_.stopping() || restore_seed_ || close_gate_.pending()) return false;
+  // A link is copied, never opened through its originating browser or frame.
+  // HTTP(S) only; no opener, referrer, private data, router or profile transfer.
+  if (!target.empty() && (!isolated || source <= 0 || source != ShownSlot() ||
+                          HttpURL(target) != target)) return false;
+  isolated = isolated || shared_->session->private_window();
+  return Post([self = CefRefPtr<BrowseWindow>(this), isolated, source, target = std::move(target)]() mutable {
+    if (!self->window_ || self->model_.stopping() || self->restore_seed_ || self->close_gate_.pending() ||
+        (source && (source != self->ShownSlot() || !self->ledger_.Live(source) ||
+                    !self->window_->IsActive()))) return;
+    auto next = isolated ? self->shared_->NewPrivate() : self->shared_;
+    if (!next || !CefWindow::CreateTopLevelWindow(
+                     new BrowseWindow(next, {}, ChatMode::Off, std::move(target)))) {
+      self->Send(kStrip, R"({"type":"windowFailed"})");
+      std::cerr << "Could not create a separate ROOTED window\n";
+    }
+  });
+}
+
 bool BrowseWindow::Action(Key key, int code) {
   if (!window_ || model_.stopping() || restore_seed_ || close_gate_.pending()) return false;
   const auto id = model_.active();
@@ -2950,20 +2974,8 @@ bool BrowseWindow::Action(Key key, int code) {
     case Key::Home: return GoHome(id);
     case Key::Location: Location(); return true;
     case Key::NewTab: return Open("");
-    case Key::NewWindow:
-    case Key::NewPrivateWindow: {
-      // A child of a private window is always private, with its own empty
-      // state. Never fall back to an ordinary window if isolation failed.
-      const bool isolated = key == Key::NewPrivateWindow || shared_->session->private_window();
-      return Post([self = CefRefPtr<BrowseWindow>(this), isolated] {
-        if (!self->window_ || self->model_.stopping()) return;
-        auto next = isolated ? self->shared_->NewPrivate() : self->shared_;
-        if (!next || !CefWindow::CreateTopLevelWindow(new BrowseWindow(next))) {
-          self->Send(kStrip, R"({"type":"windowFailed"})");
-          std::cerr << "Could not create a separate ROOTED window\n";
-        }
-      });
-    }
+    case Key::NewWindow: return OpenWindow(false);
+    case Key::NewPrivateWindow: return OpenWindow(true);
     case Key::CloseWindow:
       return Post([self = CefRefPtr<BrowseWindow>(this)] {
         if (self->window_) self->window_->Close();

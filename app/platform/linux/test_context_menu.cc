@@ -10,6 +10,7 @@ using rooted::linux_pilot::PageMenuAllows;
 using rooted::linux_pilot::PageMenuInput;
 using rooted::linux_pilot::kPageOpenLink;
 using rooted::linux_pilot::kPageOpenImage;
+using rooted::linux_pilot::kPageOpenPrivateLink;
 using rooted::linux_pilot::kPageSearchSelection;
 #define CHECK(test)                                                   \
   do {                                                                \
@@ -96,6 +97,16 @@ bool Test() {
                           {false, true, 0, true, true, false}, true));
   }
 
+  // The private window is a separate context and remains available
+  // when the opener is at its ordinary tab limit.
+  const PageMenuInput at_limit{false, true, 0, true, false, false, false, false, false, true};
+  const auto private_entries = PageMenu(at_limit, false);
+  CHECK(private_entries.front().command == kPageOpenPrivateLink && private_entries.front().enabled);
+  CHECK(PageMenuAllows({kPageOpenPrivateLink}, 4, "abc", 4, "abc", kPageOpenPrivateLink, at_limit, false));
+  CHECK(!PageMenuAllows({kPageOpenLink}, 4, "abc", 4, "abc", kPageOpenLink, at_limit, true));
+  CHECK(!PageMenuAllows({kPageOpenPrivateLink}, 4, "abc", 5, "abc", kPageOpenPrivateLink, at_limit, true));
+  CHECK(!PageMenuAllows({kPageOpenPrivateLink}, 4, "abc", 4, "abc", kPageOpenPrivateLink,
+                        {true, true, 0, true, false, false, true, true, true, true}, true));
   const PageMenuInput input{true, true, 0xffffu, true, true, false};
   constexpr int back = MENU_ID_BACK;
   CHECK(PageMenuAllows({back}, 4, "abc", 4, "abc", back, input, false));

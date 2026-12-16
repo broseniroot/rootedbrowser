@@ -78,6 +78,8 @@ fi
 if [[ ${ROOTED_TEST_DESKTOP_LINK:-0} == 1 ]]; then
     echo "Native X11 desktop link: selected loopback URL opened once with no persistent profile"
     marked_scenario 145s --desktop-link 'ROOTED_DESKTOP_LINK_PASS en-US direct/once/isolation/no-profile'
+    echo "Native X11 private link: no cookie or referrer from the ordinary window"
+    marked_scenario 145s --private-link 'ROOTED_PRIVATE_LINK_PASS en-US context-menu/no-cookie/no-referrer/ordinary-unchanged'
 fi
 echo "Native X11 local profile: restore UI scale and last-tab action, isolate private windows"
 marked_scenario 245s --ui-prefs-profile 'ROOTED_UI_PREFS_PASS en-US scale/last-tab/reopen/private'

@@ -21,11 +21,13 @@ struct PageMenuInput {
   bool link = false;
   bool image = false;
   bool search = false;
+  bool private_link = false;
 };
 
 inline constexpr int kPageOpenLink = MENU_ID_USER_FIRST + 201;
 inline constexpr int kPageOpenImage = MENU_ID_USER_FIRST + 202;
 inline constexpr int kPageSearchSelection = MENU_ID_USER_FIRST + 203;
+inline constexpr int kPageOpenPrivateLink = MENU_ID_USER_FIRST + 204;
 
 struct PageMenuEntry {
   int command;
@@ -39,6 +41,9 @@ inline std::vector<PageMenuEntry> PageMenu(const PageMenuInput& state, bool ru) 
   if (!state.text_only && !state.editable) {
     if (state.link) items.push_back({kPageOpenLink, ru ? "Открыть ссылку в новой вкладке" :
                                     "Open link in new tab", true});
+    if (state.private_link) items.push_back({kPageOpenPrivateLink,
+                                            ru ? "Открыть ссылку в приватном окне" :
+                                                 "Open link in private window", true});
     if (state.image) items.push_back({kPageOpenImage, ru ? "Открыть изображение в новой вкладке" :
                                      "Open image in new tab", true});
     if (state.selection && state.search)
@@ -78,7 +83,7 @@ inline bool PageMenuAllows(const std::vector<int>& offered, int original_browser
     if (item.command != command || !item.enabled) continue;
     const bool navigation = command == MENU_ID_BACK || command == MENU_ID_FORWARD ||
                             command == MENU_ID_RELOAD || command == kPageOpenLink ||
-                            command == kPageOpenImage;
+                            command == kPageOpenImage || command == kPageOpenPrivateLink;
     return navigation || focused;
   }
   return false;

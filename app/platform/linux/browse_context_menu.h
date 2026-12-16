@@ -11,9 +11,11 @@ namespace rooted::linux_pilot {
 // CEF UI thread only. Each web client owns a separate instance. The trusted
 // address bar uses its own edit-only instance with no navigation commands.
 // Never retain CEF references, URLs, clipboard contents or selected text.
+enum class PageMenuLaunchKind { Background, Foreground, PrivateWindow };
+
 struct PageMenuLaunch {
   std::string url;  // already reduced to a permitted HTTP(S) destination
-  bool foreground = false;
+  PageMenuLaunchKind kind;
 };
 
 class WebContextMenu {

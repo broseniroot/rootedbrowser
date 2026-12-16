@@ -32,6 +32,8 @@ def document(token, name):
         frame += '<form method="post" action="posted"><button id="submit" type="submit">Test POST</button></form>'
     if name == "posted":
         frame = frame.replace('id="sample"', 'id="posted"')
+    if name == "link-menu":
+        frame = '<link rel="stylesheet" href="link.css"><a href="private-link">Open the isolated page</a>'
     return f'''<!doctype html><meta charset="utf-8"><title>Fixture {name}</title>
 <h1>Page {name}</h1>{frame}<script>
 // The context-menu test clicks empty page space, not a link. Report only
@@ -44,6 +46,12 @@ if (window === top && "{name}" === "two") {{
   if (performance.getEntriesByType("navigation")[0]?.type === "reload")
     fetch("/{token}/seen/two/reloaded", {{cache:"no-store"}});
 }}
+if (window === top && "{name}" === "link-menu") {{
+  addEventListener("contextmenu", event => {{
+    if (event.isTrusted && event.button === 2 && event.target instanceof HTMLAnchorElement)
+      fetch("/{token}/seen/link-menu/context", {{cache:"no-store"}});
+  }});
+}}
 addEventListener("pageshow", () => {{
   let isolated = typeof window.cefQuery === "undefined" &&
                  typeof window.cefQueryCancel === "undefined" &&
@@ -54,7 +62,7 @@ addEventListener("pageshow", () => {{
     try {{
       const page = "{name}";
       const marker = page.startsWith("private-") ? "private" : "regular";
-      const pristine = ["private-first", "private-again", "private-scale"].includes(page);
+      const pristine = ["private-first", "private-again", "private-scale", "private-link"].includes(page);
       const key = "rootedFixture";
       const old = localStorage.getItem(key);
       const present = document.cookie.split("; ").find(s => s.startsWith(key + "="));
@@ -121,6 +129,18 @@ class Fixture(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return
             self.server.seen["allowed-get"] += 1
+        if name == "private-link":
+            self.server.seen["get/private-link"] += 1
+            if self.headers.get("Referer") or self.headers.get("Cookie"):
+                self.server.seen["private-link-leak"] += 1
+        if name == "link.css":
+            body = b"a{position:fixed;inset:30px 0 0;display:grid;place-items:center;background:#d9edf4}"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/css")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if name == "scale.css":
             self.send_response(200)
             self.send_header("Content-Type", "text/css")
@@ -164,7 +184,8 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if name not in ("one", "two", "three", "frame", "private-first", "private-next",
-                        "private-again", "scale", "private-scale", "recover", "home", "private-home"):
+                        "private-again", "scale", "private-scale", "recover", "home", "private-home",
+                        "link-menu", "private-link"):
             self.send_error(404)
             return
         self.page(name)
@@ -429,7 +450,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         live_data=False, ui_scale=False, page_error=False,
         confirm_close=False, confirm_wm_close=False, last_tab_close=False, ui_prefs_profile=False,
         home_key=False, first_run=False, restore_tabs=False, chat_fixture=False, design_dock=False,
-        desktop_link=False):
+        desktop_link=False, private_link=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -527,6 +548,33 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         expect("two", lambda: key("Return"), "menu reload in isolated page")
         wait(lambda: server.seen["seen/two/reloaded"] > before["seen/two/reloaded"],
              "navigation type reload")
+
+    def check_private_link():
+        original = wid
+        key("ctrl+t")
+        expect("link-menu", lambda: navigate("link-menu"), "ordinary page with an explicit link")
+        geometry = tool("getwindowgeometry", "--shell", wid)
+        size = dict(line.split("=", 1) for line in geometry.splitlines()
+                    if line.startswith(("WIDTH=", "HEIGHT=")))
+        x, y = int(size["WIDTH"]) // 2, int(size["HEIGHT"]) // 2
+        before = server.seen["seen/link-menu/context"]
+        send("mousemove", "--window", wid, str(x), str(y))
+        send("click", "3")
+        wait(lambda: server.seen["seen/link-menu/context"] > before, "web link context menu")
+        key("Home")
+        key("Down")  # second item: open in private window, in either locale
+        key("Return")
+        child = wait(lambda: window(True), "separate private browser window", 15)
+        front(child)
+        wait(lambda: server.seen["seen/private-link/isolated"] == 1, "isolated direct link")
+        if server.seen["get/private-link"] != 1 or server.seen["private-link-leak"]:
+            raise RuntimeError("The private link was reopened or sent a cookie or referrer")
+        key("ctrl+shift+w")
+        wait(lambda: not window(True), "private link window closed")
+        front(original)
+        expect("link-menu", lambda: key("ctrl+r"), "ordinary source and storage unchanged")
+        key("ctrl+w")
+        expect("two", lambda: key("ctrl+r"), "return from private link test")
 
     def check_main_menu():
         # A real keyboard selection must create the private window; there is
@@ -1537,6 +1585,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             check_live_data()
         if design_dock:
             check_chrome_dock()
+        if private_link:
+            check_private_link()
         if design or design_profile:
             check_design()
         if settings:
@@ -1671,6 +1721,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             print(f"ROOTED_DESIGN_DOCK_PASS {locale} four-positions/two-windows/no-reload/private")
         if desktop_link:
             print(f"ROOTED_DESKTOP_LINK_PASS {locale} direct/once/isolation/no-profile")
+        if private_link:
+            print(f"ROOTED_PRIVATE_LINK_PASS {locale} context-menu/no-cookie/no-referrer/ordinary-unchanged")
         if private_window:
             print(f"ROOTED_PRIVATE_PASS {locale} new/switch/cookies/storage/reopen/both-close-orders")
         if main_menu:
@@ -1710,6 +1762,8 @@ def main():
                       help="check the native viewport in all four tab positions on dedicated Xvfb")
     mode.add_argument("--desktop-link", action="store_true",
                       help="open one selected loopback link through the packaged launcher on Xvfb")
+    mode.add_argument("--private-link", action="store_true",
+                      help="verify a link opens once in a new private CEF context on Xvfb")
     mode.add_argument("--home", action="store_true",
                       help="check Alt+Home and an explicit Back in isolated normal and private windows")
     mode.add_argument("--last-tab-close", action="store_true",
@@ -1765,8 +1819,9 @@ def main():
         parser.error("--live-data requires a dedicated run")
     if (args.design or args.design_dock) and (args.private_window or args.web_menu or args.main_menu or args.settings):
         parser.error("--design/--design-dock requires a dedicated run")
-    if args.desktop_link and (args.private_window or args.web_menu or args.main_menu or args.settings):
-        parser.error("--desktop-link requires a disposable default profile and dedicated run")
+    if (args.desktop_link or args.private_link) and (args.private_window or args.web_menu or
+                                                    args.main_menu or args.settings):
+        parser.error("--desktop-link/--private-link requires a disposable profile and dedicated run")
     if args.settings and (not args.local_profile or args.private_window or args.web_menu or args.main_menu):
         parser.error("--settings requires a dedicated --local-profile run")
     if (args.private_window or args.web_menu or args.main_menu) and (args.fixture_only or args.serve_downloads):
@@ -1835,7 +1890,7 @@ def main():
                             args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
                             args.confirm_close, args.confirm_wm_close, args.last_tab_close, args.ui_prefs_profile,
                             args.home, args.first_run, args.restore_tabs, args.chat_fixture, args.design_dock,
-                            args.desktop_link)
+                            args.desktop_link, args.private_link)
         finally:
             server.shutdown()
             thread.join()

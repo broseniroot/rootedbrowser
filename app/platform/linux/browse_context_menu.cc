@@ -23,22 +23,23 @@ struct Targets {
   std::optional<std::string> link, image, search;
 };
 
-Targets Available(Params params, bool allowed, const std::string& engine) {
-  if (!allowed || params->IsEditable()) return {};
+Targets Available(Params params, bool text_only, bool room, const std::string& engine) {
+  if (text_only || params->IsEditable()) return {};
   const auto flags = params->GetTypeFlags();
   return {
     (flags & CM_TYPEFLAG_LINK) ? HttpURL(params->GetLinkUrl()) : std::nullopt,
-    params->GetMediaType() == CM_MEDIATYPE_IMAGE ? HttpURL(params->GetSourceUrl()) : std::nullopt,
-    (flags & CM_TYPEFLAG_SELECTION)
+    room && params->GetMediaType() == CM_MEDIATYPE_IMAGE ? HttpURL(params->GetSourceUrl()) : std::nullopt,
+    room && (flags & CM_TYPEFLAG_SELECTION)
         ? SearchSelectionTarget(params->GetSelectionText(), engine) : std::nullopt,
   };
 }
 
-PageMenuInput Input(Browser browser, Params params, bool text_only, const Targets& targets) {
+PageMenuInput Input(Browser browser, Params params, bool text_only, bool room, const Targets& targets) {
   return {params->IsEditable(), (params->GetTypeFlags() & CM_TYPEFLAG_SELECTION) != 0,
           static_cast<unsigned>(params->GetEditStateFlags()), !text_only && browser->CanGoBack(),
           !text_only && browser->CanGoForward(), text_only,
-          targets.link.has_value(), targets.image.has_value(), targets.search.has_value()};
+          room && targets.link.has_value(), targets.image.has_value(), targets.search.has_value(),
+          targets.link.has_value()};
 }
 }  // namespace
 
@@ -51,8 +52,8 @@ void WebContextMenu::Prepare(Browser browser, Frame frame, Params params,
   auto token = frame->GetIdentifier().ToString();
   if (id <= 0 || token.empty()) return;
   std::vector<int> enabled;
-  const auto targets = Available(params, room && !text_only_, engine);
-  for (const auto& item : PageMenu(Input(browser, params, text_only_, targets), russian)) {
+  const auto targets = Available(params, text_only_, room, engine);
+  for (const auto& item : PageMenu(Input(browser, params, text_only_, room, targets), russian)) {
     if ((item.separate && !menu->AddSeparator()) ||
         !menu->AddItem(item.command, item.label) ||
         (!item.enabled && !menu->SetEnabled(item.command, false))) {
@@ -76,13 +77,18 @@ std::optional<PageMenuLaunch> WebContextMenu::Execute(Browser browser, Frame fra
   const auto offered = std::move(enabled_);
   Clear();
   if (!Usable(browser, frame, params, active, text_only_)) return std::nullopt;
-  auto targets = Available(params, room && !text_only_, engine);
+  auto targets = Available(params, text_only_, room, engine);
   if (!PageMenuAllows(offered, id, token, browser->GetIdentifier(), frame->GetIdentifier(),
-                      command, Input(browser, params, text_only_, targets), frame->IsFocused()))
+                      command, Input(browser, params, text_only_, room, targets), frame->IsFocused()))
     return std::nullopt;
-  if (command == kPageOpenLink) return PageMenuLaunch{std::move(*targets.link), false};
-  if (command == kPageOpenImage) return PageMenuLaunch{std::move(*targets.image), false};
-  if (command == kPageSearchSelection) return PageMenuLaunch{std::move(*targets.search), true};
+  if (command == kPageOpenLink)
+    return PageMenuLaunch{std::move(*targets.link), PageMenuLaunchKind::Background};
+  if (command == kPageOpenPrivateLink)
+    return PageMenuLaunch{std::move(*targets.link), PageMenuLaunchKind::PrivateWindow};
+  if (command == kPageOpenImage)
+    return PageMenuLaunch{std::move(*targets.image), PageMenuLaunchKind::Background};
+  if (command == kPageSearchSelection)
+    return PageMenuLaunch{std::move(*targets.search), PageMenuLaunchKind::Foreground};
   // Use CEF's native editing path. The shell never reads the user's clipboard
   // or injects a script, and a missing capability never falls back to Chrome.
   switch (command) {
