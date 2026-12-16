@@ -60,6 +60,12 @@ def exercise_bundles(current, previous, home, export):
     colors = saved.with_name("appearance-v1.json")
     prefs = saved.with_name("ui-prefs-v1.json")
     session = saved.with_name("session-v1.json")
+    dock = saved.with_name("chrome-dock-v1.json")
+    mimeapps = home / ".config/mimeapps.list"
+    mimeapps.parent.mkdir(mode=0o700)
+    mimeapps.write_text("[Default Applications]\nx-scheme-handler/https=another-browser.desktop\n",
+                        encoding="utf-8")
+    initial_mimeapps = mimeapps.read_bytes()
     banner = Path("usr/lib") / NAME / "ui/session.html"
     picker = banner.with_name("import.html")
     cli = home / ".local/bin" / NAME
@@ -102,6 +108,7 @@ def exercise_bundles(current, previous, home, export):
             expected += " -- %u"
         require(commands and commands[0] == expected, "Default shortcut is not temporary")
         require(not any("--remember-tabs" in line for line in commands), "Shortcut enabled session recovery")
+        require(mimeapps.read_bytes() == initial_mimeapps, "Installer changed the default browser")
         for page in (banner, picker):
             require((managed / page).exists() == (package / page).exists(), "Mismatched optional page")
             if (package / page).exists():
@@ -119,7 +126,7 @@ def exercise_bundles(current, previous, home, export):
     manage("install", previous)
     active(previous)
     older = managed.resolve()
-    require(not any(path.exists() for path in (saved, colors, prefs, session)),
+    require(not any(path.exists() for path in (saved, colors, prefs, session, dock)),
             "Installer touched profile on first use")
     for directory in [state, state / NAME, saved.parent]:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -143,9 +150,11 @@ def exercise_bundles(current, previous, home, export):
     session.write_text('{"schema":1,"tabs":[{"get":"https://example.test/two","at":1000,"n":2},'
                        '{"local":"settings"}]}', encoding="utf-8")
     session.chmod(0o600)
+    dock.write_text('{"schema":1,"tabsPosition":"right"}', encoding="utf-8")
+    dock.chmod(0o600)
 
     def snapshot():
-        return record(saved), record(colors), record(prefs), record(session)
+        return tuple(record(path) for path in (saved, colors, prefs, session, dock, mimeapps))
 
     baseline = snapshot()
     manage("install")
@@ -158,7 +167,7 @@ def exercise_bundles(current, previous, home, export):
     require((current / banner).is_file(), "Missing session prompt")
     require((current / picker).is_file(), "Missing staged bookmark picker")
     require(set(path.name for path in saved.parent.iterdir()) ==
-            {saved.name, colors.name, prefs.name, session.name}, "Unexpected profile marker")
+            {saved.name, colors.name, prefs.name, session.name, dock.name}, "Unexpected profile marker")
     wizard = Path("usr/lib") / NAME / "ui/first-run.html"
     require((managed / wizard).read_bytes() == (current / wizard).read_bytes(), "Missing wizard")
     require(sum("--local-profile" in line for line in menu.read_text().splitlines()) == 1,
@@ -216,11 +225,12 @@ def exercise_bundles(current, previous, home, export):
         require(not os.path.lexists(path), f"Managed entry remains: {path}")
     require(snapshot() == baseline, "Uninstall changed the synthetic profile")
     require(set(path.name for path in saved.parent.iterdir()) ==
-            {saved.name, colors.name, prefs.name, session.name}, "Installer left a first-run marker")
+            {saved.name, colors.name, prefs.name, session.name, dock.name}, "Installer left a first-run marker")
     require((current / native).is_file() and (previous / native).is_file(),
             "Uninstall affected an unpacked source archive")
     print("PASS real install/upgrade/reinstall, reject damaged rollback, rollback/reactivate,"
-          " unlink, EN/RU CLI, preview, confirmed uninstall and unchanged synthetic XDG profile + colors + UI prefs + tabs")
+          " unlink, EN/RU CLI, preview, confirmed uninstall and unchanged synthetic XDG profile, design sidecars,"
+          " saved tabs and default browser")
 
 
 def build_reference(source, cef, work):
