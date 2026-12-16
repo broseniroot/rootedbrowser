@@ -1,6 +1,6 @@
 // Progressive (non-fragmented) MP4 reader: moov/trak/stbl sample tables ->
 // samples (docs/MEDIA-CODECS-PLAN.md §9 step 5; reused by stage 5,
-// ".mp4 по ссылке"). The moov box itself is handed to Fmp4Demuxer, which
+// "direct .mp4 URL"). The moov box itself is handed to Fmp4Demuxer, which
 // already parses the sample descriptions (avcC, esds, ...), so a Session
 // sees exactly the same TrackInfo as for fragmented input. Portable C++17,
 // bounds-checked like fmp4.cc.

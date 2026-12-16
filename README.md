@@ -265,7 +265,7 @@ The [Linux x86_64 pilot](docs/linux-pilot.md) is a build experiment, **not a bro
 
 After following the linked guide, run `"$prefix/bin/rooted-linux-pilot" --setup` in the same shell. In the two-step wizard, choose a language and a theme, then select **Open a new tab**. Both choices last only until the process exits. There’s no import or external navigation. The pilot never reads or changes your browser profile.
 
-To try local tabs, run `"$prefix/bin/rooted-linux-pilot" --tabs` instead of `--setup`. This mode starts with two offline tabs and supports up to 12 at a time. Use **+** to add a tab or **×** to close one. Closing the last tab creates a blank replacement. [Tab strip tests ran without a CEF window](docs/linux-pilot.md#%D0%BB%D0%BE%D0%BA%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B5-%D0%B2%D0%BA%D0%BB%D0%B0%D0%B4%D0%BA%D0%B8-%D1%8D%D0%BA%D1%81%D0%BF%D0%B5%D1%80%D0%B8%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D0%BB%D1%8C%D0%BD%D1%8B%D0%B9-%D1%80%D0%B5%D0%B6%D0%B8%D0%BC).
+To try local tabs, run `"$prefix/bin/rooted-linux-pilot" --tabs` instead of `--setup`. This mode starts with two offline tabs and supports up to 12 at a time. Use **+** to add a tab or **×** to close one. Closing the last tab creates a blank replacement. [Tab strip tests ran without a CEF window](docs/linux-pilot.md#local-tabs).
 
 Earlier local packaging tests based on `8e513a6` produced DEB, RPM, Arch and AppImage packages. The Arch package was built on Debian without checking dependencies on Arch. The unpacked AppImage was checked with `AppRun --version`, not launched through FUSE. Flatpak reached `build-finish` only; there is no bundle. That packaging run did not verify installation or window display under X11 or Wayland.
 
@@ -301,7 +301,7 @@ Reports go to `app/verification/`. The live Twitch check is opt-in and runs sepa
 
 ## Documentation
 
-For details beyond this overview, browse the [built-in help topics](app/docs/browser-help.source.json) and the [generated API catalog](app/api/rooted-api.catalog.json). The [project guide](PROJECT-GUIDE.md) maps the codebase. See [project status](docs/PROJECT-STATUS.md), [branch and rollback policy](docs/BRANCHES.md), [rendering notes](docs/OSR-PLAN.md) and [installer design](docs/INSTALLER-PLAN.md) for implementation details. Most technical notes are in Russian.
+For details beyond this overview, browse the [built-in help topics](app/docs/browser-help.source.json) and the [generated API catalog](app/api/rooted-api.catalog.json). The [project guide](PROJECT-GUIDE.md) maps the codebase. See [project status](docs/PROJECT-STATUS.md), [branch and rollback policy](docs/BRANCHES.md), [rendering notes](docs/OSR-PLAN.md) and [installer design](docs/INSTALLER-PLAN.md) for implementation details. Some historical notes and implementation documents are in Russian.
 
 ## Roadmap
 

@@ -13,8 +13,8 @@
 #include "include/cef_command_line.h"
 #include "include/cef_process_message.h"
 
-// Settings «Совместимость H.264/AAC» (codecCompat, default on), «Автоматически
-// на всех сайтах» (codecAuto, default on), the site list for the manual mode
+// Settings H.264/AAC compatibility (codecCompat, default on), Automatically
+// on all sites (codecAuto, default on), the site list for the manual mode
 // (codecSites) and the exclusions of the automatic mode (codecExclude,
 // "none" = no exclusions). All validated by storage.cc.
 inline constexpr char kRootedCodecDefaultSites[] =

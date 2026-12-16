@@ -1,5 +1,5 @@
 #pragma once
-// ROOTED Ф4 — FilterEngine: ABP/EasyList network + cosmetic matcher.
+// ROOTED Phase 4 — FilterEngine: ABP/EasyList network + cosmetic matcher.
 //
 // Deliberately CEF-independent (STL only) so it can be unit-tested on any
 // toolchain; src/shields.cc is the only place that knows about CefRequest.
