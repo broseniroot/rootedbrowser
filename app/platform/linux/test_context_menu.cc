@@ -8,6 +8,9 @@ namespace {
 using rooted::linux_pilot::PageMenu;
 using rooted::linux_pilot::PageMenuAllows;
 using rooted::linux_pilot::PageMenuInput;
+using rooted::linux_pilot::kPageOpenLink;
+using rooted::linux_pilot::kPageOpenImage;
+using rooted::linux_pilot::kPageSearchSelection;
 #define CHECK(test)                                                   \
   do {                                                                \
     if (!(test)) {                                                    \
@@ -73,6 +76,25 @@ bool Test() {
     }
   }
   CHECK(PageMenu({false, true, 0xffffu, true, true, true}, false).empty());
+  constexpr std::array<int, 3> extras{kPageOpenLink, kPageOpenImage, kPageSearchSelection};
+  const PageMenuInput links{false, true, 0, true, false, false, true, true, true};
+  const auto entries = PageMenu(links, false), russian = PageMenu(links, true);
+  CHECK(entries.size() == 7 && entries.size() == russian.size() && entries[3].separate);
+  for (size_t i = 0; i < extras.size(); ++i) {
+    const int id = extras[i];
+    CHECK(entries[i].command == id && russian[i].command == id);
+    CHECK(std::string_view(entries[i].label) != russian[i].label);
+    CHECK(PageMenuAllows({id}, 3, "frame", 3, "frame", id, links, true));
+    CHECK(PageMenuAllows({id}, 3, "frame", 3, "frame", id, links, false) ==
+          (id != kPageSearchSelection));
+    CHECK(!PageMenuAllows({id}, 3, "frame", 3, "different", id, links, true));
+    CHECK(!PageMenuAllows({id}, 3, "frame", 3, "frame", id,
+                          {true, true, 0, true, true, false, true, true, true}, true));
+    CHECK(!PageMenuAllows({id}, 3, "frame", 3, "frame", id,
+                          {false, true, 0, true, true, true, true, true, true}, true));
+    CHECK(!PageMenuAllows({id}, 3, "frame", 3, "frame", id,
+                          {false, true, 0, true, true, false}, true));
+  }
 
   const PageMenuInput input{true, true, 0xffffu, true, true, false};
   constexpr int back = MENU_ID_BACK;

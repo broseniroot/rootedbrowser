@@ -3165,6 +3165,13 @@ int main(int argc, char** argv) {
   InterfaceScale();
   LastTabSettings();
   ChromeDockPolicy();
+  REQUIRE(SearchSelectionTarget("  Russian Ё and + plus  ", "ddg") ==
+          "https://duckduckgo.com/?q=Russian%20%D0%81%20and%20%2B%20plus");
+  REQUIRE(SearchSelectionTarget("https://example.test/x", "ddg") ==
+          "https://duckduckgo.com/?q=https%3A%2F%2Fexample.test%2Fx");
+  REQUIRE(!SearchSelectionTarget("word", "") && !SearchSelectionTarget(" ", "ddg") &&
+          !SearchSelectionTarget("line\nbreak", "ddg") &&
+          !SearchSelectionTarget(std::string(513, 'a'), "ddg"));
   HomeNavigation();
   ClearContract();
   ClearSnapshot();

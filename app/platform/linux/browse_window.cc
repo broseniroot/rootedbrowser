@@ -852,13 +852,18 @@ class WebClient final : public CommonClient, public CefDisplayHandler, public Ce
   void OnBeforeContextMenu(Browser browser, Frame frame, CefRefPtr<CefContextMenuParams> params,
                            CefRefPtr<CefMenuModel> menu) override {
     if (owner_->ColdCovered(slot_)) { if (menu) menu->Clear(); return; }
+    const auto& session = owner_->shared_->session;
     context_.Prepare(browser, frame, params, menu, MenuActive(browser),
-                     owner_->shared_->session->locale() == "ru-RU");
+                     session->locale() == "ru-RU", MenuRoom(), session->engine());
   }
   bool OnContextMenuCommand(Browser browser, Frame frame, CefRefPtr<CefContextMenuParams> params,
                             int command, EventFlags) override {
-    if (!owner_->ColdCovered(slot_))
-      context_.Execute(browser, frame, params, command, MenuActive(browser));
+    if (!owner_->ColdCovered(slot_)) {
+      if (auto launch = context_.Execute(browser, frame, params, command, MenuActive(browser),
+                                         MenuRoom(), owner_->shared_->session->engine())) {
+        owner_->Follow(slot_, browser, launch->url, launch->foreground);
+      }
+    }
     return true;
   }
   void OnContextMenuDismissed(Browser, Frame) override { context_.Clear(); }
@@ -991,6 +996,10 @@ class WebClient final : public CommonClient, public CefDisplayHandler, public Ce
 
  private:
   WebContextMenu context_;
+  bool MenuRoom() const {
+    return owner_->ledger_.CanCreate() && owner_->model_.tabs().size() < kTabLimit &&
+           !owner_->model_.Replacing(slot_);
+  }
   bool MenuActive(Browser browser) const {
     return owner_->ready_ && !owner_->close_gate_.pending() &&
            owner_->window_ && !owner_->model_.stopping() &&

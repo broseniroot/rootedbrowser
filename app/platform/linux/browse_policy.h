@@ -50,6 +50,8 @@ std::optional<std::string> HttpURL(const std::string& input);
 // when the action reaches the UI thread. Literal addresses have no tag.
 std::optional<std::string> BrowseTarget(std::string input, const std::string& engine,
                                         const std::string& search_engine = {});
+// A user-selected search is always a bounded query, never a URL to visit.
+std::optional<std::string> SearchSelectionTarget(const std::string& input, const std::string& engine);
 bool CanQuery(Surface surface, bool owned, bool current_main, bool persistent,
               const std::string& url, size_t size, bool private_window = false,
               bool local_profile = false, bool chat_enabled = false);

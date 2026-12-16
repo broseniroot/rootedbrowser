@@ -915,6 +915,17 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
   return HttpURL(provider->second + CefURIEncode(input, false).ToString());
 }
 
+std::optional<std::string> SearchSelectionTarget(const std::string& input, const std::string& engine) {
+  if (input.empty() || input.size() > 2048 || HasControl(input)) return std::nullopt;
+  const auto first = input.find_first_not_of(' ');
+  const auto provider = engines.find(engine);
+  if (first == std::string::npos || provider == engines.end()) return std::nullopt;
+  const CefString query(input.substr(first, input.find_last_not_of(' ') - first + 1));
+  if (query.length() > 512 || query.ToString() != input.substr(first, input.find_last_not_of(' ') - first + 1))
+    return std::nullopt;
+  return HttpURL(provider->second + CefURIEncode(query, false).ToString());
+}
+
 bool CanQuery(Surface page, bool owned, bool current_main, bool persistent,
               const std::string& url, size_t size, bool private_window, bool local_profile, bool chat_enabled) {
   if (page == Surface::Chat && !ChatSession::Allowed(chat_enabled, private_window, local_profile))
