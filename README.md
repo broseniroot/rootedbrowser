@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/ui-source/assets/logo-round.png" width="96" height="96" alt="ROOTED logo">
+  <img src="docs/assets/rooted-logo.png" width="112" height="112" alt="ROOTED logo">
 </p>
 
 <h1 align="center">ROOTED Browser</h1>
