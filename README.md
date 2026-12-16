@@ -1,28 +1,28 @@
 <p align="center">
-  <img src="app/ui-source/assets/logo-round.png" width="96" height="96" alt="ROOTED logo">
+  <img src="docs/assets/rooted-logo.png" width="112" height="112" alt="ROOTED logo">
 </p>
 
 <h1 align="center">ROOTED Browser</h1>
-<p align="center"><strong>Your browser. Your rules. Your AI.</strong></p>
+<p align="center"><strong>Your browser. Your rules. Your AI. Your freedom.</strong></p>
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-9bdcb6" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2463a3" alt="Windows 10 and 11 x64">
   <img src="https://img.shields.io/badge/CEF-144-585172" alt="CEF 144">
 </p>
 
-**Current version [8.9.10.19](app/src/version.h) · [main](https://github.com/broseniroot/rootedbrowser/tree/main)** · [Source code](app/) · [Build on Windows](#building-from-source)
+**Current version [8.9.10.19](app/src/version.h) · [main](https://github.com/broseniroot/rootedbrowser/tree/main)** · [Source code](app/) · [Build on Windows](#building-from-source) · [Try the Linux pilot](#linux-pilot)
 
 [Getting started](#getting-started) · [Tabs and search](#everyday-browsing) · [Privacy and data](#privacy-and-local-data) · [Design](#design-your-workspace) · [Media](#sound-and-video) · [AI](#work-with-an-agent)
 
 [Modules](#local-modules) · [MCP](#mcp-servers) · [Automation](#connect-a-local-client) · [Design API](#preview-a-layout) · [Testing](#development-and-testing) · [Documentation](#documentation) · [License](#license)
 
-ROOTED is a Chromium-based browser for Windows. Give a research project a wide vertical tab list, keep a compact toolbar for writing, and switch between the two with saved design profiles. You can make these changes in the editor, in code, or by asking an AI agent.
+ROOTED is a Chromium-based browser for Windows, with an experimental Linux pilot. On Windows, give a research project a wide vertical tab list, keep a compact toolbar for writing, and switch between them with saved design profiles. Change them in the editor, in code, or by asking an AI agent.
 
-
-
-*UI preview · [Vertical Arc](app/docs/examples/vertical-arc.rooted-theme.json) with sample tabs and bookmarks. The screenshots show the Russian interface. All images on this page use the local preview with simulated browser data.*
+[Browse the English screenshot gallery](https://github.com/broseniroot/rootedbrowser/blob/b8f6fad01fa411ec3fb6fc40994ecbc38d746b54/docs/screenshots/en/README.md) for setup, design, modules, MCP and AI. The gallery uses the bundled interface preview with sample data, separate from the native builds.
 
 ## Getting started
+
+The steps below are for Windows. For an x86-64 build from this branch, see the [Linux pilot](#linux-pilot).
 
 1. The default branch contains the current source. [Build from source](#building-from-source) on Windows 10 or 11 x64. Contributors with repository access can also use the **installer** artifact from a successful [Windows workflow](.github/workflows/installer.yml) for the intended commit.
 2. For an installer, compare `Get-FileHash .\RootedSetup-8.9.10.19.exe -Algorithm SHA256` with the matching `.sha256` file before running it. The installer is unsigned. Windows SmartScreen may warn you.
@@ -30,7 +30,7 @@ ROOTED is a Chromium-based browser for Windows. Give a research project a wide v
 4. The first regular launch with a new profile starts in English. Choose **English** or **Russian**, then select **Continue**. Choose **Dark**, **Light** or **System** and select **Continue**.
 5. **Choose data** only opens the import page. To transfer data from a browser profile, review the selected profiles and data types, then confirm with **Start import**. **Skip** opens a new tab without importing anything. You can return to `rooted://import` later.
 
-**Change the language.** Press `Ctrl+L`, enter `rooted://settings` and go to **Settings → General → Interface language**. ROOTED applies the saved language before drawing its pages. Existing profiles without a language choice keep Russian and skip setup. This changes browser controls, not websites. System dialogs, native errors and some less common screens may still appear in another language. The labels below follow the Russian screenshots.
+**Change the language.** Press `Ctrl+L`, enter `rooted://settings` and go to **Settings → General → Interface language**. ROOTED applies the saved language before drawing its pages. Existing profiles without a language choice keep Russian and skip setup. This changes browser controls, not websites. System dialogs, native errors and some less common screens may still appear in another language. The labels below follow the English interface.
 
 **Try the wizard locally.** Run `python app/ui-source/build.py app` from the repository root and open `app/preview.html` in a desktop browser. Append `?page=welcome` to the address in the browser, so it ends in `app/preview.html?page=welcome`. Do not rename the file. The Chromium preview uses sample data and a simulated native bridge. It does not verify Windows startup, module execution or service connections. Reloading the preview restarts the wizard; the installed browser remembers when you’ve finished setup.
 
@@ -87,7 +87,7 @@ Open `rooted://design`. A design profile changes the browser’s look, not the i
 
 
 
-*UI preview · The Design page, including the profile controls and preset library.*
+See the [Design screenshots](https://github.com/broseniroot/rootedbrowser/blob/b8f6fad01fa411ec3fb6fc40994ecbc38d746b54/docs/screenshots/en/README.md) for profiles, presets and layout controls on Windows.
 
 **Quick adjustments.** Settings → **Appearance** offers dark, light and system themes, an accent color, eight chat styles and UI scaling independent of page zoom. Under **Downloads and data**, let the window and taskbar logo follow the active theme, custom colors, the time of day or download activity.
 
@@ -120,7 +120,7 @@ Attach selected text, ask for a summary or translation, compare tabs or supply a
 
 
 
-*UI preview · An unsent request in Ask first mode. No provider was contacted.*
+The [AI screenshots](https://github.com/broseniroot/rootedbrowser/blob/b8f6fad01fa411ec3fb6fc40994ecbc38d746b54/docs/screenshots/en/README.md) use sample data. No provider was contacted.
 
 Review the action and arguments on each confirmation card. Allow once, allow that tool for the task, or decline. Task-wide permission can cover different arguments later. If the preview is truncated and you cannot tell what will happen, decline.
 
@@ -244,7 +244,13 @@ Close any running copy before rebuilding. Optional components include the codec 
 
 ### Linux pilot
 
-The [experimental Linux x86_64 build](docs/linux-pilot.md) uses the shared Windows 8.9.10.19 UI sources and CEF 144. It is **not a supported release**. [Browser mode](docs/linux-browse.md) is temporary by default. Only `--browse --local-profile` saves settings, history and bookmarks in a plain-text file. [Feature parity and remaining checks](docs/linux-parity.md) include native rendering and input on X11 and Wayland.
+The [experimental Linux x86-64 browser](docs/linux-pilot.md) uses the shared ROOTED 8.9.10.19 interface and CEF 144. This branch contains the Linux pilot. The Windows features described above are not all available on Linux.
+
+- Open `rooted://design` for Dark, Light or System, four accents, and top, bottom, left or right tab-and-toolbar placement. Copy or apply the small Linux design JSON there. Full Windows theme files, custom CSS and background editors are not supported.
+- Right-click an HTTP(S) link to open it in a new tab or a separate private window. Open an HTTP(S) image in a new tab or explicitly search the selected page text from the same menu. The desktop launcher can open one HTTP(S) link in a new temporary window without changing the default browser.
+- `--browse --manual-chat` opens the opt-in OpenAI text panel. Each request requires native confirmation, a model ID and a key entered for that request. Reasoning can be left at the model default or set per request, including `xhigh` and `max` if that model supports them.
+
+Browsing is temporary. `--browse --local-profile` explicitly saves settings, history, bookmarks and supported appearance preferences in separate local files. The [browser guide](docs/linux-browse.md) covers storage and limits. [See the parity matrix and verified checks](docs/linux-parity.md) for what still needs native testing. The Windows module host, MCP, custom AI providers, chat tools, Shields, and the full Design Editor are not part of this Linux pilot.
 
 On an ordinary Linux account with the [listed dependencies](docs/linux-pilot.md), build into a fresh directory:
 
@@ -257,11 +263,11 @@ pilot="$work/rooted/stage/usr/bin/rooted-linux-pilot"
 "$pilot" --browse --locale=en-US
 ```
 
-The unsigned portable archive in `$work/rooted/dist` includes `./Rooted` and an optional local installer with rollback. The desktop shortcut opens browser mode. Running the CLI with no options still opens the offline New Tab page. `--setup`, `--tabs` and `--browse` are separate modes. Do not enter personal data or disable the Chromium sandbox. A successful build or host check is not a renderer test.
+The unsigned portable archive in `$work/rooted/dist` includes `./Rooted` and an optional local installer with rollback. The desktop shortcut opens a temporary browser window. To open one explicit link from a shell, use `"$pilot" --browse -- https://example.org/`. Running the CLI with no options still opens the offline New Tab page. `--setup`, `--tabs` and `--browse` are separate modes. Do not enter personal data or disable the Chromium sandbox. A successful build or host check is not a renderer test.
 
 ## Development and testing
 
-Linux is a test environment here, not a supported desktop build. Run these commands from the repository root on Linux with Python 3.12, Node.js 22+, npm, g++, FFmpeg and ffprobe available. Install the libvpx and Opus development packages for the local media tests (`libvpx-dev` and `libopus-dev` on Debian or Ubuntu). Use a Python virtual environment.
+These commands check the shared source on Linux. For the experimental native browser, use the separate build above. Run these commands from the repository root on Linux with Python 3.12, Node.js 22+, npm, g++, FFmpeg and ffprobe available. Install the libvpx and Opus development packages for the local media tests (`libvpx-dev` and `libopus-dev` on Debian or Ubuntu). Use a Python virtual environment.
 
 ```bash
 python -m pip install beautifulsoup4 pillow
