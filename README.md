@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">ROOTED Browser</h1>
-<p align="center"><strong>Your browser. Your rules. Your AI.</strong></p>
+<p align="center"><strong>Your browser. Your rules. Your AI. Your freedom.</strong></p>
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-9bdcb6" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2463a3" alt="Windows 10 and 11 x64">
