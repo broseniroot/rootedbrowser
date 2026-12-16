@@ -50,11 +50,28 @@ for other in ("--welcome", "--local-profile", "--remember-tabs", "--chat-fixture
     invoke(pilot, "--browse", "--manual-chat", other, code=2)
     invoke(pilot, other, "--manual-chat", "--browse", code=2)
 
+# Exactly one URL after the desktop's separator. Invalid input is
+# rejected before display checks, network initialization or profile reads.
+for args in (["--"], ["--", "https://example.test/"], ["--tabs", "--", "https://example.test/"],
+             ["--browse", "--", "--no-sandbox"], ["--browse", "--", "--type=renderer"],
+             ["--browse", "--", "https://one.test/", "https://two.test/"],
+             ["--browse", "--", "file:///tmp/no-open"], ["--browse", "--", "rooted://app/newtab.html"],
+             ["--browse", "--", "https://user:pass@example.test/"],
+             ["--browse", "--", "https://example.test/\\foo"],
+             ["--browse", "--", "https://example.test/\nnext"],
+             ["--browse", "--", "https://example.test/" + "a" * 8192]):
+    invoke(pilot, *args, code=2)
+for option in (["--local-profile"], ["--welcome"], ["--local-profile", "--remember-tabs"],
+               ["--chat-fixture"], ["--manual-chat"]):
+    invoke(pilot, "--browse", *option, "--", "https://example.test/", code=2)
+
 with tempfile.TemporaryDirectory(prefix="rooted-no-display-") as unavailable:
     state = Path(unavailable) / "state"
     previous = env
     env = dict(env, HOME=unavailable, XDG_STATE_HOME=str(state))
     for extra in ([], ["--locale=ru-RU"], ["--locale=en-US", "--ozone-platform=wayland"]):
+        invoke(pilot, "--browse", *extra, "--", code=3)
+        invoke(pilot, "--browse", *extra, "--", "https://example.test/a%20b?x=1&y=two", code=3)
         invoke(pilot, "--browse", "--local-profile", *extra, code=3)
         invoke(pilot, "--browse", "--chat-fixture", *extra, code=3)
         invoke(pilot, "--browse", "--manual-chat", *extra, code=3)

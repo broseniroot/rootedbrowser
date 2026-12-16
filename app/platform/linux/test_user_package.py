@@ -94,6 +94,12 @@ def exercise_bundles(current, previous, home, export):
         invoke("desktop-file-validate", menu)
         commands = [line for line in menu.read_text().splitlines() if line.startswith("Exec=")]
         expected = f'Exec="{managed}/usr/bin/{NAME}" --browse'
+        bundled = package / "usr/share/applications" / DESKTOP
+        external = f"Exec={NAME} --browse -- %u" in bundled.read_text().splitlines()
+        if package == current:
+            require(external, "Current desktop bundle has no safe HTTP(S) handoff")
+        if external:
+            expected += " -- %u"
         require(commands and commands[0] == expected, "Default shortcut is not temporary")
         require(not any("--remember-tabs" in line for line in commands), "Shortcut enabled session recovery")
         for page in (banner, picker):

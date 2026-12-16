@@ -159,8 +159,9 @@ class BrowseView final : public CefBrowserViewDelegate {
 class BrowseWindow final : public CefWindowDelegate {
  public:
   explicit BrowseWindow(std::shared_ptr<Workspace> shared, Files chat_files = {},
-                        ChatMode mode = ChatMode::Off)
+                        ChatMode mode = ChatMode::Off, std::string external_url = {})
       : shared_(std::move(shared)), scale_(shared_->session->ui_scale()), model_(shared_->ids),
+        external_url_(std::move(external_url)),
         chat_files_(chat_files.empty() ? nullptr : std::make_shared<const Files>(std::move(chat_files))),
         chat_(mode) {}
   cef_runtime_style_t GetWindowRuntimeStyle() override { return CEF_RUNTIME_STYLE_ALLOY; }
@@ -399,6 +400,8 @@ class BrowseWindow final : public CefWindowDelegate {
   CefRefPtr<CefPanel> content_;
   std::optional<ChromeDock> laid_out_dock_;
   bool side_resize_posted_ = false;
+  // An external URL is delivered only to the initial temporary window.
+  std::string external_url_;
   // The grant and the optional bundle belong to the initial ordinary window,
   // not the workspace shared with Ctrl+N or its isolated private counterpart.
   const std::shared_ptr<const Files> chat_files_;
@@ -1112,7 +1115,7 @@ void BrowseWindow::StartBrowser(Window window) {
   // Panel attachment can reset per-View colours. Paint the actual
   // attached viewport before opening the first tab or showing the window.
   PaintBackdrop();
-  if (!Open("")) {
+  if (!Open(std::exchange(external_url_, std::string{}))) {
     Fail("cannot attach initial browser views");
     return;
   }
@@ -3523,11 +3526,19 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
 }  // namespace
 
 void OpenBrowseWindow(std::shared_ptr<BrowseSession> session, Files files, bool& opened,
-                      Files chat_files, ChatMode mode) {
+                      Files chat_files, ChatMode mode, std::string external_url) {
+  if (!external_url.empty() &&
+      (session->local_profile() || session->private_window() || session->pending_welcome() ||
+       mode != ChatMode::Off || HttpURL(external_url) != external_url)) {
+    std::cerr << "Invalid or incompatible external URL launch\n";
+    CefQuitMessageLoop();
+    return;
+  }
   auto shared = std::make_shared<Workspace>(std::move(session),
       std::make_shared<const Files>(std::move(files)), std::make_shared<WindowLifetime>(opened));
   if (!shared->network || !shared->local ||
-      !CefWindow::CreateTopLevelWindow(new BrowseWindow(shared, std::move(chat_files), mode))) {
+      !CefWindow::CreateTopLevelWindow(
+          new BrowseWindow(shared, std::move(chat_files), mode, std::move(external_url)))) {
     std::cerr << "Cannot create isolated browsing window\n";
     CefQuitMessageLoop();
   }

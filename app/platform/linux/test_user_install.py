@@ -71,12 +71,19 @@ class InstallTest(unittest.TestCase):
     def test_lifecycle(self):
         self.command(self.first, "verify")
         self.assertFalse(self.home.exists())
+        mimeapps = self.home / ".config/mimeapps.list"
+        mimeapps.parent.mkdir(parents=True)
+        preferred = b"[Default Applications]\nx-scheme-handler/https=another-browser.desktop\n"
+        mimeapps.write_bytes(preferred)
         self.command(self.first, "install")
+        self.assertEqual(mimeapps.read_bytes(), preferred, "Installation must not change the default browser")
         self.assertEqual(self.version(), "test 1")
         self.assertFalse(self.state.exists())
         launch = f'Exec="{self.current}/usr/bin/{installer.NAME}" --browse'
         commands = [line for line in self.menu.read_text().splitlines() if line.startswith("Exec=")]
-        self.assertEqual(commands[0], launch)
+        self.assertEqual(commands[0], launch + " -- %u")
+        self.assertIn("MimeType=x-scheme-handler/http;x-scheme-handler/https;",
+                      self.menu.read_text().splitlines())
         self.assertEqual([line for line in commands if "--local-profile" in line],
                          [launch + " --local-profile"])
         saved = self.state / installer.NAME / "profile-v1/state.json"

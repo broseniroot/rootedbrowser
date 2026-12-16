@@ -75,6 +75,10 @@ if [[ ${ROOTED_TEST_CHROME_DOCK:-0} == 1 ]]; then
     echo "Native X11 Design: four dock positions, two windows, no page reload, private isolation"
     marked_scenario 185s --design-dock 'ROOTED_DESIGN_DOCK_PASS en-US four-positions/two-windows/no-reload/private'
 fi
+if [[ ${ROOTED_TEST_DESKTOP_LINK:-0} == 1 ]]; then
+    echo "Native X11 desktop link: selected loopback URL opened once with no persistent profile"
+    marked_scenario 145s --desktop-link 'ROOTED_DESKTOP_LINK_PASS en-US direct/once/isolation/no-profile'
+fi
 echo "Native X11 local profile: restore UI scale and last-tab action, isolate private windows"
 marked_scenario 245s --ui-prefs-profile 'ROOTED_UI_PREFS_PASS en-US scale/last-tab/reopen/private'
 echo "Native X11 live data: shared bookmark changes across open windows"

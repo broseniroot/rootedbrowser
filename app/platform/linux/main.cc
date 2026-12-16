@@ -288,6 +288,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
                   public CefRenderProcessHandler {
  public:
   std::string backend;
+  std::string external_url;
   rooted::linux_pilot::Files browse_files, chat_files;
   ChatMode chat_mode = ChatMode::Off;
   std::shared_ptr<rooted::linux_pilot::BrowseSession> browse_session;
@@ -310,7 +311,8 @@ class App final : public CefApp, public CefBrowserProcessHandler,
   void OnContextInitialized() override {
     if (!browse_files.empty()) {
       rooted::linux_pilot::OpenBrowseWindow(
-          browse_session, std::move(browse_files), opened, std::move(chat_files), chat_mode);
+          browse_session, std::move(browse_files), opened, std::move(chat_files), chat_mode,
+          std::move(external_url));
       return;
     }
     CefString path;
@@ -400,6 +402,20 @@ int main(int argc, char** argv) {
   app->backend = wayland && *wayland ? "wayland" : "x11";
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
+    if (arg == "--") {
+      // The desktop's %u is exactly one argument, never another switch. An
+      // icon launch has no URL. Only explicit temporary Browse can use it.
+      if (!browse || argc - i > 2) return 2;
+      if (i + 1 < argc) {
+        const auto url = rooted::linux_pilot::HttpURL(argv[i + 1]);
+        if (!url) {
+          std::cerr << "Expected one HTTP(S) URL after -- in temporary Browse mode\n";
+          return 2;
+        }
+        app->external_url = *url;
+      }
+      break;
+    }
     if (arg == "--smoke-test") smoke = true;
     else if (arg == "--expect-dpr=1" || arg == "--expect-dpr=1.5" || arg == "--expect-dpr=2")
       expected_dpr = arg.substr(13);
@@ -422,13 +438,16 @@ int main(int argc, char** argv) {
     else {
       std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
                    "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile] [--welcome | --remember-tabs] | --browse --chat-fixture | --browse --manual-chat | --setup | --print-setup | "
-                   "--smoke-test [--expect-dpr=1|1.5|2]]\n";
+                   "--smoke-test [--expect-dpr=1|1.5|2]]\n"
+                   "Open a link in a temporary window: rooted-linux-pilot --browse -- HTTP(S)_URL\n";
       return 2;
     }
   }
   if (print_page + print_setup + setup + smoke + tabs + browse > 1 ||
       (chat_mode != ChatMode::Off && (!browse || local_profile || explicit_welcome || remember_tabs)) ||
       (remember_tabs && (!local_profile || explicit_welcome)) ||
+      (!app->external_url.empty() && (local_profile || explicit_welcome || remember_tabs ||
+                                     chat_mode != ChatMode::Off)) ||
       ((local_profile || explicit_welcome) && !browse) || (expected_dpr != "0" && !smoke)) return 2;
   if (smoke) {
     // Both strings come from exact allow-lists above. Measure, never force, desktop scale.

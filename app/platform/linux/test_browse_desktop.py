@@ -428,7 +428,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         web_menu=False, main_menu=False, settings=False, design=False, design_profile=False,
         live_data=False, ui_scale=False, page_error=False,
         confirm_close=False, confirm_wm_close=False, last_tab_close=False, ui_prefs_profile=False,
-        home_key=False, first_run=False, restore_tabs=False, chat_fixture=False, design_dock=False):
+        home_key=False, first_run=False, restore_tabs=False, chat_fixture=False, design_dock=False,
+        desktop_link=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -444,13 +445,14 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
     initial_env = dict(env, XDG_STATE_HOME=home + "/first-state")
     # Omit the application locale only for an automatic first-run offer.
     remembered = [*command, "--locale=" + locale, "--remember-tabs"]
+    base = "http://127.0.0.1:" + str(server.server_port) + "/" + server.token + "/"
     if first_run:
         proc = subprocess.Popen(command, env=initial_env)
     elif restore_tabs:
         proc = subprocess.Popen(remembered, env=initial_env)
     else:
-        proc = subprocess.Popen([*command, "--locale=" + locale], env=env)
-    base = "http://127.0.0.1:" + str(server.server_port) + "/" + server.token + "/"
+        startup = ["--", base + "one"] if desktop_link else []
+        proc = subprocess.Popen([*command, "--locale=" + locale, *startup], env=env)
 
     def tool(*args, required=True):
         return subprocess.run(["xdotool", *args], stdout=subprocess.PIPE, text=True,
@@ -1473,8 +1475,14 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         frame_count = server.seen["seen/frame/isolated"]
         wid = wait(window, "shared ROOTED controls and ready IPC", 15)
         focus(wid)
-        expect("one", lambda: navigate("one"), "typed navigation")
-        wait(lambda: server.seen["seen/frame/isolated"] > frame_count, "subframe isolation")
+        if desktop_link:
+            wait(lambda: server.seen["seen/one/isolated"] == 1, "one explicit desktop link")
+            wait(lambda: server.seen["seen/frame/isolated"] >= 1, "desktop link subframe isolation")
+            if server.seen["get/one"] != 1:
+                raise RuntimeError("The launch link did not navigate exactly once")
+        else:
+            expect("one", lambda: navigate("one"), "typed navigation")
+            wait(lambda: server.seen["seen/frame/isolated"] > frame_count, "subframe isolation")
         if chat_fixture:
             check_chat()
             key("ctrl+shift+w")
@@ -1661,6 +1669,8 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
             print(f"ROOTED_DESIGN_PASS {locale} two-windows/light/lilac/private/return")
         if design_dock:
             print(f"ROOTED_DESIGN_DOCK_PASS {locale} four-positions/two-windows/no-reload/private")
+        if desktop_link:
+            print(f"ROOTED_DESKTOP_LINK_PASS {locale} direct/once/isolation/no-profile")
         if private_window:
             print(f"ROOTED_PRIVATE_PASS {locale} new/switch/cookies/storage/reopen/both-close-orders")
         if main_menu:
@@ -1698,6 +1708,8 @@ def main():
                       help="check two ordinary windows and a private palette on isolated Xvfb")
     mode.add_argument("--design-dock", action="store_true",
                       help="check the native viewport in all four tab positions on dedicated Xvfb")
+    mode.add_argument("--desktop-link", action="store_true",
+                      help="open one selected loopback link through the packaged launcher on Xvfb")
     mode.add_argument("--home", action="store_true",
                       help="check Alt+Home and an explicit Back in isolated normal and private windows")
     mode.add_argument("--last-tab-close", action="store_true",
@@ -1753,6 +1765,8 @@ def main():
         parser.error("--live-data requires a dedicated run")
     if (args.design or args.design_dock) and (args.private_window or args.web_menu or args.main_menu or args.settings):
         parser.error("--design/--design-dock requires a dedicated run")
+    if args.desktop_link and (args.private_window or args.web_menu or args.main_menu or args.settings):
+        parser.error("--desktop-link requires a disposable default profile and dedicated run")
     if args.settings and (not args.local_profile or args.private_window or args.web_menu or args.main_menu):
         parser.error("--settings requires a dedicated --local-profile run")
     if (args.private_window or args.web_menu or args.main_menu) and (args.fixture_only or args.serve_downloads):
@@ -1820,7 +1834,8 @@ def main():
                             args.private_window, args.web_menu, args.main_menu, args.settings,
                             args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
                             args.confirm_close, args.confirm_wm_close, args.last_tab_close, args.ui_prefs_profile,
-                            args.home, args.first_run, args.restore_tabs, args.chat_fixture, args.design_dock)
+                            args.home, args.first_run, args.restore_tabs, args.chat_fixture, args.design_dock,
+                            args.desktop_link)
         finally:
             server.shutdown()
             thread.join()

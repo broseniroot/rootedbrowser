@@ -83,6 +83,9 @@ with tempfile.TemporaryDirectory(prefix="ROOTED тест ") as tmp:
             raise SystemExit(f"Launcher altered response for {args}")
     for entry in (launcher, link):
         call(entry, "--browse", expected=3)
+        call(entry, "--browse", "--", expected=3)
+        call(entry, "--browse", "--", "https://example.test/?x=1&y=a%20b", expected=3)
+        call(entry, "--browse", "--", "https://example.test/", "--no-sandbox", expected=2)
         call(entry, "--browse", "--local-profile", expected=3)
         call(entry, "--browse", "--local-profile", "--remember-tabs", expected=3)
         call(entry, "--browse", "--remember-tabs", "--locale=en-US", "--local-profile", expected=3)

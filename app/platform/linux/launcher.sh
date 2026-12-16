@@ -12,6 +12,8 @@ if [ "$#" -eq 1 ]; then
             cat <<'HELP'
 ROOTED Linux pilot (experimental, temporary by default)
   rooted-linux-pilot --browse         Browser window; network requests possible
+  rooted-linux-pilot --browse -- https://example.org/
+      Open one HTTP(S) link in a new temporary window. Not a default-browser change.
   rooted-linux-pilot --browse --local-profile
       Keep settings, history and bookmarks on disk in plain text (opt-in)
       First use without --locale offers language and theme
