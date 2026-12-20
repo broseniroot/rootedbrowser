@@ -1,7 +1,7 @@
 """Stage a small, positive selection from the generated Windows settings UI.
 
 The full document is never installed. Copy five reviewed settings,
-two dormant browser-data actions, their labels and five sidebar links. Do not run the
+two dormant browser-data actions, their labels and six sidebar links. Do not run the
 full settings controller or just cover unsupported forms with CSS.
 """
 import argparse
@@ -13,7 +13,7 @@ import re
 SOURCE = Path(__file__).resolve().parents[2] / "ui-source"
 BODY = '<body class="" data-page="settings">'
 MOUNT = '<script>RootedI18n.mount()</script><i id="rooted-translated" hidden></i>'
-NAV = ("settings", "design", "history", "bookmarks", "downloads")
+NAV = ("settings", "design", "history", "bookmarks", "downloads", "shields")
 IDS = {"settingsCrumb", "pageTitle", "pageSubtitle", "s-main", "uiLocaleRow",
        "uiLocaleLabel", "uiLocaleHint", "uiLocale", "uiLocaleError", "search",
        "barLabel", "showBar", "uiScale", "uiScaleNote", "uiScaleHint",
@@ -357,7 +357,7 @@ def test(source):
         except ValueError:
             continue
         raise ValueError("Accepted altered settings template: " + marker)
-    print("PASS five Windows settings, two gated data actions, five fixed routes, gated import, EN/RU,",
+    print("PASS five Windows settings, two gated data actions, six fixed routes, gated import, EN/RU,",
           len(tests), "drift checks")
 
 

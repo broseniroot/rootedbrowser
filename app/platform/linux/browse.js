@@ -9,7 +9,7 @@
   function blocked(value) {
     const text = String(value || "").trim();
     return /^(?:javascript|data|vbscript|file|about|chrome|devtools):/i.test(text) ||
-      /^rooted:/i.test(text) && !/^rooted:\/\/(?:history|bookmarks|newtab|downloads|settings|design)\/?$/i.test(text) ||
+      /^rooted:/i.test(text) && !/^rooted:\/\/(?:history|bookmarks|newtab|downloads|settings|design|shields)\/?$/i.test(text) ||
       /^https?:\/\/[^/?#]*@/i.test(text) || text.startsWith("? ") ||
       (!/^https?:\/\//i.test(text) && (/^[\\\/]/.test(text) || text.includes("@")));
   }
@@ -936,14 +936,14 @@
     // Route only the supported internal links; never navigate this view to a site.
     for (const a of document.querySelectorAll(".native-link")) {
       const url = a.getAttribute("href");
-      if (!["rooted://history", "rooted://bookmarks", "rooted://downloads", "rooted://settings", "rooted://design"].includes(url)) continue;
+      if (!["rooted://history", "rooted://bookmarks", "rooted://downloads", "rooted://settings", "rooted://design", "rooted://shields"].includes(url)) continue;
       a.addEventListener("click", event => {
         event.preventDefault();
         if (picker?.open && url === "rooted://design") picker.close();
         R.send({cmd: "navigate", url});
       });
     }
-    if (["data", "downloads"].includes(document.body.dataset.page)) {
+    if (["data", "downloads", "shields"].includes(document.body.dataset.page)) {
       // Keep the link, not the full Windows accordion with unsupported routes.
       const group = document.querySelector(".sidebar .nav-group");
       const link = group?.querySelector('a[data-go="settings"][href="rooted://settings"]');

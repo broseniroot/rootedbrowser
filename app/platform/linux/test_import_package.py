@@ -58,7 +58,7 @@ if (picker.scripts != 3 or
                        "importBrowsers", "importResult"} or
         picker.links != ["#rooted-translated", "rooted://app/inter-rooted.woff2", "common.js",
                          "rooted://settings", "rooted://design", "rooted://history",
-                         "rooted://bookmarks", "rooted://downloads"] or
+                         "rooted://bookmarks", "rooted://downloads", "rooted://shields"] or
         picker.actions != [("importHtml", "button", True, False),
                            ("importCancel", "button", True, True), ("importStart", "button", True, True)] or
         picker.status != {"importNotice": ("alert", None, True), "importBrowsers": (None, "polite", False),

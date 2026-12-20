@@ -56,6 +56,8 @@ class ProfileStore {
   // file. Its existence is not permission to reopen any site. Do not save
   // after a failed parse, an unanswered prompt or a declined restoration.
   bool ReadSession(std::string& json, std::string& error);
+  bool ReadShields(std::string& text, std::string& error);
+  bool WriteShields(const std::string& text, std::string& error);
   bool WriteSession(const std::string& json, std::string& error);
 
  private:
@@ -81,6 +83,7 @@ class ProfileStore {
   Slot appearance_{"appearance-v1.json", kMaxAppearanceBytes};
   Slot ui_prefs_{"ui-prefs-v1.json", kMaxUiPrefsBytes};
   Slot session_{"session-v1.json", kMaxSessionBytes};
+  Slot shields_{"shields-v1.cfg", 64 * 1024};
   Slot chrome_dock_{"chrome-dock-v1.json", kMaxChromeDockBytes};
 };
 }  // namespace rooted::linux_pilot

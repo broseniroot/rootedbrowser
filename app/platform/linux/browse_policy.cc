@@ -23,6 +23,7 @@ constexpr char kBookmarks[] = "rooted://app/data.html?tab=bookmarks";
 constexpr char kDownloads[] = "rooted://app/downloads.html";
 constexpr char kDownloadCard[] = "rooted://app/downloads-popup.html";
 constexpr char kDesign[] = "rooted://app/design.html";
+constexpr char kShields[] = "rooted://app/shields.html";
 constexpr char kSettings[] = "rooted://app/settings.html";
 constexpr char kChat[] = "rooted://app/ai.html";
 constexpr char kImport[] = "rooted://app/import.html";
@@ -145,9 +146,9 @@ bool ImportTemplate(const std::string& html) {
       !Once(html, R"(<script src="common.js"></script></head><body )") ||
       !Once(body, R"ROOTED(<script>RootedI18n.mount()</script><i id="rooted-translated" hidden></i></body></html>)ROOTED") ||
       count(controls, " id=") != 10 || count(controls, "<button") != 3 ||
-      count(controls, " data-go=") != 5 || count(controls, " href=") != 5 ||
+      count(controls, " data-go=") != 6 || count(controls, " href=") != 6 ||
       !Once(body, R"(id="pageTitle")") || !Once(body, R"(id="pageSubtitle")")) return false;
-  for (const auto* route : {"settings", "design", "history", "bookmarks", "downloads"})
+  for (const auto* route : {"settings", "design", "history", "bookmarks", "downloads", "shields"})
     if (!Once(body, std::string("href=\"rooted://") + route + "\" data-go=\"" + route + "\""))
       return false;
   for (const auto* forbidden : {"<input", "<iframe", "<form", "<img", "<object", "<embed",
@@ -157,10 +158,37 @@ bool ImportTemplate(const std::string& html) {
   return true;
 }
 
+// The shared Windows page normally reads a URL from its query string.
+// Keep the local document URL fixed and learn just the host from native code.
+bool BindShields(std::string& html) {
+  const std::string begin = "const siteUrl = (() => {";
+  const std::string end = "  function status(text, error) {";
+  const std::string update = "state = next;";
+  const std::string row = "for (const [key, label, note] of KEYS) {";
+  if (!Once(html, R"(<body class="" data-page="shields">)") ||
+      !Once(html, R"(id="globalPanel")") || !Once(html, R"(id="sitePanel")") ||
+      !Once(html, begin) || !Once(html, end) || html.find(begin) >= html.find(end) ||
+      !Once(html, row) || !Once(html, update)) return false;
+  html.replace(html.find(begin), html.find(end) - html.find(begin), "let siteUrl = '';\n");
+  html.insert(html.find(update), "siteUrl = next.host ? 'https://' + next.host : '';\n");
+  // Remove the unsupported option from both panels and exception summaries.
+  html.insert(html.find("let siteUrl = '';"),
+              "for (let i = KEYS.length - 1; i >= 0; --i) "
+              "if (KEYS[i][0] === 'cosmetic') KEYS.splice(i, 1);\n");
+  return true;
+}
+
 // Reuse ROOTED's existing captured-pointer gesture, edge scrolling, FLIP
 // animation and accessible keyboard path. Only the native Win32 drag/drop
 // transport is removed from the in-memory copy. Leaving the strip cancels.
 bool BindStrip(std::string& js) {
+  const std::string shield_start = "function openShieldsPage() {";
+  const std::string shield_end = "let badgeRequest = null, badgeOwner = null, lastBadge;";
+  if (!Once(js, shield_start) || !Once(js, shield_end) || js.find(shield_start) >= js.find(shield_end))
+    return false;
+  js.replace(js.find(shield_start), js.find(shield_end) - js.find(shield_start), R"JS(
+$("shieldsbtn").onclick = e => { if (e.isTrusted) cmd({cmd:"shieldsToggle"}); };
+)JS");
   // No window coordinates or URL reach the diagnostic panel. The native
   // process alone can opt in the initial ordinary strip, never a new window.
   const std::string toggle = R"JS($("aibtn").onclick = () => cmd({cmd:"aiToggle",anchor:anchorOf("aibtn")});)JS";
@@ -563,6 +591,7 @@ const Site* CurrentVisit(const std::vector<Site>& history, const std::string& ur
 std::string PageTitle(Surface page, bool ru) {
   if (page == Surface::Import) return ru ? "Импорт закладок" : "Import bookmarks";
   if (page == Surface::Session) return ru ? "Сохранённая вкладка" : "Saved tab";
+  if (page == Surface::Shields) return ru ? "Блокировщик" : "Shields";
   if (page == Surface::Design) return ru ? "Дизайн" : "Design";
   if (page == Surface::Settings) return ru ? "Настройки" : "Settings";
   if (page == Surface::Downloads) return ru ? "Загрузки" : "Downloads";
@@ -584,6 +613,7 @@ const char* Document(Surface page, bool private_window) {
     case Surface::Welcome: return private_window ? "" : kWelcome;
     case Surface::Session: return private_window ? "" : kSession;
     case Surface::Design: return kDesign;
+    case Surface::Shields: return kShields;
     case Surface::Chat: return private_window ? "" : kChat;
     case Surface::Import: return private_window ? "" : kImport;
     case Surface::Settings: return kSettings;
@@ -600,7 +630,7 @@ Surface LocalDocument(const std::string& url) {
   for (auto page : {Surface::Chrome, Surface::NewTab, Surface::History,
                     Surface::Bookmarks, Surface::Suggestions, Surface::Downloads,
                     Surface::DownloadCard, Surface::MainMenu, Surface::PageError, Surface::CloseConfirm,
-                    Surface::Settings, Surface::Design, Surface::Welcome, Surface::Session, Surface::Import, Surface::Chat})
+                    Surface::Settings, Surface::Design, Surface::Shields, Surface::Welcome, Surface::Session, Surface::Import, Surface::Chat})
     if (url == Document(page)) return page;
   return Surface::Web;
 }
@@ -611,7 +641,7 @@ const std::vector<std::string>& BrowseFiles() {
       "inter-rooted.woff2", "omnibox-core.js", "omnibox-worker.js", "omnibox.js",
       "omnibox.css", "omnibox-popup.html", "omnibox-popup.js", "common.js",
       "browse.css", "browse.js", "downloads-popup.html", "downloads.html", "downloads.js",
-      "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html", "session.html", "import.html"};
+      "menu.html", "settings.html", "design.html", "shields.html", "error.html", "confirm.html", "first-run.html", "session.html", "import.html"};
   return files;
 }
 
@@ -715,7 +745,7 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("downloads.html"), R"(<script src="rooted://app/downloads.js"></script>)") ||
       !Once(files.at("index.html"), R"(id="menubtn")") ||
       !Once(files.at("app.js"), R"(cmd: "menuToggle", anchor: anchorOf("menubtn"))") ||
-      !BindStrip(files.at("app.js")) ||
+      !BindStrip(files.at("app.js")) || !BindShields(files.at("shields.html")) ||
       !Once(files.at("browse.js"), R"JS(engine.dispatchEvent(new Event("rooted-provider"));)JS") ||
       !BindSearch(files.at("omnibox.js")) ||
       !DataControls(files.at("settings.html")) || !CancelByDefault(files.at("common.js")) ||
@@ -798,7 +828,7 @@ bool PrepareBrowseFiles(Files& files, const std::string& locale) {
       !Once(files.at("omnibox-worker.js"), "importScripts('omnibox-core.js');"))
     return false;
   for (const auto* name : {"index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                           "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html",
+                           "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "shields.html",
                            "error.html", "confirm.html", "first-run.html", "session.html", "import.html"}) {
     auto& html = files.at(name);
     const std::string tag = R"(<html lang="ru")";
@@ -924,8 +954,9 @@ std::optional<std::string> BrowseTarget(std::string input, const std::string& en
   if (start == std::string::npos) return std::nullopt;
   input = input.substr(start, input.find_last_not_of(' ') - start + 1);
   for (const auto page : {Surface::NewTab, Surface::History, Surface::Bookmarks,
-                          Surface::Downloads, Surface::Settings, Surface::Design})
+                          Surface::Downloads, Surface::Settings, Surface::Design, Surface::Shields})
     if (input == Document(page)) return input;
+  if (input == "rooted://shields" || input == "rooted://shields/") return kShields;
   if (input == "rooted://design" || input == "rooted://design/") return kDesign;
   if (input == "rooted://settings" || input == "rooted://settings/") return kSettings;
   if (input == "rooted://downloads" || input == "rooted://downloads/") return kDownloads;
@@ -1010,6 +1041,16 @@ Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, b
         ChatSession::ValidText(d->GetString("text").ToString())) return d;
     return nullptr;
   }
+  if (page == Surface::Chrome && cmd == "shieldsToggle" && n == 1) return d;
+  if (page == Surface::Chrome && cmd == "shieldsBadge" && n == 2 &&
+      str("url", kMaxURL) && HttpURL(d->GetString("url"))) return d;
+  if (page == Surface::Shields && raw.size() <= 1024 && str("url", 270)) {
+    if (n == 2 && (cmd == "shieldsState" || cmd == "shieldsResetSite" ||
+                   cmd == "shieldsResetCounters")) return d;
+    if (cmd == "shieldsSet" && n == 5 && str("key", 12) && BrowseShields::Key(d->GetString("key")) &&
+        str("scope", 6) && (d->GetString("scope") == "global" || d->GetString("scope") == "site") &&
+        d->GetType("value") == VTYPE_BOOL) return d;
+  }
   if (cmd == "aiToggle")
     return page == Surface::Chrome && n == 1 && chat_enabled && !local_profile ? d : nullptr;
   if ((cmd == "navigate" || cmd == "newTab") && d->GetType("url") == VTYPE_STRING &&
@@ -1022,7 +1063,8 @@ Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, b
     if (n == 2 && (cmd == "importCancel" || cmd == "importConfirm") &&
         d->GetType("ticket") == VTYPE_INT && d->GetInt("ticket") > 0) return d;
     if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;
-    if (cmd == "navigate" && n == 2 && str("url", 64) && MenuShortcut(d)) return d;
+    if (cmd == "navigate" && n == 2 && str("url", 64) &&
+        (MenuShortcut(d) || d->GetString("url") == "rooted://shields")) return d;
     return nullptr;
   }
   if (page == Surface::Session) {
@@ -1065,7 +1107,7 @@ Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, b
       ParseChromeDock(d->GetString("position").ToString())) return d;
   if (cmd == "designRecipeApply" && page == Surface::Design && n == 2 && str("document", 512) &&
       ParseDesignRecipe(d->GetString("document").ToString())) return d;
-  if (page == Surface::Settings || page == Surface::Design) {
+  if (page == Surface::Settings || page == Surface::Design || page == Surface::Shields) {
     if (page == Surface::Settings && cmd == "setSetting" && ValidSetting(d, false)) return d;
     if (page == Surface::Settings && raw.size() <= 128) {
       if (cmd == "bookmarksClearPreview" && n == 1) return d;
@@ -1078,7 +1120,7 @@ Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, b
       const auto target = d->GetString("url");
       if (page == Surface::Settings && local_profile && target == "rooted://import") return d;
       if (target == "rooted://downloads" || target == "rooted://settings" ||
-          target == "rooted://design" ||
+          target == "rooted://design" || target == "rooted://shields" ||
           target == "rooted://bookmarks" || target == "rooted://history") return d;
     }
     return nullptr;
@@ -1092,7 +1134,7 @@ Dict BrowseCommand(Surface page, const CefString& request, bool local_profile, b
       const auto target = d->GetString("url");
       if (target == "rooted://downloads" || (page == Surface::Downloads &&
           (target == "rooted://bookmarks" || target == "rooted://history" ||
-           target == "rooted://settings" || target == "rooted://design"))) return d;
+           target == "rooted://settings" || target == "rooted://design" || target == "rooted://shields"))) return d;
     }
     if (page == Surface::Downloads) {
       if (cmd == "sidebarState" && (n == 1 || (n == 2 && num("scroll")))) return d;

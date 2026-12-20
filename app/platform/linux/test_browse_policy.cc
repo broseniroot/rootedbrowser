@@ -630,7 +630,7 @@ void ImportContract() {
            R"({"cmd":"newTab","url":""})", R"({"cmd":"navigate","url":"https://test.example/"})",
            R"({"cmd":"setSetting","k":"search","v":"ddg"})",R"({"cmd":"historyClear"})"})
     REQUIRE(!BrowseCommand(role, message, true));
-  for (const auto* key : {"settings","design","history","bookmarks","downloads"})
+  for (const auto* key : {"settings","design","history","bookmarks","downloads","shields"})
     REQUIRE(BrowseCommand(role, std::string(R"({"cmd":"navigate","url":"rooted://)") + key + "\"}",true));
   WebTab tab;
   tab.surface = role;
@@ -1678,7 +1678,7 @@ void Appearance() {
   REQUIRE(!CanQuery(S::Design, true, false, false, Document(S::Design), 100));
   REQUIRE(!CanQuery(S::Design, false, true, false, Document(S::Design), 100));
   REQUIRE(!CanQuery(S::Design, true, true, false, Document(S::Settings), 100));
-  for (auto route : {"settings", "design", "history", "bookmarks", "downloads"})
+  for (auto route : {"settings", "design", "history", "bookmarks", "downloads", "shields"})
     REQUIRE(BrowseCommand(S::Design, std::string(R"({"cmd":"navigate","url":"rooted://)") +
                                   route + R"("})"));
   REQUIRE(BrowseCommand(S::Downloads, R"({"cmd":"navigate","url":"rooted://design"})"));
@@ -1975,7 +1975,7 @@ void Settings() {
     REQUIRE(!!BrowseCommand(page, bar) == (page == S::Settings));
     REQUIRE(!!BrowseCommand(page, search) == (page == S::Chrome || page == S::Settings));
   }
-  for (auto route : {"settings", "design", "history", "bookmarks", "downloads"})
+  for (auto route : {"settings", "design", "history", "bookmarks", "downloads", "shields"})
     REQUIRE(BrowseCommand(S::Settings, std::string(R"({"cmd":"navigate","url":"rooted://)") +
                                     route + R"("})"));
   REQUIRE(BrowseCommand(S::Downloads, R"({"cmd":"navigate","url":"rooted://settings"})"));
@@ -2892,6 +2892,64 @@ class TestControl final : public CefDownloadItemCallback {
   IMPLEMENT_REFCOUNTING(TestControl);
 };
 
+void Protection() {
+  using T = BrowseShields::Type;
+  const std::string url = "https://news.example.com/read?utm_source=test&q=one#section";
+  const std::string embedded = "https://ads.test/path/adsbygoogle.js";
+  REQUIRE(BrowseTarget("rooted://shields", "ddg") == Document(S::Shields));
+  REQUIRE(LocalDocument(Document(S::Shields)) == S::Shields);
+  REQUIRE(!BrowseTarget("rooted://shields?site=https://other.test", "ddg"));
+  const auto toggle = R"({"cmd":"shieldsToggle"})";
+  const auto settings = R"({"cmd":"shieldsSet","key":"ads","scope":"site","value":false,"url":"https://news.example.com"})";
+  REQUIRE(BrowseCommand(S::Chrome, toggle) && BrowseCommand(S::Shields, settings));
+  for (auto page : {S::Web, S::Settings, S::Chat, S::NewTab, S::Import, S::Design, S::History}) {
+    REQUIRE(!BrowseCommand(page, toggle) && !BrowseCommand(page, settings));
+  }
+  REQUIRE(!BrowseCommand(S::Shields, R"({"cmd":"shieldsSet","key":"ads","scope":"site","value":1,"url":""})"));
+  REQUIRE(!BrowseCommand(S::Shields, R"({"cmd":"shieldsSet","key":"script","scope":"site","value":false,"url":""})"));
+  REQUIRE(!BrowseCommand(S::Shields, R"({"cmd":"shieldsSet","key":"ads","scope":"site","value":false,"url":"","url":""})"));
+  REQUIRE(!BrowseCommand(S::Shields, R"({"cmd":"navigate","url":"https://example.com/"})"));
+  BrowseSession normal("en-US");
+  REQUIRE(normal.LoadProfile("", false));
+  const auto shields = normal.shields();
+  REQUIRE(shields->Load("") && !shields->Save());
+  REQUIRE(!shields->Before({embedded, "", T::kDocument}, true, "").block);
+  REQUIRE(shields->Before({embedded, url, T::kScript}, true, "").block);
+  REQUIRE(shields->Before({"https://doubleclick.net/a", url, T::kImage}, true, "").block);
+  REQUIRE(!shields->Before({"https://cdn.example.com/site.js", url, T::kScript}, true, "").block);
+  REQUIRE(Parse(shields->Badge(url))->GetInt("blocked") == 2);
+  const auto clean = shields->Before({url, "", T::kDocument}, true, "https://other.net/from?q=secret");
+  REQUIRE(clean.url == "https://news.example.com/read?q=one#section");
+  REQUIRE(clean.referrer == "https://other.net/");
+  REQUIRE(shields->Before({url, "", T::kDocument}, false, "").url.empty());
+  REQUIRE(shields->Before({url, "", T::kXhr}, true, "").url.empty());
+  REQUIRE(shields->Before({"https://example.com/#x?utm_source=z", "", T::kDocument}, true, "").url.empty());
+  REQUIRE(shields->Set("", "https", true));
+  REQUIRE(shields->Before({"http://example.com/", "", T::kDocument}, true, "").url == "https://example.com/");
+  REQUIRE(shields->Before({"http://127.0.0.1/", "", T::kDocument}, true, "").url.empty());
+  REQUIRE(!shields->Set("host/other", "ads", false));
+  REQUIRE(!shields->Set("", "cosmetic", true));
+  REQUIRE(shields->Set("news.example.com", "ads", false));
+  REQUIRE(!shields->Before({embedded, url, T::kScript}, true, "").block);
+  REQUIRE(shields->Before({embedded, "https://another.test", T::kScript}, true, "").block);
+  const auto isolated = normal.NewPrivateSession()->shields();
+  REQUIRE(Parse(isolated->Badge(url))->GetInt("blocked") == 0);
+  REQUIRE(isolated->Before({embedded, url, T::kScript}, true, "").block);
+  REQUIRE(!isolated->Save());
+  const auto saved = shields->Save();
+  REQUIRE(saved && saved->find("/read") == std::string::npos);
+  BrowseShields reopened;
+  REQUIRE(reopened.Load(*saved) && !reopened.Save());
+  REQUIRE(!reopened.Before({embedded, url, T::kScript}, true, "").block);
+  REQUIRE(reopened.ResetSite("example.com") && !reopened.ResetSite("example.com"));
+  REQUIRE(reopened.Before({embedded, url, T::kScript}, true, "").block);
+  reopened.ResetCounters();
+  REQUIRE(Parse(reopened.Badge(url))->GetInt("blocked") == 0);
+  BrowseShields invalid;
+  REQUIRE(!invalid.Load(*saved + "future 1\n") && !invalid.Save());
+  REQUIRE(!invalid.Load("v1\nglobal 0\n") && !invalid.Save());
+}
+
 void DownloadCommands() {
   REQUIRE(BrowseTarget("rooted://downloads", "ddg") == Document(S::Downloads));
   REQUIRE(!BrowseTarget(Document(S::DownloadCard), "ddg"));
@@ -3257,6 +3315,7 @@ int main(int argc, char** argv) {
   PrivateWindows("en-US");
   PrivateWindows("ru-RU");
   WindowOrder();
+  Protection();
   DownloadCommands();
   Downloads();
   std::cout << "PASS " << checks << " browse checks (CEF parser, no window or network)\n";

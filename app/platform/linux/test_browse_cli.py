@@ -140,7 +140,7 @@ with tempfile.TemporaryDirectory(prefix="rooted-browse-") as temp:
     if not panel or not re.search(r"overflow-y\s*:\s*auto\s*!important\s*;", panel.group(1)):
         raise SystemExit("Short downloads popup must scroll over the shared overflow lock")
     for name in ("app.js", "common.js", "app.css", "data.html", "greeting.js", "browse.js",
-                 "browse.css", "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html", "session.html", "import.html", "downloads.js", "downloads.html", "downloads-popup.html",
+                 "browse.css", "menu.html", "settings.html", "design.html", "shields.html", "error.html", "confirm.html", "first-run.html", "session.html", "import.html", "downloads.js", "downloads.html", "downloads-popup.html",
                  "omnibox-worker.js", "omnibox-core.js", "omnibox-popup.html",
                  "omnibox-popup.js", "omnibox.css", "omnibox.js", "inter-rooted.woff2"):
         path = ui / name
@@ -326,7 +326,7 @@ if policy.exists():
         raise SystemExit("Unexpected diagnostic handler in a trusted popup")
     for lang in ("en-US", "ru-RU"):
         for name in ("index.html", "newtab.html", "data.html", "omnibox-popup.html",
-                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "error.html", "confirm.html", "first-run.html", "session.html", "import.html"):
+                     "downloads.html", "downloads-popup.html", "menu.html", "settings.html", "design.html", "shields.html", "error.html", "confirm.html", "first-run.html", "session.html", "import.html"):
             page = invoke(policy, pilot.parent / "ui", lang, name, code=0).stdout.decode()
             if (f'data-locale="{lang}" data-rooted-browse="1"' not in page or
                     "local-tabs.js" in page or "local-page.js" in page):
@@ -344,7 +344,7 @@ if policy.exists():
             if name == "import.html":
                 content = page.split('<body data-rooted-import="1"', 1)[1]
                 if (re.findall(r'data-go="([^"]+)"', content) !=
-                        ["settings", "design", "history", "bookmarks", "downloads"] or
+                        ["settings", "design", "history", "bookmarks", "downloads", "shields"] or
                         re.findall(r'<script src="([^"]+)"', page) != ["common.js", "browse.js"] or
                         re.findall(r'id="(import[^"]+)" type="button"', content) !=
                         ["importHtml", "importCancel", "importStart"] or "<input" in content or
@@ -401,7 +401,7 @@ if policy.exists():
                                             ("button", "recipeRead"), ("button", "recipeApply")])
                 if controls != wanted:
                     raise SystemExit("Unbound Windows controls in " + name)
-                routes = ["settings", "design", "history", "bookmarks", "downloads"]
+                routes = ["settings", "design", "history", "bookmarks", "downloads", "shields"]
                 if settings:
                     routes.append("import")
                     if ('id="browserDataControls" hidden>' not in body or

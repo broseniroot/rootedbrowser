@@ -867,10 +867,30 @@ class LocalClient final : public CommonClient, public Router::Handler {
   IMPLEMENT_REFCOUNTING(LocalClient);
 };
 
+filter::ResourceType FilterType(CefRequest::ResourceType type) {
+  using T = filter::ResourceType;
+  switch (type) {
+    case RT_MAIN_FRAME: return T::kDocument;
+    case RT_SUB_FRAME: return T::kSubdocument;
+    case RT_STYLESHEET: return T::kStylesheet;
+    case RT_SCRIPT: return T::kScript;
+    case RT_IMAGE:
+    case RT_FAVICON: return T::kImage;
+    case RT_FONT_RESOURCE: return T::kFont;
+    case RT_OBJECT: return T::kObject;
+    case RT_MEDIA: return T::kMedia;
+    case RT_XHR: return T::kXhr;
+    case RT_PING:
+    case RT_CSP_REPORT: return T::kPing;
+    default: return T::kOther;
+  }
+}
+
 // No router, scheme handler, app assets, script injection or message consumer.
 class WebClient final : public CommonClient, public CefDisplayHandler, public CefFrameHandler {
  public:
-  WebClient(CefRefPtr<BrowseWindow> owner, TabId slot) : CommonClient(owner, slot) {}
+  WebClient(CefRefPtr<BrowseWindow> owner, TabId slot)
+      : CommonClient(owner, slot), shields_(owner->shared_->session->shields()) {}
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
   CefRefPtr<CefFrameHandler> GetFrameHandler() override { return this; }
   void OnMainFrameChanged(Browser browser, Frame prior, Frame fresh) override {
@@ -955,9 +975,21 @@ class WebClient final : public CommonClient, public CefDisplayHandler, public Ce
     disable = disable || !HttpURL(request->GetURL()) || (download && request->GetMethod() != "GET");
     return this;
   }
-  ReturnValue OnBeforeResourceLoad(Browser, Frame, CefRefPtr<CefRequest> request,
+  ReturnValue OnBeforeResourceLoad(Browser, Frame frame, CefRefPtr<CefRequest> request,
                                    CefRefPtr<CefCallback>) override {
-    return HttpURL(request->GetURL()) ? RV_CONTINUE : RV_CANCEL;
+    // No access to window state from the IO thread. The same native matcher
+    // and filter lists are used for Windows and Linux.
+    const auto url = HttpURL(request->GetURL());
+    if (!url) return RV_CANCEL;
+    auto document = request->GetFirstPartyForCookies().ToString();
+    if (document.empty() && frame && frame->IsValid()) document = frame->GetURL().ToString();
+    const auto result = shields_->Before({*url, document, FilterType(request->GetResourceType())},
+        request->GetMethod() == "GET" && !request->GetPostData(), request->GetReferrerURL());
+    if (result.block) return RV_CANCEL;
+    if (!result.referrer.empty())
+      request->SetReferrer(result.referrer, request->GetReferrerPolicy());
+    if (!result.url.empty() && HttpURL(result.url)) request->SetURL(result.url);
+    return RV_CONTINUE;
   }
   void OnAddressChange(Browser browser, Frame frame, const CefString& url) override {
     if (!frame || !frame->IsMain()) return;
@@ -1031,6 +1063,7 @@ class WebClient final : public CommonClient, public CefDisplayHandler, public Ce
   }
 
  private:
+  const std::shared_ptr<BrowseShields> shields_;
   WebContextMenu context_;
   bool MenuRoom() const {
     return owner_->ledger_.CanCreate() && owner_->model_.tabs().size() < kTabLimit &&
@@ -2223,8 +2256,15 @@ bool BrowseWindow::Open(const std::string& target, bool foreground, TabId opener
   if (page == S::Chrome || page == S::Suggestions || page == S::DownloadCard || page == S::MainMenu ||
       page == S::PageError || page == S::CloseConfirm || page == S::Welcome || page == S::Session ||
       (page == S::Web && !target.empty() && !HttpURL(target))) return false;
+  std::string host;
+  if (page == S::Shields && ActiveSlot() > 0 && pages_.count(model_.active())) {
+    host = filter::FilterEngine::HostFromUrl(pages_.at(model_.active()).url);
+    if (!BrowseShields::ValidHost(host)) host.clear();
+  }
   const auto out = after ? model_.OpenAfter(after) : model_.Open(foreground, opener);
   const bool ok = out.create && Apply(out, target);
+  if (ok && page == S::Shields && pages_.count(out.create))
+    pages_.at(out.create).shields_host = std::move(host);
   Refresh(ok && foreground);
   return ok;
 }
@@ -3454,6 +3494,41 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
   if ((cmd == "tabDockSet" || cmd == "designRecipeApply") &&
       (!ready_ || !window_->IsActive() || slot != ShownSlot()))
     return std::nullopt;
+  if (slot == kStrip && page == S::Chrome && cmd == "shieldsBadge") {
+    if (ActiveSlot() <= 0 || !pages_.count(model_.active()) ||
+        pages_.at(model_.active()).url != request->GetString("url").ToString()) return std::nullopt;
+    return shared_->session->shields()->Badge(pages_.at(model_.active()).url);
+  }
+  if (slot == kStrip && page == S::Chrome && cmd == "shieldsToggle") {
+    if (!ready_ || !window_->IsActive() || !Open(Document(S::Shields))) return std::nullopt;
+    return "{}";
+  }
+  if (page == S::Shields && cmd.rfind("shields", 0) == 0) {
+    if (slot >= 0 || !pages_.count(-slot) || pages_.at(-slot).surface != S::Shields)
+      return std::nullopt;
+    const auto shields = shared_->session->shields();
+    const auto& host = pages_.at(-slot).shields_host;
+    const auto site = host.empty() ? std::string() : "https://" + host;
+    if (cmd != "shieldsState") {
+      if (!ready_ || !window_->IsActive() || slot != ShownSlot()) return std::nullopt;
+      const auto requested = request->GetString("url").ToString();
+      if (cmd == "shieldsResetSite") {
+        // May remove an existing exception listed in the panel. Never use
+        // this URL for navigation, or to create a new site override.
+        if (requested.rfind("https://", 0) || !shields->ResetSite(requested.substr(8)))
+          return std::nullopt;
+      } else if (cmd == "shieldsResetCounters") {
+        shields->ResetCounters();
+      } else if (cmd == "shieldsSet") {
+        const bool per_site = request->GetString("scope") == "site";
+        if (requested != site || (per_site && host.empty()) ||
+            !shields->Set(per_site ? host : "", request->GetString("key"), request->GetBool("value")))
+          return std::nullopt;
+      } else return std::nullopt;
+      for (auto* window : shared_->windows) window->Send(kStrip, R"({"type":"shieldsChanged"})");
+    }
+    return shields->Panel(site);
+  }
   if (page == S::Settings && cmd.rfind("bookmarksClear", 0) == 0) {
     if (slot >= 0 || Overlay(slot)) return std::nullopt;
     return ClearCommand({-slot, frame->GetIdentifier().ToString()}, request);

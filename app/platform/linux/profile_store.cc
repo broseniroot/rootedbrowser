@@ -183,6 +183,7 @@ bool ProfileStore::Read(std::string& json, std::string& error) {
   ui_prefs_.ready = false;
   session_.ready = false;
   chrome_dock_.ready = false;
+  shields_.ready = false;
   return ReadSlot(state_, json, error);
 }
 
@@ -239,6 +240,14 @@ bool ProfileStore::ReadChromeDock(std::string& json, std::string& error) {
 
 bool ProfileStore::WriteChromeDock(const std::string& json, std::string& error) {
   return WriteOptional(chrome_dock_, json, error);
+}
+
+bool ProfileStore::ReadShields(std::string& text, std::string& error) {
+  return ReadOptional(shields_, text, error);
+}
+
+bool ProfileStore::WriteShields(const std::string& text, std::string& error) {
+  return WriteOptional(shields_, text, error);
 }
 
 bool ProfileStore::ReadSession(std::string& json, std::string& error) {

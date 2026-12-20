@@ -570,6 +570,9 @@ int main(int argc, char** argv) {
       std::cerr << "Saved UI preferences unavailable; using session-only scale and last-tab setting, "
                    "file left unchanged\n";
     }
+    std::string shields;
+    if (!store->ReadShields(shields, error) || !app->browse_session->shields()->Load(shields))
+      std::cerr << "Saved Shields unavailable; using session defaults, file left unchanged\n";
     std::string chrome_dock;
     if (!store->ReadChromeDock(chrome_dock, error) ||
         !app->browse_session->LoadChromeDock(chrome_dock)) {

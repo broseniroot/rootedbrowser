@@ -13,13 +13,14 @@
 #include "chrome_dock.h"
 #include "browse_restore.h"
 #include "include/cef_values.h"
+#include "browse_shields.h"
 #include "tab_model/tab_protocol.h"
 
 namespace rooted::linux_pilot {
 
 // No page value is inferred from the command payload.
 enum class Surface {
-  Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu, Settings, Design,
+  Web, Chrome, NewTab, History, Bookmarks, Suggestions, Downloads, DownloadCard, MainMenu, Settings, Design, Shields,
   PageError, CloseConfirm, Welcome, Session, Import, Chat
 };
 enum class LibraryChange { History, Bookmarks };
@@ -77,6 +78,7 @@ struct WebTab {
   bool direct_get = false;  // only set by a matching successful OnLoadEnd
   // Never serialize the one-step Home return to the strip, disk or start view.
   std::string previous_get;
+  std::string shields_host;  // Only for the local protection tab. No path or query.
   // Native only; a session placeholder is a local document, not a site.
   std::string deferred_get;
   bool ForgetDeferred(const std::string& removed = {});
@@ -198,6 +200,7 @@ class BrowseSession {
   bool show_bar() const { return show_bar_; }
   void ToggleBar() { show_bar_ = !show_bar_; }
   bool local_profile() const { return local_profile_; }
+  std::shared_ptr<BrowseShields> shields() const { return shields_; }
   // Empty input denotes a new store; a real empty file is rejected by ProfileStore.
   // Invalid input never modifies live state. A command-line locale takes priority.
   bool LoadProfile(const std::string& json, bool keep_locale, bool keep_site_data = false);
@@ -276,6 +279,7 @@ class BrowseSession {
   std::string ui_scale_ = "auto";  // not an OS or website zoom preference
   LastTab last_tab_close_ = LastTab::Confirm;
   bool show_bar_ = true;
+  std::shared_ptr<BrowseShields> shields_ = std::make_shared<BrowseShields>();
   bool local_profile_ = false;
   bool keep_site_data_ = false;  // CLI consent, never loaded from state.json
   bool private_window_ = false;

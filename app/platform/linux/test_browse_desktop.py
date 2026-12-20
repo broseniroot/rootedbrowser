@@ -25,6 +25,20 @@ import time
 
 
 def document(token, name):
+    if name == "filter-check":
+        return f"""<!doctype html><title>Network filter</title><script>
+(async () => {{
+  let ok = location.search === "?q=keep" && typeof window.cefQuery === "undefined";
+  try {{
+    ok &&= (await fetch("allowed.json", {{cache:"no-store"}})).ok;
+    const response = await fetch("adsbygoogle.js", {{cache:"no-store"}});
+    ok &&= response.ok && location.hash === "#exception";
+  }} catch (_) {{
+    ok &&= location.hash !== "#exception";
+  }}
+  fetch("/{token}/seen/filter-check/" + (ok ? "isolated" : "unexpected"), {{cache:"no-store"}});
+}})();
+</script>""".encode()
     if name in ("storage-write", "storage-read", "storage-empty"):
         return f"""<!doctype html><title>Website storage</title><script>
 const mode = "{name}";
@@ -142,6 +156,16 @@ class Fixture(BaseHTTPRequestHandler):
         if name in ("home", "private-home", "draft", "posted", "one", "three", "private-first", "scale"):
             # Count even a request whose renderer never ran pageshow.
             self.server.seen["get/" + name] += 1
+        if name.startswith("filter-check?"):
+            self.server.seen["get/" + name] += 1
+            self.page("filter-check")
+            return
+        if name in ("allowed.json", "adsbygoogle.js"):
+            self.server.seen["get/" + name] += 1
+            self.send_response(204)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
         if name == "recover":
             # No response at all until the harness enables the explicit
             # retry. Chromium may repeat a connection before reporting EOF.
@@ -471,7 +495,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         live_data=False, ui_scale=False, page_error=False,
         confirm_close=False, confirm_wm_close=False, last_tab_close=False, ui_prefs_profile=False,
         home_key=False, first_run=False, restore_tabs=False, chat_fixture=False, design_dock=False,
-        desktop_link=False, private_link=False, site_data=False):
+        desktop_link=False, private_link=False, site_data=False, shields=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -480,7 +504,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
     appearance = state.with_name("appearance-v1.json")
     prefs = state.with_name("ui-prefs-v1.json")
     command = [str(pilot), "--browse", "--ozone-platform=x11"]
-    if local_profile or site_data:
+    if local_profile or site_data or shields:
         command.append("--local-profile")
     if site_data:
         command.append("--keep-site-data")
@@ -1546,6 +1570,46 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         frame_count = server.seen["seen/frame/isolated"]
         wid = wait(window, "shared ROOTED controls and ready IPC", 15)
         focus(wid)
+        if shields:
+            config = state.with_name("shields-v1.cfg")
+            def visit_filter(allowed, total):
+                path = "filter-check?utm_source=remove&q=keep" + ("#exception" if allowed else "")
+                expect("filter-check", lambda: navigate(path), "real network filtering")
+                if (server.seen["get/allowed.json"] != total or
+                        server.seen["get/filter-check?q=keep"] != total or
+                        server.seen["get/adsbygoogle.js"] != int(total >= 2)):
+                    raise RuntimeError(f"Unexpected server-side counts: {server.seen!r}")
+            visit_filter(False, 1)
+            # Default desktop layout at DPR 1. Exercise the same toolbar and
+            # site-specific switch a user sees. No renderer bridge injection.
+            geometry = tool("getwindowgeometry", "--shell", wid).splitlines()
+            if not {"WIDTH=1080", "HEIGHT=740"}.issubset(geometry):
+                raise RuntimeError("Shields controls need the default 1080x740 window")
+            for x, y in ((1032, 48), (662, 702)):
+                time.sleep(.8)
+                send("mousemove", "--window", wid, str(x), str(y))
+                send("click", "1")
+            time.sleep(.5)
+            key("ctrl+w")  # Close the Shields tab before exiting a single-page window.
+            time.sleep(.4)
+            key("ctrl+shift+w")
+            if proc.wait(timeout=12) or "total 1 0 0 1 0" not in config.read_text().splitlines():
+                raise RuntimeError("Shields counters were not written on exit")
+            proc = subprocess.Popen([*command, "--locale=" + locale], env=env)
+            wid = wait(window, "reopened ordinary window", 15)
+            focus(wid)
+            visit_filter(True, 2)
+            key("ctrl+shift+n")
+            focus(wait(lambda: window(True), "private Shields context", 15))
+            visit_filter(False, 3)
+            key("ctrl+shift+w")
+            wait(lambda: not window(True), "close isolated private window")
+            focus(wait(window, "ordinary window after private test"))
+            key("ctrl+shift+w")
+            if proc.wait(timeout=12) or "total 1 0 0 2 0" not in config.read_text().splitlines():
+                raise RuntimeError("Shields counters were not restored on restart")
+            print(f"ROOTED_SHIELDS_PASS {locale} ads/allowed/params/exception/reopen/private")
+            return
         if site_data:
             expect("storage-write", lambda: navigate("storage-write"), "save website data")
             ordinary = wid
@@ -1791,6 +1855,8 @@ def main():
     parser.add_argument("--locale", choices=["en-US", "ru-RU"], default="en-US")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fixture-only", action="store_true")
+    mode.add_argument("--shields", action="store_true",
+                      help="confirm filtering and clean navigations on a disposable loopback server")
     mode.add_argument("--site-data", action="store_true",
                       help="verify opt-in CEF storage across three disposable launches")
     mode.add_argument("--chat-fixture", action="store_true",
@@ -1834,6 +1900,9 @@ def main():
     parser.add_argument("--restore-tabs", action="store_true",
                         help="verify a consented, deferred restore in an isolated disposable profile")
     args = parser.parse_args()
+    if args.shields and any(value for key, value in vars(args).items()
+                            if key not in {"pilot", "locale", "shields"}):
+        parser.error("--shields requires a dedicated run")
     if args.site_data and any(value for key, value in vars(args).items()
                               if key not in {"pilot", "locale", "site_data"}):
         parser.error("--site-data requires a dedicated run")
@@ -1940,7 +2009,7 @@ def main():
                             args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
                             args.confirm_close, args.confirm_wm_close, args.last_tab_close, args.ui_prefs_profile,
                             args.home, args.first_run, args.restore_tabs, args.chat_fixture, args.design_dock,
-                            args.desktop_link, args.private_link, args.site_data)
+                            args.desktop_link, args.private_link, args.site_data, args.shields)
         finally:
             server.shutdown()
             thread.join()

@@ -38,6 +38,11 @@ add_compile_options("-ffile-prefix-map=${PROJECT_SOURCE_DIR}=app"
 add_subdirectory("${CEF_LIBCEF_DLL_WRAPPER_PATH}" libcef_dll_wrapper)
 ADD_LOGICAL_TARGET("libcef_lib" "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
 
+add_library(rooted_linux_shields STATIC browse_shields.cc
+  ../../src/filter/filter_engine.cc ../../src/filter/shields_state.cc)
+target_compile_features(rooted_linux_shields PUBLIC cxx_std_17)
+target_include_directories(rooted_linux_shields PUBLIC "${PROJECT_SOURCE_DIR}/src")
+
 add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc window_layout.cc
   browse_window.cc browse_policy.cc browse_find.cc profile_store.cc browse_context_menu.cc
   chat_approval.cc chat_transport.cc chat_exchange.cc
@@ -46,14 +51,14 @@ add_executable(rooted-linux-pilot main.cc pilot_route.cc setup_session.cc window
 SET_EXECUTABLE_TARGET_PROPERTIES(rooted-linux-pilot)
 set_target_properties(rooted-linux-pilot PROPERTIES
   BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN")
-target_link_libraries(rooted-linux-pilot PRIVATE libcef_dll_wrapper libcef_lib "${ROOTED_X11}")
+target_link_libraries(rooted-linux-pilot PRIVATE rooted_linux_shields libcef_dll_wrapper libcef_lib "${ROOTED_X11}")
 
 # Rebuild from common sources without using the committed Windows UI snapshot.
 set(ui_build "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(shared_ui newtab.html greeting.js welcome.html inter-rooted.woff2 index.html
   app.css app.js common.js ai.css data.html omnibox-core.js omnibox.js omnibox.css
   omnibox-popup.js omnibox-popup.html omnibox-worker.js
-  downloads-popup.html downloads.html downloads.js menu.html)
+  downloads-popup.html downloads.html downloads.js menu.html shields.html)
 set(linux_ui local-tabs.css local-tabs.js local-page.js browse.js browse.css
   chat_fixture.js chat_fixture.css)
 set(staged_ui ${shared_ui} ${linux_ui})
@@ -278,7 +283,7 @@ add_executable(test_browse_policy browse_policy.cc test_browse_policy.cc profile
   browse_downloads.cc download_path.cc bookmark_html.cc
   tab_model/tab_model.cc tab_model/tab_protocol.cc)
 SET_EXECUTABLE_TARGET_PROPERTIES(test_browse_policy)
-target_link_libraries(test_browse_policy PRIVATE libcef_dll_wrapper libcef_lib)
+target_link_libraries(test_browse_policy PRIVATE rooted_linux_shields libcef_dll_wrapper libcef_lib)
 add_test(NAME linux_browse_policy
   COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${CEF_BINARY_DIR}"
     "$<TARGET_FILE:test_browse_policy>")

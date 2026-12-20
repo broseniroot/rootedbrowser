@@ -18,6 +18,7 @@ class PendingProfile {
       : state_(session.EncodeProfile()), save_appearance_(session.appearance_changed()),
         save_ui_(session.ui_prefs_changed()), save_tabs_(session.WillSaveSession()),
         save_dock_(session.chrome_dock_changed()) {
+    shields_ = session.shields()->Save();
     if (save_appearance_) appearance_ = session.EncodeAppearance();
     if (save_ui_) ui_ = session.EncodeUiPrefs();
     if (save_tabs_) tabs_ = session.EncodeSession();
@@ -31,6 +32,10 @@ class PendingProfile {
       return false;
     }
     bool ok = true;
+    if (shields_ && !store.WriteShields(*shields_, reason)) {
+      errors << "Local profile saved, but cannot save Shields: " << reason << '\n';
+      ok = false;
+    }
     if (save_appearance_) {
       reason = "could not encode the theme and accent";
       if (!appearance_ || !store.WriteAppearance(*appearance_, reason)) {
@@ -63,7 +68,7 @@ class PendingProfile {
   }
 
  private:
-  std::optional<std::string> state_, appearance_, ui_, tabs_, dock_;
+  std::optional<std::string> state_, appearance_, ui_, tabs_, dock_, shields_;
   bool save_appearance_, save_ui_, save_tabs_, save_dock_;
 };
 

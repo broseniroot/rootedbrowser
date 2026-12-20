@@ -15,7 +15,7 @@ LABELS = json.loads((forms.SOURCE / "locales/ru-RU.json").read_text(encoding="ut
 SHELL = json.loads((forms.SOURCE / "locales/shell/ru-RU.json").read_text(encoding="utf-8"))
 LINKS = (("settings", "newtab.settings", "settings"), ("design", "menu.design", "palette"),
          ("history", "newtab.history", "history"), ("bookmarks", "newtab.bookmarksAlt", "bookmark"),
-         ("downloads", "index.downloads", "downloads"))
+         ("downloads", "index.downloads", "downloads"), ("shields", "settings.shields", "shield"))
 
 
 def label(key):
