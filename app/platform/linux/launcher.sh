@@ -17,6 +17,9 @@ ROOTED Linux pilot (experimental, temporary by default)
   rooted-linux-pilot --browse --local-profile
       Keep settings, history and bookmarks on disk in plain text (opt-in)
       First use without --locale offers language and theme
+  rooted-linux-pilot --browse --local-profile --keep-site-data
+      Reuse website storage and persistent cookies in ordinary windows only.
+      Omit this flag for temporary site data. It does not erase saved data.
   rooted-linux-pilot --browse --local-profile --remember-tabs
       Also save eligible tabs in plain text. Use the same flags to review them.
       Sites load only when you select their tab or choose Open site.

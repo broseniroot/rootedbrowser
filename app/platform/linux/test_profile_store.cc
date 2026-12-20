@@ -79,8 +79,22 @@ bool Run(const fs::path& temp) {
   CHECK(store && Mode(dir.parent_path(), 0700) && Mode(dir, 0700));
   CHECK(!ProfileStore::Open(error) && !error.empty());  // One session only.
   CHECK(!store->Write(first, error) && !fs::exists(file));  // Must read first.
+  std::string root;
+  const auto sites = dir / "site-data-v1";
+  CHECK(!store->PrepareSiteData(root, error) && !fs::exists(sites));
   json = "stale";
   CHECK(store->Read(json, error) && json.empty() && error.empty());
+  CHECK(symlink(home.c_str(), sites.c_str()) == 0);
+  CHECK(!store->PrepareSiteData(root, error) && root.empty() && !fs::exists(home / "Web"));
+  CHECK(unlink(sites.c_str()) == 0);
+  CHECK(store->PrepareSiteData(root, error) && root == sites.string());
+  CHECK(Mode(sites, 0700) && Mode(sites / "Web", 0700));
+  CHECK(chmod((sites / "Web").c_str(), 0755) == 0);
+  CHECK(!store->PrepareSiteData(root, error) && root.empty());
+  CHECK(rmdir((sites / "Web").c_str()) == 0);
+  CHECK(symlink(home.c_str(), (sites / "Web").c_str()) == 0);
+  CHECK(!store->PrepareSiteData(root, error) && root.empty());
+  CHECK(unlink((sites / "Web").c_str()) == 0 && rmdir(sites.c_str()) == 0);
   CHECK(!store->Write("", error) && !fs::exists(file));
   CHECK(!store->Write(std::string("a\0b", 3), error) && !fs::exists(file));
   CHECK(!store->Write(std::string(ProfileStore::kMaxBytes + 1, 'A'), error));

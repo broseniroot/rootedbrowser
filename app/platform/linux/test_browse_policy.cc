@@ -1998,6 +1998,7 @@ void Settings() {
                    R"({"cmd":"setSetting","k":"search","v":"custom"})",
                    R"({"cmd":"setSetting","k":"search","v":["brave"]})",
                    R"({"cmd":"setSetting","k":"localProfile","v":"1"})",
+                   R"({"cmd":"setSetting","k":"keepSiteData","v":"1"})",
                    R"({"cmd":"setSetting","k":"downloadAsk","v":"0"})",
                    R"({"cmd":"setSetting","k":"codecGpu","v":"1"})",
                    R"({"cmd":"setSetting","k":"privateWindow","v":"0"})"})
@@ -2025,7 +2026,18 @@ void Settings() {
   Ask(normal, S::Settings, search, true);
   Ask(normal, S::Settings, bar, true);
   const auto update = Parse(normal.Settings(true));
-  REQUIRE(update->GetSize() == 12 && update->GetString("type") == "settingsChanged");
+  REQUIRE(update->GetSize() == 13 && update->GetString("type") == "settingsChanged");
+  REQUIRE(update->GetType("keepSiteData") == VTYPE_BOOL && !update->GetBool("keepSiteData"));
+  BrowseSession persistent("en-US");
+  REQUIRE(persistent.LoadProfile("", false, true) && persistent.keep_site_data());
+  REQUIRE(Parse(persistent.Settings())->GetBool("keepSiteData"));
+  const auto private_child = persistent.NewPrivateSession();
+  REQUIRE(!private_child->keep_site_data() && !Parse(private_child->Settings())->GetBool("keepSiteData"));
+  REQUIRE(!private_child->LoadProfile("", false, true));
+  const auto plain = persistent.EncodeProfile();
+  REQUIRE(plain && !Parse(*plain)->HasKey("keepSiteData"));
+  BrowseSession temporary("en-US");
+  REQUIRE(temporary.LoadProfile(*plain, false) && !temporary.keep_site_data());
   REQUIRE(update->GetType("localTabDock") == VTYPE_BOOL && !update->GetBool("localTabDock"));
   REQUIRE(update->GetString("lastTabClose") == "confirm");
   REQUIRE(update->GetString("uiScale") == "auto");

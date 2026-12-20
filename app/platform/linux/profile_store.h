@@ -20,6 +20,10 @@ class ProfileStore {
   static constexpr size_t kMaxSessionBytes = 128 * 1024;
   static std::unique_ptr<ProfileStore> Open(std::string& error);
 
+  // Only called for an explicitly persistent ordinary web session. Never
+  // let Chromium use the directory that contains our application state.
+  bool PrepareSiteData(std::string& root, std::string& error);
+
   ~ProfileStore();
   ProfileStore(const ProfileStore&) = delete;
   ProfileStore& operator=(const ProfileStore&) = delete;
@@ -64,7 +68,7 @@ class ProfileStore {
     bool existed = false;
     struct stat observed {};
   };
-  explicit ProfileStore(int directory) : directory_(directory) {}
+  ProfileStore(int directory, const std::string& path) : directory_(directory), path_(path) {}
   bool Unchanged(const Slot& slot) const;
   bool ReadOptional(Slot& slot, std::string& json, std::string& error);
   bool WriteOptional(Slot& slot, const std::string& json, std::string& error);
@@ -72,6 +76,7 @@ class ProfileStore {
   bool WriteSlot(Slot& slot, const std::string& json, std::string& error);
 
   const int directory_;
+  const std::string path_;
   Slot state_{"state.json", kMaxBytes};
   Slot appearance_{"appearance-v1.json", kMaxAppearanceBytes};
   Slot ui_prefs_{"ui-prefs-v1.json", kMaxUiPrefsBytes};

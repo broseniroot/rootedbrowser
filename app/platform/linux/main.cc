@@ -289,6 +289,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
  public:
   std::string backend;
   std::string external_url;
+  std::string site_root;
   rooted::linux_pilot::Files browse_files, chat_files;
   ChatMode chat_mode = ChatMode::Off;
   std::shared_ptr<rooted::linux_pilot::BrowseSession> browse_session;
@@ -312,7 +313,7 @@ class App final : public CefApp, public CefBrowserProcessHandler,
     if (!browse_files.empty()) {
       rooted::linux_pilot::OpenBrowseWindow(
           browse_session, std::move(browse_files), opened, std::move(chat_files), chat_mode,
-          std::move(external_url));
+          std::move(external_url), site_root);
       return;
     }
     CefString path;
@@ -393,6 +394,7 @@ int main(int argc, char** argv) {
   bool browse = false;
   auto& chat_mode = app->chat_mode;
   bool local_profile = false;
+  bool keep_site_data = false;
   bool explicit_welcome = false;
   bool remember_tabs = false;
   bool explicit_locale = false;
@@ -427,6 +429,7 @@ int main(int argc, char** argv) {
     else if (arg == "--chat-fixture" && chat_mode == ChatMode::Off) chat_mode = ChatMode::Echo;
     else if (arg == "--manual-chat" && chat_mode == ChatMode::Off) chat_mode = ChatMode::Manual;
     else if (arg == "--local-profile") local_profile = true;
+    else if (arg == "--keep-site-data" && !keep_site_data) keep_site_data = true;
     else if (arg == "--welcome") explicit_welcome = true;
     else if (arg == "--remember-tabs") remember_tabs = true;
     else if (arg == "--locale=en-US" || arg == "--locale=ru-RU") {
@@ -437,7 +440,7 @@ int main(int argc, char** argv) {
     else if (arg == "--ozone-platform=wayland") app->backend = "wayland";
     else {
       std::cerr << "Usage: rooted-linux-pilot --version | [--locale=en-US|ru-RU] "
-                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile] [--welcome | --remember-tabs] | --browse --chat-fixture | --browse --manual-chat | --setup | --print-setup | "
+                   "[--ozone-platform=x11|wayland] [--print-newtab | --tabs | --browse [--local-profile [--keep-site-data]] [--welcome | --remember-tabs] | --browse --chat-fixture | --browse --manual-chat | --setup | --print-setup | "
                    "--smoke-test [--expect-dpr=1|1.5|2]]\n"
                    "Open a link in a temporary window: rooted-linux-pilot --browse -- HTTP(S)_URL\n";
       return 2;
@@ -445,6 +448,7 @@ int main(int argc, char** argv) {
   }
   if (print_page + print_setup + setup + smoke + tabs + browse > 1 ||
       (chat_mode != ChatMode::Off && (!browse || local_profile || explicit_welcome || remember_tabs)) ||
+      (keep_site_data && !local_profile) ||
       (remember_tabs && (!local_profile || explicit_welcome)) ||
       (!app->external_url.empty() && (local_profile || explicit_welcome || remember_tabs ||
                                      chat_mode != ChatMode::Off)) ||
@@ -550,7 +554,7 @@ int main(int argc, char** argv) {
       std::cerr << "Cannot open local browser profile: " << error << '\n';
       return 5;
     }
-    if (!app->browse_session->LoadProfile(json, explicit_locale)) {
+    if (!app->browse_session->LoadProfile(json, explicit_locale, keep_site_data)) {
       std::cerr << "Invalid or unsupported browser profile; existing file left unchanged\n";
       return 5;
     }
@@ -592,7 +596,17 @@ int main(int argc, char** argv) {
   // A missing main file alone does not prove that this is a new profile.
   if (browse)
     app->browse_session->BeginWelcome(explicit_welcome, store && store->Fresh(), explicit_locale);
-  // Never give CEF the store path, even in explicit local profile mode.
+  // Keep the short socket directory and diagnostic log temporary in every mode.
+  // Only the opted-in web context may write site data across launches.
+  if (keep_site_data) {
+    std::string error;
+    if (!store->PrepareSiteData(app->site_root, error) ||
+        CefString(app->site_root).ToString() != app->site_root) {
+      std::cerr << "Cannot prepare persistent site data: " << error << '\n';
+      return 5;
+    }
+    std::cerr << "Site storage enabled for ordinary web tabs only\n";
+  }
   rooted::linux_pilot::BrowserScratch profile;
   if (!profile.Create()) {
     std::cerr << "Cannot prepare private CEF storage. Check /tmp and use a short TMPDIR.\n";
@@ -601,7 +615,7 @@ int main(int argc, char** argv) {
   CefSettings settings;
   settings.command_line_args_disabled = true;
   settings.no_sandbox = false;
-  CefString(&settings.root_cache_path) = profile.path();
+  CefString(&settings.root_cache_path) = keep_site_data ? app->site_root : profile.path();
   // The explicit external-chat mode does not keep a CEF file log either.
   if (chat_mode == ChatMode::Manual) settings.log_severity = LOGSEVERITY_DISABLE;
   else CefString(&settings.log_file) = std::string(profile.path()) + "/cef.log";

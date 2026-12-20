@@ -150,10 +150,33 @@ std::unique_ptr<ProfileStore> ProfileStore::Open(std::string& error) {
     error = "Local profile is in use or this filesystem cannot lock it.";
     return nullptr;
   }
-  return std::unique_ptr<ProfileStore>(new ProfileStore(parent.Release()));
+  std::string path;
+  for (const auto& part : parts) path += "/" + part;
+  return std::unique_ptr<ProfileStore>(new ProfileStore(parent.Release(), path));
 }
 
 ProfileStore::~ProfileStore() { close(directory_); }
+
+bool ProfileStore::PrepareSiteData(std::string& root, std::string& error) {
+  root.clear();
+  error.clear();
+  // Reject renamed profiles. CEF accepts an absolute path, not our locked fd.
+  struct stat held {}, named {};
+  if (!state_.ready || !SafeDirectory(directory_, true) ||
+      fstat(directory_, &held) || lstat(path_.c_str(), &named) ||
+      held.st_dev != named.st_dev || held.st_ino != named.st_ino)
+    return Fail(error, "Local profile unavailable or replaced.");
+  Fd parent(openat(directory_, ".", kDirectory));
+  for (const auto* name : {"site-data-v1", "Web"}) {
+    if (mkdirat(parent.Get(), name, 0700) && errno != EEXIST)
+      return Fail(error, "Cannot create private site storage.");
+    parent.Reset(openat(parent.Get(), name, kDirectory));
+    if (!SafeDirectory(parent.Get(), true))
+      return Fail(error, "Unsafe site storage. Check ownership, permissions and links.");
+  }
+  root = path_ + "/site-data-v1";
+  return true;
+}
 
 bool ProfileStore::Read(std::string& json, std::string& error) {
   appearance_.ready = false;

@@ -1597,10 +1597,11 @@ std::shared_ptr<BrowseSession> BrowseSession::NewPrivateSession() const {
   return fresh;
 }
 
-bool BrowseSession::LoadProfile(const std::string& json, bool keep_locale) {
+bool BrowseSession::LoadProfile(const std::string& json, bool keep_locale, bool keep_site_data) {
   if (private_window_ || local_profile_ || json.size() > ProfileStore::kMaxBytes) return false;
   BrowseSession candidate(locale_);
   candidate.local_profile_ = true;
+  candidate.keep_site_data_ = keep_site_data;
   if (!json.empty()) {
     CefString input(json);
     if (input.ToString() != json) return false;
@@ -1841,6 +1842,7 @@ std::string BrowseSession::Settings(bool event) const {
   out->SetString("uiScale", ui_scale_);
   out->SetString("lastTabClose", LastTabName(last_tab_close_));
   out->SetBool("localUiPrefs", local_ui_prefs());
+  out->SetBool("keepSiteData", keep_site_data());
   out->SetBool("localProfile", local_profile_);
   out->SetBool("localAppearance", local_appearance());
   out->SetBool("localTabDock", local_chrome_dock());

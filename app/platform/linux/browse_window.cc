@@ -39,6 +39,7 @@
 #include "include/cef_client.h"
 #include "include/cef_frame_handler.h"
 #include "include/cef_request_context.h"
+#include "include/cef_cookie.h"
 #include "include/cef_task.h"
 #include "include/views/cef_box_layout.h"
 #include "include/views/cef_browser_view.h"
@@ -84,13 +85,26 @@ class BrowseWindow;
 
 struct Workspace {
   using Context = CefRefPtr<CefRequestContext>;
+  static Context WebContext(const std::string& root) {
+    CefRequestContextSettings config;
+    // Only cookies with a lifetime set by the site may outlive the process.
+    // Session cookies must expire even when the user remembers open tabs.
+    config.persist_session_cookies = false;
+    if (!root.empty()) CefString(&config.cache_path) = root + "/Web";
+    auto context = CefRequestContext::CreateContext(config, nullptr);
+    if (!context || context->IsGlobal() ||
+        context->GetCachePath().ToString() != CefString(&config.cache_path).ToString()) {
+      std::cerr << "CEF could not create the requested website storage context\n";
+      return nullptr;
+    }
+    return context;
+  }
+
   Workspace(std::shared_ptr<BrowseSession> state, std::shared_ptr<const Files> assets,
-            std::shared_ptr<WindowLifetime> windows_alive)
+            std::shared_ptr<WindowLifetime> windows_alive, const std::string& site_root = {})
       : session(std::move(state)), files(std::move(assets)), lifetime(std::move(windows_alive)),
-        network(CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr)),
-        local(session->private_window()
-                  ? CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr)
-                  : CefRequestContext::GetGlobalContext()) {}
+        network(WebContext(session->keep_site_data() ? site_root : std::string())),
+        local(CefRequestContext::CreateContext(CefRequestContextSettings(), nullptr)) {}
 
   std::shared_ptr<Workspace> NewPrivate() const {
     // Never call the CreateContext(other, ...) overload that shares storage.
@@ -126,6 +140,20 @@ class Later final : public CefTask {
  private:
   std::function<void()> fn_;
   IMPLEMENT_REFCOUNTING(Later);
+};
+
+// CEF creates disk-backed Chrome profiles asynchronously. Attaching web
+// views before the context is ready fails, even when the directory exists.
+class StorageReady final : public CefCompletionCallback {
+ public:
+  explicit StorageReady(std::function<void()> open) : open_(std::move(open)) {}
+  void OnComplete() override {
+    auto open = std::move(open_);
+    if (open) open();
+  }
+ private:
+  std::function<void()> open_;
+  IMPLEMENT_REFCOUNTING(StorageReady);
 };
 
 class ImportChoice final : public CefRunFileDialogCallback {
@@ -3538,7 +3566,13 @@ std::optional<std::string> BrowseWindow::Query(TabId slot, S page, Browser brows
 }  // namespace
 
 void OpenBrowseWindow(std::shared_ptr<BrowseSession> session, Files files, bool& opened,
-                      Files chat_files, ChatMode mode, std::string external_url) {
+                      Files chat_files, ChatMode mode, std::string external_url,
+                      const std::string& site_root) {
+  if (session->keep_site_data() == site_root.empty()) {
+    std::cerr << "Inconsistent site storage selection\n";
+    CefQuitMessageLoop();
+    return;
+  }
   if (!external_url.empty() &&
       (session->local_profile() || session->private_window() || session->pending_welcome() ||
        mode != ChatMode::Off || HttpURL(external_url) != external_url)) {
@@ -3547,12 +3581,24 @@ void OpenBrowseWindow(std::shared_ptr<BrowseSession> session, Files files, bool&
     return;
   }
   auto shared = std::make_shared<Workspace>(std::move(session),
-      std::make_shared<const Files>(std::move(files)), std::make_shared<WindowLifetime>(opened));
-  if (!shared->network || !shared->local ||
-      !CefWindow::CreateTopLevelWindow(
-          new BrowseWindow(shared, std::move(chat_files), mode, std::move(external_url)))) {
-    std::cerr << "Cannot create isolated browsing window\n";
-    CefQuitMessageLoop();
+      std::make_shared<const Files>(std::move(files)), std::make_shared<WindowLifetime>(opened), site_root);
+  if (!shared->network || !shared->local || !shared->local->GetCachePath().empty() ||
+      shared->network->IsSharingWith(shared->local)) {
+    std::cerr << "Cannot create isolated browsing contexts\n";
+    CefPostTask(TID_UI, new Later([] { CefQuitMessageLoop(); }));
+    return;
+  }
+  auto open = [shared, chat = std::move(chat_files), mode, url = std::move(external_url)]() mutable {
+    if (!CefWindow::CreateTopLevelWindow(new BrowseWindow(shared, std::move(chat), mode, std::move(url)))) {
+      std::cerr << "Cannot create isolated browsing window\n";
+      CefQuitMessageLoop();
+    }
+  };
+  if (site_root.empty()) {
+    open();
+  } else if (!shared->network->GetCookieManager(new StorageReady(std::move(open)))) {
+    std::cerr << "Persistent site storage unavailable\n";
+    CefPostTask(TID_UI, new Later([] { CefQuitMessageLoop(); }));
   }
 }
 

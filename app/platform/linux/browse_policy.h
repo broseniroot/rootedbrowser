@@ -200,7 +200,8 @@ class BrowseSession {
   bool local_profile() const { return local_profile_; }
   // Empty input denotes a new store; a real empty file is rejected by ProfileStore.
   // Invalid input never modifies live state. A command-line locale takes priority.
-  bool LoadProfile(const std::string& json, bool keep_locale);
+  bool LoadProfile(const std::string& json, bool keep_locale, bool keep_site_data = false);
+  bool keep_site_data() const { return local_profile_ && !private_window_ && keep_site_data_; }
   std::optional<std::string> EncodeProfile() const;
   // Independently validated sidecar. The main v1 profile stays readable by
   // older builds. Only a changed, previously validated session can encode it.
@@ -276,6 +277,7 @@ class BrowseSession {
   LastTab last_tab_close_ = LastTab::Confirm;
   bool show_bar_ = true;
   bool local_profile_ = false;
+  bool keep_site_data_ = false;  // CLI consent, never loaded from state.json
   bool private_window_ = false;
   std::vector<Site> history_;
   std::vector<Site> bookmarks_;

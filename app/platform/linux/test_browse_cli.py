@@ -22,7 +22,7 @@ def invoke(binary, *args, code, contains=b""):
     return result
 
 
-for option in ("--setup", "--tabs", "--print-setup", "--print-newtab", "--version",
+for option in ("--keep-site-data", "--keep-site-data=true", "--setup", "--tabs", "--print-setup", "--print-newtab", "--version",
                "--smoke-test", "--expect-dpr=1", "--locale=de-DE", "--ozone-platform=auto",
                "--browse=https://example.test/", "https://example.test/", "--page-error", "--confirm-close", "--confirm-wm-close",
                "--last-tab-close", "--ui-prefs-profile", "--home", "--first-run", "--restore-tabs", "--remember-tabs", "--remember-tabs=yes",
@@ -34,6 +34,7 @@ for mode in ([], ["--tabs"], ["--smoke-test"], ["--setup"], ["--print-setup"],
              ["--print-newtab"], ["--version"], ["--browse", "--tabs"],
              ["--browse", "--print-newtab"]):
     invoke(pilot, "--local-profile", *mode, code=2)
+    invoke(pilot, "--local-profile", "--keep-site-data", *mode, code=2)
     invoke(pilot, "--chat-fixture", *mode, code=2)
     invoke(pilot, "--manual-chat", *mode, code=2)
     invoke(pilot, "--welcome", *mode, code=2)
@@ -61,7 +62,7 @@ for args in (["--"], ["--", "https://example.test/"], ["--tabs", "--", "https://
              ["--browse", "--", "https://example.test/\nnext"],
              ["--browse", "--", "https://example.test/" + "a" * 8192]):
     invoke(pilot, *args, code=2)
-for option in (["--local-profile"], ["--welcome"], ["--local-profile", "--remember-tabs"],
+for option in (["--local-profile", "--keep-site-data"], ["--local-profile"], ["--welcome"], ["--local-profile", "--remember-tabs"],
                ["--chat-fixture"], ["--manual-chat"]):
     invoke(pilot, "--browse", *option, "--", "https://example.test/", code=2)
 
@@ -73,6 +74,9 @@ with tempfile.TemporaryDirectory(prefix="rooted-no-display-") as unavailable:
         invoke(pilot, "--browse", *extra, "--", code=3)
         invoke(pilot, "--browse", *extra, "--", "https://example.test/a%20b?x=1&y=two", code=3)
         invoke(pilot, "--browse", "--local-profile", *extra, code=3)
+        invoke(pilot, "--browse", "--local-profile", "--keep-site-data", *extra, code=3)
+        invoke(pilot, "--browse", "--keep-site-data", "--remember-tabs", "--local-profile", *extra, code=3)
+        invoke(pilot, "--browse", "--local-profile", "--keep-site-data", "--keep-site-data", *extra, code=2)
         invoke(pilot, "--browse", "--chat-fixture", *extra, code=3)
         invoke(pilot, "--browse", "--manual-chat", *extra, code=3)
         invoke(pilot, "--browse", "--welcome", *extra, code=3)

@@ -71,6 +71,8 @@ marked_scenario() {
         fi
     done
 }
+echo "Native X11 persistent website data: ordinary, private and temporary contexts"
+marked_scenario 120s --site-data 'ROOTED_SITE_DATA_PASS en-US cookies/localStorage/private/temporary/reopen'
 if [[ ${ROOTED_TEST_CHROME_DOCK:-0} == 1 ]]; then
     echo "Native X11 Design: four dock positions, two windows, no page reload, private isolation"
     marked_scenario 185s --design-dock 'ROOTED_DESIGN_DOCK_PASS en-US four-positions/two-windows/no-reload/private'

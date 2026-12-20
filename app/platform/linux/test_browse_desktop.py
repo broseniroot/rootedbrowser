@@ -25,6 +25,27 @@ import time
 
 
 def document(token, name):
+    if name in ("storage-write", "storage-read", "storage-empty"):
+        return f"""<!doctype html><title>Website storage</title><script>
+const mode = "{name}";
+let ok = typeof window.cefQuery === "undefined" && typeof window.RootedUI === "undefined";
+try {{
+  const cookie = key => document.cookie.split("; ").includes(key+"=yes");
+  const saved = () => localStorage.getItem("site") === "saved" && cookie("lasting");
+  if (mode === "storage-read") {{
+    ok &&= saved() && !cookie("session");
+  }} else {{
+    ok &&= localStorage.getItem("site") === null && !cookie("lasting") && !cookie("session");
+    if (mode === "storage-write") {{
+      document.cookie = "lasting=yes; Max-Age=3600; Path=/; SameSite=Strict";
+      document.cookie = "session=yes; Path=/; SameSite=Strict";
+      localStorage.setItem("site","saved");
+      ok &&= saved() && cookie("session");
+    }}
+  }}
+}} catch (_) {{ ok = false; }}
+fetch("/{token}/seen/{name}/" + (ok ? "isolated" : "unexpected"), {{cache:"no-store"}});
+</script>""".encode()
     frame = "" if name == "frame" else '<iframe src="frame" title="Subframe"></iframe>'
     if name in ("scale", "private-scale", "home", "private-home", "posted"):
         frame = '<link rel="stylesheet" href="scale.css"><div id="sample"></div>'
@@ -185,7 +206,7 @@ class Fixture(BaseHTTPRequestHandler):
             return
         if name not in ("one", "two", "three", "frame", "private-first", "private-next",
                         "private-again", "scale", "private-scale", "recover", "home", "private-home",
-                        "link-menu", "private-link"):
+                        "link-menu", "private-link", "storage-write", "storage-read", "storage-empty"):
             self.send_error(404)
             return
         self.page(name)
@@ -450,7 +471,7 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         live_data=False, ui_scale=False, page_error=False,
         confirm_close=False, confirm_wm_close=False, last_tab_close=False, ui_prefs_profile=False,
         home_key=False, first_run=False, restore_tabs=False, chat_fixture=False, design_dock=False,
-        desktop_link=False, private_link=False):
+        desktop_link=False, private_link=False, site_data=False):
     env = dict(os.environ, HOME=home, XDG_RUNTIME_DIR=home + "/runtime",
                XDG_CONFIG_HOME=home + "/config", XDG_CACHE_HOME=home + "/cache",
                XDG_DATA_HOME=home + "/data", XDG_STATE_HOME=home + "/state")
@@ -459,8 +480,10 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
     appearance = state.with_name("appearance-v1.json")
     prefs = state.with_name("ui-prefs-v1.json")
     command = [str(pilot), "--browse", "--ozone-platform=x11"]
-    if local_profile:
+    if local_profile or site_data:
         command.append("--local-profile")
+    if site_data:
+        command.append("--keep-site-data")
     if chat_fixture:
         command.append("--chat-fixture")
     initial_env = dict(env, XDG_STATE_HOME=home + "/first-state")
@@ -1523,6 +1546,28 @@ def run(pilot, locale, server, home, local_profile=False, private_window=False,
         frame_count = server.seen["seen/frame/isolated"]
         wid = wait(window, "shared ROOTED controls and ready IPC", 15)
         focus(wid)
+        if site_data:
+            expect("storage-write", lambda: navigate("storage-write"), "save website data")
+            ordinary = wid
+            key("ctrl+shift+n")
+            focus(wait(lambda: window(True), "private window", 15))
+            expect("storage-empty", lambda: navigate("storage-empty"), "private isolation")
+            key("ctrl+shift+w")
+            wait(lambda: not window(True), "close private window")
+            focus(ordinary)
+            for persist, page in ((False, "storage-empty"), (True, "storage-read")):
+                key("ctrl+shift+w")
+                if proc.wait(timeout=12):
+                    raise RuntimeError("Site storage window failed to exit normally")
+                flags = command if persist else command[:-1]
+                proc = subprocess.Popen([*flags, "--locale=" + locale], env=env)
+                focus(wait(window, "reopened window", 15))
+                expect(page, lambda: navigate(page), "check website data after restart")
+            key("ctrl+shift+w")
+            if proc.wait(timeout=12):
+                raise RuntimeError("Persistent window failed to close")
+            print(f"ROOTED_SITE_DATA_PASS {locale} cookies/localStorage/private/temporary/reopen")
+            return
         if desktop_link:
             wait(lambda: server.seen["seen/one/isolated"] == 1, "one explicit desktop link")
             wait(lambda: server.seen["seen/frame/isolated"] >= 1, "desktop link subframe isolation")
@@ -1746,6 +1791,8 @@ def main():
     parser.add_argument("--locale", choices=["en-US", "ru-RU"], default="en-US")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fixture-only", action="store_true")
+    mode.add_argument("--site-data", action="store_true",
+                      help="verify opt-in CEF storage across three disposable launches")
     mode.add_argument("--chat-fixture", action="store_true",
                       help="manual local echo test on dedicated Xvfb, no provider")
     mode.add_argument("--local-profile", action="store_true")
@@ -1787,6 +1834,9 @@ def main():
     parser.add_argument("--restore-tabs", action="store_true",
                         help="verify a consented, deferred restore in an isolated disposable profile")
     args = parser.parse_args()
+    if args.site_data and any(value for key, value in vars(args).items()
+                              if key not in {"pilot", "locale", "site_data"}):
+        parser.error("--site-data requires a dedicated run")
     if args.chat_fixture and (args.private_window or args.web_menu or args.main_menu or args.settings):
         parser.error("--chat-fixture requires a dedicated run")
     if args.restore_tabs and (args.locale != "en-US" or not args.local_profile or args.first_run or
@@ -1890,7 +1940,7 @@ def main():
                             args.design, args.design_profile, args.live_data, args.ui_scale, args.page_error,
                             args.confirm_close, args.confirm_wm_close, args.last_tab_close, args.ui_prefs_profile,
                             args.home, args.first_run, args.restore_tabs, args.chat_fixture, args.design_dock,
-                            args.desktop_link, args.private_link)
+                            args.desktop_link, args.private_link, args.site_data)
         finally:
             server.shutdown()
             thread.join()

@@ -853,7 +853,11 @@
       collection = data.privateWindow ? tr("Only this private window.", "Только это приватное окно.") :
         data.localProfile ? tr("This profile. Saved on normal exit.", "Этот профиль. Сохранение при штатном выходе.") :
                             tr("This session only.", "Только этот сеанс.");
-      dataHint.textContent = collection + tr(
+      const storage = data.keepSiteData === true && data.localProfile && !data.privateWindow
+        ? tr(" Cookies with an expiry date and website storage are kept between launches.",
+             " Cookie со сроком действия и данные сайтов сохраняются между запусками.")
+        : tr(" Website data is temporary.", " Данные сайтов хранятся только до закрытия.");
+      dataHint.textContent = collection + storage + tr(
         " History opens separately. Use the trash button there to review deletion. Deleting all bookmarks requires confirmation.",
         " История откроется отдельно. Для очистки нажмите значок корзины на её странице. Удаление всех закладок требует подтверждения.");
       importHint.textContent = tr("Review bookmarks from an HTML file",
@@ -953,7 +957,7 @@
   const isPrivate = location.search === "?private=1";
   const session = document.createElement("span");
   session.id = "browse-session";
-  let savedProfile = false, savedUiPrefs = false;
+  let savedProfile = false, savedUiPrefs = false, savedSites = false;
   function labelSession() {
     if (isPrivate) {
       session.textContent = tr("In memory · not anonymous", "В памяти · не анонимно");
@@ -963,7 +967,8 @@
       const badge = byId("private-badge");
       if (badge) badge.title = session.title;
     } else if (savedProfile) {
-      session.textContent = tr("Local profile", "Локальный профиль");
+      session.textContent = savedSites ? tr("Profile + sites", "Профиль и сайты") :
+        tr("Local profile", "Локальный профиль");
       session.title = savedUiPrefs
         ? tr("History, bookmarks, UI scale and the last-tab action are saved locally on normal exit.",
              "История, закладки, масштаб интерфейса и действие для последней вкладки сохраняются при штатном выходе.")
@@ -1042,6 +1047,7 @@
     selected = Object.hasOwn(core.engines, settings.search) ? settings.search : "";
     publishEngine();
     savedProfile = settings.localProfile === true;
+    savedSites = settings.keepSiteData === true && settings.privateWindow === false;
     savedUiPrefs = settings.localUiPrefs === true && settings.privateWindow === false;
     labelSession();
   }
