@@ -350,8 +350,14 @@
       byId("errorDescription").textContent = copy[2];
       byId("errorCode").textContent = tr("CEF code ", "Код CEF ") + current.code;
     }
+    // When CEF restores this view the disabled button is skipped and the
+    // next focusable element can be the technical details summary. Select
+    // Retry exactly once for a fresh presentation, then respect Tab/Shift+Tab.
+    let focusPending = false;
     function focusAction() {
-      if (!retry.disabled && document.activeElement === document.body) retry.focus();
+      if (retry.disabled || (!focusPending && document.activeElement !== document.body)) return;
+      focusPending = false;
+      retry.focus();
     }
     addEventListener("focus", focusAction);
     addEventListener("rooted-locale", render);
@@ -369,6 +375,7 @@
         await R.query({cmd: "errorPresented", ticket: next.ticket});
         if (current !== next) return;
         retry.disabled = false;
+        focusPending = true;
         if (document.hasFocus()) focusAction();
       } catch {}  // tab changed or a newer navigation already won
     });

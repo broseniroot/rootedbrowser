@@ -955,12 +955,17 @@ for (const locale of ["en-US", "ru-RU"]) {
   nodes.errorDetails.open = true;
   const active = show(4, -106, "offline");
   assert.equal(nodes.errorDetails.open, false);
+  document.activeElement = nodes.errorDetails;  // CEF skipped the still-disabled retry button
   pending[4].resolve("{}");
   await active;
   pending[3].reject(new Error("stale"));
   await hidden;
   assert.equal(retry.disabled, false);
   assert.equal(nodes.pageError.dataset.errorKind, "offline");
+  assert.equal(document.activeElement, retry);
+  document.activeElement = nodes.errorDetails;
+  listeners.focus();
+  assert.equal(document.activeElement, nodes.errorDetails);
   for (const node of Object.values(nodes))
     assert.doesNotMatch(node.textContent || "", /redacted|diagnostic|https:/);
 }

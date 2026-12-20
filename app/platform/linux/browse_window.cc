@@ -417,6 +417,7 @@ class BrowseWindow final : public CefWindowDelegate {
   bool confirm_posted_ = false;
   bool confirm_downloads_ = false;
   PageErrors errors_;
+  TabId focus_error_ = 0;
   bool error_ready_ = false;
   bool error_disabled_ = false;
   TabLedger ledger_;
@@ -2670,9 +2671,12 @@ void BrowseWindow::Refresh(bool focus) {
     if (auto event = errors_.Select(usable ? selected : 0)) Send(kError, *event);
   }
   const auto active = ShownSlot();
+  if (focus_error_ != selected || !errors_.Failed(selected)) focus_error_ = 0;
   if (active == kError && active != displayed_ && window_->IsActive() &&
-      !menu_wanted_ && !WithDownloads() && views_.count(kStrip) && !views_.at(kStrip)->HasFocus())
+      !menu_wanted_ && !WithDownloads() && views_.count(kStrip) &&
+      (focus_error_ == selected || !views_.at(kStrip)->HasFocus()))
     focus = true;
+  if (active == kError) focus_error_ = 0;
   const bool showing_import = active != displayed_ && active < 0 && pages_.count(-active) &&
                               pages_.at(-active).surface == S::Import;
   if (active != displayed_) {
@@ -2706,6 +2710,7 @@ void BrowseWindow::Refresh(bool focus) {
 }
 
 void BrowseWindow::Location() {
+  focus_error_ = 0;
   if (!ready_ || !Get(kStrip)) return;
   ShowMenu(false);
   ShowDownloads(false);
@@ -2941,6 +2946,7 @@ bool BrowseWindow::Shortcut(TabId slot, Browser browser, const CefKeyEvent& even
     // trusted controller discard a preview rather than stop an idle view.
     if (importing_ && slot == -importing_->source.tab) return false;
   }
+  if (slot == kStrip && event.type == KEYEVENT_RAWKEYDOWN) focus_error_ = 0;
   auto key = BrowseShortcut(event, ChatEnabled());
   // The trusted strip's Escape belongs to the omnibox before any page stop.
   // Its explicit Stop command still follows the normal CEF cancellation path.
@@ -2956,6 +2962,9 @@ bool BrowseWindow::Cycle(TabId source, const CefKeyEvent& event) {
   if (!window_ || model_.stopping() || restore_seed_ || close_gate_.pending()) return false;
   const auto result = CycleShortcut(model_, ledger_, source, ready_, true, event);
   if (result == TabCycle::Switched) {
+    // A cold failed tab temporarily lends focus to the strip while the
+    // error document acknowledges its fresh ticket. Restore it on receipt.
+    focus_error_ = errors_.Failed(ActiveSlot()) ? ActiveSlot() : 0;
     Refresh(true);  // retires native Find and focuses the selected content
     LoadSaved(model_.active(), SavedGesture::Shortcut);
   }
