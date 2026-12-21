@@ -5,7 +5,7 @@
 <h1 align="center">ROOTED Browser</h1>
 <p align="center"><strong>Your browser. Your rules. Your AI. Your freedom.</strong></p>
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-9bdcb6" alt="MIT license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-9bdcb6" alt="MIT + NO CLAUDE license"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2463a3" alt="Windows 10 and 11 x64">
   <img src="https://img.shields.io/badge/CEF-144-585172" alt="CEF 144">
 </p>
@@ -321,6 +321,6 @@ Start a short-lived branch from an up-to-date `main`. Include the relevant tests
 
 ## License
 
-ROOTED is released under the [MIT License](LICENSE). You may use, modify, distribute and build on it, including commercially, under the terms of that license. Third-party components retain their own terms.
+ROOTED is released under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). It permits commercial use, modification and redistribution subject to its notice requirements and the Anthropic exclusion in Section 2. Third-party components retain their own terms.
 
 We encourage you to respect user privacy and build tools that benefit people. Fork it, experiment with it and make it your own.
